@@ -7,7 +7,8 @@ data/*.db
 data/*.db-wal
 data/*.db-shm
 data/by_source/
-output/
+output/*
+!output/.gitkeep
 *.log
 .DS_Store
 Thumbs.db

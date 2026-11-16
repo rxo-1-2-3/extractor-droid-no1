@@ -39,10 +39,11 @@ for line in tree.splitlines():
     if not name.endswith("/"): listed.add("/".join(stack))
 actual = set()
 for root, dirs, files in os.walk("."):
-    dirs[:] = [d for d in dirs if d != "__pycache__"]
+    dirs[:] = [d for d in dirs if d not in ("__pycache__", ".git", ".venv", "venv")]
     for f in files:
         rel = os.path.relpath(os.path.join(root, f), ".").replace("\\", "/")
-        if rel.startswith("data/quantsniper.db") or rel == "settings.json" or \
+        if rel == ".gitignore" or rel.startswith(".git/") or \
+           rel.startswith("data/quantsniper.db") or rel == "settings.json" or \
            rel.startswith("data/by_source/") or rel == "data/explore_aliases.json" or \
            (rel.startswith("output/") and rel != "output/.gitkeep"):
             continue                      # 4-2「自動でできるもの」
