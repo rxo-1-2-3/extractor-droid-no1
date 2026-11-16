@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDF解析投入</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#fff; --ink:#1c2430; --sub:#5b6673; --line:#e3e7ec;
+    --accent:#1366d6; --accent-ink:#fff; --ok:#0a7d3f; --warn:#b26a00; --stop:#b02a37;
+    --off:#eef1f5; --code:#0b1220;
+  }
+  @media (prefers-color-scheme:dark){ :root:not([data-theme="light"]){
+    --bg:#0f141a; --card:#161d26; --ink:#e7edf4; --sub:#9aa7b4; --line:#273140;
+    --accent:#4a93ff; --off:#1c2530; --code:#0a0f16;
+  }}
+  :root[data-theme="dark"]{
+    --bg:#0f141a; --card:#161d26; --ink:#e7edf4; --sub:#9aa7b4; --line:#273140;
+    --accent:#4a93ff; --off:#1c2530; --code:#0a0f16;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,"Segoe UI","Hiragino Kaku Gothic ProN",Meiryo,sans-serif;
+    font-size:15px;line-height:1.6}
+  .wrap{max-width:1040px;margin:0 auto;padding:20px 16px 80px}
+  h1{font-size:22px;margin:4px 0 2px}
+  .lead{color:var(--sub);margin:0 0 16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:10px 0}
+  .drop{border:2px dashed var(--line);border-radius:12px;padding:28px 16px;text-align:center;
+    color:var(--sub);cursor:pointer;transition:border-color .15s,background .15s}
+  .drop.hover{border-color:var(--accent);background:var(--off)}
+  .drop b{color:var(--ink)}
+  button{font:inherit;cursor:pointer;border:0;border-radius:9px;padding:10px 18px;
+    background:var(--accent);color:var(--accent-ink);font-weight:600}
+  button.sec{background:var(--off);color:var(--ink);border:1px solid var(--line);padding:8px 14px;font-weight:500}
+  button:disabled{opacity:.5;cursor:default}
+  .note{font-size:12.5px;color:var(--sub)}
+  .toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0 4px}
+  .count{font-size:13px;color:var(--sub)}
+  /* queue */
+  .row{display:flex;gap:10px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line)}
+  .row:last-child{border-bottom:0}
+  .row .nm{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .row .st{flex:0 0 auto;font-size:12.5px;color:var(--sub);min-width:84px;text-align:right}
+  .st.ok{color:var(--ok);font-weight:600}
+  .st.err{color:var(--stop);font-weight:600}
+  .st.run{color:var(--accent);font-weight:600}
+  .dot{width:9px;height:9px;border-radius:50%;flex:0 0 auto;background:var(--line)}
+  .dot.ok{background:var(--ok)} .dot.err{background:var(--stop)} .dot.run{background:var(--accent)}
+  a.dl{display:inline-block;text-decoration:none;background:var(--ok);color:#fff;
+    padding:5px 11px;border-radius:8px;font-weight:600;font-size:12.5px}
+  a.zip{background:var(--accent);padding:9px 14px;font-size:14px;border-radius:9px}
+  .sheets{font-size:12px;color:var(--sub)}
+  .rowlog{font-size:11.5px;color:var(--warn);margin-top:2px}
+  #prog{height:6px;border-radius:4px;background:var(--off);overflow:hidden;margin:10px 0;display:none}
+  #prog.on{display:block}
+  #prog>i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
+  .toplinks{font-size:13px;margin-bottom:6px}
+  .toplinks a{color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="toplinks"><a href="/">← メイン画面へ</a>　<a href="/catalog">日付指定DL</a>　<a href="/sources">データソース一覧</a></div>
+  <h1>PDF解析投入</h1>
+  <p class="lead">PDFを入れると、中身を見て<b>取り出し方（ロジック）を自動で組み立て</b>、スプレッドシート（Excel）に変換します。<b>複数まとめて</b>投入できます（1つずつ順に変換。1.5秒などの待機は不要＝ローカル処理）。日付指定DLで取得したPDFは自動変換されます。</p>
+
+  <div class="card">
+    <div class="drop" id="drop">
+      <div style="font-size:30px">📄📄 → 📊</div>
+      <div><b>PDFをまとめてここにドラッグ</b>、またはクリックして複数選択</div>
+      <div class="note">複数ページ・複数表はページごとにシート分け。各PDF＝1つのExcel</div>
+    </div>
+    <input type="file" id="file" accept="application/pdf,.pdf" multiple style="display:none">
+    <div class="toolbar">
+      <button id="go" disabled>まとめて変換する</button>
+      <button class="sec" id="clear" disabled>一覧をクリア</button>
+      <span class="count" id="count"></span>
+      <a id="zip" class="dl zip" style="display:none">ZIPでまとめてDL</a>
+    </div>
+    <div id="prog"><i></i></div>
+    <div id="list"></div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s==null?"":s).replace(/[&<>]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+let queue = [];              // {file, status, name, sheets, log}
+let busy = false;
+
+const drop = $("drop"), file = $("file");
+drop.onclick = () => file.click();
+drop.ondragover = e => { e.preventDefault(); drop.classList.add("hover"); };
+drop.ondragleave = () => drop.classList.remove("hover");
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove("hover"); addFiles(e.dataTransfer.files); };
+file.onchange = () => addFiles(file.files);
+
+function addFiles(fl){
+  let added = 0;
+  for(const f of fl){
+    if(!/\.pdf$/i.test(f.name)) continue;
+    if(queue.some(q => q.file.name===f.name && q.file.size===f.size)) continue;  // 重複除外
+    queue.push({file:f, status:"待機", name:null, sheets:null, log:null});
+    added++;
+  }
+  if(added) render();
+}
+function render(){
+  $("list").innerHTML = queue.map((q,i)=>{
+    const cls = q.status==="完了"?"ok":q.status==="失敗"?"err":q.status==="変換中"?"run":"";
+    const dl = q.name ? `<a class="dl" href="/api/out/${encodeURIComponent(q.name)}">Excel</a>` : "";
+    const sh = q.sheets ? `<div class="sheets">${q.sheets.map(s=>esc(s.name)+` ${s.rows}×${s.cols}`).join(" / ")}</div>` : "";
+    const lg = q.log ? `<div class="rowlog">${esc(q.log)}</div>` : "";
+    return `<div class="row">
+      <span class="dot ${cls}"></span>
+      <span class="nm">${esc(q.file.name)}<span class="note"> ・${Math.round(q.file.size/1024)}KB</span>${sh}${lg}</span>
+      <span class="st ${cls}">${esc(q.status)}</span>
+      ${dl}
+    </div>`;
+  }).join("");
+  const done = queue.filter(q=>q.status==="完了").length;
+  const fail = queue.filter(q=>q.status==="失敗").length;
+  $("count").textContent = `全${queue.length}件`+(done?`／完了${done}`:"")+(fail?`／失敗${fail}`:"");
+  $("go").disabled = busy || !queue.some(q=>q.status==="待機");
+  $("clear").disabled = busy || !queue.length;
+  const names = queue.filter(q=>q.name).map(q=>q.name);
+  $("zip").style.display = (!busy && names.length>=2) ? "inline-block" : "none";
+}
+$("clear").onclick = ()=>{ if(busy) return; queue=[]; $("zip").style.display="none"; render(); };
+
+$("go").onclick = async ()=>{
+  if(busy) return;
+  busy = true; $("prog").classList.add("on"); render();
+  const todo = queue.filter(q=>q.status==="待機");
+  let n = 0;
+  for(const q of todo){
+    q.status = "変換中"; render();
+    try{
+      const fd = new FormData(); fd.append("file", q.file);
+      const r = await fetch("/api/convert-pdf", {method:"POST", body: fd});
+      const j = await r.json();
+      if(!r.ok){ q.status="失敗"; q.log = "⚠ "+(j.error||r.status)+(j.log?("："+j.log.join(" / ")):""); }
+      else { q.status="完了"; q.name=j.name; q.sheets=j.sheets; q.log = (j.log||[]).join(" / "); }
+    }catch(e){ q.status="失敗"; q.log="通信エラー："+e; }
+    n++; $("prog").querySelector("i").style.width = Math.round(n/todo.length*100)+"%";
+    render();
+  }
+  busy = false; $("prog").classList.remove("on");
+  // ZIPボタンのリンクを確定
+  const names = queue.filter(q=>q.name).map(q=>q.name);
+  if(names.length>=2){
+    $("zip").onclick = async (ev)=>{
+      ev.preventDefault();
+      const resp = await fetch("/api/out-zip", {method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({names})});
+      if(!resp.ok){ alert("ZIP作成に失敗しました"); return; }
+      const blob = await resp.blob();
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "pdf_excel.zip"; a.click();
+      URL.revokeObjectURL(a.href);
+    };
+  }
+  render();
+};
+</script>
+</body>
+</html>

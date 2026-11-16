@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>自動グラフ - QUANTUM VIP EDITION</title>
+<link rel="stylesheet" href="/static/anim.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Noto+Sans+JP:wght@400;500;700;900&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+<style>
+  :root { --neon-cyan:#06b6d4; --neon-gold:#f59e0b; --neon-emerald:#10b981; --neon-purple:#8b5cf6; }
+  body { font-family:'Noto Sans JP',sans-serif; background-color:#030712; color:#f8fafc; overflow-x:hidden; }
+  .font-mono-tech { font-family:'JetBrains Mono',monospace; }
+  .font-heading { font-family:'Orbitron','Noto Sans JP',sans-serif; }
+  @keyframes spin-gradient { 0%{transform:rotate(0)} 100%{transform:rotate(360deg)} }
+  .glow-card { position:relative; border-radius:1rem; padding:1.5px; background:transparent; transition:all .3s ease; }
+  .glow-card::before { content:''; position:absolute; inset:-2px; border-radius:1rem;
+    background:conic-gradient(from 0deg, transparent 60%, var(--neon-purple) 85%, #fff 95%, var(--neon-purple) 100%);
+    animation:spin-gradient 5s linear infinite; z-index:0; opacity:.5; transition:opacity .3s ease; }
+  .glow-card:hover::before { opacity:.9; filter:drop-shadow(0 0 12px rgba(139,92,246,.55)); }
+  .glow-inner { position:relative; z-index:1; background:rgba(11,19,34,.88); backdrop-filter:blur(16px);
+    border-radius:calc(1rem - 1.5px); border:1px solid rgba(255,255,255,.08); }
+  .corner-tl{position:absolute;top:0;left:0;width:10px;height:10px;border-top:2px solid var(--neon-purple);border-left:2px solid var(--neon-purple);border-top-left-radius:4px;pointer-events:none;z-index:2}
+  .corner-tr{position:absolute;top:0;right:0;width:10px;height:10px;border-top:2px solid var(--neon-purple);border-right:2px solid var(--neon-purple);border-top-right-radius:4px;pointer-events:none;z-index:2}
+  .corner-bl{position:absolute;bottom:0;left:0;width:10px;height:10px;border-bottom:2px solid var(--neon-purple);border-left:2px solid var(--neon-purple);border-bottom-left-radius:4px;pointer-events:none;z-index:2}
+  .corner-br{position:absolute;bottom:0;right:0;width:10px;height:10px;border-bottom:2px solid var(--neon-purple);border-right:2px solid var(--neon-purple);border-bottom-right-radius:4px;pointer-events:none;z-index:2}
+  .hologram-grid{background-image:linear-gradient(rgba(139,92,246,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(139,92,246,.04) 1px,transparent 1px);background-size:32px 32px}
+  ::-webkit-scrollbar{width:6px;height:6px}
+  ::-webkit-scrollbar-track{background:#030712}
+  ::-webkit-scrollbar-thumb{background:#1e293b;border-radius:4px}
+  ::-webkit-scrollbar-thumb:hover{background:#8b5cf6}
+  .btn{padding:.6rem 1.3rem;border-radius:.6rem;font-weight:800;font-size:.8rem;cursor:pointer;border:0;transition:all .2s ease}
+  .btn:disabled{opacity:.4;cursor:not-allowed}
+  .btn-pri{background:linear-gradient(90deg,var(--neon-purple),#a78bfa);color:#fff}
+  .btn-pri:not(:disabled):hover{filter:brightness(1.1)}
+  .dl{display:inline-flex;align-items:center;gap:6px;padding:.5rem 1.1rem;border-radius:.6rem;background:var(--neon-purple);color:#fff;font-weight:800;font-size:.8rem;text-decoration:none}
+  .fld{display:block;font-size:12px;font-family:'JetBrains Mono',monospace;color:#c4b5fd;margin-bottom:6px}
+  .inp{width:100%;background:rgba(2,6,23,.9);border:1px solid #334155;border-radius:.5rem;padding:.55rem .75rem;font-size:.8rem;color:#e2e8f0}
+  .inp:focus{outline:none;border-color:var(--neon-purple);box-shadow:0 0 0 1px var(--neon-purple)}
+  #viz_frame{width:100%;height:74vh;border:1px solid rgba(139,92,246,.3);border-radius:14px;margin-top:14px;background:#fff}
+  @keyframes scan{0%{transform:translateY(-100%)}100%{transform:translateY(2400%)}}
+  #scanwrap{position:relative;height:6px;border-radius:9999px;background:rgba(255,255,255,.06);overflow:hidden;display:none}
+  #scanwrap.on{display:block}
+  #scanwrap>i{position:absolute;left:0;right:0;height:3px;background:linear-gradient(90deg,transparent,var(--neon-purple),#a78bfa,transparent);box-shadow:0 0 14px var(--neon-purple);animation:scan 1.1s linear infinite}
+</style>
+</head>
+<body class="min-h-screen relative overflow-x-hidden hologram-grid">
+<canvas id="meshCanvas" class="fixed inset-0 pointer-events-none -z-20 filter blur-[50px] opacity-75"></canvas>
+<canvas id="circuitCanvas" class="fixed inset-0 pointer-events-none -z-10 opacity-60"></canvas>
+
+<header class="sticky top-0 z-40 bg-slate-950/80 backdrop-blur-xl border-b border-white/10">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-tr from-purple-500 via-indigo-500 to-cyan-400 p-[1.5px] shadow-[0_0_15px_rgba(139,92,246,0.5)]">
+        <div class="w-full h-full bg-slate-950 rounded-[6px] flex items-center justify-center font-bold text-xs text-purple-400">VZ</div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="text-base font-extrabold font-heading tracking-wider text-white">QUANTUM<span class="text-purple-400">VIZ</span></span>
+        <span class="text-[10px] px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/40 text-purple-300 font-mono-tech uppercase">AUTO DASHBOARD</span>
+      </div>
+    </div>
+    <nav class="flex items-center gap-3 text-xs font-medium">
+      <a href="/" class="text-slate-400 hover:text-purple-400 transition-colors">← ポータル</a>
+      <button id="soundBtn" onclick="toggleSound()" class="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-900/80 text-slate-300 text-[11px] font-mono-tech hover:border-purple-500/50">🔊 AUDIO: ON</button>
+    </nav>
+  </div>
+</header>
+
+<main class="max-w-5xl mx-auto px-4 py-8 space-y-6">
+  <section class="text-center space-y-2 py-2">
+    <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-purple-500/10 border border-purple-500/30 text-purple-400 text-xs font-semibold tracking-wider font-mono-tech"><span>●</span> CHART AUTO-ASSIGN ENGINE</div>
+    <h1 class="text-2xl sm:text-4xl font-extrabold font-heading text-white tracking-tight">自動グラフ</h1>
+    <p class="text-xs sm:text-sm text-slate-400 max-w-2xl mx-auto leading-relaxed">表ファイルを選ぶと、列の型とカーディナリティから<b class="text-purple-300">最適なグラフを自動割り当て</b>して1枚のダッシュボードにします。</p>
+  </section>
+
+  <div class="glow-card"><div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+    <div class="glow-inner p-5 sm:p-6 space-y-4">
+      <div class="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end">
+        <div><label class="fld">出力ファイルから選ぶ</label><select id="viz_name" class="inp"></select></div>
+        <div><label class="fld">または ファイルをアップロード</label><input type="file" id="viz_file" accept=".csv,.xlsx,.parquet" class="inp"></div>
+        <div><button type="button" class="btn btn-pri" id="viz_go">ダッシュボード生成</button></div>
+      </div>
+      <div id="scanwrap"><i></i></div>
+      <div class="flex items-center gap-3 flex-wrap">
+        <span class="text-xs font-mono-tech text-purple-300" id="viz_state"></span>
+        <a id="viz_dl" class="dl" style="display:none">📥 HTMLをダウンロード</a>
+      </div>
+      <iframe id="viz_frame" style="display:none"></iframe>
+    </div>
+  </div>
+
+  <section class="glow-card mt-2"><div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+    <div class="glow-inner p-5 sm:p-6 space-y-3">
+      <h2 class="text-base font-bold font-heading text-purple-300">はじめての方へ：これは何？</h2>
+      <p class="text-sm text-slate-300 leading-relaxed">表のファイルを選ぶだけで、<b class="text-purple-200">列の種類に合わせて最適なグラフを自動で作り</b>、1枚のダッシュボードにまとめる機能です。どのグラフにするか自分で選ぶ必要はありません。</p>
+      <h3 class="text-sm font-bold text-purple-300 mt-1">何ができる？</h3>
+      <ul class="text-sm text-slate-300 leading-relaxed list-disc pl-5 space-y-1">
+        <li>数値の<b>分布・推移・関係</b>をまとめて可視化。</li>
+        <li>できたダッシュボードは画面に表示＋<b>HTMLでダウンロード</b>（共有できます）。</li>
+      </ul>
+      <h3 class="text-sm font-bold text-purple-300 mt-1">使い方（3ステップ）</h3>
+      <ol class="text-sm text-slate-300 leading-relaxed list-decimal pl-5 space-y-1">
+        <li><b>出力ファイルから選ぶ</b>、または<b>ファイルをアップロード</b>。</li>
+        <li><b>ダッシュボード生成</b>を押す。</li>
+        <li>この上にグラフが表示 → 必要なら<b>HTMLをダウンロード</b>。</li>
+      </ol>
+      <p class="text-xs text-slate-400 leading-relaxed">使いどころ：取得したデータの全体像をすぐ掴みたいときに。まず眺めて、気になる所をAutoMLで深掘り、の流れが便利です。</p>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s==null?"":s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+
+/* 効果音 */
+class SoundSystem{constructor(){this.ctx=null;this.enabled=true}init(){if(!this.ctx){const AC=window.AudioContext||window.webkitAudioContext;if(AC)this.ctx=new AC()}if(this.ctx&&this.ctx.state==='suspended')this.ctx.resume().catch(()=>{})}
+ beep(f1,f2,dur,type){if(!this.enabled)return;try{this.init();if(!this.ctx)return;const o=this.ctx.createOscillator(),g=this.ctx.createGain();o.type=type;o.frequency.setValueAtTime(f1,this.ctx.currentTime);o.frequency.exponentialRampToValueAtTime(f2,this.ctx.currentTime+dur);g.gain.setValueAtTime(.08,this.ctx.currentTime);g.gain.exponentialRampToValueAtTime(.001,this.ctx.currentTime+dur);o.connect(g);g.connect(this.ctx.destination);o.start();o.stop(this.ctx.currentTime+dur+.01)}catch(e){}}
+ playClick(){this.beep(140,40,.04,'triangle')} playSuccess(){this.beep(523.25,1046.5,.28,'sine')} playError(){this.beep(220,110,.3,'sawtooth')}}
+const sound=new SoundSystem();
+function toggleSound(){sound.enabled=!sound.enabled;$("soundBtn").textContent=sound.enabled?"🔊 AUDIO: ON":"🔇 AUDIO: OFF";if(sound.enabled)sound.playClick();}
+
+/* 出力フォルダ候補 */
+async function loadOuts(){
+  try{
+    const r=await fetch("/api/outputs"); const j=await r.json();
+    const files=(j.files||[]).filter(f=>/\.(xlsx|csv|parquet)$/i.test(f.name));
+    $("viz_name").innerHTML='<option value="">（選択してください）</option>'+files.map(f=>`<option value="${esc(f.name)}">${esc(f.name)}</option>`).join("");
+  }catch(e){}
+}
+
+/* 生成（ポータルのVizと同一ロジック） */
+$("viz_go").onclick=async()=>{
+  const fd=new FormData();
+  const f=$("viz_file").files[0];
+  if(f)fd.append("file",f);
+  else if($("viz_name").value)fd.append("name",$("viz_name").value);
+  else{alert("ファイルを選んでください");return;}
+  sound.playClick();
+  $("viz_go").disabled=true; $("viz_state").textContent="生成中…"; $("scanwrap").classList.add("on");
+  $("viz_frame").style.display="none"; $("viz_dl").style.display="none";
+  try{
+    const r=await fetch("/api/viz",{method:"POST",body:fd});
+    const j=await r.json();
+    if(!r.ok){$("viz_state").textContent="⚠ "+(j.error||r.status);sound.playError();$("viz_go").disabled=false;$("scanwrap").classList.remove("on");return;}
+    $("viz_state").textContent=`${(j.rows||0).toLocaleString()}行 × ${j.cols}列 → ダッシュボード生成完了`;
+    $("viz_frame").srcdoc=j.html; $("viz_frame").style.display="block";
+    $("viz_dl").href="/api/out/"+encodeURIComponent(j.name); $("viz_dl").style.display="inline-flex";
+    sound.playSuccess(); if(window.confetti)confetti({particleCount:90,spread:70,origin:{y:.6},colors:['#8b5cf6','#06b6d4','#a78bfa']});
+  }catch(e){$("viz_state").textContent="通信エラー："+e;sound.playError();}
+  $("viz_go").disabled=false; $("scanwrap").classList.remove("on");
+};
+
+/* 背景1: メッシュ */
+(function(){const c=$("meshCanvas");if(!c)return;const x=c.getContext("2d");let w=c.width=innerWidth,h=c.height=innerHeight;
+ addEventListener("resize",()=>{w=c.width=innerWidth;h=c.height=innerHeight;});
+ const orbs=[{x:w*.2,y:h*.2,vx:.4,vy:.3,r:w*.4,col:"rgba(139,92,246,.17)"},{x:w*.8,y:h*.3,vx:-.3,vy:.4,r:w*.38,col:"rgba(6,182,212,.15)"},{x:w*.5,y:h*.8,vx:.3,vy:-.4,r:w*.45,col:"rgba(167,139,250,.12)"},{x:w*.85,y:h*.85,vx:-.2,vy:-.3,r:w*.35,col:"rgba(16,185,129,.1)"}];
+ let t=0;(function render(){t+=.005;x.fillStyle="#030712";x.fillRect(0,0,w,h);x.save();x.globalCompositeOperation="screen";
+  orbs.forEach((o,i)=>{o.x+=o.vx+Math.sin(t+i)*.3;o.y+=o.vy+Math.cos(t*.8+i)*.3;if(o.x<-o.r*.2)o.vx=Math.abs(o.vx);if(o.x>w+o.r*.2)o.vx=-Math.abs(o.vx);if(o.y<-o.r*.2)o.vy=Math.abs(o.vy);if(o.y>h+o.r*.2)o.vy=-Math.abs(o.vy);
+   const g=x.createRadialGradient(o.x,o.y,0,o.x,o.y,o.r);g.addColorStop(0,o.col);g.addColorStop(.5,o.col.replace(/[\d.]+\)$/,'0.04)'));g.addColorStop(1,"transparent");x.fillStyle=g;x.beginPath();x.arc(o.x,o.y,o.r,0,Math.PI*2);x.fill();});
+  x.restore();requestAnimationFrame(render);})();})();
+
+/* 背景2: 回路パルス */
+(function(){const c=$("circuitCanvas");if(!c)return;const x=c.getContext("2d");let w=c.width=innerWidth,h=c.height=innerHeight,tracks=[],pulses=[];
+ function gen(){tracks=[];pulses=[];const n=Math.floor(Math.min(w,h)/90)+8;for(let i=0;i<n;i++){let cx=Math.random()*w,cy=Math.random()*h;const pts=[{x:cx,y:cy}];const segs=3+Math.floor(Math.random()*4);let total=0,L=[];for(let s=0;s<segs;s++){const d=Math.floor(Math.random()*4),len=60+Math.random()*160;if(d===0)cx+=len;else if(d===1)cy+=len;else if(d===2)cx-=len;else cy-=len;cx=Math.max(20,Math.min(w-20,cx));cy=Math.max(20,Math.min(h-20,cy));const p1=pts[pts.length-1],dd=Math.hypot(cx-p1.x,cy-p1.y);L.push(dd);total+=dd;pts.push({x:cx,y:cy});}if(total>80)tracks.push({pts,L,total});}
+  const cols=["#8b5cf6","#a78bfa","#06b6d4","#38bdf8"];for(let p=0;p<tracks.length*2;p++)pulses.push({ti:Math.floor(Math.random()*tracks.length),pr:Math.random(),sp:.002+Math.random()*.004,col:cols[Math.floor(Math.random()*cols.length)],sz:2+Math.random()*2});}
+ gen();addEventListener("resize",()=>{w=c.width=innerWidth;h=c.height=innerHeight;gen();});
+ function pt(tr,pr){const tgt=pr*tr.total;let acc=0;for(let i=0;i<tr.L.length;i++){const l=tr.L[i];if(acc+l>=tgt){const sp=(tgt-acc)/(l||1),a=tr.pts[i],b=tr.pts[i+1];return{x:a.x+(b.x-a.x)*sp,y:a.y+(b.y-a.y)*sp};}acc+=l;}return tr.pts[tr.pts.length-1];}
+ (function render(){x.clearRect(0,0,w,h);x.lineWidth=1;x.strokeStyle="rgba(139,92,246,.12)";tracks.forEach(tr=>{x.beginPath();x.moveTo(tr.pts[0].x,tr.pts[0].y);for(let i=1;i<tr.pts.length;i++)x.lineTo(tr.pts[i].x,tr.pts[i].y);x.stroke();tr.pts.forEach(p=>{x.fillStyle="rgba(139,92,246,.25)";x.fillRect(p.x-1.5,p.y-1.5,3,3);});});
+  x.save();x.globalCompositeOperation="lighter";pulses.forEach(p=>{p.pr+=p.sp;if(p.pr>1){p.pr=0;p.ti=Math.floor(Math.random()*tracks.length);}const tr=tracks[p.ti];if(!tr)return;const q=pt(tr,p.pr);x.beginPath();x.arc(q.x,q.y,p.sz,0,Math.PI*2);x.fillStyle=p.col;x.shadowColor=p.col;x.shadowBlur=10;x.fill();});x.restore();requestAnimationFrame(render);})();})();
+
+loadOuts();
+</script>
+</body>
+</html>

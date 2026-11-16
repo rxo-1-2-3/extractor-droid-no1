@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>日付指定ダウンロード - QUANTUM VIP EDITION</title>
+<!-- Tailwind CSS CDN -->
+<link rel="stylesheet" href="/static/anim.css">
+<!-- Webフォント（Orbitron / JetBrains Mono / Noto Sans JP） -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Noto+Sans+JP:wght@400;500;700;900&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet">
+<!-- canvas-confetti (ダウンロード完了演出用) -->
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+
+<style>
+  :root {
+    --neon-cyan: #06b6d4;
+    --neon-gold: #f59e0b;
+    --neon-emerald: #10b981;
+    --neon-purple: #8b5cf6;
+  }
+  body {
+    font-family: 'Noto Sans JP', sans-serif;
+    background-color: #030712;
+    color: #f8fafc;
+    overflow-x: hidden;
+  }
+  .font-mono-tech {
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .font-heading {
+    font-family: 'Orbitron', 'Noto Sans JP', sans-serif;
+  }
+
+  /* 3D パースペクティブ */
+  .perspective-1000 { perspective: 1000px; }
+  .preserve-3d { transform-style: preserve-3d; }
+
+  /* 回転する光沢ボーダーアニメーション */
+  @keyframes spin-gradient {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+  }
+  .animate-spin-slow {
+    animation: spin-gradient 6s linear infinite;
+  }
+  .animate-spin-medium {
+    animation: spin-gradient 4s linear infinite;
+  }
+
+  /* サイバーボーダーコンテナ */
+  .glow-card {
+    position: relative;
+    border-radius: 1rem;
+    padding: 1.5px;
+    background: transparent;
+    transition: all 0.3s ease;
+  }
+  .glow-card::before {
+    content: '';
+    position: absolute;
+    inset: -2px;
+    border-radius: 1rem;
+    background: conic-gradient(from 0deg, transparent 60%, var(--neon-cyan) 85%, #fff 95%, var(--neon-cyan) 100%);
+    animation: spin-gradient 5s linear infinite;
+    z-index: 0;
+    opacity: 0.6;
+    transition: opacity 0.3s ease;
+  }
+  .glow-card:hover::before {
+    opacity: 0.95;
+    filter: drop-shadow(0 0 12px rgba(6, 182, 212, 0.6));
+  }
+  .glow-inner {
+    position: relative;
+    z-index: 1;
+    background: rgba(11, 19, 34, 0.88);
+    backdrop-filter: blur(16px);
+    border-radius: calc(1rem - 1.5px);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  /* ネオンコーナー装飾 */
+  .corner-tl { position: absolute; top: 0; left: 0; width: 10px; height: 10px; border-top: 2px solid var(--neon-cyan); border-left: 2px solid var(--neon-cyan); border-top-left-radius: 4px; pointer-events: none; z-index: 2; }
+  .corner-tr { position: absolute; top: 0; right: 0; width: 10px; height: 10px; border-top: 2px solid var(--neon-cyan); border-right: 2px solid var(--neon-cyan); border-top-right-radius: 4px; pointer-events: none; z-index: 2; }
+  .corner-bl { position: absolute; bottom: 0; left: 0; width: 10px; height: 10px; border-bottom: 2px solid var(--neon-cyan); border-left: 2px solid var(--neon-cyan); border-bottom-left-radius: 4px; pointer-events: none; z-index: 2; }
+  .corner-br { position: absolute; bottom: 0; right: 0; width: 10px; height: 10px; border-bottom: 2px solid var(--neon-cyan); border-right: 2px solid var(--neon-cyan); border-bottom-right-radius: 4px; pointer-events: none; z-index: 2; }
+
+  /* インジケータバー */
+  #pbar {
+    height: 8px;
+    border-radius: 9999px;
+    background: rgba(255,255,255,0.06);
+    overflow: hidden;
+    position: relative;
+  }
+  #pbar > i {
+    display: block;
+    height: 100%;
+    width: 35%;
+    background: linear-gradient(90deg, var(--neon-cyan), #38bdf8, var(--neon-purple));
+    box-shadow: 0 0 16px var(--neon-cyan);
+    animation: neon-ind 1.3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+  @keyframes neon-ind {
+    0% { margin-left: -35%; }
+    100% { margin-left: 100%; }
+  }
+
+  /* ホログラムテクスチャ */
+  .hologram-grid {
+    background-image: linear-gradient(rgba(6, 182, 212, 0.04) 1px, transparent 1px),
+                      linear-gradient(90deg, rgba(6, 182, 212, 0.04) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+
+  /* カスタムスクロールバー */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: #030712; }
+  ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: #06b6d4; }
+</style>
+</head>
+
+<body class="min-h-screen relative overflow-x-hidden hologram-grid selection:bg-cyan-500/30 selection:text-cyan-200">
+
+<!-- 1. メッシュグラデーション背景 Canvas -->
+<canvas id="meshCanvas" class="fixed inset-0 pointer-events-none -z-20 filter blur-[50px] opacity-75"></canvas>
+<!-- 2. サーキット(回路)アニメーション Canvas -->
+<canvas id="circuitCanvas" class="fixed inset-0 pointer-events-none -z-10 opacity-60"></canvas>
+
+<!-- ヘッダーバー -->
+<header class="sticky top-0 z-40 bg-slate-950/80 backdrop-blur-xl border-b border-white/10">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-tr from-cyan-500 via-indigo-500 to-amber-400 p-[1.5px] shadow-[0_0_15px_rgba(6,182,212,0.5)]">
+        <div class="w-full h-full bg-slate-950 rounded-[6px] flex items-center justify-center font-bold text-xs text-cyan-400">
+          DL
+        </div>
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="text-base font-extrabold font-heading tracking-wider text-white">QUANTUM<span class="text-cyan-400">JPX</span></span>
+          <span class="text-[10px] px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 font-mono-tech uppercase">DIRECT EXTRACT</span>
+        </div>
+      </div>
+    </div>
+    <nav class="flex items-center gap-2 sm:gap-4 text-xs font-medium">
+      <a href="/" class="text-slate-400 hover:text-cyan-400 transition-colors">← メイン画面</a>
+      <a href="/sources" class="text-slate-400 hover:text-cyan-400 transition-colors">データソース</a>
+      <a href="/convert" class="text-slate-400 hover:text-cyan-400 transition-colors">PDF変換</a>
+      <button id="soundBtn" onclick="toggleSound()" class="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-900/80 text-slate-300 text-[11px] font-mono-tech hover:border-cyan-500/50">
+        🔊 AUDIO: ON
+      </button>
+    </nav>
+  </div>
+</header>
+
+<!-- メインコンテンツ -->
+<main class="max-w-5xl mx-auto px-4 py-8 space-y-6">
+
+  <!-- タイトルセクション -->
+  <section class="text-center space-y-2 py-2">
+    <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 text-xs font-semibold tracking-wider font-mono-tech shadow-[0_0_15px_rgba(6,182,212,0.25)]">
+      <span>●</span> DIRECT JPX CATALOG PROTOCOL
+    </div>
+    <h1 class="text-2xl sm:text-4xl font-extrabold font-heading text-white tracking-tight">
+      日付指定ダウンロード
+    </h1>
+    <p class="text-xs sm:text-sm text-slate-400 max-w-2xl mx-auto leading-relaxed">
+      JPXが配布するファイルの目録から、目的の<b class="text-cyan-300">日付・期間</b>と<b class="text-cyan-300">データの種類</b>を選び、実在するファイルのみを高速直接取得（公式 jpx.co.jp のみ・取得間隔1.5秒厳守・取得済み自動スキップ）。
+    </p>
+  </section>
+
+  <!-- 実行進捗ステータスパネル (実行中・結果表示用) -->
+  <div id="panel" class="glow-card hidden">
+    <div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+    <div class="glow-inner p-5 space-y-3">
+      <div class="flex items-center justify-between border-b border-white/10 pb-2">
+        <div class="flex items-center gap-2">
+          <span class="inline-block w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping"></span>
+          <h3 id="ptitle" class="font-heading font-bold text-sm sm:text-base text-white tracking-wide"></h3>
+        </div>
+        <span id="pstate" class="text-xs font-mono-tech text-cyan-400"></span>
+      </div>
+      <div id="pbar"><i></i></div>
+      <div id="pactions" class="flex flex-wrap gap-2 pt-1"></div>
+      <div id="plog" class="font-mono-tech text-xs bg-slate-950/90 border border-cyan-950/50 rounded-lg p-3 text-cyan-200/80 max-h-40 overflow-y-auto leading-relaxed whitespace-pre-wrap"></div>
+    </div>
+  </div>
+
+  <!-- ステップ 1: 期間・絞り込み -->
+  <div class="glow-card">
+    <div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+    <div class="glow-inner p-5 sm:p-6 space-y-4">
+      <div class="flex items-center justify-between border-b border-white/10 pb-2.5">
+        <h2 class="text-sm sm:text-base font-bold font-heading text-white flex items-center gap-2">
+          <span class="w-5 h-5 rounded bg-cyan-500/20 text-cyan-400 border border-cyan-500/40 flex items-center justify-center text-xs">1</span>
+          期間・絞り込みパラメータ
+        </h2>
+        <span class="text-[11px] font-mono-tech text-slate-400">RANGE SELECTOR</span>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div>
+          <label class="block text-xs font-mono-tech text-cyan-400 mb-1">開始日 (FROM)</label>
+          <input type="date" id="from" class="w-full bg-slate-900/90 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400 font-mono-tech transition-colors">
+        </div>
+        <div>
+          <label class="block text-xs font-mono-tech text-cyan-400 mb-1">終了日 (TO)</label>
+          <input type="date" id="to" class="w-full bg-slate-900/90 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400 font-mono-tech transition-colors">
+        </div>
+        <div>
+          <label class="block text-xs font-mono-tech text-cyan-400 mb-1">語で絞る (任意・内容説明/ファイル名)</label>
+          <input id="q" placeholder="例：信用, 空売り, mtdaily, REIT" class="w-full bg-slate-900/90 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400 transition-colors">
+        </div>
+      </div>
+
+      <!-- プリセットボタン -->
+      <div class="flex flex-wrap gap-2 pt-1">
+        <button onclick="preset(7)" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-cyan-950/40 border border-slate-700 hover:border-cyan-500/50 text-xs text-slate-300 hover:text-cyan-300 font-mono-tech transition-all active:scale-95">直近7日</button>
+        <button onclick="preset(30)" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-cyan-950/40 border border-slate-700 hover:border-cyan-500/50 text-xs text-slate-300 hover:text-cyan-300 font-mono-tech transition-all active:scale-95">直近30日</button>
+        <button onclick="preset(90)" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-cyan-950/40 border border-slate-700 hover:border-cyan-500/50 text-xs text-slate-300 hover:text-cyan-300 font-mono-tech transition-all active:scale-95">直近90日</button>
+        <button onclick="preset(0)" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-cyan-950/40 border border-slate-700 hover:border-cyan-500/50 text-xs text-slate-300 hover:text-cyan-300 font-mono-tech transition-all active:scale-95">今日</button>
+        <button onclick="clearDates()" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-rose-950/40 border border-slate-700 hover:border-rose-500/50 text-xs text-slate-400 hover:text-rose-300 transition-all active:scale-95">期間なし(全期間)</button>
+      </div>
+
+      <div class="flex items-center gap-2.5 pt-2 border-t border-white/5 text-xs text-slate-300">
+        <input type="checkbox" id="construct" class="w-4 h-4 rounded bg-slate-900 border-slate-700 text-cyan-500 focus:ring-0 focus:ring-offset-0 cursor-pointer">
+        <label for="construct" class="cursor-pointer select-none">目録に無い日付も<b class="text-cyan-300">試行</b>する（フォルダ構造が一定の種類のみ・外れる場合あり。期間指定が必要）</label>
+      </div>
+    </div>
+  </div>
+
+  <!-- ステップ 2: データの種類 -->
+  <div class="glow-card">
+    <div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+    <div class="glow-inner p-5 sm:p-6 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+        <div>
+          <h2 class="text-sm sm:text-base font-bold font-heading text-white flex items-center gap-2">
+            <span class="w-5 h-5 rounded bg-cyan-500/20 text-cyan-400 border border-cyan-500/40 flex items-center justify-center text-xs">2</span>
+            データの種類（必要なものだけチェック）
+          </h2>
+          <p class="text-xs text-slate-400 mt-0.5">※チェックした分類のみ取得します。<b class="text-cyan-300">1つもチェックしなければ全分類</b>が対象です。</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="allCats(true)" class="px-2.5 py-1 rounded bg-slate-900 border border-slate-700 hover:border-cyan-500 text-xs text-slate-300 hover:text-cyan-300 transition-all">全選択</button>
+          <button onclick="allCats(false)" class="px-2.5 py-1 rounded bg-slate-900 border border-slate-700 hover:border-cyan-500 text-xs text-slate-300 hover:text-cyan-300 transition-all">全解除</button>
+          <span id="catcount" class="text-[11px] font-mono-tech text-cyan-400 ml-1"></span>
+        </div>
+      </div>
+
+      <!-- カテゴリリストコンテナ -->
+      <div class="max-h-72 overflow-y-auto border border-white/10 rounded-xl p-2 bg-slate-950/60 divide-y divide-white/5" id="cats">
+        <div class="text-center py-6 text-xs text-slate-400 font-mono-tech animate-pulse">分類データを読み込み中…</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ステップ 3: 調べる → ダウンロード -->
+  <div class="glow-card">
+    <div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+    <div class="glow-inner p-5 sm:p-6 space-y-4">
+      <div class="flex items-center justify-between border-b border-white/10 pb-2.5">
+        <h2 class="text-sm sm:text-base font-bold font-heading text-white flex items-center gap-2">
+          <span class="w-5 h-5 rounded bg-cyan-500/20 text-cyan-400 border border-cyan-500/40 flex items-center justify-center text-xs">3</span>
+          調べる → ダウンロード実行
+        </h2>
+        <span class="text-[11px] font-mono-tech text-cyan-400">EXECUTION</span>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3">
+        <button onclick="survey()" class="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-cyan-500/50 hover:border-cyan-400 text-cyan-300 text-xs sm:text-sm font-bold tracking-wide transition-all shadow-[0_0_15px_rgba(6,182,212,0.15)] active:scale-95 flex items-center gap-2">
+          <span>🔍</span> ① 調べる（下見・通信なし）
+        </button>
+        <button onclick="download()" id="dlbtn" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 via-sky-400 to-indigo-500 text-slate-950 text-xs sm:text-sm font-extrabold tracking-wide hover:brightness-110 transition-all shadow-[0_0_20px_rgba(6,182,212,0.4)] active:scale-95 flex items-center gap-2">
+          <span>⚡</span> ② ダウンロード開始
+        </button>
+      </div>
+
+      <!-- 調べた結果サマリー -->
+      <div id="survey" class="text-xs text-slate-300"></div>
+
+      <!-- プレビューテーブル -->
+      <div id="stable" class="hidden max-h-80 overflow-y-auto border border-white/10 rounded-xl bg-slate-950/70"></div>
+    </div>
+  </div>
+
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+let CATS = [], busy = false;
+
+// ── Web Audio 効果音システム ──────────────────────────────
+class SoundSystem {
+  constructor() {
+    this.ctx = null;
+    this.enabled = true;
+  }
+  init() {
+    if (!this.ctx && typeof window !== 'undefined') {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) this.ctx = new AC();
+    }
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+  playClick() {
+    if (!this.enabled) return;
+    try {
+      this.init();
+      if (!this.ctx) return;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(140, this.ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(40, this.ctx.currentTime + 0.04);
+      gain.gain.setValueAtTime(0.08, this.ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.04);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start();
+      osc.stop(this.ctx.currentTime + 0.045);
+    } catch(e){}
+  }
+  playSuccess() {
+    if (!this.enabled) return;
+    try {
+      this.init();
+      if (!this.ctx) return;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(523.25, this.ctx.currentTime); // C5
+      osc.frequency.exponentialRampToValueAtTime(1046.50, this.ctx.currentTime + 0.25); // C6
+      gain.gain.setValueAtTime(0.09, this.ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.3);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start();
+      osc.stop(this.ctx.currentTime + 0.32);
+    } catch(e){}
+  }
+}
+const sound = new SoundSystem();
+function toggleSound() {
+  sound.enabled = !sound.enabled;
+  $("soundBtn").textContent = sound.enabled ? "🔊 AUDIO: ON" : "🔇 AUDIO: OFF";
+  if (sound.enabled) sound.playClick();
+}
+
+// ── 期間プリセット ─────────────────────────────────────────
+function iso(d){ return d.toISOString().slice(0,10); }
+function preset(days){
+  sound.playClick();
+  const end = new Date();
+  const start = new Date();
+  start.setDate(start.getDate() - days);
+  $("from").value = iso(start);
+  $("to").value = iso(end);
+}
+function clearDates(){
+  sound.playClick();
+  $("from").value = "";
+  $("to").value = "";
+}
+
+// ── 分類チェックリスト ─────────────────────────────────────
+async function loadCats(){
+  try {
+    const r = await fetch("/api/catalog/categories");
+    const j = await r.json();
+    CATS = j.categories || [];
+    $("cats").innerHTML = CATS.map((c, i) => {
+      const span = (c.dmin ? `${c.dmin} 〜 ${c.dmax}` : "日付なし");
+      const ex = c.exts && c.exts.length ? `<span class="px-1.5 py-0.5 rounded text-[10px] bg-cyan-950/70 border border-cyan-800 text-cyan-300 font-mono-tech mr-1">${esc(c.exts.join(" "))}</span>` : "";
+      return `<label class="flex items-start gap-3 p-2.5 rounded-lg hover:bg-slate-900/60 cursor-pointer transition-colors group">
+        <input type="checkbox" class="catck mt-1 rounded bg-slate-900 border-slate-700 text-cyan-500 focus:ring-0 cursor-pointer" value="${esc(c.category)}">
+        <span class="flex-1 min-w-0">
+          <span class="font-bold text-xs sm:text-sm text-slate-200 group-hover:text-cyan-300 transition-colors">${esc(c.category)}</span>
+          <span class="block text-xs text-slate-400 mt-0.5">${ex}${span}</span>
+        </span>
+        <span class="text-right text-[11px] font-mono-tech text-cyan-400/80 shrink-0">
+          <b>${c.count}</b>件<br><span class="text-slate-500">(${c.dated}日付)</span>
+        </span>
+      </label>`;
+    }).join("");
+    $("catcount").textContent = `全 ${CATS.length} 分類 / ${CATS.reduce((a,c)=>a+c.count,0).toLocaleString()} ファイル`;
+  } catch(e) {
+    $("cats").innerHTML = `<div class="p-3 text-rose-400 text-xs">分類の読み込みに失敗：${e}</div>`;
+  }
+}
+function allCats(on){
+  sound.playClick();
+  document.querySelectorAll(".catck").forEach(c => c.checked = on);
+}
+function pickedCats(){
+  return [...document.querySelectorAll(".catck:checked")].map(c => c.value);
+}
+function params(){
+  const p = new URLSearchParams();
+  if($("from").value) p.set("from", $("from").value);
+  if($("to").value)   p.set("to", $("to").value);
+  if($("q").value.trim()) p.set("q", $("q").value.trim());
+  const cats = pickedCats();
+  if(cats.length) p.set("cats", cats.join(","));
+  if($("construct").checked) p.set("construct", "1");
+  return p;
+}
+
+// ── ① 調べる（下見） ───────────────────────────────────────
+async function survey(){
+  if(busy) return;
+  sound.playClick();
+  $("survey").innerHTML = `<div class="p-2 text-cyan-400 font-mono-tech animate-pulse flex items-center gap-2"><span>⚡</span> 目録データを解析しています…</div>`;
+  $("stable").classList.add("hidden");
+  try{
+    const r = await fetch("/api/catalog/search?" + params().toString());
+    const j = await r.json();
+    let h = `<div class="p-3 rounded-lg bg-slate-900/80 border border-white/10 space-y-2">
+      <div class="text-xs sm:text-sm">目録に実在：<b class="text-cyan-400 font-mono-tech text-base">${j.total.toLocaleString()}</b> 件`;
+    if(j.construct_count != null) {
+      h += ` ＋ 試行で組み立て：<b class="text-amber-400 font-mono-tech text-base">${j.construct_count.toLocaleString()}</b> 件（外れる場合あり）`;
+    }
+    h += `</div>`;
+    if(j.by_category && j.by_category.length){
+      h += `<div class="flex flex-wrap gap-1.5 pt-1">` +
+        j.by_category.map(([c,n])=>`<span class="px-2 py-0.5 rounded-full bg-slate-950 border border-cyan-500/30 text-cyan-300 font-mono-tech text-[11px]">${esc(c)} <b class="text-white">${n}</b></span>`).join("") + `</div>`;
+    }
+    h += `</div>`;
+    $("survey").innerHTML = h;
+
+    const rows = (j.preview || []).concat(j.construct_preview || []);
+    if(rows.length){
+      let t = `<table class="w-full text-left border-collapse text-xs">
+        <thead class="sticky top-0 bg-slate-900/95 border-b border-white/10 text-cyan-400 font-mono-tech">
+          <tr>
+            <th class="p-2">日付</th>
+            <th class="p-2">分類</th>
+            <th class="p-2">ファイル</th>
+            <th class="p-2">種別</th>
+            <th class="p-2">方式</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-white/5 font-mono-tech">`;
+      t += rows.slice(0, 300).map(x => `<tr class="hover:bg-slate-900/40">
+        <td class="p-2 text-slate-300 whitespace-nowrap">${esc(x.date)}</td>
+        <td class="p-2 text-slate-200 whitespace-nowrap">${esc(x.category)}</td>
+        <td class="p-2 text-slate-300">${esc(x.name)}</td>
+        <td class="p-2 text-cyan-300 whitespace-nowrap">${esc(x.ext || x.ftype || "")}</td>
+        <td class="p-2 text-slate-400 whitespace-nowrap">${esc(x.mode)}</td>
+      </tr>`).join("");
+      t += `</tbody></table>`;
+      $("stable").innerHTML = t;
+      $("stable").classList.remove("hidden");
+      if(rows.length > 300) {
+        $("survey").innerHTML += `<div class="text-[11px] text-slate-500 mt-1">※ 先頭300件のみ表示（取得は全件対象）</div>`;
+      }
+    }
+  }catch(e){
+    $("survey").innerHTML = `<div class="p-2 text-rose-400 text-xs">エラー：${e}</div>`;
+  }
+}
+
+// ── ② ダウンロード（/api/start, catalog モード） ───────────
+async function download(){
+  if(busy) return;
+  sound.playClick();
+  const cats = pickedCats();
+  const options = {
+    catalog_from: $("from").value || "",
+    catalog_to: $("to").value || "",
+    catalog_query: $("q").value.trim(),
+    catalog_categories: cats,
+    catalog_construct: $("construct").checked,
+  };
+  panel("ダウンロード処理中");
+  setBusy(true);
+  try{
+    const r = await fetch("/api/start", {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({mode:"catalog", options})
+    });
+    const j = await r.json();
+    if(!r.ok){
+      $("pstate").textContent = "エラー：" + (j.error || r.status);
+      setBusy(false);
+      $("pbar").style.display = "none";
+      return;
+    }
+    poll(j.job_id);
+  }catch(e){
+    $("pstate").textContent = "通信エラー：" + e;
+    setBusy(false);
+    $("pbar").style.display = "none";
+  }
+}
+
+function panel(title){
+  $("panel").classList.remove("hidden");
+  $("ptitle").textContent = title;
+  $("pstate").textContent = "開始中…";
+  $("pbar").style.display = "block";
+  $("pactions").innerHTML = "";
+  $("plog").textContent = "";
+}
+
+function setBusy(b){
+  busy = b;
+  $("dlbtn").disabled = b;
+  $("dlbtn").style.opacity = b ? "0.5" : "1";
+}
+
+function poll(id){
+  fetch("/api/status/" + id).then(r => r.json()).then(j => {
+    $("pstate").textContent = `状態: ${j.state} 進捗: ${j.done || 0}/${j.total || 0} 保存: ${j.rows || 0}`
+      + (j.current ? ` 処理中: ${j.current}` : "");
+    $("plog").textContent = (j.logs || []).slice(-16).map(e => `[${e.t}] ${e.msg}`).join("\n");
+    $("plog").scrollTop = $("plog").scrollHeight;
+
+    if(["done", "blocked", "error"].includes(j.state)){
+      $("pbar").style.display = "none";
+      if(j.state === "done") {
+        sound.playSuccess();
+        if(window.confetti) {
+          confetti({ particleCount: 80, spread: 60, origin: { y: 0.6 }, colors: ['#06b6d4', '#f59e0b', '#10b981'] });
+        }
+      }
+      if(j.file) {
+        $("pactions").innerHTML = `<a class="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm tracking-wide shadow-[0_0_15px_rgba(16,185,129,0.4)] transition-all flex items-center gap-1.5" href="/api/download/${id}"><span>📥</span> 取得サマリーをダウンロード：${esc(j.file)}</a>`;
+      }
+      setBusy(false);
+    } else {
+      setTimeout(() => poll(id), 1000);
+    }
+  }).catch(e => {
+    $("pstate").textContent = "通信エラー：" + e;
+    setBusy(false);
+  });
+}
+
+// ── 背景 Canvas 1: メッシュグラデーション ─────────────────
+(function initMesh(){
+  const canvas = $("meshCanvas");
+  if(!canvas) return;
+  const ctx = canvas.getContext("2d");
+  let w = canvas.width = window.innerWidth;
+  let h = canvas.height = window.innerHeight;
+  window.addEventListener("resize", () => {
+    w = canvas.width = window.innerWidth;
+    h = canvas.height = window.innerHeight;
+  });
+  const orbs = [
+    { x: w * 0.2, y: h * 0.2, vx: 0.4, vy: 0.3, r: w * 0.4, color: "rgba(6, 182, 212, 0.16)" },
+    { x: w * 0.8, y: h * 0.3, vx: -0.3, vy: 0.4, r: w * 0.38, color: "rgba(139, 92, 246, 0.18)" },
+    { x: w * 0.5, y: h * 0.8, vx: 0.3, vy: -0.4, r: w * 0.45, color: "rgba(16, 185, 129, 0.13)" },
+    { x: w * 0.85, y: h * 0.85, vx: -0.2, vy: -0.3, r: w * 0.35, color: "rgba(245, 158, 11, 0.12)" }
+  ];
+  let t = 0;
+  function render(){
+    t += 0.005;
+    ctx.fillStyle = "#030712";
+    ctx.fillRect(0, 0, w, h);
+    ctx.save();
+    ctx.globalCompositeOperation = "screen";
+    orbs.forEach((o, i) => {
+      o.x += o.vx + Math.sin(t + i) * 0.3;
+      o.y += o.vy + Math.cos(t * 0.8 + i) * 0.3;
+      if(o.x < -o.r * 0.2) o.vx = Math.abs(o.vx);
+      if(o.x > w + o.r * 0.2) o.vx = -Math.abs(o.vx);
+      if(o.y < -o.r * 0.2) o.vy = Math.abs(o.vy);
+      if(o.y > h + o.r * 0.2) o.vy = -Math.abs(o.vy);
+
+      const g = ctx.createRadialGradient(o.x, o.y, 0, o.x, o.y, o.r);
+      g.addColorStop(0, o.color);
+      g.addColorStop(0.5, o.color.replace(/[\d.]+\)$/, '0.04)'));
+      g.addColorStop(1, "transparent");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.restore();
+    requestAnimationFrame(render);
+  }
+  render();
+})();
+
+// ── 背景 Canvas 2: サーキット(回路)アニメーション ───────────
+(function initCircuit(){
+  const canvas = $("circuitCanvas");
+  if(!canvas) return;
+  const ctx = canvas.getContext("2d");
+  let w = canvas.width = window.innerWidth;
+  let h = canvas.height = window.innerHeight;
+  let tracks = [], pulses = [];
+
+  function generate(){
+    tracks = [];
+    pulses = [];
+    const count = Math.floor(Math.min(w, h) / 90) + 8;
+    for(let i=0; i<count; i++){
+      let cx = Math.random() * w, cy = Math.random() * h;
+      const pts = [{x: cx, y: cy}];
+      const segs = 3 + Math.floor(Math.random() * 4);
+      let total = 0, lengths = [];
+      for(let s=0; s<segs; s++){
+        const dir = Math.floor(Math.random() * 4);
+        const len = 60 + Math.random() * 160;
+        if(dir === 0) cx += len;
+        else if(dir === 1) cy += len;
+        else if(dir === 2) cx -= len;
+        else cy -= len;
+        cx = Math.max(20, Math.min(w - 20, cx));
+        cy = Math.max(20, Math.min(h - 20, cy));
+        const p1 = pts[pts.length - 1];
+        const d = Math.hypot(cx - p1.x, cy - p1.y);
+        lengths.push(d);
+        total += d;
+        pts.push({x: cx, y: cy});
+      }
+      if(total > 80) tracks.push({pts, lengths, total});
+    }
+    const colors = ["#06b6d4", "#38bdf8", "#10b981", "#fbbf24"];
+    for(let p=0; p<tracks.length * 2; p++){
+      pulses.push({
+        tIdx: Math.floor(Math.random() * tracks.length),
+        progress: Math.random(),
+        speed: 0.002 + Math.random() * 0.004,
+        color: colors[Math.floor(Math.random() * colors.length)],
+        size: 2 + Math.random() * 2
+      });
+    }
+  }
+  generate();
+  window.addEventListener("resize", () => {
+    w = canvas.width = window.innerWidth;
+    h = canvas.height = window.innerHeight;
+    generate();
+  });
+
+  function getPt(track, prog){
+    const target = prog * track.total;
+    let acc = 0;
+    for(let i=0; i<track.lengths.length; i++){
+      const l = track.lengths[i];
+      if(acc + l >= target){
+        const segP = (target - acc) / (l || 1);
+        const p1 = track.pts[i], p2 = track.pts[i+1];
+        return { x: p1.x + (p2.x - p1.x) * segP, y: p1.y + (p2.y - p1.y) * segP };
+      }
+      acc += l;
+    }
+    return track.pts[track.pts.length - 1];
+  }
+
+  function render(){
+    ctx.clearRect(0, 0, w, h);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "rgba(6, 182, 212, 0.12)";
+    tracks.forEach(tr => {
+      ctx.beginPath();
+      ctx.moveTo(tr.pts[0].x, tr.pts[0].y);
+      for(let i=1; i<tr.pts.length; i++) ctx.lineTo(tr.pts[i].x, tr.pts[i].y);
+      ctx.stroke();
+      tr.pts.forEach(p => {
+        ctx.fillStyle = "rgba(6, 182, 212, 0.25)";
+        ctx.fillRect(p.x - 1.5, p.y - 1.5, 3, 3);
+      });
+    });
+
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    pulses.forEach(p => {
+      p.progress += p.speed;
+      if(p.progress > 1){
+        p.progress = 0;
+        p.tIdx = Math.floor(Math.random() * tracks.length);
+      }
+      const tr = tracks[p.tIdx];
+      if(!tr) return;
+      const pt = getPt(tr, p.progress);
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, p.size, 0, Math.PI * 2);
+      ctx.fillStyle = p.color;
+      ctx.shadowColor = p.color;
+      ctx.shadowBlur = 10;
+      ctx.fill();
+    });
+    ctx.restore();
+    requestAnimationFrame(render);
+  }
+  render();
+})();
+
+loadCats();
+</script>
+</body>
+</html>

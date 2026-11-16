@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ホワイトボックスAutoML - QUANTUM VIP EDITION</title>
+<link rel="stylesheet" href="/static/anim.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Noto+Sans+JP:wght@400;500;700;900&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+<style>
+  :root { --neon-cyan:#06b6d4; --neon-gold:#f59e0b; --neon-emerald:#10b981; --neon-purple:#8b5cf6; }
+  body { font-family:'Noto Sans JP',sans-serif; background-color:#030712; color:#f8fafc; overflow-x:hidden; }
+  .font-mono-tech { font-family:'JetBrains Mono',monospace; }
+  .font-heading { font-family:'Orbitron','Noto Sans JP',sans-serif; }
+  @keyframes spin-gradient { 0%{transform:rotate(0)} 100%{transform:rotate(360deg)} }
+  .glow-card { position:relative; border-radius:1rem; padding:1.5px; background:transparent; transition:all .3s ease; }
+  .glow-card::before { content:''; position:absolute; inset:-2px; border-radius:1rem;
+    background:conic-gradient(from 0deg, transparent 60%, var(--neon-gold) 85%, #fff 95%, var(--neon-gold) 100%);
+    animation:spin-gradient 5s linear infinite; z-index:0; opacity:.5; transition:opacity .3s ease; }
+  .glow-card:hover::before { opacity:.9; filter:drop-shadow(0 0 12px rgba(245,158,11,.55)); }
+  .glow-inner { position:relative; z-index:1; background:rgba(11,19,34,.88); backdrop-filter:blur(16px);
+    border-radius:calc(1rem - 1.5px); border:1px solid rgba(255,255,255,.08); }
+  .corner-tl{position:absolute;top:0;left:0;width:10px;height:10px;border-top:2px solid var(--neon-gold);border-left:2px solid var(--neon-gold);border-top-left-radius:4px;pointer-events:none;z-index:2}
+  .corner-tr{position:absolute;top:0;right:0;width:10px;height:10px;border-top:2px solid var(--neon-gold);border-right:2px solid var(--neon-gold);border-top-right-radius:4px;pointer-events:none;z-index:2}
+  .corner-bl{position:absolute;bottom:0;left:0;width:10px;height:10px;border-bottom:2px solid var(--neon-gold);border-left:2px solid var(--neon-gold);border-bottom-left-radius:4px;pointer-events:none;z-index:2}
+  .corner-br{position:absolute;bottom:0;right:0;width:10px;height:10px;border-bottom:2px solid var(--neon-gold);border-right:2px solid var(--neon-gold);border-bottom-right-radius:4px;pointer-events:none;z-index:2}
+  .hologram-grid{background-image:linear-gradient(rgba(245,158,11,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(245,158,11,.04) 1px,transparent 1px);background-size:32px 32px}
+  ::-webkit-scrollbar{width:6px;height:6px}
+  ::-webkit-scrollbar-track{background:#030712}
+  ::-webkit-scrollbar-thumb{background:#1e293b;border-radius:4px}
+  ::-webkit-scrollbar-thumb:hover{background:#f59e0b}
+  .btn{padding:.6rem 1.3rem;border-radius:.6rem;font-weight:800;font-size:.8rem;cursor:pointer;border:0;transition:all .2s ease}
+  .btn:disabled{opacity:.4;cursor:not-allowed}
+  .btn-pri{background:linear-gradient(90deg,var(--neon-gold),#fbbf24);color:#030712}
+  .btn-pri:not(:disabled):hover{filter:brightness(1.1)}
+  .dl{display:inline-flex;align-items:center;gap:6px;padding:.5rem 1.1rem;border-radius:.6rem;background:var(--neon-gold);color:#030712;font-weight:800;font-size:.78rem;text-decoration:none}
+  .fld{display:block;font-size:12px;font-family:'JetBrains Mono',monospace;color:#fcd34d;margin-bottom:6px}
+  .inp{width:100%;background:rgba(2,6,23,.9);border:1px solid #334155;border-radius:.5rem;padding:.55rem .75rem;font-size:.8rem;color:#e2e8f0}
+  .inp:focus{outline:none;border-color:var(--neon-gold);box-shadow:0 0 0 1px var(--neon-gold)}
+  .pill{display:inline-block;margin:3px 5px 3px 0;padding:4px 11px;border-radius:9999px;font-size:12px;background:rgba(245,158,11,.1);color:#fcd34d;border:1px solid rgba(245,158,11,.3)}
+  .pill b{color:#fff}
+  .impbar{flex:1 1 auto;height:12px;border-radius:9999px;background:rgba(255,255,255,.06);overflow:hidden}
+  .impbar>i{display:block;height:100%;border-radius:9999px;background:linear-gradient(90deg,var(--neon-gold),#fbbf24);box-shadow:0 0 10px rgba(245,158,11,.5);transition:width .8s cubic-bezier(.2,.8,.2,1)}
+  table{width:100%;border-collapse:collapse;font-size:.82rem}
+  th,td{text-align:left;padding:.5rem .7rem;border-bottom:1px solid rgba(255,255,255,.07)}
+  th{color:#fcd34d;font-family:'JetBrains Mono',monospace;font-size:.75rem}
+  @keyframes spinp{0%{transform:rotate(0)}100%{transform:rotate(360deg)}}
+  .ring{width:16px;height:16px;border:2px solid rgba(245,158,11,.25);border-top-color:var(--neon-gold);border-radius:50%;display:inline-block;animation:spinp .7s linear infinite;vertical-align:-3px}
+</style>
+</head>
+<body class="min-h-screen relative overflow-x-hidden hologram-grid">
+<canvas id="meshCanvas" class="fixed inset-0 pointer-events-none -z-20 filter blur-[50px] opacity-75"></canvas>
+<canvas id="circuitCanvas" class="fixed inset-0 pointer-events-none -z-10 opacity-60"></canvas>
+
+<header class="sticky top-0 z-40 bg-slate-950/80 backdrop-blur-xl border-b border-white/10">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-tr from-amber-500 via-orange-500 to-yellow-400 p-[1.5px] shadow-[0_0_15px_rgba(245,158,11,0.5)]">
+        <div class="w-full h-full bg-slate-950 rounded-[6px] flex items-center justify-center font-bold text-xs text-amber-400">ML</div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="text-base font-extrabold font-heading tracking-wider text-white">QUANTUM<span class="text-amber-400">AUTOML</span></span>
+        <span class="text-[10px] px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 font-mono-tech uppercase">EXPLAINABLE AI</span>
+      </div>
+    </div>
+    <nav class="flex items-center gap-3 text-xs font-medium">
+      <a href="/" class="text-slate-400 hover:text-amber-400 transition-colors">← ポータル</a>
+      <button id="soundBtn" onclick="toggleSound()" class="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-900/80 text-slate-300 text-[11px] font-mono-tech hover:border-amber-500/50">🔊 AUDIO: ON</button>
+    </nav>
+  </div>
+</header>
+
+<main class="max-w-5xl mx-auto px-4 py-8 space-y-6">
+  <section class="text-center space-y-2 py-2">
+    <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-semibold tracking-wider font-mono-tech"><span>●</span> WHITEBOX MODEL SEARCH</div>
+    <h1 class="text-2xl sm:text-4xl font-extrabold font-heading text-white tracking-tight">ホワイトボックスAutoML</h1>
+    <p class="text-xs sm:text-sm text-slate-400 max-w-2xl mx-auto leading-relaxed">複数モデル（線形／RF／勾配ブースティング）を自動探索し、<b class="text-amber-300">最良モデルの指標と特徴量重要度</b>を算出します。</p>
+  </section>
+
+  <div class="glow-card"><div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+    <div class="glow-inner p-5 sm:p-6 space-y-4">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto_auto] gap-3 items-end">
+        <div><label class="fld">ファイル</label><select id="ml_name" class="inp"></select></div>
+        <div><label class="fld">目的変数（予測したい列）</label><select id="ml_target" class="inp"><option>（ファイルを選択）</option></select></div>
+        <div><label class="fld">タスク</label>
+          <select id="ml_task" class="inp">
+            <option value="auto">自動判定</option>
+            <option value="classification">分類</option>
+            <option value="regression">回帰</option>
+          </select>
+        </div>
+        <div><button type="button" class="btn btn-pri" id="ml_go">学習する</button></div>
+      </div>
+      <div class="text-xs text-slate-400 font-mono-tech" id="ml_info"></div>
+      <div id="ml_spin" style="display:none" class="text-amber-400 font-bold text-sm"><span class="ring"></span> 探索中…（モデル比較とグリッド探索を実行しています）</div>
+    </div>
+  </div>
+
+  <div class="glow-card" id="ml_err" style="display:none"><div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+    <div class="glow-inner p-5 space-y-1" style="border-color:rgba(255,77,94,.45)">
+      <div class="text-sm font-bold" style="color:#ff6b6b" id="ml_err_title">エラー</div>
+      <div class="text-sm text-slate-200" id="ml_err_detail"></div>
+      <div class="text-xs text-amber-300" id="ml_err_fix"></div>
+    </div>
+  </div>
+
+  <div class="glow-card"><div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+    <div class="glow-inner p-5 sm:p-6">
+      <h2 class="text-base font-bold font-heading text-emerald-300 mb-1">完成度メーター</h2>
+      <p class="text-xs text-slate-400 mb-3">水が満タン＝完成。左から「データの揃い具合」「学習の進み具合」「両方の合計」。</p>
+      <div class="flex items-start justify-around gap-3 flex-wrap">
+        <div class="text-center"><svg id="ballData" viewBox="0 0 100 100" width="104" height="104"></svg><div class="text-xs text-slate-300 mt-1">データの揃い具合</div></div>
+        <div class="text-center"><svg id="ballProg" viewBox="0 0 100 100" width="104" height="104"></svg><div class="text-xs text-slate-300 mt-1">学習の進み具合</div></div>
+        <div class="text-center"><svg id="ballTotal" viewBox="0 0 100 100" width="104" height="104"></svg><div class="text-xs text-slate-300 mt-1">両方の合計（完成）</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="glow-card" id="ml_result" style="display:none"><div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+    <div class="glow-inner p-5 sm:p-6 space-y-3">
+      <h2 class="text-base font-bold font-heading text-white border-b border-white/10 pb-2">学習結果・モデル評価</h2>
+      <div id="ml_kpis"></div>
+      <div id="ml_downloads" class="flex gap-2.5 flex-wrap"></div>
+      <h3 class="text-sm font-bold text-amber-300 mt-4">特徴量重要度（Feature Importance）</h3>
+      <div id="ml_imp"></div>
+      <h3 class="text-sm font-bold text-amber-300 mt-5">モデル比較リーダーボード（CVスコア）</h3>
+      <div id="ml_lb" class="overflow-auto border border-white/10 rounded-lg"></div>
+      <h3 class="text-sm font-bold text-amber-300 mt-5">足りていないデータ（欠損の多い順）</h3>
+      <p class="text-xs text-slate-400 mb-1">欠損が多い列ほど予測の手がかりになりにくいです。上から順に、埋められると精度が上がりやすいデータです。</p>
+      <div id="ml_missing" class="overflow-auto border border-white/10 rounded-lg"></div>
+      <h3 class="text-sm font-bold text-amber-300 mt-5">予測の根拠レポート（自動生成）</h3>
+      <p class="text-xs text-slate-400 mb-1">「使ったシート・使った関数／手法・この予測を出した理由」を自動でまとめます。予想と一緒に添付できます。</p>
+      <div id="ml_why_dl" class="mb-2"></div>
+      <pre id="ml_why" class="text-xs text-slate-200 whitespace-pre-wrap leading-relaxed bg-black/30 border border-white/10 rounded-lg p-3 overflow-auto" style="max-height:440px"></pre>
+    </div>
+  </div>
+
+  <section class="glow-card mt-2"><div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+    <div class="glow-inner p-5 sm:p-6 space-y-3">
+      <h2 class="text-base font-bold font-heading text-amber-300">はじめての方へ：これは何？</h2>
+      <p class="text-sm text-slate-300 leading-relaxed">データ（Excel／CSV）を入れると、<b class="text-amber-200">「結果に効いている項目」をAIが自動で探して</b>教えてくれる機能です。むずかしい設定はいりません。いくつかのAIモデルを自動で試し、一番成績の良いものを選びます。</p>
+      <h3 class="text-sm font-bold text-amber-300 mt-1">何ができる？</h3>
+      <ul class="text-sm text-slate-300 leading-relaxed list-disc pl-5 space-y-1">
+        <li>予測したい列（例：翌日上がる／下がる、終値 など）を選ぶと <b>分類か回帰かを自動判定</b>。</li>
+        <li><b>精度スコア</b>と、<b>どの項目が効いているか（重要度の棒グラフ）</b>を表示。</li>
+        <li>モデル比較の順位表、学習済みモデル(.pkl)と重要度CSVのダウンロード。</li>
+      </ul>
+      <h3 class="text-sm font-bold text-amber-300 mt-1">使い方（4ステップ）</h3>
+      <ol class="text-sm text-slate-300 leading-relaxed list-decimal pl-5 space-y-1">
+        <li><b>ファイル</b>を選ぶ（出力フォルダのExcel／CSV）。</li>
+        <li><b>目的変数</b>（予測したい列）を選ぶ。</li>
+        <li><b>タスク</b>は「自動判定」のままでOK。</li>
+        <li><b>学習する</b>を押す → 結果がこの上に出ます。</li>
+      </ol>
+      <p class="text-xs text-slate-400 leading-relaxed">使いどころ：どの指標が効くかの“当たり”をつける要因分析に。※予測は確実な未来ではなく<b>参考値</b>です。投資判断は自己責任で。</p>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s==null?"":s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+
+/* 効果音 */
+class SoundSystem{constructor(){this.ctx=null;this.enabled=true}init(){if(!this.ctx){const AC=window.AudioContext||window.webkitAudioContext;if(AC)this.ctx=new AC()}if(this.ctx&&this.ctx.state==='suspended')this.ctx.resume().catch(()=>{})}
+ beep(f1,f2,dur,type){if(!this.enabled)return;try{this.init();if(!this.ctx)return;const o=this.ctx.createOscillator(),g=this.ctx.createGain();o.type=type;o.frequency.setValueAtTime(f1,this.ctx.currentTime);o.frequency.exponentialRampToValueAtTime(f2,this.ctx.currentTime+dur);g.gain.setValueAtTime(.08,this.ctx.currentTime);g.gain.exponentialRampToValueAtTime(.001,this.ctx.currentTime+dur);o.connect(g);g.connect(this.ctx.destination);o.start();o.stop(this.ctx.currentTime+dur+.01)}catch(e){}}
+ playClick(){this.beep(140,40,.04,'triangle')} playSuccess(){this.beep(523.25,1046.5,.28,'sine')} playError(){this.beep(220,110,.3,'sawtooth')}}
+const sound=new SoundSystem();
+function toggleSound(){sound.enabled=!sound.enabled;$("soundBtn").textContent=sound.enabled?"🔊 AUDIO: ON":"🔇 AUDIO: OFF";if(sound.enabled)sound.playClick();}
+
+/* 出力フォルダ候補 */
+async function loadOuts(){
+  try{
+    const r=await fetch("/api/outputs"); const j=await r.json();
+    const files=(j.files||[]).filter(f=>/\.(xlsx|csv|parquet)$/i.test(f.name));
+    $("ml_name").innerHTML='<option value="">（選択してください）</option>'+files.map(f=>`<option value="${esc(f.name)}">${esc(f.name)}</option>`).join("");
+  }catch(e){}
+}
+
+/* ── 水が溜まるガラスボール（完成度メーター） ── */
+const BALLS={};
+function mkBall(id,color){
+  const svg=$(id); if(!svg)return;
+  svg.innerHTML=`<defs>
+    <clipPath id="${id}_cp"><circle cx="50" cy="50" r="44"/></clipPath>
+    <radialGradient id="${id}_hl" cx="36%" cy="28%" r="72%">
+      <stop offset="0%" stop-color="rgba(255,255,255,.35)"/><stop offset="55%" stop-color="rgba(255,255,255,.05)"/><stop offset="100%" stop-color="rgba(255,255,255,0)"/>
+    </radialGradient></defs>
+    <circle cx="50" cy="50" r="44" fill="rgba(2,6,23,.55)" stroke="${color}" stroke-opacity=".55" stroke-width="2.5"/>
+    <g clip-path="url(#${id}_cp)"><path id="${id}_w" fill="${color}" fill-opacity=".55"></path><path id="${id}_w2" fill="${color}" fill-opacity=".30"></path></g>
+    <circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="1"/>
+    <circle cx="50" cy="50" r="44" fill="url(#${id}_hl)"/>
+    <text id="${id}_t" x="50" y="56" text-anchor="middle" font-size="18" font-weight="800" fill="#fff" font-family="'JetBrains Mono',monospace">0%</text>`;
+  BALLS[id]={level:0,target:0,phase:Math.random()*6.28,color,id};
+}
+function waterD(b,ph,amp){
+  const top=94-b.level*88;              /* 下端=94, 直径=88 */
+  const A=(b.level>0.004&&b.level<0.996)?amp:0;
+  let d=`M 6 ${top.toFixed(1)}`;
+  for(let i=0;i<=18;i++){const x=6+88*(i/18);const y=top+Math.sin(ph+i*0.8)*A+Math.sin(ph*1.4+i*0.45)*A*0.5;d+=` L ${x.toFixed(1)} ${y.toFixed(1)}`;}
+  d+=` L 94 94 L 6 94 Z`; return d;
+}
+function ballTick(){
+  const a=BALLS.ballData,p=BALLS.ballProg;
+  for(const id in BALLS){const b=BALLS[id];
+    if(id==="ballTotal")b.target=((a?a.target:0)+(p?p.target:0))/2;
+    b.phase+=0.05; b.level+=(b.target-b.level)*0.08;
+    const w=$(id+"_w"),w2=$(id+"_w2"),t=$(id+"_t");
+    if(w)w.setAttribute("d",waterD(b,b.phase,2.6));
+    if(w2)w2.setAttribute("d",waterD(b,b.phase+1.6,2.0));
+    if(t){t.textContent=Math.round(b.level*100)+"%"; t.setAttribute("fill", b.level>0.52?"#041018":"#fff");}
+  }
+  requestAnimationFrame(ballTick);
+}
+function setBall(id,v){ if(BALLS[id]) BALLS[id].target=Math.max(0,Math.min(1,v||0)); }
+mkBall("ballData","#06b6d4"); mkBall("ballProg","#f59e0b"); mkBall("ballTotal","#10b981"); ballTick();
+
+/* 学習中の進捗ランプ（非同期で0→0.9へ、完了で1.0 / 失敗で0） */
+let _prog=null;
+function startProg(){ setBall("ballProg",0.06); clearInterval(_prog); _prog=setInterval(()=>{const b=BALLS.ballProg; if(b)b.target=Math.min(0.9,b.target+(0.92-b.target)*0.06);},260); }
+function stopProg(done){ clearInterval(_prog); _prog=null; setBall("ballProg", done?1:0); }
+
+/* ── 分かりやすいエラー説明 ── */
+function friendlyError(msg){
+  const m=String(msg||"");
+  const tbl=[
+    [/No module named ['"]?sklearn|scikit-?learn.*(未導入|not )/i,"AutoMLの部品（scikit-learn）が入っていません","ターミナルで <b>pip install scikit-learn</b> を実行し、<b>python app.py</b> を再起動してください。"],
+    [/目的変数.*(見つかりません|不正|ありません)/,"目的変数の列が見つかりません","「目的変数」の欄で、表に実在する列を選び直してください。"],
+    [/2\s*クラス以上|少なくとも2|only one class/i,"予測する答えが1種類しかありません","目的変数の列に2種類以上の値（例：上がる／下がる）が必要です。別の列を選ぶか、データを増やしてください。"],
+    [/説明変数.*(使える列|ありません)|no (usable )?feature/i,"予測の手がかりになる列がありません","数値やカテゴリの列が必要です。コードや日付だけの表では学習できません。"],
+    [/行.*(少な|不足|足りません)|too few rows|n_samples/i,"データの行数が少なすぎます","行数（レコード）を増やしてください。目安は50行以上です。"],
+    [/モデル探索に失敗|all models failed|fit failed/i,"モデルの学習に失敗しました","データの型が揃っていない可能性があります。数値列が入っているか、欠損が多すぎないか確認してください。"],
+    [/ファイル.*(ありません|not found|存在しません)/i,"ファイルが見つかりません","ファイルを選び直してください（出力フォルダに実在するもの）。"],
+    [/Failed to fetch|NetworkError|通信エラー/i,"ツールに接続できません","サーバ（<b>python app.py</b>）が起動しているか確認してください。"],
+  ];
+  for(const [re,title,fix] of tbl) if(re.test(m)) return {title,detail:m,fix};
+  return {title:"エラーが発生しました",detail:m,fix:"もう一度お試しください。繰り返す場合は、この内容を控えてご相談ください。"};
+}
+function showErr(msg){
+  const e=friendlyError(msg);
+  $("ml_err_title").innerHTML="⚠ "+e.title;
+  $("ml_err_detail").textContent=e.detail;
+  $("ml_err_fix").innerHTML="→ "+e.fix;
+  $("ml_err").style.display="block";
+}
+function hideErr(){ $("ml_err").style.display="none"; }
+
+/* ── 足りていないデータ（重要度ランキングボード内） ── */
+function renderMissing(profile){
+  if(!$("ml_missing"))return;
+  const p=profile||{}, miss=p.missing||[];
+  const head=`<div class="p-2 text-xs text-slate-400">全体の揃い具合 <b class="text-cyan-300">${Math.round((p.completeness||0)*100)}%</b> ・ 行数 <b>${(p.rows||0).toLocaleString()}</b>${p.rows_enough===false?' <span style="color:#ff6b6b">（行が少なすぎます。50行以上を推奨）</span>':''}</div>`;
+  if(!miss.length){ $("ml_missing").innerHTML=head+`<div class="p-2 text-sm text-emerald-300">欠損は見つかりませんでした（データは十分に揃っています）。</div>`; return; }
+  let h=head+`<table><thead><tr><th>列（データ項目）</th><th>欠損率</th><th>埋まっている</th></tr></thead><tbody>`;
+  h+=miss.map(x=>`<tr><td style="color:#e2e8f0">${esc(x.col)}</td><td style="color:#ff8d98;font-family:'JetBrains Mono',monospace">${(x.null_rate*100).toFixed(1)}%</td><td style="color:#6ee7b7;font-family:'JetBrains Mono',monospace">${(x.filled*100).toFixed(1)}%</td></tr>`).join("");
+  $("ml_missing").innerHTML=h+"</tbody></table>";
+}
+
+/* 列読み込み（ポータルのMLと同一ロジック） */
+$("ml_name").onchange=async()=>{
+  const n=$("ml_name").value;
+  if(!n){$("ml_target").innerHTML="<option>（ファイルを選択）</option>";$("ml_info").textContent="";setBall("ballData",0);setBall("ballProg",0);return;}
+  try{
+    const j=await (await fetch("/api/columns?name="+encodeURIComponent(n))).json();
+    if(j.columns){
+      $("ml_target").innerHTML=j.columns.map(c=>`<option>${esc(c)}</option>`).join("");
+      $("ml_info").textContent=`${(j.rows||0).toLocaleString()}行 ・ ${j.columns.length}列`;
+      if(j.profile){ setBall("ballData", j.profile.completeness); }  /* 揃い具合をすぐ表示 */
+      setBall("ballProg",0); hideErr();
+    }
+  }catch(e){ showErr("通信エラー："+e); }
+};
+$("ml_go").onclick=async()=>{
+  const name=$("ml_name").value, target=$("ml_target").value;
+  if(!name||!target){alert("ファイルと目的変数を選んでください");return;}
+  sound.playClick(); hideErr();
+  $("ml_go").disabled=true; $("ml_spin").style.display="block"; $("ml_result").style.display="none";
+  startProg();
+  try{
+    const r=await fetch("/api/ml/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,target,task:$("ml_task").value})});
+    const j=await r.json();
+    $("ml_spin").style.display="none"; $("ml_go").disabled=false;
+    if(!r.ok){ stopProg(false); showErr(j.error||("サーバエラー "+r.status)); sound.playError(); return; }
+    stopProg(true);
+    if(j.profile){ setBall("ballData", j.profile.completeness); renderMissing(j.profile); }
+    $("ml_result").style.display="block";
+    const m=j.metrics||{};
+    const mk=Object.entries(m).map(([k,v])=>`<span class="pill">${esc(k)}: <b>${esc(v)}</b></span>`).join("");
+    $("ml_kpis").innerHTML=`<span class="pill">タスク: <b>${esc(j.task)}</b></span>`
+      +`<span class="pill">最良モデル: <b>${esc(j.best_model)}</b></span>`
+      +`<span class="pill">CV(${esc(j.scoring)}): <b>${esc(j.cv_score)}</b></span>`
+      +`<span class="pill">学習行数: <b>${(j.n_rows||0).toLocaleString()}</b></span><div class="mt-1.5">${mk}</div>`;
+    let dl="";
+    if(j.model_file)dl+=`<a class="dl" href="/api/out/${encodeURIComponent(j.model_file)}">📦 モデル(.pkl)</a>`;
+    if(j.importance_file)dl+=`<a class="dl" href="/api/out/${encodeURIComponent(j.importance_file)}">📊 重要度CSV</a>`;
+    $("ml_downloads").innerHTML=dl;
+    const mx=Math.max(...(j.importances||[]).map(i=>i.ratio),0.0001);
+    $("ml_imp").innerHTML=(j.importances||[]).map(i=>`<div style="display:flex;gap:10px;align-items:center;margin:6px 0">
+      <div style="flex:0 0 38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:#e2e8f0">${esc(i.feature)}</div>
+      <div class="impbar"><i style="width:${(i.ratio/mx*100).toFixed(0)}%"></i></div>
+      <div style="flex:0 0 60px;text-align:right;font-family:'JetBrains Mono',monospace;font-size:12px;color:#fcd34d">${(i.ratio*100).toFixed(1)}%</div></div>`).join("");
+    $("ml_lb").innerHTML="<table><thead><tr><th>モデル</th><th>CVスコア</th></tr></thead><tbody>"
+      +(j.leaderboard||[]).map(l=>`<tr><td style="color:#e2e8f0">${esc(l.model)}</td><td style="color:#fcd34d;font-family:'JetBrains Mono',monospace">${l.cv_score!=null?esc(l.cv_score):("—（"+esc(l.error||"")+"）")}</td></tr>`).join("")+"</tbody></table>";
+    if(j.rationale){ $("ml_why").textContent=j.rationale; }
+    $("ml_why_dl").innerHTML = j.rationale_file ? `<a class="dl" href="/api/out/${encodeURIComponent(j.rationale_file)}">📝 根拠レポート(.md)</a>` : "";
+    sound.playSuccess(); if(window.confetti)confetti({particleCount:100,spread:72,origin:{y:.6},colors:['#f59e0b','#fbbf24','#06b6d4']});
+  }catch(e){
+    $("ml_spin").style.display="none"; $("ml_go").disabled=false;
+    stopProg(false); showErr("Failed to fetch："+e); sound.playError();
+  }
+};
+
+/* 背景1: メッシュ */
+(function(){const c=$("meshCanvas");if(!c)return;const x=c.getContext("2d");let w=c.width=innerWidth,h=c.height=innerHeight;
+ addEventListener("resize",()=>{w=c.width=innerWidth;h=c.height=innerHeight;});
+ const orbs=[{x:w*.2,y:h*.2,vx:.4,vy:.3,r:w*.4,col:"rgba(245,158,11,.15)"},{x:w*.8,y:h*.3,vx:-.3,vy:.4,r:w*.38,col:"rgba(251,191,36,.14)"},{x:w*.5,y:h*.8,vx:.3,vy:-.4,r:w*.45,col:"rgba(6,182,212,.1)"},{x:w*.85,y:h*.85,vx:-.2,vy:-.3,r:w*.35,col:"rgba(139,92,246,.1)"}];
+ let t=0;(function render(){t+=.005;x.fillStyle="#030712";x.fillRect(0,0,w,h);x.save();x.globalCompositeOperation="screen";
+  orbs.forEach((o,i)=>{o.x+=o.vx+Math.sin(t+i)*.3;o.y+=o.vy+Math.cos(t*.8+i)*.3;if(o.x<-o.r*.2)o.vx=Math.abs(o.vx);if(o.x>w+o.r*.2)o.vx=-Math.abs(o.vx);if(o.y<-o.r*.2)o.vy=Math.abs(o.vy);if(o.y>h+o.r*.2)o.vy=-Math.abs(o.vy);
+   const g=x.createRadialGradient(o.x,o.y,0,o.x,o.y,o.r);g.addColorStop(0,o.col);g.addColorStop(.5,o.col.replace(/[\d.]+\)$/,'0.04)'));g.addColorStop(1,"transparent");x.fillStyle=g;x.beginPath();x.arc(o.x,o.y,o.r,0,Math.PI*2);x.fill();});
+  x.restore();requestAnimationFrame(render);})();})();
+
+/* 背景2: 回路パルス */
+(function(){const c=$("circuitCanvas");if(!c)return;const x=c.getContext("2d");let w=c.width=innerWidth,h=c.height=innerHeight,tracks=[],pulses=[];
+ function gen(){tracks=[];pulses=[];const n=Math.floor(Math.min(w,h)/90)+8;for(let i=0;i<n;i++){let cx=Math.random()*w,cy=Math.random()*h;const pts=[{x:cx,y:cy}];const segs=3+Math.floor(Math.random()*4);let total=0,L=[];for(let s=0;s<segs;s++){const d=Math.floor(Math.random()*4),len=60+Math.random()*160;if(d===0)cx+=len;else if(d===1)cy+=len;else if(d===2)cx-=len;else cy-=len;cx=Math.max(20,Math.min(w-20,cx));cy=Math.max(20,Math.min(h-20,cy));const p1=pts[pts.length-1],dd=Math.hypot(cx-p1.x,cy-p1.y);L.push(dd);total+=dd;pts.push({x:cx,y:cy});}if(total>80)tracks.push({pts,L,total});}
+  const cols=["#f59e0b","#fbbf24","#06b6d4","#38bdf8"];for(let p=0;p<tracks.length*2;p++)pulses.push({ti:Math.floor(Math.random()*tracks.length),pr:Math.random(),sp:.002+Math.random()*.004,col:cols[Math.floor(Math.random()*cols.length)],sz:2+Math.random()*2});}
+ gen();addEventListener("resize",()=>{w=c.width=innerWidth;h=c.height=innerHeight;gen();});
+ function pt(tr,pr){const tgt=pr*tr.total;let acc=0;for(let i=0;i<tr.L.length;i++){const l=tr.L[i];if(acc+l>=tgt){const sp=(tgt-acc)/(l||1),a=tr.pts[i],b=tr.pts[i+1];return{x:a.x+(b.x-a.x)*sp,y:a.y+(b.y-a.y)*sp};}acc+=l;}return tr.pts[tr.pts.length-1];}
+ (function render(){x.clearRect(0,0,w,h);x.lineWidth=1;x.strokeStyle="rgba(245,158,11,.12)";tracks.forEach(tr=>{x.beginPath();x.moveTo(tr.pts[0].x,tr.pts[0].y);for(let i=1;i<tr.pts.length;i++)x.lineTo(tr.pts[i].x,tr.pts[i].y);x.stroke();tr.pts.forEach(p=>{x.fillStyle="rgba(245,158,11,.22)";x.fillRect(p.x-1.5,p.y-1.5,3,3);});});
+  x.save();x.globalCompositeOperation="lighter";pulses.forEach(p=>{p.pr+=p.sp;if(p.pr>1){p.pr=0;p.ti=Math.floor(Math.random()*tracks.length);}const tr=tracks[p.ti];if(!tr)return;const q=pt(tr,p.pr);x.beginPath();x.arc(q.x,q.y,p.sz,0,Math.PI*2);x.fillStyle=p.col;x.shadowColor=p.col;x.shadowBlur=10;x.fill();});x.restore();requestAnimationFrame(render);})();})();
+
+loadOuts();
+</script>
+</body>
+</html>

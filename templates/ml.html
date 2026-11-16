@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ホワイトボックスAutoML</title>
+<style>
+  :root{--bg:#f6f7f9;--card:#fff;--ink:#1c2430;--sub:#5b6673;--line:#e3e7ec;--accent:#1366d6;--off:#eef1f5;--ok:#0a7d3f}
+  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f141a;--card:#161d26;--ink:#e7edf4;--sub:#9aa7b4;--line:#273140;--accent:#4a93ff;--off:#1c2530}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,"Segoe UI","Hiragino Kaku Gothic ProN",Meiryo,sans-serif;font-size:15px;line-height:1.6}
+  .wrap{max-width:1040px;margin:0 auto;padding:20px 16px 60px}
+  h1{font-size:22px;margin:4px 0 2px}.lead{color:var(--sub);margin:0 0 14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:10px 0}
+  label.fld{display:block;font-size:12.5px;color:var(--sub);margin:0 0 3px}
+  select,input{font:inherit;width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+  button{font:inherit;cursor:pointer;border:0;border-radius:9px;padding:9px 16px;background:var(--accent);color:#fff;font-weight:600}
+  button:disabled{opacity:.5}
+  .row{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}.row>div{flex:1 1 200px}
+  .note{font-size:12.5px;color:var(--sub)}
+  table{border-collapse:collapse;font-size:13px;width:100%;margin-top:8px}
+  th,td{border:1px solid var(--line);padding:4px 8px;text-align:left}th{background:var(--off)}
+  .bar{height:12px;background:var(--off);border-radius:6px;overflow:hidden}.bar>i{display:block;height:100%;background:var(--accent)}
+  .kpi{display:inline-block;background:var(--off);border:1px solid var(--line);border-radius:999px;padding:3px 11px;margin:3px 6px 0 0;font-size:13px}
+  a.dl{display:inline-block;text-decoration:none;background:var(--ok);color:#fff;padding:7px 12px;border-radius:9px;font-weight:600;font-size:13px;margin-right:8px}
+  .toplinks{font-size:13px;margin-bottom:6px}.toplinks a{color:var(--accent)}
+  #spin{display:none;color:var(--accent)}
+</style></head><body>
+<div class="wrap">
+  <div class="toplinks"><a href="/">← メイン</a>　<a href="/viz">自動グラフ</a>　<a href="/assoc">3色連想</a></div>
+  <h1>ホワイトボックスAutoML</h1>
+  <p class="lead">出力ファイルと目的変数を選ぶと、複数モデル（線形/RF/勾配ブースティング）を自動で探索し、最良モデルの指標と<b>特徴量重要度</b>を出します。中身の見える手法のみ。※株価予測は過学習しやすいので「要因の把握」用途を推奨。</p>
+  <div class="card">
+    <div class="row">
+      <div><label class="fld">ファイル</label><select id="name"></select></div>
+      <div><label class="fld">目的変数（予測したい列）</label><select id="target"><option>（ファイルを選択）</option></select></div>
+      <div><label class="fld">タスク</label><select id="task"><option value="auto">自動判定</option><option value="classification">分類</option><option value="regression">回帰</option></select></div>
+      <div style="flex:0 0 auto"><button id="go">学習する</button></div>
+    </div>
+    <div class="note" id="info" style="margin-top:8px"></div>
+    <div id="spin">探索中…（モデル比較とグリッド探索）</div>
+  </div>
+  <div class="card" id="result" style="display:none">
+    <div id="kpis"></div>
+    <div id="downloads" style="margin-top:10px"></div>
+    <h3 style="font-size:15px;margin:14px 0 4px">特徴量重要度</h3>
+    <div id="imp"></div>
+    <h3 style="font-size:15px;margin:14px 0 4px">モデル比較（CVスコア）</h3>
+    <div id="lb"></div>
+  </div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?"":s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+fetch("/api/outputs").then(r=>r.json()).then(j=>{
+  $("name").innerHTML='<option value="">（選択）</option>'+(j.files||[]).map(f=>`<option>${f.name}</option>`).join("");
+});
+$("name").onchange=async()=>{
+  const n=$("name").value; if(!n){return;}
+  const j=await (await fetch("/api/columns?name="+encodeURIComponent(n))).json();
+  if(j.columns){$("target").innerHTML=j.columns.map(c=>`<option>${esc(c)}</option>`).join("");
+    $("info").textContent=`${j.rows.toLocaleString()}行・${j.columns.length}列`;}
+};
+$("go").onclick=async()=>{
+  const name=$("name").value, target=$("target").value;
+  if(!name||!target){alert("ファイルと目的変数を選んでください");return;}
+  $("go").disabled=true;$("spin").style.display="block";$("result").style.display="none";
+  try{
+    const r=await fetch("/api/ml/run",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({name,target,task:$("task").value})});
+    const j=await r.json();
+    $("spin").style.display="none";$("go").disabled=false;
+    if(!r.ok){$("info").textContent="⚠ "+(j.error||r.status);return;}
+    show(j);
+  }catch(e){$("spin").style.display="none";$("go").disabled=false;$("info").textContent="通信エラー："+e;}
+};
+function show(j){
+  $("result").style.display="block";
+  const m=j.metrics||{};
+  const mk=Object.entries(m).map(([k,v])=>`<span class="kpi">${esc(k)}: <b>${v}</b></span>`).join("");
+  $("kpis").innerHTML=`<span class="kpi">タスク: <b>${esc(j.task)}</b></span>`
+    +`<span class="kpi">最良: <b>${esc(j.best_model)}</b></span>`
+    +`<span class="kpi">CV(${esc(j.scoring)}): <b>${j.cv_score}</b></span>`
+    +`<span class="kpi">学習行数: <b>${j.n_rows.toLocaleString()}</b></span><br>`+mk;
+  let dl="";
+  if(j.model_file) dl+=`<a class="dl" href="/api/out/${encodeURIComponent(j.model_file)}">モデル(.pkl)</a>`;
+  if(j.importance_file) dl+=`<a class="dl" href="/api/out/${encodeURIComponent(j.importance_file)}">重要度CSV</a>`;
+  $("downloads").innerHTML=dl;
+  const mx=Math.max(...j.importances.map(i=>i.ratio),0.0001);
+  $("imp").innerHTML=j.importances.map(i=>`<div style="display:flex;gap:8px;align-items:center;margin:3px 0">
+    <div style="flex:0 0 42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(i.feature)}</div>
+    <div style="flex:1 1 auto" class="bar"><i style="width:${(i.ratio/mx*100).toFixed(0)}%"></i></div>
+    <div style="flex:0 0 58px;text-align:right" class="note">${(i.ratio*100).toFixed(1)}%</div></div>`).join("");
+  $("lb").innerHTML="<table><thead><tr><th>モデル</th><th>CVスコア</th></tr></thead><tbody>"
+    +j.leaderboard.map(l=>`<tr><td>${esc(l.model)}</td><td>${l.cv_score!=null?l.cv_score:("—（"+esc(l.error||"")+"）")}</td></tr>`).join("")+"</tbody></table>";
+}
+</script></body></html>

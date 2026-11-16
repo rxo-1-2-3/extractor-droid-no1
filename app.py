@@ -1,0 +1,1560 @@
+# -*- coding: utf-8 -*-
+"""
+抽出ロイド君1号（Quant Sniper Engine PRO）  —  Flask アプリ本体
+
+起動:  python app.py    →  http://127.0.0.1:5000
+理念は core/settings.py の冒頭に記載。
+"""
+
+import io
+import os
+import re
+import threading
+
+import pandas as pd
+from flask import Flask, jsonify, render_template, request, send_file
+
+from core import jobs as jobmod
+from core import store
+from core.runner import run_job
+from core.settings import MODES, SLEEP_FLOOR, load_settings, save_settings
+from core.stocklist import read_stock_bytes
+from core.utils import normalize_list, normalize_ticker, parse_jp_date
+
+app = Flask(__name__)
+# ローカル専用(127.0.0.1)。複数スプレッドシートの一括アップロード/結合を見込んで上限を広く取る。
+# settings.json の max_upload_mb で変更可（既定512MB）。
+try:
+    from core.settings import load_settings as _ls
+    _UP_MB = int(_ls().get("max_upload_mb", 512) or 512)
+except Exception:
+    _UP_MB = 512
+app.config["MAX_CONTENT_LENGTH"] = max(32, _UP_MB) * 1024 * 1024
+
+store.init_db()
+store.seed_stocks_if_empty()
+
+
+@app.errorhandler(413)
+def _too_large(e):
+    mb = app.config["MAX_CONTENT_LENGTH"] // (1024 * 1024)
+    return jsonify({"error": f"アップロードが上限({mb}MB)を超えました。"
+                            f"ファイルを分けるか settings.json の max_upload_mb を上げてください。"}), 413
+
+
+@app.get("/")
+def index():
+    # メイン画面は7機能統合ポータル（themed）。フルの一括抽出UIは /extract に退避（機能は残す）。
+    return render_template("suite.html")
+
+
+@app.get("/extract")
+def extract_page():
+    """モード選択＋項目チェック＋一括実行のフル抽出UI（旧メイン）。細かい絞り込みはこちら。"""
+    from core.bulk import MODE_ITEMS
+    return render_template("index.html", modes=MODES, sleep_floor=SLEEP_FLOOR,
+                           settings=load_settings(), mode_items=MODE_ITEMS)
+
+
+@app.get("/catalog-dl")
+def catalog_dl_page():
+    """日付指定ダウンロードの動的アニメーション版（ポータルの「日付指定DL」タブに埋め込み）。"""
+    return render_template("catalog_dl.html")
+
+
+@app.get("/sources-dl")
+def sources_dl_page():
+    """データソース一覧の動的アニメーション版（ポータルの「Sources」タブに埋め込み）。"""
+    return render_template("sources_dl.html")
+
+
+@app.get("/convert-dl")
+def convert_dl_page():
+    """PDF解析投入の動的アニメーション版（ポータルの「Convert」タブに埋め込み）。"""
+    return render_template("convert_dl.html")
+
+
+@app.get("/combine-dl")
+def combine_dl_page():
+    """シート結合の動的アニメーション版（ポータルの「Combine」タブに埋め込み）。"""
+    return render_template("combine_dl.html")
+
+
+@app.get("/viz-dl")
+def viz_dl_page():
+    """自動グラフ（ダッシュボード生成）の動的アニメーション版（ポータルの「Viz」タブに埋め込み）。"""
+    return render_template("viz_dl.html")
+
+
+@app.get("/ml-dl")
+def ml_dl_page():
+    """ホワイトボックスAutoMLの動的アニメーション版（ポータルの「ML」タブに埋め込み）。"""
+    return render_template("ml_dl.html")
+
+
+@app.get("/assoc-dl")
+def assoc_dl_page():
+    """3色アソシエーションの動的アニメーション版（ポータルの「Assoc」タブに埋め込み）。"""
+    return render_template("assoc_dl.html")
+
+
+@app.get("/ledger-dl")
+def ledger_dl_page():
+    """予想台帳の動的アニメーション版（ポータルの「台帳」タブに埋め込み）。"""
+    return render_template("ledger_dl.html")
+
+
+# ── 銘柄リストの取り込み ──────────────────────────────────────────────────
+@app.post("/api/parse-file")
+def api_parse_file():
+    f = request.files.get("file")
+    if not f:
+        return jsonify({"error": "ファイルがありません"}), 400
+    name = (f.filename or "").lower()
+    data = f.read()
+    if not data:
+        return jsonify({"error": "ファイルが空です"}), 400
+    try:
+        if name.endswith((".xlsx", ".xlsm", ".xls")):
+            df = pd.read_excel(io.BytesIO(data), header=None, dtype=str)
+        else:
+            for enc in ("utf-8-sig", "cp932", "utf-8"):
+                try:
+                    df = pd.read_csv(io.StringIO(data.decode(enc)), header=None, dtype=str)
+                    break
+                except UnicodeDecodeError:
+                    continue
+            else:
+                return jsonify({"error": "文字コードを判別できません"}), 400
+    except Exception as e:
+        return jsonify({"error": f"読み込めません: {e}"}), 400
+
+    if df.empty:
+        return jsonify({"error": "データがありません"}), 400
+    codes = normalize_list(df.iloc[:, 0].dropna().tolist())
+    if not codes:
+        return jsonify({"error": "A列に有効な証券コードがありません"}), 400
+    return jsonify({"tickers": codes, "count": len(codes)})
+
+
+# ── ジョブ ───────────────────────────────────────────────────────────────
+def _build_opts(body):
+    cfg = load_settings()
+    o = dict(cfg)
+    o.update({k: v for k, v in (body.get("options") or {}).items() if v is not None})
+    o["sleep_min"] = max(float(o.get("sleep_min", 2)), SLEEP_FLOOR)   # 理念1
+    o["sleep_max"] = max(float(o.get("sleep_max", 4)), o["sleep_min"])
+    return o
+
+
+@app.post("/api/start")
+def api_start():
+    body = request.get_json(silent=True) or {}
+    mode = body.get("mode", "daily")
+    if mode not in MODES:
+        return jsonify({"error": f"未知のモードです: {mode}"}), 400
+
+    meta = MODES[mode]
+    if meta["tickers"]:
+        tickers = normalize_list(body.get("tickers"))
+        if tickers is None:
+            return jsonify({"error": "tickers の形式が不正です"}), 400
+        if not tickers:
+            return jsonify({"error": "証券コードが1件もありません"}), 400
+    else:
+        tickers = ["BULK"]
+
+    opts = _build_opts(body)
+    gate = meta.get("gate")                      # ゲート付きモードは設定オンの時だけ実行
+    if gate and not opts.get(gate):
+        return jsonify({"error": "このモードは設定でオフです（詳細設定でオンにしてください）"}), 400
+    if mode == "merge":
+        opts["as_of"] = (body.get("options") or {}).get("as_of") or ""
+        opts["fetched_on"] = (body.get("options") or {}).get("fetched_on") or ""
+    if meta["period"]:
+        opts["_start_date"] = parse_jp_date(opts.get("start_date") or "")
+        opts["_end_date"] = parse_jp_date(opts.get("end_date") or "")
+
+    running = jobmod.running_job()
+    if running:
+        return jsonify({"error": "ほかのジョブが実行中です", "job_id": running.id}), 409
+
+    job = jobmod.create(mode, tickers, opts)
+    threading.Thread(target=run_job, args=(job,), daemon=True).start()
+    return jsonify({"job_id": job.id, "count": len(tickers)})
+
+
+@app.post("/api/trigger")
+def api_trigger():
+    """遠隔トリガー（member_front/Apps Script から）。HMAC検証・許可リスト・監査の上で
+    データセットを実モードへ対応付け、Google保存ON(gsave)でバックグラウンド起動。
+    手法・対応表は core/remote.py 側だけが持つ。"""
+    from core import remote
+    body = request.get_json(silent=True) or {}
+    ip = (request.headers.get("CF-Connecting-IP")
+          or (request.headers.get("X-Forwarded-For", "").split(",")[0].strip())
+          or request.remote_addr or "")
+
+    def run_fn(mode):
+        if mode not in MODES:
+            raise RuntimeError(f"未知のモードです: {mode}")
+        meta = MODES[mode]
+        if meta.get("tickers"):                      # ボタンは証券コード入力なし＝tickerless限定
+            raise RuntimeError("このデータセットは証券コードが必要なため遠隔ボタンでは実行できません")
+        if jobmod.running_job():
+            raise RuntimeError("ほかのジョブが実行中です")
+        opts = _build_opts({"options": {"gsave": True, "gmode": "append"}})  # 結果はGoogleへ
+        g = meta.get("gate")
+        if g:
+            opts[g] = True                            # 対応表に載せた＝許可とみなしゲート解放
+        if mode == "merge":
+            opts["as_of"] = ""
+            opts["fetched_on"] = ""
+        job = jobmod.create(mode, ["BULK"], opts)
+        threading.Thread(target=run_job, args=(job,), daemon=True).start()
+        return job.id
+
+    code, res = remote.verify_and_enqueue(body, ip, run_fn)
+    return jsonify(res), code
+
+
+@app.get("/api/audit")
+def api_audit():
+    """遠隔トリガーの実行履歴（誰・端末・IP・時刻・データセット・結果）。
+    ※ S2(ログイン)導入までは閉域/ローカル前提。導入後は管理者のみに限定する。"""
+    try:
+        limit = min(int(request.args.get("limit", 200)), 1000)
+    except ValueError:
+        limit = 200
+    return jsonify({"rows": store.recent_audit(limit)})
+
+
+@app.get("/api/status/<job_id>")
+def api_status(job_id):
+    job = jobmod.get(job_id)
+    if not job:
+        return jsonify({"error": "ジョブが見つかりません"}), 404
+    return jsonify(job.snapshot())
+
+
+@app.post("/api/stop/<job_id>")
+def api_stop(job_id):
+    job = jobmod.get(job_id)
+    if not job:
+        return jsonify({"error": "ジョブが見つかりません"}), 404
+    job.stop_flag.set()
+    if job.state == "running":
+        job.state = "stopping"
+    job.log("warn", "停止を要求しました。現在の処理を終えたら保存します")
+    return jsonify({"ok": True})
+
+
+@app.post("/api/retry-failed/<job_id>")
+def api_retry_failed(job_id):
+    """失敗した銘柄だけを同じ設定で再実行する。"""
+    src = jobmod.get(job_id)
+    if not src:
+        return jsonify({"error": "ジョブが見つかりません"}), 404
+    if not MODES[src.mode]["tickers"]:
+        return jsonify({"error": "このモードに再取得はありません"}), 400
+    codes = [f["code"] for f in src.failures] + list(src.remaining)
+    codes = normalize_list(codes)
+    if not codes:
+        return jsonify({"error": "再取得する銘柄がありません"}), 400
+    if jobmod.running_job():
+        return jsonify({"error": "ほかのジョブが実行中です"}), 409
+    job = jobmod.create(src.mode, codes, src.opts)
+    job.log("info", f"ジョブ {src.id} の未取得 {len(codes)} 件を再実行します")
+    threading.Thread(target=run_job, args=(job,), daemon=True).start()
+    return jsonify({"job_id": job.id, "count": len(codes)})
+
+
+@app.get("/api/download/<job_id>")
+def api_download(job_id):
+    job = jobmod.get(job_id)
+    if not job or not job.file or not os.path.exists(job.file):
+        return jsonify({"error": "ファイルがまだありません"}), 404
+    if os.path.isdir(job.file):
+        return jsonify({"error": "フォルダ出力です。output を直接開いてください",
+                        "path": job.file}), 400
+    return send_file(job.file, as_attachment=True,
+                     download_name=os.path.basename(job.file))
+
+
+# ── 履歴・DB・設定 ───────────────────────────────────────────────────────
+@app.get("/api/jobs")
+def api_jobs():
+    return jsonify({"jobs": store.recent_jobs(20)})
+
+
+@app.get("/api/db/summary")
+def api_db_summary():
+    return jsonify(store.summary())
+
+
+@app.post("/api/db/export")
+def api_db_export():
+    """DBに貯めたデータをそのまま書き出す（スクレイピングなし）。"""
+    from core.exporter import export
+    from core.scrapers import MARGIN_JP, PRICE_JP, to_jp
+    body = request.get_json(silent=True) or {}
+    what = body.get("what", "prices")
+    fmt = body.get("format", load_settings().get("export_format", "xlsx"))
+    codes = normalize_list(body.get("tickers")) or None
+    codes = [c.split(".")[0] for c in codes] if codes else None
+    start, end = body.get("start_date") or None, body.get("end_date") or None
+
+    if what == "prices":
+        payload = {"株価": to_jp(store.fetch_prices(codes, start, end), PRICE_JP)}
+    elif what == "margins":
+        payload = {"信用残高": to_jp(store.fetch_margins(codes, start, end), MARGIN_JP)}
+    elif what == "indicators":
+        payload = {"指標": store.fetch_indicators(codes)}
+    else:
+        return jsonify({"error": "what は prices / margins / indicators"}), 400
+
+    path = export(f"db_{what}", payload, fmt)
+    return jsonify({"path": path, "name": os.path.basename(path)})
+
+
+# ── 銘柄マスター ─────────────────────────────────────────────────────────
+@app.post("/api/stocks/import")
+def api_stocks_import():
+    """JPX「東証上場銘柄一覧」または コード+銘柄名の2列ファイルを取り込む。"""
+    f = request.files.get("file")
+    if not f:
+        return jsonify({"error": "ファイルがありません"}), 400
+    data = f.read()
+    if not data:
+        return jsonify({"error": "ファイルが空です"}), 400
+    try:
+        recs, kind = read_stock_bytes(data, f.filename or "")
+    except Exception as e:
+        return jsonify({"error": f"読み込めません: {e}"}), 400
+    if not recs:
+        return jsonify({"error": "有効な銘柄コードがありません"}), 400
+
+    before = store.stock_count()
+    n = store.upsert_stocks(recs)
+    total = store.stock_count()
+    return jsonify({"kind": kind, "rows": len(recs), "imported": n,
+                    "duplicates": len(recs) - n, "added": total - before,
+                    "total": total, "facets": store.stock_facets()})
+
+
+@app.get("/api/stocks/search")
+def api_stocks_search():
+    return jsonify({"results": store.search_stocks(request.args.get("q", ""), 50)})
+
+
+@app.get("/api/stocks/facets")
+def api_stocks_facets():
+    return jsonify(store.stock_facets())
+
+
+@app.get("/api/stocks/all")
+def api_stocks_all():
+    """条件に合う銘柄を返す。条件なしなら全件。"""
+    a = request.args
+    if any(a.get(k) for k in ("market", "sector33", "sector17", "scale")) or a.get("domestic"):
+        codes = store.filter_stocks(
+            market=a.getlist("market") or None,
+            sector33=a.getlist("sector33") or None,
+            sector17=a.getlist("sector17") or None,
+            scale=a.getlist("scale") or None,
+            domestic=a.get("domestic") in ("1", "true", "True"))
+    else:
+        codes = store.all_stock_codes()
+    return jsonify({"tickers": [normalize_ticker(c) or c for c in codes], "count": len(codes)})
+
+
+@app.post("/api/db/import")
+def api_db_import():
+    """手持ちの CSV / Excel / quantsniper.db を蓄積DBへ注入する。"""
+    import os as _os, tempfile
+    from core.importer import import_bytes
+    f = request.files.get("file")
+    if not f:
+        return jsonify({"error": "ファイルがありません"}), 400
+    policy = request.form.get("policy", "skip")
+    if policy not in ("skip", "overwrite"):
+        return jsonify({"error": "policy は skip / overwrite"}), 400
+    data = f.read()
+    if not data:
+        return jsonify({"error": "ファイルが空です"}), 400
+    if jobmod.running_job():
+        return jsonify({"error": "取得ジョブの実行中は注入できません"}), 409
+    try:
+        if (f.filename or "").lower().endswith(".db"):
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".db") as tmp:
+                tmp.write(data); path = tmp.name
+            try:
+                rep = {"db": store.merge_database(path, overwrite=(policy == "overwrite"))}
+            finally:
+                _os.unlink(path)
+        else:
+            rep = import_bytes(data, f.filename or "", policy)
+    except Exception as e:
+        return jsonify({"error": f"取り込めません: {e}"}), 400
+    rep["summary"] = store.summary()
+    return jsonify(rep)
+
+
+@app.get("/api/db/coverage")
+def api_db_coverage():
+    table = request.args.get("table", "margins")
+    codes = normalize_list(request.args.get("tickers") or "") or None
+    codes = [c.split(".")[0] for c in codes] if codes else None
+    return jsonify({"table": table, "rows": store.coverage(table, codes)[:5000]})
+
+
+@app.get("/api/settings")
+def api_get_settings():
+    return jsonify({"settings": load_settings(), "sleep_floor": SLEEP_FLOOR,
+                    "modes": MODES})
+
+
+@app.post("/api/settings")
+def api_post_settings():
+    body = request.get_json(silent=True) or {}
+    if "sleep_min" in body:                       # 理念1：下限は破らせない
+        body["sleep_min"] = max(float(body["sleep_min"]), SLEEP_FLOOR)
+    return jsonify({"settings": save_settings(body)})
+
+
+@app.get("/sources")
+def sources():
+    """データソース一覧ページ。サイト名・取得できる情報を並べ、その場で取得する。"""
+    return render_template("suite.html", modes=MODES, settings=load_settings())
+
+
+@app.get("/catalog")
+def catalog_page():
+    """日付指定ダウンロード：JPX配布ファイル目録から日付・種類を選んで直DLする。"""
+    return render_template("suite.html", settings=load_settings())
+
+
+@app.post("/api/alert/test")
+def api_alert_test():
+    """設定した Webhook にテスト通知を送る（アラート設定の疎通確認用）。"""
+    from core import alerts
+    cfg = load_settings()
+    url = (cfg.get("alert_webhook") or "").strip()
+    if not url.lower().startswith("http"):
+        return jsonify({"error": "Webhook URL が設定されていません"}), 400
+    try:
+        alerts.post_webhook(url, "【抽出ロイド君1号】テスト通知です（アラート設定の疎通確認）")
+    except Exception as e:
+        return jsonify({"error": f"送信に失敗しました: {e}"}), 400
+    return jsonify({"ok": True})
+
+
+@app.get("/api/catalog/categories")
+def api_catalog_categories():
+    """配布ファイルの分類（なんのデータか）一覧。チェックリスト用。"""
+    from core import catalog as cat
+    return jsonify({"categories": cat.list_categories()})
+
+
+@app.get("/api/catalog/search")
+def api_catalog_search():
+    """条件に合う実在ファイルを調べる（通信なし＝ダウンロード前の下見）。
+    件数・分類別内訳・先頭プレビューを返す。construct=1 で目録に無い日付の試行数も返す。"""
+    from core import catalog as cat
+    a = request.args
+    dfrom = (a.get("from") or "").strip() or None
+    dto = (a.get("to") or "").strip() or None
+    q = a.get("q", "").strip()
+    cats = [c for c in a.get("cats", "").split(",") if c] or None
+    hits = cat.search_catalog(dfrom, dto, q, cats)
+    by = {}
+    for h in hits:
+        by[h["category"]] = by.get(h["category"], 0) + 1
+    res = {"total": len(hits),
+           "by_category": sorted(by.items(), key=lambda x: -x[1]),
+           "preview": hits[:200]}
+    if a.get("construct") in ("1", "true", "True") and dfrom and dto:
+        seen = {h["url"] for h in hits}
+        tryp = [p for p in cat.construct_plan(dfrom, dto, cats) if p["url"] not in seen]
+        res["construct_count"] = len(tryp)
+        res["construct_preview"] = tryp[:100]
+    return jsonify(res)
+
+
+@app.post("/api/fetch-url")
+def api_fetch_url():
+    """任意URLを1回だけサーバー側でGETし、表として解析してプレビュー＋CSV保存する。
+    理念1：1クリック＝1リクエスト。DBには入れない（素の取得・確認用）。保存先は output/。"""
+    import json as _json
+    import time as _time
+
+    from core.bulk import _decode_csv, _df_from_csv_text, fetch_public_url
+    from core.settings import OUT_DIR
+
+    body = request.get_json(silent=True) or {}
+    url = (body.get("url") or "").strip()
+    if not url.lower().startswith(("http://", "https://")):
+        return jsonify({"error": "http(s) で始まるURLを入力してください"}), 400
+    try:
+        raw = fetch_public_url(url, timeout=30)   # P1-05：SSRF検証＋リダイレクト検証＋サイズ上限
+    except ValueError as e:                       # 内部/プライベート宛など、検証で弾いた場合
+        return jsonify({"error": f"このURLは取得できません（{e}）"}), 400
+    except Exception as e:
+        return jsonify({"error": f"取得できません: {e}"}), 400
+
+    text = _decode_csv(raw)
+    low = text.lower()
+    tj = text.strip()
+    if tj.startswith("---"):                      # JPX指数などの --- フェンスを剥がす
+        tj = tj.strip("-").strip()
+    df, kind = None, ""
+    try:
+        if tj[:1] in ("{", "["):                  # 配列/オブジェクトはそのまま渡す
+            df = pd.json_normalize(_json.loads(tj))
+            kind = "JSON"
+        elif "<table" in low or "<tbody" in low or tj[:1] == "<":
+            html_in = text
+            if "<tbody" in low and "<table" not in low:
+                html_in = "<table>" + text + "</table>"   # tbody断片はtableで包む
+            tables = pd.read_html(io.StringIO(html_in))
+            df = max(tables, key=len) if tables else None
+            kind = "HTML表"
+        else:
+            df = _df_from_csv_text(text)
+            kind = "CSV/テキスト"
+    except Exception as e:
+        return jsonify({"error": f"表として解析できません（{kind or '形式不明'}）: {e}"}), 400
+
+    if df is None or getattr(df, "empty", True):
+        return jsonify({"error": "表が見つかりません（このURLはデータ表ではない可能性）"}), 400
+
+    if isinstance(df.columns, pd.MultiIndex):
+        df.columns = ["_".join(str(c) for c in col if "Unnamed" not in str(c)).strip("_")
+                      for col in df.columns]
+    df = df.astype(str)
+    os.makedirs(os.path.join(os.path.dirname(__file__), "output"), exist_ok=True)
+    name = f"fetch_{_time.strftime('%Y%m%d_%H%M%S')}.csv"
+    df.to_csv(os.path.join(OUT_DIR, name), index=False, encoding="utf-8-sig")
+    return jsonify({"ok": True, "kind": kind, "name": name, "total": len(df),
+                    "columns": [str(c) for c in df.columns][:40],
+                    "preview": df.head(100).astype(str).values.tolist()})
+
+
+@app.get("/convert")
+def convert_page():
+    """PDF解析投入：PDFを入れると自動で表を組み立て、Excel(xlsx)に変換する。"""
+    return render_template("suite.html")
+
+
+@app.post("/api/convert-pdf")
+def api_convert_pdf():
+    """アップロードされたPDFを自動解析して表にし、xlsxを作って返す。
+    中身を見て取り出し方を自動で組み立てる（罫線表／座標復元／JPX相場表／本文）。"""
+    import time as _time
+
+    from core.pdfconvert import convert_pdf_bytes, write_sheets_xlsx
+    from core.settings import OUT_DIR
+
+    f = request.files.get("file")
+    if not f:
+        return jsonify({"error": "ファイルがありません"}), 400
+    data = f.read()
+    if not data:
+        return jsonify({"error": "ファイルが空です"}), 400
+    if not (f.filename or "").lower().endswith(".pdf") and data[:4] != b"%PDF":
+        return jsonify({"error": "PDFファイルを入れてください"}), 400
+    try:
+        sheets, log = convert_pdf_bytes(data, f.filename or "")
+    except Exception as e:
+        return jsonify({"error": f"変換できません: {e}"}), 400
+    if not sheets:
+        return jsonify({"error": "表もテキストも取り出せませんでした（画像のみのPDFの可能性）",
+                        "log": log}), 400
+
+    os.makedirs(OUT_DIR, exist_ok=True)
+    stem = re.sub(r"[^\w.-]", "_", os.path.splitext(f.filename or "pdf")[0])[:40]
+    name = f"pdf_{stem}_{_time.strftime('%Y%m%d_%H%M%S')}.xlsx"
+    write_sheets_xlsx(sheets, os.path.join(OUT_DIR, name))
+
+    first = next(iter(sheets.values()))
+    return jsonify({"ok": True, "name": name, "log": log,
+                    "sheets": [{"name": k, "rows": len(v), "cols": len(v.columns)}
+                               for k, v in sheets.items()],
+                    "columns": [str(c) for c in first.columns][:40],
+                    "preview": first.head(100).astype(str).values.tolist()})
+
+
+@app.get("/api/out/<path:name>")
+def api_out(name):
+    """output/ に保存した取得CSVをダウンロードする。"""
+    from core.settings import OUT_DIR
+    safe = os.path.basename(name)
+    path = os.path.join(OUT_DIR, safe)
+    if not os.path.exists(path):
+        return jsonify({"error": "ファイルがありません"}), 404
+    return send_file(path, as_attachment=True, download_name=safe)
+
+
+@app.post("/api/out-zip")
+def api_out_zip():
+    """output/ にある複数ファイルを1つのZIPにまとめてダウンロードする（PDF一括変換の受け皿）。"""
+    import time as _time
+    import zipfile
+
+    from core.settings import OUT_DIR
+    body = request.get_json(silent=True) or {}
+    names = [os.path.basename(n) for n in (body.get("names") or []) if n]
+    paths = [(n, os.path.join(OUT_DIR, n)) for n in names]
+    paths = [(n, p) for n, p in paths if os.path.exists(p)]
+    if not paths:
+        return jsonify({"error": "まとめる対象のファイルがありません"}), 400
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for n, p in paths:
+            z.write(p, arcname=n)
+    buf.seek(0)
+    zname = f"pdf_excel_{_time.strftime('%Y%m%d_%H%M%S')}.zip"
+    return send_file(buf, as_attachment=True, download_name=zname,
+                     mimetype="application/zip")
+
+
+def _read_tabular(data, name):
+    """アップロード/出力ファイルのバイト列を DataFrame にする（xlsx/csv/parquet）。"""
+    low = (name or "").lower()
+    if low.endswith((".xlsx", ".xlsm", ".xls")):
+        return pd.read_excel(io.BytesIO(data))
+    if low.endswith(".parquet"):
+        return pd.read_parquet(io.BytesIO(data))
+    for enc in ("utf-8-sig", "cp932", "utf-8"):
+        try:
+            return pd.read_csv(io.StringIO(data.decode(enc)))
+        except (UnicodeDecodeError, ValueError):
+            continue
+    raise ValueError("表として読み込めません")
+
+
+def _combine_label(fname):
+    """結合時のタブ名の素を作る。接頭辞（抽出roid君1号_ / 旧quantsniper_）と末尾の _YYYYMMDD_HHMMSS を落として読みやすく。"""
+    from core.settings import OUTPUT_PREFIX
+    base = os.path.splitext(os.path.basename(fname or ""))[0]
+    for pre in (OUTPUT_PREFIX + "_", "quantsniper_"):
+        if base.startswith(pre):
+            base = base[len(pre):]
+            break
+    parts = base.split("_")
+    if len(parts) >= 3 and parts[-1].isdigit() and parts[-2].isdigit():
+        base = "_".join(parts[:-2])                       # 日付・時刻のサフィックスを除去
+    return base or "sheet"
+
+
+def _read_all_sheets(data, name):
+    """ファイルの全シートを {シート名: DataFrame} で返す（xlsxは全タブ、csv/parquetは1つ）。"""
+    low = (name or "").lower()
+    if low.endswith((".xlsx", ".xlsm", ".xls")):
+        d = pd.read_excel(io.BytesIO(data), sheet_name=None, dtype=str)
+        return {k: v for k, v in d.items()}
+    return {"データ": _read_tabular(data, name)}
+
+
+def _load_df(body_or_form, files):
+    """{name:出力ファイル名} か アップロードファイルから DataFrame を得る。"""
+    f = files.get("file") if files else None
+    if f and f.filename:
+        return _read_tabular(f.read(), f.filename), f.filename
+    name = (body_or_form or {}).get("name")
+    if name:
+        from core.settings import OUT_DIR
+        safe = os.path.basename(name)
+        path = os.path.join(OUT_DIR, safe)
+        if not os.path.exists(path):
+            raise FileNotFoundError("出力ファイルが見つかりません")
+        with open(path, "rb") as fh:
+            return _read_tabular(fh.read(), safe), safe
+    raise ValueError("ファイルまたは出力名を指定してください")
+
+
+@app.get("/api/outputs")
+def api_outputs():
+    """output/ にある表ファイル（xlsx/csv/parquet）を新しい順に一覧（viz/ml のファイル選択用）。"""
+    from core.settings import OUT_DIR
+    items = []
+    for n in os.listdir(OUT_DIR) if os.path.isdir(OUT_DIR) else []:
+        p = os.path.join(OUT_DIR, n)
+        if os.path.isfile(p) and n.lower().endswith((".xlsx", ".csv", ".parquet")):
+            items.append({"name": n, "size": os.path.getsize(p),
+                          "mtime": os.path.getmtime(p)})
+    items.sort(key=lambda x: x["mtime"], reverse=True)
+    return jsonify({"files": items[:100]})
+
+
+# ── 自動グラフ（ダッシュボード） ─────────────────────────────────────────
+@app.get("/viz")
+def viz_page():
+    return render_template("suite.html")
+
+
+@app.post("/api/viz")
+def api_viz():
+    """表ファイルからルールベースで自動ダッシュボード(HTML)を生成する。"""
+    import time as _time
+
+    from core.autoviz import build_dashboard
+    from core.settings import OUT_DIR
+    try:
+        df, src = _load_df(request.form, request.files)
+    except Exception as e:
+        return jsonify({"error": str(e)}), 400
+    if df is None or df.empty:
+        return jsonify({"error": "データが空です"}), 400
+    html = build_dashboard(df, title=f"自動ダッシュボード — {src}")
+    name = f"dashboard_{_time.strftime('%Y%m%d_%H%M%S')}.html"
+    with open(os.path.join(OUT_DIR, name), "w", encoding="utf-8") as f:
+        f.write(html)
+    return jsonify({"ok": True, "name": name, "html": html,
+                    "rows": int(len(df)), "cols": int(len(df.columns))})
+
+
+# ── 3色アソシエーション ─────────────────────────────────────────────────
+@app.get("/assoc")
+def assoc_page():
+    return render_template("suite.html")
+
+
+@app.get("/api/assoc/dims")
+def api_assoc_dims():
+    from core import assoc
+    return jsonify(assoc.dims())
+
+
+@app.post("/api/assoc/eval")
+def api_assoc_eval():
+    from core import assoc
+    body = request.get_json(silent=True) or {}
+    return jsonify(assoc.evaluate(body.get("selections") or {}))
+
+
+# ── ホワイトボックスAutoML ──────────────────────────────────────────────
+@app.get("/ml")
+def ml_page():
+    return render_template("suite.html")
+
+
+def _data_profile(df, target=None):
+    """データの揃い具合（完成度メーター用）。欠損率・行数・列ごとの不足を返す。
+    completeness=非欠損セルの割合(0〜1)、missing=欠損率の高い列順。"""
+    try:
+        rows = int(len(df))
+        cols = [c for c in df.columns if target is None or str(c) != str(target)]
+        if not cols or rows == 0:
+            return {"rows": rows, "cols": len(cols), "completeness": 0.0,
+                    "rows_enough": rows >= 50, "missing": []}
+        total = rows * len(cols)
+        filled = 0
+        miss = []
+        for c in cols:
+            nn = int(df[c].notna().sum())
+            filled += nn
+            null_rate = 1.0 - (nn / rows if rows else 0.0)
+            if null_rate > 0.0001:
+                miss.append({"col": str(c),
+                             "null_rate": round(null_rate, 4),
+                             "filled": round(nn / rows if rows else 0.0, 4)})
+        miss.sort(key=lambda x: x["null_rate"], reverse=True)
+        completeness = round(filled / total, 4) if total else 0.0
+        return {"rows": rows, "cols": len(cols), "completeness": completeness,
+                "rows_enough": rows >= 50, "missing": miss[:30]}
+    except Exception:
+        return {"rows": 0, "cols": 0, "completeness": 0.0, "rows_enough": False, "missing": []}
+
+
+def _rationale_report(res, name, profile):
+    """AutoMLが実際に使った設定から「予測の根拠レポート」を自動生成する。
+    嘘を書かないため、run()の戻り値（使った列・モデル・指標）だけを根拠にする。外部AIは使わない。"""
+    import time as _t
+    task = res.get("task")
+    target = res.get("target")
+    feats = res.get("features") or {}
+    num = feats.get("numeric") or []
+    cat = feats.get("categorical") or []
+    scoring = res.get("scoring", "")
+    score_jp = {
+        "roc_auc": "ROC-AUC（2値分類の当たり具合。1に近いほど良い）",
+        "f1_weighted": "F1スコア（多クラス分類の当たり具合。1に近いほど良い）",
+        "neg_root_mean_squared_error": "RMSE（予測の誤差。小さいほど良い。内部は負の符号で扱う）",
+    }.get(scoring, scoring)
+    task_jp = "分類（どの区分になるかを当てる）" if task == "classification" else "回帰（数値そのものを当てる）"
+    imps = res.get("importances") or []
+    mt = res.get("metrics") or {}
+    lb = res.get("leaderboard") or []
+    bp = res.get("best_params") or {}
+    p = profile or {}
+    L = []
+    L.append("# 予測の根拠レポート（自動生成）")
+    L.append("")
+    L.append(f"- 生成日時: {_t.strftime('%Y-%m-%d %H:%M:%S')}")
+    L.append("- 抽出ロイド君のAutoMLが実際に使った設定から自動生成。外部AI（ChatGPT等）は使用していません。")
+    L.append("")
+    L.append("## 1. 使ったデータ（シート／ファイル）")
+    L.append(f"- ファイル: {name}")
+    L.append(f"- 学習に使った行数: {res.get('n_rows', 0)} 行")
+    if p:
+        L.append(f"- データの揃い具合: {round((p.get('completeness') or 0) * 100)}%")
+    L.append(f"- 予測した答え（目的変数）: {target}")
+    L.append(f"- 手がかりに使った列（説明変数）: {len(num) + len(cat)} 列")
+    if num:
+        L.append(f"  - 数値列: {', '.join(num)}")
+    if cat:
+        L.append(f"  - カテゴリ列: {', '.join(cat)}")
+    L.append("")
+    L.append("## 2. 使った手法・関数")
+    L.append(f"- タスク種別: {task_jp}")
+    L.append("- 前処理（scikit-learn Pipeline）:")
+    if num:
+        L.append("  - 数値列 → 欠損を中央値で補完(SimpleImputer median) → 標準化(StandardScaler)")
+    if cat:
+        L.append("  - カテゴリ列 → 欠損を最頻値で補完(SimpleImputer most_frequent) → One-Hot化(OneHotEncoder)")
+    L.append(f"- 学習データ分割: {res.get('split_method') or 'train_test_split（学習75% / 検証25%）'}")
+    L.append(f"- モデル探索: GridSearchCV（3分割交差検証、評価指標＝{score_jp}）")
+    L.append(f"- 採用モデル: {res.get('best_model')}")
+    if bp:
+        L.append(f"  - 最適パラメータ: {', '.join(f'{k}={v}' for k, v in bp.items())}")
+    if lb:
+        L.append("- 比較したモデル（交差検証スコア）:")
+        for l in lb:
+            s = l.get("cv_score")
+            L.append(f"  - {l.get('model')}: {s if s is not None else '失敗（' + str(l.get('error', '')) + '）'}")
+    L.append("")
+    L.append("## 3. この予測を出した理由")
+    L.append(f"- 交差検証スコア（{score_jp}）: {res.get('cv_score')}")
+    if mt:
+        L.append(f"- 検証データでの精度: {', '.join(f'{k}={v}' for k, v in mt.items())}")
+    if imps:
+        L.append("- 予測に効いた指標トップ（重要度の高い順）:")
+        for i, it in enumerate(imps[:10], 1):
+            L.append(f"  {i}. {it.get('feature')} … {round((it.get('ratio') or 0) * 100, 1)}%")
+        L.append("  ※ 上位の指標ほど予測の決め手になっています。")
+    miss = p.get("missing") or []
+    if miss:
+        L.append("- 不足していたデータ（欠損が多く、埋めると精度が上がりやすい列）:")
+        for m in miss[:5]:
+            L.append(f"  - {m.get('col')} … 欠損 {round((m.get('null_rate') or 0) * 100, 1)}%")
+    L.append("")
+    L.append("## 4. 注意")
+    L.append("- これは過去データからの統計的な参考値であり、将来の値や株価を保証するものではありません。")
+    L.append("- 投資判断は自己責任でお願いします。")
+    return "\n".join(L)
+
+
+@app.get("/api/columns")
+def api_columns():
+    """出力ファイルの列名一覧（目的変数の選択用）。"""
+    from core.settings import OUT_DIR
+    name = os.path.basename(request.args.get("name", ""))
+    path = os.path.join(OUT_DIR, name)
+    if not name or not os.path.exists(path):
+        return jsonify({"error": "ファイルがありません"}), 404
+    try:
+        with open(path, "rb") as fh:
+            df = _read_tabular(fh.read(), name)
+    except Exception as e:
+        return jsonify({"error": str(e)}), 400
+    return jsonify({"columns": [str(c) for c in df.columns], "rows": int(len(df)),
+                    "profile": _data_profile(df)})
+
+
+@app.post("/api/ml/run")
+def api_ml_run():
+    """選んだファイルと目的変数で最適モデルを探索し、指標・特徴量重要度を返す。"""
+    from core import automl
+    body = request.get_json(silent=True) or {}
+    name = os.path.basename(body.get("name", ""))
+    target = body.get("target")
+    task = body.get("task", "auto")
+    if not name or not target:
+        return jsonify({"error": "ファイルと目的変数を指定してください"}), 400
+    from core.settings import OUT_DIR
+    path = os.path.join(OUT_DIR, name)
+    if not os.path.exists(path):
+        return jsonify({"error": "ファイルがありません"}), 404
+    df = None
+    try:
+        with open(path, "rb") as fh:
+            df = _read_tabular(fh.read(), name)
+        res = automl.run(df, target, task)
+    except Exception as e:
+        prof = _data_profile(df, target) if df is not None else None
+        return jsonify({"error": f"学習に失敗: {e}", "profile": prof}), 400
+    code = 400 if res.get("error") else 200
+    if isinstance(res, dict):
+        res.setdefault("profile", _data_profile(df, target))
+        if not res.get("error"):
+            try:
+                import time as _t
+                text = _rationale_report(res, name, res.get("profile"))
+                res["rationale"] = text
+                base = (res.get("model_file") or "").rsplit(".", 1)[0] \
+                    or f"automl_{res.get('task', '')}_{_t.strftime('%Y%m%d_%H%M%S')}"
+                rpath = os.path.join(OUT_DIR, base + "_rationale.md")
+                with open(rpath, "w", encoding="utf-8") as fh:
+                    fh.write(text)
+                res["rationale_file"] = os.path.basename(rpath)
+            except Exception:
+                pass
+    return jsonify(res), code
+
+
+# ── シート結合（複数ファイル→1冊・ファイルごとにタブ） ────────────────────
+@app.get("/combine")
+def combine_page():
+    return render_template("suite.html")
+
+
+@app.post("/api/combine-sheets")
+def api_combine_sheets():
+    """複数のスプレッドシート/ CSV を1つのxlsxにまとめる。各ファイルを別シートタブにする。
+    1ファイルに複数シートがあれば「ファイル名_シート名」でタブ分けする。"""
+    import time as _time
+
+    from core.settings import OUT_DIR
+    from core.utils import safe_sheet_name
+
+    sources = []                                         # [(表示名, {シート名: df})]
+    for f in request.files.getlist("files"):
+        if not f or not f.filename:
+            continue
+        try:
+            sources.append((_combine_label(f.filename), _read_all_sheets(f.read(), f.filename)))
+        except Exception as e:
+            return jsonify({"error": f"{f.filename}: 読み込めません（{e}）"}), 400
+    for n in request.form.getlist("names"):              # output から選んだ既存ファイル
+        safe = os.path.basename(n)
+        path = os.path.join(OUT_DIR, safe)
+        if not os.path.exists(path):
+            continue
+        try:
+            with open(path, "rb") as fh:
+                sources.append((_combine_label(safe), _read_all_sheets(fh.read(), safe)))
+        except Exception as e:
+            return jsonify({"error": f"{safe}: 読み込めません（{e}）"}), 400
+    if not sources:
+        return jsonify({"error": "ファイルを1つ以上指定してください"}), 400
+
+    from core.exporter import _fit_excel                  # Excel行・列上限に自動で収める（超過クラッシュ防止）
+    os.makedirs(OUT_DIR, exist_ok=True)
+    name = f"combined_{_time.strftime('%Y%m%d_%H%M%S')}.xlsx"
+    used, tabs = set(), []
+    try:
+        with pd.ExcelWriter(os.path.join(OUT_DIR, name), engine="openpyxl") as w:
+            for stem, sheetmap in sources:
+                multi = len(sheetmap) > 1
+                for sname, df in sheetmap.items():
+                    tab = f"{stem}_{sname}" if multi else stem  # 1ファイル=1タブ（複数シート時は分割）
+                    tab = safe_sheet_name(str(tab), used)
+                    if df is None or df.empty:
+                        df = pd.DataFrame([{"結果": "データなし"}])
+                    df = df.where(pd.notnull(df), "").astype(object)  # NaN/型崩れでの書き込み失敗を防ぐ
+                    _fit_excel(df).to_excel(w, sheet_name=tab, index=False)
+                    tabs.append(tab)
+    except Exception as e:
+        return jsonify({"error": f"結合に失敗しました（{type(e).__name__}: {e}）"}), 500
+    return jsonify({"ok": True, "name": name, "tabs": tabs,
+                    "files": len(sources), "sheets": len(tabs)})
+
+
+# ── 予想台帳（ストップ高/安 予想の取り込み・的中率・損益） ───────────────────
+@app.get("/ledger")
+def ledger_page():
+    return render_template("suite.html")
+
+
+def _req_params():
+    """JSON本体でもフォーム（multipart）でも同じように値を読む。"""
+    out = dict(request.get_json(silent=True) or {})
+    for k, v in request.form.items():
+        out.setdefault(k, v)
+    return out
+
+
+def _ledger_source():
+    """予想台帳の入力を取り出す。アップロード（file）か output のファイル名（{name}）。
+    戻り値 (content, fname, error_response)。"""
+    content, fname = None, None
+    up = request.files.get("file")
+    if up and up.filename:
+        content, fname = up.read(), up.filename
+    else:
+        body = _req_params()
+        nm = os.path.basename(body.get("name", ""))
+        if nm:
+            from core.settings import OUT_DIR
+            path = os.path.join(OUT_DIR, nm)
+            if os.path.exists(path):
+                with open(path, "rb") as fh:
+                    content, fname = fh.read(), nm
+    if not content:
+        return None, None, (jsonify({"error": "xlsxをアップロードするか、outputから選んでください"}), 400)
+    if not fname.lower().endswith((".xlsx", ".xlsm")):
+        return None, None, (jsonify({"error": "xlsx形式の予想台帳を指定してください"}), 400)
+    return content, fname, None
+
+
+@app.post("/api/ledger/load")
+def api_ledger_load():
+    """予想台帳xlsxを取り込み、1銘柄＝1行のレコードと日次の的中率・損益を返す。
+    アップロード（file）か、outputフォルダのファイル名（JSON {name}）で指定する。"""
+    from core import ledger
+    content, fname, err = _ledger_source()
+    if err:
+        return err
+    try:
+        recs, agg = ledger.parse(content, fname)
+    except Exception as e:
+        return jsonify({"error": f"読み込めません（{type(e).__name__}: {e}）"}), 400
+    if not recs:
+        return jsonify({"error": "予想レコードが見つかりません（シート名や列の並びをご確認ください）"}), 400
+    return jsonify({"file": fname, "count": len(recs), "records": recs,
+                    "days": agg["days"], "overall": agg["overall"],
+                    "rbands": agg.get("rbands", [])})
+
+
+@app.post("/api/ledger/prefill")
+def api_ledger_prefill():
+    """予想を立てる時点の自動補完。台帳の前日終値（空欄の行だけ）をローカルDBの日足
+    （prices）から埋める。PTS・PTS騰落率・PTS区分はDBに持たないため埋められない
+    （抽出ファイルがあれば /api/candidates/pick でPTSも含めて自動で埋まる）。
+    予想ストップ値段は空欄のままでよい（判定時に標準の値幅制限で自動計算する）。
+    空欄だけを埋めた新しいxlsxを output に保存（元ファイルは変えない）。ネット通信はしない。"""
+    import time as _t
+
+    from core import ledger, store
+    from core.settings import OUT_DIR
+    content, fname, err = _ledger_source()
+    if err:
+        return err
+    try:
+        recs, _ = ledger.parse(content, fname)
+        codes = sorted({r["code"] for r in recs if r["code"]})
+        dates = sorted({r["date"] for r in recs if r["date"][:4].isdigit()})
+        idx = {}
+        if codes and dates:
+            rows = store.fetch_prices(codes + [c + ".T" for c in codes], None, dates[-1])
+            hist = {}
+            for row in rows:
+                if row.get("close") is None:
+                    continue
+                hist.setdefault(ledger._code(row["code"]), []).append((row["date"], row["close"]))
+            for c in hist:
+                hist[c].sort()
+            for code in codes:
+                h = hist.get(code) or []
+                for d in dates:
+                    prev = None
+                    for dd, cl in h:
+                        if dd < d:
+                            prev = (dd, cl)
+                        else:
+                            break
+                    if prev:
+                        idx[(code, d)] = prev
+
+        def get_prev_close(code, date):
+            return idx.get((code, date))
+
+        summary, items, out = ledger.prefill(content, get_prev_close, write=True)
+    except Exception as e:
+        return jsonify({"error": f"自動入力できません（{type(e).__name__}: {e}）"}), 400
+    saved = None
+    if out:
+        stem = os.path.splitext(os.path.basename(fname))[0]
+        stem = re.sub(r"_(自動入力済|判定済)_\d{8}_\d{6}$", "", stem)
+        saved = f"{stem}_自動入力済_{_t.strftime('%Y%m%d_%H%M%S')}.xlsx"
+        os.makedirs(OUT_DIR, exist_ok=True)
+        with open(os.path.join(OUT_DIR, saved), "wb") as fh:
+            fh.write(out)
+    show = [i for i in items if i["status"] != "skip"]
+    return jsonify({"source": fname, "file": saved, "summary": summary,
+                    "items": show[:500], "items_total": len(show)})
+
+
+@app.post("/api/ledger/judge")
+def api_ledger_judge():
+    """取引後の自動判定。ローカルDBの4本値（prices）で 的中・騰落率・結果 を判定する。
+    空欄だけを埋めた新しいxlsxを output に保存（元ファイルは変えない）。記入済みの行は検算。
+    大引け前（15:45より前）に取得した日足は使わない。ネット通信はしない。"""
+    import time as _t
+
+    from core import ledger, store, stqbar
+    from core.settings import OUT_DIR
+    content, fname, err = _ledger_source()
+    if err:
+        return err
+    stq_info = None
+    try:
+        recs, _ = ledger.parse(content, fname)
+        codes = sorted({r["code"] for r in recs if r["code"]})
+        dates = sorted({r["date"] for r in recs if r["date"][:4].isdigit()})
+        rows = store.fetch_prices(codes + [c + ".T" for c in codes], dates[0], dates[-1]) \
+            if codes and dates else []
+        idx = {(ledger._code(x["code"]), x["date"]): x for x in rows}
+
+        def _db_bar(c, d):
+            return idx.get((c, d))
+
+        # JPX日報(stq)が渡されたら公式の株価元として先に使う（理念2）。
+        #  stqに無い銘柄・日付だけDBの日足に回る。日付が合わない行で他日の値は使わない。
+        packs, names, errs = [], [], []
+        for fs in request.files.getlist("stq"):
+            try:
+                d, bars = stqbar.load(fs.read(), fs.filename)
+            except Exception as e:
+                errs.append(f"{fs.filename}: 読めません（{type(e).__name__}: {e}）")
+                continue
+            if not d or not bars:
+                errs.append(f"{fs.filename}: 日付または4本値が読めませんでした")
+                continue
+            packs.append((d, bars))
+            names.append(f"{fs.filename}（{d}・{len(bars)}銘柄）")
+        get_bar = stqbar.make_get_bar(packs, fallback=_db_bar) if packs else _db_bar
+        if packs:
+            stq_info = {**stqbar.coverage(packs, recs), "files": names, "errors": errs}
+        elif errs:
+            return jsonify({"error": "／".join(errs)}), 400
+        summary, items, out = ledger.judge(content, get_bar, write=True)
+    except Exception as e:
+        return jsonify({"error": f"判定できません（{type(e).__name__}: {e}）"}), 400
+    saved = None
+    if out:
+        stem = os.path.splitext(os.path.basename(fname))[0]
+        stem = re.sub(r"_判定済_\d{8}_\d{6}$", "", stem)        # 判定済みを再判定しても名前が伸びない
+        saved = f"{stem}_判定済_{_t.strftime('%Y%m%d_%H%M%S')}.xlsx"
+        os.makedirs(OUT_DIR, exist_ok=True)
+        with open(os.path.join(OUT_DIR, saved), "wb") as fh:
+            fh.write(out)
+    # 画面用：記入した・食い違い・要確認・「空欄なのに判定できない」行だけ返す（全件はファイル側）
+    def _blank(j):
+        ex = j["existing"]
+        return not (ex["hit"] or ex["change"] is not None or ex["result"])
+    show = [j for j in items if j["filled"] or j["diff"] or j["status"] == "check"
+            or (j["status"] != "ok" and _blank(j))]
+    return jsonify({"source": fname, "file": saved, "summary": summary,
+                    "items": show[:500], "items_total": len(show), "db_rows": len(rows),
+                    "stq": stq_info})
+
+
+@app.post("/api/candidates/pick")
+def api_candidates_pick():
+    """抽出ファイルから翌営業日のストップ高／ストップ安の候補を出す（pick_up / pick_down）。
+    v3ルールの①②④だけを機械判定する。③「材料」・配分・手動追加は人の判断なので出さない。
+    台帳に貼れる並びのxlsxを output に保存する。ネット通信はしない。"""
+    import time as _t
+
+    from core import candidates as cand
+    from core.settings import OUT_DIR
+    content, fname, err = _ledger_source()
+    if err:
+        return err
+    body = _req_params()
+    opts = {}
+    for k in ("near", "value_min", "back_tol", "top_n"):      # フォーム経由は文字列で届く
+        if k in body:
+            try:
+                opts[k] = float(body[k])
+            except (TypeError, ValueError):
+                pass
+    if "skip_etf" in body:
+        opts["skip_etf"] = str(body["skip_etf"]).lower() not in ("false", "0", "")
+    night, nname = None, None                    # JAX夜間の銘柄リスト（基準値段・公式ストップ値段）
+    nf = request.files.get("night")
+    if nf and nf.filename:
+        night, nname = cand.load_night(nf.read(), nf.filename), nf.filename
+    else:
+        nm = os.path.basename(body.get("night_name", ""))
+        if nm:
+            from core.settings import OUT_DIR as _OD
+            npath = os.path.join(_OD, nm)
+            if os.path.exists(npath):
+                with open(npath, "rb") as fh:
+                    night, nname = cand.load_night(fh.read(), nm), nm
+    try:
+        src = cand.load_sources(content, fname, night=night)
+        up = cand.pick_up(src, opts)
+        down = cand.pick_down(src, opts)
+    except Exception as e:
+        return jsonify({"error": f"候補を出せません（{type(e).__name__}: {e}）"}), 400
+
+    target = body.get("target_date") or src["target_date"]
+    for rec in up + down:                                  # 予想対象日は画面で直せる
+        rec["date"] = target
+
+    saved = None
+    if up or down:
+        try:
+            frames = {}
+            if up:
+                frames["ストップ高候補"] = cand.to_frame(up)
+            if down:
+                frames["ストップ安候補"] = cand.to_frame(down)
+            os.makedirs(OUT_DIR, exist_ok=True)
+            saved = f"予想候補_{(target or '').replace('-', '')}_{_t.strftime('%H%M%S')}.xlsx"
+            with pd.ExcelWriter(os.path.join(OUT_DIR, saved), engine="openpyxl") as w:
+                for sheet, df in frames.items():
+                    df.to_excel(w, sheet_name=sheet, index=False)
+        except Exception:
+            saved = None
+    return jsonify({
+        "source": fname, "file": saved,
+        "base_date": src["base_date"], "target_date": target,
+        "quote_sheet": src["quote_sheet"], "has_pts": src["has_pts"],
+        "night_file": nname, "night_n": len(src.get("night") or {}),
+        "night_match": src.get("night_match"), "night_ok": src.get("night_ok", True),
+        "night_checked": src.get("night_checked", 0),
+        "counts": {"quote": len(src["quote"]), "pts": len(src["pts"]),
+                   "ban": len(src["ban"]), "nosell": len(src["nosell"]),
+                   "loanable": len(src["loanable"])},
+        "thresholds": {"near": float(opts.get("near", cand.NEAR_DEFAULT)),
+                       "value_min": float(opts.get("value_min", cand.VALUE_MIN_DEFAULT)),
+                       "back_tol": float(opts.get("back_tol", cand.BACK_TOL_DEFAULT))},
+        "up": up, "down": down,
+    })
+
+
+_watch_state = {"last": 0.0}                 # 見張りを最後に実行した時刻（間隔の管理用）
+
+
+def _watch_run(cfg, fire=None):
+    """JPXの更新を1回見に行き、新しくルールに当たった更新を記録・必要なら実行する。
+    戻り値 {checked_at, url, total, hits, new, fired}。同じ更新では二度実行しない。"""
+    from core import watch
+    res = watch.check(cfg.get("watch_url") or None)
+    hits = res["hits"]
+    known = store.watch_seen_keys([h["key"] for h in hits])
+    new = [h for h in hits if h["key"] not in known]
+    for h in new:                                    # まず全部記録する（実行可否に関わらず）
+        store.add_watch({**h, "fired": "", "job_id": ""})
+    fired = []
+    if fire and new:
+        modes, order = {}, []
+        for h in new:                                # 同じモードは1回だけ（jpxは重いので）
+            if h["mode"] and h["mode"] in MODES and not MODES[h["mode"]]["tickers"]:
+                if h["mode"] not in modes:
+                    modes[h["mode"]] = []
+                    order.append(h["mode"])
+                modes[h["mode"]].append(h["key"])
+        for mode in order:
+            ok, job_id, why = fire(mode)
+            for k in modes[mode]:
+                store.set_watch_fired(k, "実行" if ok else f"未実行（{why}）", job_id)
+            fired.append({"mode": mode, "label": MODES[mode]["label"],
+                          "ok": ok, "job_id": job_id, "reason": why})
+    return {**res, "new": new, "fired": fired}
+
+
+def _watch_fire(mode):
+    """見張りから1モードを起動する。実行中・休業日は見送る。(ok, job_id, 理由)"""
+    from datetime import datetime
+
+    from core.utils import is_business_day
+    cfg = load_settings()
+    if cfg.get("trigger_holiday_skip", True) and not is_business_day(datetime.now().date()):
+        return False, "", "休業日"
+    running = jobmod.running_job()
+    if running:
+        return False, running.id, "ほかのジョブが実行中"
+    job = jobmod.create(mode, ["BULK"], _build_opts({}))
+    threading.Thread(target=run_job, args=(job,), daemon=True).start()
+    return True, job.id, ""
+
+
+@app.post("/api/watch/check")
+def api_watch_check():
+    """いますぐ見張りを1回実行する。`{autorun: false}` なら記録だけで実行しない。"""
+    body = _req_params()
+    cfg = load_settings()
+    autorun = body.get("autorun")
+    autorun = cfg.get("watch_autorun", True) if autorun is None else \
+        (str(autorun).lower() not in ("false", "0", ""))
+    try:
+        res = _watch_run(cfg, _watch_fire if autorun else None)
+    except Exception as e:
+        return jsonify({"error": f"見張りに失敗（{type(e).__name__}: {e}）"}), 400
+    return jsonify({"ok": True, "autorun": autorun, **res})
+
+
+@app.get("/api/watch/log")
+def api_watch_log():
+    """見張りが見つけた更新の履歴（新しい順）。"""
+    limit = max(1, min(int(request.args.get("limit", 200) or 200), 1000))
+    from core import watch
+    return jsonify({"rows": store.recent_watch(limit),
+                    "rules": watch.RULES,
+                    "default_url": watch.WATCH_URL,
+                    "min_interval": watch.WATCH_MIN_INTERVAL})
+
+
+# ── データ目録（ファイル名・シートタブ名・ヘッダー項目）と銘柄別ステータス ─────────
+@app.get("/explore-dl")
+def explore_dl_page():
+    """データ目録（ポータルの「データ目録」タブに埋め込み）。"""
+    return render_template("explore_dl.html")
+
+
+@app.get("/stock-dl")
+def stock_dl_page():
+    """銘柄別ステータス（ポータルの「銘柄ステータス」タブに埋め込み）。"""
+    return render_template("stock_dl.html")
+
+
+@app.get("/api/explore/catalog")
+def api_explore_catalog():
+    """取得済みの全ファイル名・シートタブ名・ヘッダー項目の一覧（読み取りのみ）。
+    見出しの読み込みは1回 budget 秒まで。pending>0 なら画面がもう一度呼ぶ（読んだ分はキャッシュ済み）。"""
+    from core import explore
+    try:
+        budget = max(1.0, min(float(request.args.get("budget", 15) or 15), 60.0))
+    except ValueError:
+        budget = 15.0
+    return jsonify(explore.catalog(budget))
+
+
+@app.post("/api/explore/extract")
+def api_explore_extract():
+    """選んだファイル名・シートタブ名・ヘッダー項目（AND）と期間で、DB・原本から抽出する。
+    結果は画面用の先頭行と、output に保存したxlsx（元は変えない）。"""
+    from core import explore
+    b = request.get_json(silent=True) or {}
+    try:
+        res = explore.extract(b.get("files"), b.get("sheets"), b.get("headers"), b.get("period"),
+                              preview=max(1, min(int(b.get("preview", 100) or 100), 1000)),
+                              merge_alias=b.get("merge_alias", True) is not False, wide=bool(b.get("wide")),
+                              date_basis="fetch" if b.get("date_basis") == "fetch" else "trade")
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"error": f"抽出できません（{type(e).__name__}: {e}）"}), 400
+    return jsonify(res)
+
+
+@app.post("/api/explore/aliases")
+def api_explore_aliases():
+    """同じ意味の項目名のまとめ方を保存する。`{text}`＝1行1組「正式名 = 別名, 別名」。
+    data/explore_aliases.json に保存（本番DBには触れない）。空にすると既定に戻る。"""
+    from core import explore
+    text = (request.get_json(silent=True) or {}).get("text", "")
+    try:
+        if not str(text).strip():
+            if os.path.exists(explore.ALIAS_FILE):
+                os.remove(explore.ALIAS_FILE)
+            groups = explore.load_aliases()
+        else:
+            groups = explore.save_aliases(text)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    return jsonify({"aliases": explore.alias_text(groups), "groups": len(groups)})
+
+
+@app.get("/api/explore/stock")
+def api_explore_stock():
+    """銘柄別ステータス：その銘柄の情報をDBの全表と一括DL原本から集める（読み取りのみ）。
+    `?code=7203&mode=all|range|day&from=&to=&day=&scope=latest|period&offset=0`。
+    原本は時間で区切って読み、next_offset があれば画面が続きを取りに来る。`save=1` でxlsxも保存。"""
+    from core import explore
+    a = request.args
+    period = {"mode": a.get("mode", "all"), "from": a.get("from"), "to": a.get("to"), "day": a.get("day")}
+    scope = "period" if a.get("scope") == "period" else "latest"
+    try:
+        if a.get("save"):
+            name, st = explore.stock_export(a.get("code", ""), period, scope)
+            return jsonify({"file": name, "code": st["code"]})
+        return jsonify(explore.stock_status(a.get("code", ""), period, scope,
+                                            offset=int(a.get("offset", 0) or 0)))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"error": f"取得できません（{type(e).__name__}: {e}）"}), 400
+
+
+# ── 市場データ（nikkei225jp.com 独立ソース）の読み取りAPI ─────────────────────
+@app.get("/api/market/status")
+def api_market_status():
+    """登録ソースと取り込み状況（読み取りのみ）。ライブ取得はローカルCLI（cli.py market --fetch）で行う。"""
+    from core import store, market225 as mk
+    store.market_register_sources(mk.SOURCES)
+    return jsonify({"sources": store.market_datasets()})
+
+
+@app.get("/market-dl")
+def market_dl_page():
+    """市場データ225（別枠。ポータルの市場データタブに埋め込み）。"""
+    return render_template("market_dl.html")
+
+
+@app.post("/api/market/ingest")
+def api_market_ingest():
+    """ブラウザからアップロードした点検JSON（{"results":[...]}）を取り込む。ローカル完結・ネットに出ない。"""
+    from core import store, market225 as mk
+    store.market_register_sources(mk.SOURCES)
+    f = request.files.get("file")
+    if not f:
+        return jsonify({"error": "ファイルがありません"}), 400
+    try:
+        obj = json.loads(f.read().decode("utf-8", "replace"))
+    except Exception as e:
+        return jsonify({"error": f"JSONを読めません（{type(e).__name__}）"}), 400
+    if not (isinstance(obj, dict) and "results" in obj):
+        return jsonify({"error": "点検JSON（results配列を持つ形）ではありません"}), 400
+    try:
+        results = mk.ingest_inspection_bundle(obj, store=store)
+    except Exception as e:
+        return jsonify({"error": f"取り込みに失敗（{type(e).__name__}: {e}）"}), 400
+    return jsonify({"file": f.filename, "results": results,
+                    "ingested": sum(1 for r in results if not r.get("skipped") and r.get("rows")),
+                    "skipped": sum(1 for r in results if r.get("skipped"))})
+
+
+@app.post("/api/market/fetch")
+def api_market_fetch():
+    """確定URLのソースをサイトから直接取得（直列・1.5秒以上・403/429で全停止）。ローカルから実行。"""
+    from core import store, market225 as mk
+    store.market_register_sources(mk.SOURCES)
+    b = request.get_json(silent=True) or {}
+    names = b.get("sources") or None
+    logs = []
+    try:
+        results = mk.fetch_live(names, logger=lambda lv, m: logs.append(f"[{lv}] {m}"), store=store)
+    except Exception as e:
+        return jsonify({"error": f"取得に失敗（{type(e).__name__}: {e}）", "logs": logs}), 400
+    return jsonify({"results": results, "logs": logs,
+                    "fetched": sum(1 for r in results if r.get("rows"))})
+
+
+@app.get("/api/market/records")
+def api_market_records():
+    """あるソースの取り込み済みレコードを返す（既定は最新取得ぶん）。`?source=country_jp_nk225N&all=1`。"""
+    from core import store, market225 as mk
+    name = request.args.get("source", "")
+    if name not in mk.SOURCES:
+        return jsonify({"error": f"未知のソース: {name}", "known": sorted(mk.SOURCES)}), 400
+    rows = store.market_records(name, latest_only=not request.args.get("all"))
+    return jsonify({"source": name, "note": mk.SOURCES[name].get("note"), "count": len(rows),
+                    "records": rows[:2000]})
+
+
+# ── 抽出中にエラー（赤文字）になった実URLの一覧（クリックして調査できる） ───────────
+@app.get("/api/errors/urls")
+def api_errors_urls():
+    """失敗した実URLの一覧（新しい順）。`?job=<id>` でそのジョブ分だけ。クリックで開いて調べる用。"""
+    from core import store
+    job = request.args.get("job") or None
+    try:
+        limit = max(1, min(int(request.args.get("limit", 500) or 500), 2000))
+    except ValueError:
+        limit = 500
+    return jsonify({"errors": store.fetch_errors(job, limit)})
+
+
+@app.post("/api/errors/clear")
+def api_errors_clear():
+    """失敗URL一覧を消す（`?job=<id>` でそのジョブ分だけ。無指定で全部）。"""
+    from core import store
+    store.clear_fetch_errors(request.args.get("job") or None)
+    return jsonify({"ok": True})
+
+
+def _quiet_status_logs():
+    """0.9秒ごとの /api/status 問い合わせでターミナルが埋まるのを止める。
+    代わりに、いま何を処理しているかを1行で表示する（同じ内容は繰り返さない）。"""
+    import logging
+
+    class _Filter(logging.Filter):
+        _last = None
+
+        def filter(self, record):
+            msg = record.getMessage()
+            if "/api/status/" in msg:
+                job = jobmod.running_job()
+                if job:
+                    # 一括抽出なら、いま動いている子ステップの詳細（例 3/120ページ）を表示する
+                    cur, pfx = job, ""
+                    if getattr(job, "child", None) is not None:
+                        cur = job.child
+                        pfx = f"[一括 {job.done + 1}/{job.total}] "
+                    pct = f"{round(cur.done / cur.total * 100)}%" if cur.total else "--%"
+                    line = (f"{pfx}[{cur.mode}] {cur.done}/{cur.total} ({pct}) "
+                            f"取得中: {cur.current or '準備中'}  行数 {cur.rows}"
+                            f"  スキップ {getattr(cur, 'skipped', 0)}  失敗 {len(cur.failures)}")
+                    if line != _Filter._last:
+                        _Filter._last = line
+                        print("  " + line, flush=True)
+                return False                      # このアクセスログ自体は出さない
+            return True
+
+    logging.getLogger("werkzeug").addFilter(_Filter())
+
+
+def _scheduler_loop():
+    """自動トリガー：設定の時刻になったら、営業日だけ指定モードを1本実行する。
+    アプリ起動中のみ動く（別ソフト不要）。20秒ごとに時刻を照合、1分につき1回だけ発火。"""
+    import time as _t
+    from datetime import datetime
+
+    from core.utils import is_business_day
+    fired = set()
+    while True:
+        try:
+            cfg = load_settings()
+            if cfg.get("trigger_enabled"):
+                now = datetime.now()
+                hhmm, key = now.strftime("%H:%M"), now.strftime("%Y-%m-%d %H:%M")
+                times = [str(t).strip() for t in (cfg.get("trigger_times") or [])]
+                if hhmm in times and key not in fired:
+                    fired.add(key)
+                    mode = cfg.get("trigger_mode", "batch")
+                    if cfg.get("trigger_holiday_skip", True) and not is_business_day(now.date()):
+                        print(f"  [トリガー] {hhmm} 休業日のためスキップ", flush=True)
+                    elif jobmod.running_job():
+                        print(f"  [トリガー] {hhmm} 実行中のためスキップ", flush=True)
+                    elif mode not in MODES or MODES[mode]["tickers"]:
+                        print(f"  [トリガー] {hhmm} モード {mode} は自動実行に非対応", flush=True)
+                    else:
+                        job = jobmod.create(mode, ["BULK"], _build_opts({}))
+                        threading.Thread(target=run_job, args=(job,), daemon=True).start()
+                        print(f"  [トリガー] {hhmm} {MODES[mode]['label']} を自動実行します", flush=True)
+            if len(fired) > 1000:
+                fired.clear()
+        except Exception as e:
+            print(f"  [トリガー] エラー: {e}", flush=True)
+
+        try:                                            # JPXの更新見張り（規格書2.7）
+            cfg = load_settings()
+            if cfg.get("watch_enabled"):
+                from core.watch import WATCH_MIN_INTERVAL
+                every = max(int(cfg.get("watch_interval_min", 20) or 20),
+                            WATCH_MIN_INTERVAL) * 60    # 下限10分（相手に負荷をかけない）
+                if _t.time() - _watch_state["last"] >= every:
+                    _watch_state["last"] = _t.time()
+                    run = _watch_fire if cfg.get("watch_autorun", True) else None
+                    res = _watch_run(cfg, run)
+                    if res["new"]:
+                        print(f"  [見張り] 新しい更新 {len(res['new'])}件", flush=True)
+                        for h in res["new"][:10]:
+                            print(f"      {h['date']} {h['label']} — {h['title'][:50]}", flush=True)
+                        for f in res["fired"]:
+                            mark = "実行" if f["ok"] else f"見送り（{f['reason']}）"
+                            print(f"      → {f['label']}: {mark}", flush=True)
+        except Exception as e:
+            _watch_state["last"] = _t.time()            # 失敗しても間隔を空けて再挑戦する
+            print(f"  [見張り] エラー: {e}", flush=True)
+
+        _t.sleep(20)
+
+
+if __name__ == "__main__":
+    print("=" * 62)
+    print(" 抽出ロイド君1号")
+    print(" http://127.0.0.1:5000")
+    print(f" アクセス間隔の下限: {SLEEP_FLOOR} 秒（変更不可）")
+    print(" 終了するには Ctrl+C を押してください")
+    print("=" * 62)
+    _quiet_status_logs()
+    threading.Thread(target=_scheduler_loop, daemon=True).start()   # 自動トリガー常駐
+    app.run(host="127.0.0.1", port=5000, debug=False, threaded=True)

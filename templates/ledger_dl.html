@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>予想台帳 - QUANTUM VIP EDITION</title>
+<link rel="stylesheet" href="/static/anim.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Noto+Sans+JP:wght@400;500;700;900&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+<style>
+  :root { --neon-cyan:#06b6d4; --neon-gold:#f59e0b; --neon-emerald:#10b981; --neon-purple:#8b5cf6; --neon-red:#ff4d5e; }
+  body { font-family:'Noto Sans JP',sans-serif; background-color:#030712; color:#f8fafc; overflow-x:hidden; }
+  .font-mono-tech { font-family:'JetBrains Mono',monospace; }
+  .font-heading { font-family:'Orbitron','Noto Sans JP',sans-serif; }
+  @keyframes spin-gradient { 0%{transform:rotate(0)} 100%{transform:rotate(360deg)} }
+  .glow-card { position:relative; border-radius:1rem; padding:1.5px; background:transparent; transition:all .3s ease; }
+  .glow-card::before { content:''; position:absolute; inset:-2px; border-radius:1rem;
+    background:conic-gradient(from 0deg, transparent 60%, var(--neon-gold) 85%, #fff 95%, var(--neon-gold) 100%);
+    animation:spin-gradient 5s linear infinite; z-index:0; opacity:.5; transition:opacity .3s ease; }
+  .glow-card:hover::before { opacity:.9; filter:drop-shadow(0 0 12px rgba(245,158,11,.55)); }
+  .glow-inner { position:relative; z-index:1; background:rgba(11,19,34,.88); backdrop-filter:blur(16px);
+    border-radius:calc(1rem - 1.5px); border:1px solid rgba(255,255,255,.08); }
+  .corner-tl{position:absolute;top:0;left:0;width:10px;height:10px;border-top:2px solid var(--neon-gold);border-left:2px solid var(--neon-gold);border-top-left-radius:4px;pointer-events:none;z-index:2}
+  .corner-tr{position:absolute;top:0;right:0;width:10px;height:10px;border-top:2px solid var(--neon-gold);border-right:2px solid var(--neon-gold);border-top-right-radius:4px;pointer-events:none;z-index:2}
+  .corner-bl{position:absolute;bottom:0;left:0;width:10px;height:10px;border-bottom:2px solid var(--neon-gold);border-left:2px solid var(--neon-gold);border-bottom-left-radius:4px;pointer-events:none;z-index:2}
+  .corner-br{position:absolute;bottom:0;right:0;width:10px;height:10px;border-bottom:2px solid var(--neon-gold);border-right:2px solid var(--neon-gold);border-bottom-right-radius:4px;pointer-events:none;z-index:2}
+  .hologram-grid{background-image:linear-gradient(rgba(245,158,11,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(245,158,11,.04) 1px,transparent 1px);background-size:32px 32px}
+  ::-webkit-scrollbar{width:6px;height:6px}
+  ::-webkit-scrollbar-track{background:#030712}
+  ::-webkit-scrollbar-thumb{background:#1e293b;border-radius:4px}
+  ::-webkit-scrollbar-thumb:hover{background:#f59e0b}
+  .btn{padding:.6rem 1.3rem;border-radius:.6rem;font-weight:800;font-size:.8rem;cursor:pointer;border:0;transition:all .2s ease}
+  .btn:disabled{opacity:.4;cursor:not-allowed}
+  .btn-pri{background:linear-gradient(90deg,var(--neon-gold),#fbbf24);color:#030712}
+  .btn-pri:not(:disabled):hover{filter:brightness(1.1)}
+  .dl{display:inline-flex;align-items:center;gap:6px;padding:.5rem 1.1rem;border-radius:.6rem;background:var(--neon-gold);color:#030712;font-weight:800;font-size:.78rem;text-decoration:none}
+  .fld{display:block;font-size:12px;font-family:'JetBrains Mono',monospace;color:#fcd34d;margin-bottom:6px}
+  .inp{width:100%;background:rgba(2,6,23,.9);border:1px solid #334155;border-radius:.5rem;padding:.55rem .75rem;font-size:.8rem;color:#e2e8f0}
+  .inp:focus{outline:none;border-color:var(--neon-gold);box-shadow:0 0 0 1px var(--neon-gold)}
+  .pill{display:inline-block;margin:3px 5px 3px 0;padding:4px 11px;border-radius:9999px;font-size:12px;background:rgba(245,158,11,.1);color:#fcd34d;border:1px solid rgba(245,158,11,.3)}
+  .pill b{color:#fff}
+  .kpi{border-radius:.9rem;border:1px solid rgba(255,255,255,.08);background:rgba(2,6,23,.55);padding:1rem 1.2rem}
+  .kpi .lab{font-size:11px;color:#94a3b8;font-family:'JetBrains Mono',monospace;letter-spacing:.03em}
+  .kpi .val{font-size:1.6rem;font-weight:900;font-family:'JetBrains Mono',monospace;line-height:1.2}
+  table{width:100%;border-collapse:collapse;font-size:.8rem}
+  th,td{text-align:left;padding:.45rem .6rem;border-bottom:1px solid rgba(255,255,255,.07);white-space:nowrap}
+  th{color:#fcd34d;font-family:'JetBrains Mono',monospace;font-size:.72rem;position:sticky;top:0;background:#0b1322;z-index:1}
+  td.reason{white-space:normal;min-width:260px;color:#cbd5e1}
+  .mark-hit{color:#34d399;font-weight:800}
+  .mark-miss{color:#ff6b6b;font-weight:800}
+  .tag-up{color:#fca5a5}
+  .tag-down{color:#7dd3fc}
+</style>
+</head>
+<body class="min-h-screen relative overflow-x-hidden hologram-grid">
+<canvas id="meshCanvas" class="fixed inset-0 pointer-events-none -z-20 filter blur-[50px] opacity-75"></canvas>
+<canvas id="circuitCanvas" class="fixed inset-0 pointer-events-none -z-10 opacity-60"></canvas>
+
+<header class="sticky top-0 z-40 bg-slate-950/80 backdrop-blur-xl border-b border-white/10">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-tr from-amber-500 via-orange-500 to-yellow-400 p-[1.5px] shadow-[0_0_15px_rgba(245,158,11,0.5)]">
+        <div class="w-full h-full bg-slate-950 rounded-[6px] flex items-center justify-center font-bold text-xs text-amber-400">台</div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="text-base font-extrabold font-heading tracking-wider text-white">QUANTUM<span class="text-amber-400">LEDGER</span></span>
+        <span class="text-[10px] px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 font-mono-tech uppercase">PREDICTION LOG</span>
+      </div>
+    </div>
+    <nav class="flex items-center gap-3 text-xs font-medium">
+      <a href="/" class="text-slate-400 hover:text-amber-400 transition-colors">← ポータル</a>
+      <button id="soundBtn" onclick="toggleSound()" class="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-900/80 text-slate-300 text-[11px] font-mono-tech hover:border-amber-500/50">🔊 AUDIO: ON</button>
+    </nav>
+  </div>
+</header>
+
+<main class="max-w-6xl mx-auto px-4 py-8 space-y-6">
+  <section class="text-center space-y-2 py-2">
+    <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-semibold tracking-wider font-mono-tech"><span>●</span> STOP-HIGH / STOP-LOW LEDGER</div>
+    <h1 class="text-2xl sm:text-4xl font-extrabold font-heading text-white tracking-tight">予想台帳</h1>
+    <p class="text-xs sm:text-sm text-slate-400 max-w-2xl mx-auto leading-relaxed">ストップ高／ストップ安の予想台帳を読み込み、<b class="text-amber-300">的中率・損益・理由・使った関数／シート</b>をまとめて見返します。</p>
+  </section>
+
+  <!-- 読み込み -->
+  <div class="glow-card"><div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+    <div class="glow-inner p-5 sm:p-6 space-y-4">
+      <div class="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end">
+        <div><label class="fld">① 台帳xlsxをアップロード</label><input type="file" id="lg_file" accept=".xlsx,.xlsm" class="inp"></div>
+        <div><label class="fld">② または outputから選ぶ</label><select id="lg_name" class="inp"></select></div>
+        <div><button type="button" class="btn btn-pri" id="lg_go">読み込む</button></div>
+      </div>
+      <div id="lg_info" class="text-xs text-slate-400 font-mono-tech"></div>
+    </div>
+  </div>
+
+  <!-- 予想を立てる時点の自動入力 -->
+  <div class="glow-card"><div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+    <div class="glow-inner p-5 sm:p-6 space-y-3">
+      <div>
+        <h2 class="text-base font-bold font-heading text-sky-300">予想を立てる時点の自動入力</h2>
+        <p class="text-xs text-slate-400 leading-relaxed mt-1">銘柄名・コード・日付・種類だけ自分で入れた台帳から、<b class="text-amber-300">前日終値</b>をローカルDBの日足（JPX公式／Yahoo）から自動で埋めます。<b>空欄の行だけ</b>を埋め、元のファイルは変えず「_自動入力済」を付けて新しく保存。PTS・PTS騰落率・PTS区分はDBに持たない（抽出した瞬間だけの値）ため埋められません。予想ストップ値段は空欄のままでOK（判定時に標準の値幅制限で自動計算します）。</p>
+      </div>
+      <div class="flex flex-wrap gap-2 items-center">
+        <button type="button" class="btn btn-pri" id="pf_go">前日終値をDBから自動入力</button>
+        <span id="pf_info" class="text-xs text-slate-400 font-mono-tech"></span>
+      </div>
+      <div id="pf_sum"></div>
+      <div id="pf_dl"></div>
+      <div id="pf_tbl_wrap" class="overflow-auto border border-white/10 rounded-lg" style="max-height:320px;display:none"><table id="pf_tbl"></table></div>
+    </div>
+  </div>
+
+  <!-- 翌営業日の予想候補 -->
+  <div class="glow-card"><div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+    <div class="glow-inner p-5 sm:p-6 space-y-3">
+      <div>
+        <h2 class="text-base font-bold font-heading text-cyan-300">翌営業日の予想候補（pick_up / pick_down）</h2>
+        <p class="text-xs text-slate-400 leading-relaxed mt-1">抽出ロイド君で取った<b>引け後</b>のファイルを選ぶと、v3ルールの<b>①②④</b>で候補を並べます。<b>③「材料」・配分・手動追加は人の判断</b>なので出しません。台帳に貼れる並びのxlsxも作ります。</p>
+      </div>
+      <div><label class="fld">JAX夜間の銘柄リスト（任意・instruments_night_list.csv）</label><input type="file" id="cd_night" accept=".csv,.xlsx" class="inp">
+        <p class="text-[11px] text-slate-500 mt-1">入れると<b>基準値段・ストップ値段を公式の値</b>で判定します（権利落ち・値幅拡大に自動対応）。無い場合は値幅制限表から計算します。</p></div>
+      <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2 items-end">
+        <div><label class="fld">予想対象日</label><input type="date" id="cd_date" class="inp"></div>
+        <div><label class="fld">①のしきい値 sr</label><input id="cd_near" class="inp" value="0.90"></div>
+        <div><label class="fld">①の売買代金（円）</label><input id="cd_vmin" class="inp" value="10000000"></div>
+        <div><label class="fld">片側の件数</label><input id="cd_top" class="inp" value="10"></div>
+        <div><button type="button" class="btn btn-pri" id="cd_go">候補を出す</button></div>
+      </div>
+      <div id="cd_info" class="text-xs text-slate-400 font-mono-tech"></div>
+      <div id="cd_warn" class="text-xs text-amber-300" style="display:none"></div>
+      <div id="cd_dl"></div>
+      <div id="cd_out" class="space-y-4"></div>
+    </div>
+  </div>
+
+  <!-- 取引後の自動判定 -->
+  <div class="glow-card"><div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+    <div class="glow-inner p-5 sm:p-6 space-y-3">
+      <div>
+        <h2 class="text-base font-bold font-heading text-emerald-300">取引後の自動判定</h2>
+        <p class="text-xs text-slate-400 leading-relaxed mt-1">株価DBの4本値（JPX公式／Yahoo）で <b class="text-amber-300">的中・騰落率・結果</b> を判定します。<b>空欄だけ</b>を埋め、記入済みの行は<b>検算</b>して食い違いを一覧にします。元のファイルは変えず「_判定済」を付けて新しく保存。大引け前（15:45より前）に取った値は使いません。</p>
+      </div>
+      <div class="rounded-lg border border-emerald-400/25 bg-emerald-400/5 p-3 space-y-2">
+        <div class="text-xs text-emerald-200 font-bold">JPX日報「株式相場表」を使う（いちばん正確・おすすめ）</div>
+        <p class="text-[11px] text-slate-400 leading-relaxed">東京証券取引所が大引け後に出す公式の相場表（<span class="font-mono-tech">stq_YYYYMMDD.pdf</span>）を選ぶと、<b class="text-amber-300">そちらを優先して</b>判定します。<b>前場と後場の高値・安値が別に載っている</b>ので、「一時ストップ高／一時ストップ安」が<b>どちらの立会で起きたか</b>まで公式の値で分かります。株価の取得（Yahoo・JPX公式）は要りません。<br>日付の合う行だけに使います（別の日の値は絶対に使いません）。stqに無い銘柄だけ株価DBに回ります。複数日まとめて選べます。</p>
+        <input id="jd_stq" type="file" accept="application/pdf,.pdf" multiple
+               class="block w-full text-xs text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-bold file:bg-emerald-500/20 file:text-emerald-200 hover:file:bg-emerald-500/30">
+        <div id="jd_stq_info" class="text-[11px] text-slate-400 font-mono-tech"></div>
+      </div>
+      <div class="flex flex-wrap gap-2 items-center">
+        <button type="button" class="btn btn-pri" id="jd_go">判定する</button>
+        <button type="button" class="btn" id="jd_fetch_j" style="display:none;background:#047857;color:#fff">足りない株価をJPX公式から取得</button>
+        <button type="button" class="btn" id="jd_fetch_y" style="display:none;background:#0e7490;color:#fff">Yahooから取得（速い）</button>
+        <span id="jd_info" class="text-xs text-slate-400 font-mono-tech"></span>
+      </div>
+      <div id="jd_confirm" class="text-xs text-amber-300" style="display:none"></div>
+      <div id="jd_sum"></div>
+      <div id="jd_dl"></div>
+      <div id="jd_tbl_wrap" class="overflow-auto border border-white/10 rounded-lg" style="max-height:420px;display:none"><table id="jd_tbl"></table></div>
+    </div>
+  </div>
+
+  <!-- エラー -->
+  <div class="glow-card" id="lg_err" style="display:none"><div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+    <div class="glow-inner p-5 space-y-1" style="border-color:rgba(255,77,94,.45)">
+      <div class="text-sm font-bold" style="color:#ff6b6b" id="lg_err_title">エラー</div>
+      <div class="text-sm text-slate-200" id="lg_err_detail"></div>
+    </div>
+  </div>
+
+  <!-- 結果 -->
+  <div id="lg_result" style="display:none" class="space-y-6">
+    <!-- KPI -->
+    <div class="glow-card"><div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+      <div class="glow-inner p-5 sm:p-6">
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="kpi"><div class="lab">総予想数</div><div class="val text-white" id="k_n">—</div></div>
+          <div class="kpi"><div class="lab">的中率</div><div class="val text-amber-300" id="k_rate">—</div></div>
+          <div class="kpi"><div class="lab">累計損益（100株）</div><div class="val" id="k_pnl">—</div></div>
+          <div class="kpi"><div class="lab">対象日数</div><div class="val text-white" id="k_days">—</div></div>
+        </div>
+        <div class="mt-3" id="k_break"></div>
+        <p class="text-[11px] text-slate-500 mt-2">損益＝前日終値×騰落率×100株（ストップ高予想＝買い／ストップ安予想＝空売り）。あくまで過去実績の参考値です。</p>
+        <h3 class="text-sm font-bold text-amber-300 mt-4">予想時のPTSの位置（sr）別の的中率</h3>
+        <p class="text-xs text-slate-400 mb-1">sr＝（PTS−前日終値）÷制限値幅を予想方向にそろえた値。<b>+1がちょうど狙ったストップ値段</b>。この表はご自身の記録から毎回計算し直します。</p>
+        <div id="k_rband" class="overflow-auto border border-white/10 rounded-lg"></div>
+      </div>
+    </div>
+
+    <!-- グラフ -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div class="glow-card"><div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+        <div class="glow-inner p-5">
+          <h3 class="text-sm font-bold text-amber-300 mb-2">日次の的中率</h3>
+          <canvas id="c_rate" height="220"></canvas>
+        </div>
+      </div>
+      <div class="glow-card"><div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+        <div class="glow-inner p-5">
+          <h3 class="text-sm font-bold text-amber-300 mb-2">日次の損益（100株）</h3>
+          <canvas id="c_pnl" height="220"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- フィルタ＋一覧 -->
+    <div class="glow-card"><div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+      <div class="glow-inner p-5 sm:p-6 space-y-3">
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+          <div><label class="fld">日付</label><select id="f_date" class="inp"></select></div>
+          <div><label class="fld">種類</label><select id="f_type" class="inp"><option value="">全部</option><option>ストップ高</option><option>ストップ安</option></select></div>
+          <div><label class="fld">的中</label><select id="f_hit" class="inp"><option value="">全部</option><option value="hit">的中（〇）</option><option value="miss">はずれ（×）</option></select></div>
+          <div><label class="fld">信用信頼度</label><select id="f_conf" class="inp"><option value="">全部</option><option>◎</option><option>○</option><option>△</option></select></div>
+          <div><label class="fld">銘柄名・コード検索</label><input id="f_q" class="inp" placeholder="例: 三協 / 5932"></div>
+        </div>
+        <div class="text-xs text-slate-400 font-mono-tech" id="lg_count"></div>
+        <div class="overflow-auto border border-white/10 rounded-lg" style="max-height:560px">
+          <table id="lg_tbl"></table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <section class="glow-card"><div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+    <div class="glow-inner p-5 sm:p-6 space-y-2">
+      <h2 class="text-base font-bold font-heading text-amber-300">はじめての方へ（この台帳でできること）</h2>
+      <p class="text-xs text-slate-400 leading-relaxed">① 手元の予想台帳xlsx（ストップ高予想／ストップ安予想／予想記録のどれでも可）を読み込むと、② 的中率と損益が自動で集計され、③ 「予想を出した理由・使った関数・使ったシート」まで1行ずつ並びます。日付や的中でしぼり込めます。計算は的中率＝〇の数÷判定済み件数、損益＝前日終値×騰落率×100株。ネットには一切つなぎません。</p>
+      <p class="text-xs text-slate-400 leading-relaxed">④ 取引が終わったら「判定する」を押すと、株価DBの4本値で <b>的中・騰落率・結果</b> を自動で入れた「_判定済」ファイルができます（空欄だけ記入・記入済みは検算）。株価が足りないときは「JPX公式から取得」か「Yahooから取得」を<b>2回押し</b>で実行 → 取れたら自動で判定し直します。値幅の外の値段など辻褄が合わない行は「要確認」として記入せずに残します。</p>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s==null?"":s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+const yen = n => (n==null?"—":(n<0?"−":"")+"¥"+Math.abs(Math.round(n)).toLocaleString());
+const pct = r => (r==null?"—":(r*100).toFixed(1)+"%");
+
+/* 効果音 */
+class SoundSystem{constructor(){this.ctx=null;this.enabled=true}init(){if(!this.ctx){const AC=window.AudioContext||window.webkitAudioContext;if(AC)this.ctx=new AC()}if(this.ctx&&this.ctx.state==='suspended')this.ctx.resume().catch(()=>{})}
+ beep(f1,f2,dur,type){if(!this.enabled)return;try{this.init();if(!this.ctx)return;const o=this.ctx.createOscillator(),g=this.ctx.createGain();o.type=type;o.frequency.setValueAtTime(f1,this.ctx.currentTime);o.frequency.exponentialRampToValueAtTime(f2,this.ctx.currentTime+dur);g.gain.setValueAtTime(.08,this.ctx.currentTime);g.gain.exponentialRampToValueAtTime(.001,this.ctx.currentTime+dur);o.connect(g);g.connect(this.ctx.destination);o.start();o.stop(this.ctx.currentTime+dur+.01)}catch(e){}}
+ playClick(){this.beep(140,40,.04,'triangle')} playSuccess(){this.beep(523.25,1046.5,.28,'sine')} playError(){this.beep(220,110,.3,'sawtooth')}}
+const sound=new SoundSystem();
+function toggleSound(){sound.enabled=!sound.enabled;$("soundBtn").textContent=sound.enabled?"🔊 AUDIO: ON":"🔇 AUDIO: OFF";if(sound.enabled)sound.playClick();}
+
+let RECS=[], DAYS=[], OVERALL=null;
+
+async function loadOuts(){
+  try{
+    const r=await fetch("/api/outputs"); const j=await r.json();
+    const files=(j.files||[]).filter(f=>/\.xlsx?$/i.test(f.name));
+    $("lg_name").innerHTML='<option value="">（選択してください）</option>'+files.map(f=>`<option value="${esc(f.name)}">${esc(f.name)}</option>`).join("");
+  }catch(e){}
+}
+function showErr(t,d){ $("lg_err_title").innerHTML="⚠ "+t; $("lg_err_detail").textContent=d||""; $("lg_err").style.display="block"; }
+function hideErr(){ $("lg_err").style.display="none"; }
+
+/* 入力元：直近に読み込んだ台帳（判定後は判定済みファイルに切り替わる） */
+let SRC=null;
+function pickSrc(){ const file=$("lg_file").files[0], name=$("lg_name").value; return file?{file}:(name?{name}:null); }
+function postSrc(url,src,extra){
+  const files=(extra&&extra.stq)||[];
+  if(src.file||files.length){
+    const fd=new FormData();
+    if(src.file) fd.append("file",src.file); else fd.append("name",src.name);
+    for(const f of files) fd.append("stq",f);
+    return fetch(url,{method:"POST",body:fd});
+  }
+  return fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:src.name})});
+}
+function stqFiles(){ const el=$("jd_stq"); return el&&el.files?Array.from(el.files):[]; }
+$("lg_file").onchange=()=>{ SRC=null; };
+$("lg_name").onchange=()=>{ SRC=null; };
+
+async function loadLedger(src, quiet){
+  $("lg_go").disabled=true; $("lg_info").textContent="読み込み中…";
+  try{
+    const r=await postSrc("/api/ledger/load",src); const j=await r.json();
+    $("lg_go").disabled=false;
+    if(!r.ok){ $("lg_info").textContent=""; showErr("読み込めません", j.error||("サーバエラー "+r.status)); sound.playError(); return false; }
+    SRC=src; RECS=j.records||[]; DAYS=j.days||[]; OVERALL=j.overall||{}; RBANDS=j.rbands||[];
+    $("lg_info").textContent=`${j.file} ・ ${j.count}件 ・ ${DAYS.length}日分`;
+    render();
+    if(!quiet){ sound.playSuccess(); if(window.confetti)confetti({particleCount:90,spread:70,origin:{y:.6},colors:['#f59e0b','#fbbf24','#10b981']}); }
+    return true;
+  }catch(e){ $("lg_go").disabled=false; $("lg_info").textContent=""; showErr("通信エラー","サーバ(python app.py)が起動しているか確認してください。"+e); sound.playError(); return false; }
+}
+$("lg_go").onclick=async()=>{
+  sound.playClick(); hideErr();
+  const src=pickSrc();
+  if(!src){ showErr("ファイルがありません","xlsxをアップロードするか、outputから選んでください。"); sound.playError(); return; }
+  await loadLedger(src,false);
+};
+
+/* ── 予想を立てる時点の自動入力（前日終値をDBから） ── */
+async function runPrefill(){
+  hideErr();
+  const src=SRC||pickSrc();
+  if(!src){ showErr("ファイルがありません","先に台帳を読み込むか、ファイルを選んでください。"); sound.playError(); return; }
+  $("pf_go").disabled=true; $("pf_info").textContent="DBを検索中…";
+  try{
+    const r=await postSrc("/api/ledger/prefill",src); const j=await r.json();
+    $("pf_go").disabled=false;
+    if(!r.ok){ $("pf_info").textContent=""; showErr("自動入力できません", j.error||("サーバエラー "+r.status)); sound.playError(); return; }
+    renderPrefill(j);
+    if(j.file){ await loadLedger({name:j.file},true); loadOuts(); }   // 自動入力済みファイルで一覧を更新
+    sound.playSuccess();
+    if((j.summary&&j.summary.filled>0)&&window.confetti)confetti({particleCount:80,spread:70,origin:{y:.6},colors:['#38bdf8','#7dd3fc']});
+  }catch(e){ $("pf_go").disabled=false; $("pf_info").textContent=""; showErr("通信エラー","サーバ(python app.py)が起動しているか確認してください。"+e); sound.playError(); }
+}
+$("pf_go").onclick=()=>{ sound.playClick(); runPrefill(); };
+
+function renderPrefill(j){
+  const s=j.summary||{};
+  const pill=(t,v,col)=>`<span class="pill"${col?` style="color:${col};border-color:${col}66;background:${col}1a"`:""}>${t}: <b>${v}</b></span>`;
+  $("pf_sum").innerHTML = pill("対象",s.total||0)
+    + pill("前日終値を入れた",s.filled||0,"#38bdf8")
+    + (s.skip_existing?pill("入力済み（上書きせず）",s.skip_existing,"#94a3b8"):"")
+    + (s.missing?pill("DBに株価なし",s.missing,"#fbbf24"):"");
+  $("pf_info").textContent = s.note||"";
+  $("pf_dl").innerHTML = j.file
+    ? `<a class="dl" href="/api/out/${encodeURIComponent(j.file)}">⬇ 自動入力済みxlsx（${esc(j.file)}）</a>`
+    : `<span class="text-xs text-slate-400">埋められる空欄がなかったため、新しいファイルは作っていません。</span>`;
+  const rows=(j.items||[]).filter(x=>x.status!=="skip");
+  if(!rows.length){ $("pf_tbl_wrap").style.display="none"; return; }
+  const head="<thead><tr><th>日付</th><th>種類</th><th>銘柄</th><th>コード</th><th>状態</th><th>前日終値</th><th>（元日付）</th><th>メモ</th></tr></thead>";
+  const body=rows.map(x=>{
+    const col = x.status==="ok" ? "#34d399" : "#fbbf24";
+    return `<tr><td class="font-mono-tech">${esc(x.date||"")}</td><td>${esc(x.type||"")}</td>
+      <td style="color:#e2e8f0">${esc(x.name||"")}</td><td class="font-mono-tech">${esc(x.code||"")}</td>
+      <td style="color:${col}">${x.status==="ok"?"入力した":"DBに無い"}</td>
+      <td class="font-mono-tech">${x.prev_close==null?"—":Number(x.prev_close).toLocaleString()}</td>
+      <td class="font-mono-tech text-slate-400">${esc(x.prev_date||"")}</td>
+      <td class="reason">${esc(x.note||"")}</td></tr>`;
+  }).join("");
+  $("pf_tbl").innerHTML=head+"<tbody>"+body+"</tbody>";
+  $("pf_tbl_wrap").style.display="block";
+}
+
+/* ── 翌営業日の予想候補（pick_up / pick_down） ── */
+let RBANDS=[];
+function bandRate(sr){                       // 台帳の実績から、そのsr帯の過去的中率を引く
+  if(sr==null||!RBANDS.length) return null;
+  for(const b of RBANDS){ if(sr>=b.lo && (b.hi==null||sr<b.hi)) return b; }
+  return null;
+}
+$("cd_go").onclick=async()=>{
+  sound.playClick(); hideErr(); $("cd_warn").style.display="none";
+  const src=SRC||pickSrc();
+  if(!src){ showErr("ファイルがありません","抽出ロイド君で取ったxlsxを選んでください（引け後に取得したもの）。"); sound.playError(); return; }
+  $("cd_go").disabled=true; $("cd_info").textContent="候補を計算中…";
+  const body={ near:parseFloat($("cd_near").value)||0.90, value_min:parseFloat($("cd_vmin").value)||1e7,
+               top_n:parseInt($("cd_top").value)||10 };
+  if($("cd_date").value) body.target_date=$("cd_date").value;
+  const nf=$("cd_night").files[0];
+  try{
+    let r;
+    if(src.file || nf){                         // どちらかがアップロードならFormData
+      const fd=new FormData();
+      if(src.file) fd.append("file",src.file); else fd.append("name",src.name);
+      if(nf) fd.append("night",nf);
+      Object.entries(body).forEach(([k,v])=>fd.append(k,v));
+      r=await fetch("/api/candidates/pick",{method:"POST",body:fd});
+    }
+    else { r=await fetch("/api/candidates/pick",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify(Object.assign({name:src.name},body))}); }
+    const j=await r.json();
+    $("cd_go").disabled=false;
+    if(!r.ok){ $("cd_info").textContent=""; showErr("候補を出せません", j.error||("サーバエラー "+r.status)); sound.playError(); return; }
+    renderCands(j);
+    sound.playSuccess();
+    if((j.up.length+j.down.length)&&window.confetti)confetti({particleCount:90,spread:70,origin:{y:.6},colors:['#06b6d4','#38bdf8','#f59e0b']});
+  }catch(e){ $("cd_go").disabled=false; $("cd_info").textContent=""; showErr("通信エラー","サーバ(python app.py)が起動しているか確認してください。"+e); sound.playError(); }
+};
+
+function renderCands(j){
+  const c=j.counts||{};
+  if(!$("cd_date").value && j.target_date) $("cd_date").value=j.target_date;
+  $("cd_info").textContent=`${j.source} ・ 基準日 ${j.base_date||"不明"} → 予想対象日 ${j.target_date||"—"} ・ ${j.quote_sheet} ${c.quote}銘柄／日中PTS ${c.pts}／空売り規制 ${c.ban}／貸借可 ${c.loanable}`;
+  const warns=[];
+  if(j.night_ok===false){
+    warns.push(`<b style="color:#ff6b6b">夜間リストを使いませんでした</b>：基準値段と終値の一致率が ${(j.night_match*100).toFixed(1)}%（${j.night_checked}銘柄で照合）しかなく、<b>抽出ファイルと別の日</b>のリストと判断しました。同じ日のものを入れ直してください。今回は値幅制限表からの計算で出しています。`);
+  } else if(j.night_n){
+    warns.push(`夜間リスト ${j.night_n}銘柄を使用（一致率 ${j.night_match==null?"照合なし":(j.night_match*100).toFixed(1)+"%"}）。基準値段とストップ値段は<b>公式の値</b>です。`);
+  }
+  if(!j.has_pts) warns.push("「全銘柄」（日中PTS）シートがないため、①はPTSなしでは判定できません。②④のみで出しています。");
+  warns.push("夜間PTSの約定値は抽出ファイルに無いため、PTSは<b>日中PTS</b>を使っています（台帳で夜間を使う日は手で直してください）。");
+  warns.push("<b>引け後</b>に取得したファイルを使ってください。場中のファイルだと前日終値が途中の値になり、全部ズレます。");
+  $("cd_warn").innerHTML="※ "+warns.join("<br>※ "); $("cd_warn").style.display="block";
+  $("cd_dl").innerHTML = j.file
+    ? `<a class="dl" href="/api/out/${encodeURIComponent(j.file)}">⬇ 予想候補xlsx（${esc(j.file)}）</a>`
+    : `<span class="text-xs text-slate-400">候補が0件のため、ファイルは作っていません。</span>`;
+  const blocks=[["ストップ高候補（pick_up）",j.up,"#fca5a5"],["ストップ安候補（pick_down）",j.down,"#7dd3fc"]];
+  $("cd_out").innerHTML=blocks.map(([title,rows,col])=>{
+    if(!rows||!rows.length) return `<div><h3 class="text-sm font-bold mb-1" style="color:${col}">${title}</h3><div class="text-xs text-slate-500">該当なし（条件①②④を満たす銘柄がありません）</div></div>`;
+    const head="<thead><tr><th>No</th><th>銘柄</th><th>コード</th><th>前日終値</th><th>予想ストップ値段</th><th>PTS</th><th>sr</th><th>PTS売買代金</th><th>条件</th><th>確度(素案)</th><th>過去の的中率</th><th>使用した関数名</th><th>備考</th></tr></thead>";
+    const body=rows.map(x=>{
+      const b=bandRate(x.sr);
+      const ref=b?`<span title="${esc(b.band)}">${(b.rate*100).toFixed(0)}%<span class="text-slate-500"> (${b.hit}/${b.n})</span></span>`:"—";
+      const confCol=x.conf==="◎"?"#34d399":(x.conf==="○"?"#fcd34d":"#94a3b8");
+      return `<tr><td class="font-mono-tech">${x.no}</td>
+        <td style="color:#e2e8f0">${esc(x.name)}</td><td class="font-mono-tech">${esc(x.code)}</td>
+        <td class="font-mono-tech">${Number(x.prev_close).toLocaleString()}</td>
+        <td class="font-mono-tech" style="color:${col}">${Number(x.stop_price).toLocaleString()}</td>
+        <td class="font-mono-tech">${x.pts==null?"—":Number(x.pts).toLocaleString()}</td>
+        <td class="font-mono-tech" style="color:#fcd34d">${x.sr==null?"—":(x.sr>=0?"+":"")+x.sr.toFixed(3)}</td>
+        <td class="font-mono-tech">${x.pts_value==null?"—":"¥"+Number(x.pts_value).toLocaleString()}</td>
+        <td class="font-mono-tech">${esc(x.conds)}</td>
+        <td style="color:${confCol};font-weight:800">${esc(x.conf)}</td>
+        <td class="font-mono-tech">${ref}</td>
+        <td class="font-mono-tech" style="color:#7dd3fc">${esc(x.func)}</td>
+        <td class="reason" style="min-width:180px">${esc(x.note||"")}</td></tr>`;
+    }).join("");
+    return `<div><h3 class="text-sm font-bold mb-1" style="color:${col}">${title}　<span class="text-slate-400 text-xs">${rows.length}件</span></h3>
+      <div class="overflow-auto border border-white/10 rounded-lg" style="max-height:420px"><table>${head}<tbody>${body}</tbody></table></div></div>`;
+  }).join("");
+}
+
+/* ── 取引後の自動判定 ── */
+let JD=null, ARMED="";
+const ST_LABEL={ok:"OK",check:"要確認",pending:"確定前",missing:"株価なし",skip:"対象外"};
+const SRC_LABEL={J:"JPX公式",Y:"Yahoo"};
+function jdButtons(dis){ ["jd_go","jd_fetch_j","jd_fetch_y"].forEach(id=>$(id).disabled=dis); }
+
+async function runJudge(){
+  hideErr(); ARMED=""; $("jd_confirm").style.display="none";
+  const src=SRC||pickSrc();
+  if(!src){ showErr("ファイルがありません","先に台帳を読み込むか、ファイルを選んでください。"); sound.playError(); return; }
+  jdButtons(true); $("jd_info").textContent="判定中…";
+  try{
+    const r=await postSrc("/api/ledger/judge",src,{stq:stqFiles()}); const j=await r.json();
+    jdButtons(false);
+    if(!r.ok){ $("jd_info").textContent=""; showErr("判定できません", j.error||("サーバエラー "+r.status)); sound.playError(); return; }
+    JD=j; renderJudge(j);
+    if(j.file){ await loadLedger({name:j.file},true); loadOuts(); }   // 判定済みファイルで一覧・グラフを更新
+    sound.playSuccess();
+    if(j.summary.filled>0 && window.confetti)confetti({particleCount:110,spread:80,origin:{y:.5},colors:['#10b981','#34d399','#f59e0b']});
+  }catch(e){ jdButtons(false); $("jd_info").textContent=""; showErr("通信エラー","サーバ(python app.py)が起動しているか確認してください。"+e); sound.playError(); }
+}
+$("jd_go").onclick=()=>{ sound.playClick(); runJudge(); };
+if($("jd_stq")) $("jd_stq").onchange=()=>{
+  const n=stqFiles().length;
+  $("jd_stq_info").textContent = n?`${n}件のPDFを使って判定します（判定するボタンを押してください）`:"";
+};
+
+function renderJudge(j){
+  const s=j.summary||{};
+  const pill=(t,v,col)=>`<span class="pill"${col?` style="color:${col};border-color:${col}66;background:${col}1a"`:""}>${t}: <b>${v}</b></span>`;
+  $("jd_sum").innerHTML = pill("判定できた",s.ok||0)
+    + pill("空欄を埋めた",s.filled||0,"#34d399")
+    + pill("検算",`${s.verified||0}件中 一致${(s.verified||0)-(s.verified_diff||0)}`)
+    + (s.verified_diff?pill("食い違い",s.verified_diff,"#ff6b6b"):"")
+    + (s.check?pill("要確認",s.check,"#fbbf24"):"")
+    + (s.pending_blank?pill("確定前（大引け前の値）",s.pending_blank,"#7dd3fc"):"")
+    + (s.missing_blank?pill("株価なし（空欄）",s.missing_blank,"#94a3b8"):"")
+    + (s.verify_skipped?pill("検算できず（株価なし）",s.verify_skipped,"#64748b"):"");
+  if(j.stq){
+    const q=j.stq;
+    $("jd_info").textContent=`JPX日報stq ${q.dates.join("・")}（${q.codes}銘柄）＋株価DB ${j.db_rows||0}行`;
+    $("jd_stq_info").innerHTML = `公式値で判定できた行: <b class="text-emerald-300">${q.stq}</b> / ${q.rows}`
+      + (q.rows-q.stq>0?` <span class="text-slate-400">（残り${q.rows-q.stq}行は日付が合わないか銘柄が無いので株価DB）</span>`:"")
+      + (q.errors&&q.errors.length?`<br><span class="text-rose-300">${q.errors.map(esc).join("<br>")}</span>`:"");
+  } else {
+    $("jd_info").textContent=`株価DB ${j.db_rows||0}行を使用（${s.cutoff||"15:45"}以降に取得した値のみ）`;
+    $("jd_stq_info").textContent="";
+  }
+  $("jd_dl").innerHTML = j.file
+    ? `<a class="dl" href="/api/out/${encodeURIComponent(j.file)}">⬇ 判定済みxlsx（${esc(j.file)}）</a>`
+    : `<span class="text-xs text-slate-400">埋められる空欄がなかったため、新しいファイルは作っていません。</span>`;
+  const need=(s.fetch_codes||[]).length;
+  $("jd_fetch_j").style.display=$("jd_fetch_y").style.display=need?"inline-block":"none";
+  if(need) $("jd_fetch_j").textContent=`足りない株価をJPX公式から取得（${need}銘柄）`;
+
+  const rows=j.items||[];
+  if(!rows.length){ $("jd_tbl_wrap").style.display="none"; return; }
+  const head="<thead><tr><th>日付</th><th>種類</th><th>銘柄</th><th>状態</th><th>的中</th><th>騰落率</th><th>結果</th><th>記録（記入済み）</th><th>終値</th><th>取得元</th><th>メモ</th></tr></thead>";
+  const body=rows.map(x=>{
+    let st, col;
+    if(x.diff&&x.diff.length){ st="食い違い（"+x.diff.join("・")+"）"; col="#ff6b6b"; }
+    else if(x.filled){ st="記入した"; col="#34d399"; }
+    else { st=ST_LABEL[x.status]||x.status; col=x.status==="check"?"#fbbf24":(x.status==="ok"?"#e2e8f0":"#94a3b8"); }
+    const ex=x.existing||{};
+    const exTxt=(ex.hit||ex.change!=null||ex.result)?`${esc(ex.hit||"")} ${ex.change!=null?(ex.change*100).toFixed(2)+"%":""} ${esc(ex.result||"")}`:"（空欄）";
+    const chg=x.change==null?"—":`<span style="color:${x.change>=0?'#34d399':'#ff6b6b'}">${(x.change*100).toFixed(2)}%</span>`;
+    const typ=x.type==="ストップ高"?'<span class="tag-up">S高</span>':(x.type==="ストップ安"?'<span class="tag-down">S安</span>':esc(x.type));
+    return `<tr><td class="font-mono-tech">${esc(x.date)}</td><td>${typ}</td>
+      <td style="color:#e2e8f0">${esc(x.name)} <span class="font-mono-tech text-slate-500">${esc(x.code)}</span></td>
+      <td style="color:${col};font-weight:700">${esc(st)}</td><td>${hitMark(x.hit)}</td>
+      <td class="font-mono-tech">${chg}</td><td>${esc(x.result||"—")}</td>
+      <td style="color:#94a3b8">${exTxt}</td>
+      <td class="font-mono-tech">${x.close==null?"—":Number(x.close).toLocaleString()}</td>
+      <td>${esc(SRC_LABEL[x.source]||x.source||"")}</td>
+      <td class="reason" style="min-width:220px">${esc(x.note||"")}</td></tr>`;
+  }).join("");
+  const more=(j.items_total||0)>rows.length?`<tr><td colspan="11" class="text-slate-500">ほか ${j.items_total-rows.length} 件は判定済みxlsxで確認してください</td></tr>`:"";
+  $("jd_tbl").innerHTML=head+"<tbody>"+body+more+"</tbody>";
+  $("jd_tbl_wrap").style.display="block";
+}
+
+/* 足りない株価の取得（外部通信は2回押しの明示操作でだけ行う） */
+function pickRange(from){
+  if(!from) return "3mo";
+  const days=(Date.now()-new Date(from+"T00:00:00").getTime())/864e5+7;
+  return days<=28?"1mo":(days<=88?"3mo":(days<=178?"6mo":(days<=360?"1y":"2y")));
+}
+async function startFetch(kind){
+  const codes=(JD&&JD.summary&&JD.summary.fetch_codes)||[]; if(!codes.length) return;
+  const label=kind==="J"?"JPX公式（クオート詳細）":"Yahoo Finance";
+  const mins=Math.max(1,Math.ceil(codes.length*(kind==="J"?4.5:2.5)/60));
+  if(ARMED!==kind){
+    ARMED=kind; $("jd_confirm").style.display="block";
+    $("jd_confirm").innerHTML=`外部サイト（${label}）へ <b>${codes.length}銘柄</b> を1.5秒以上の間隔で1件ずつ取りに行きます（目安 約${mins}分）。よければ<b>もう一度同じボタン</b>を押してください。`;
+    return;
+  }
+  ARMED=""; $("jd_confirm").style.display="none"; hideErr();
+  const body=kind==="J"
+    ? {mode:"jquote_detail",tickers:codes,options:{}}
+    : {mode:"ychart",tickers:codes,options:{ychart_enabled:true,ychart_range:pickRange(JD.summary.fetch_from)}};
+  try{
+    const r=await fetch("/api/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const j=await r.json();
+    if(r.status===409){ showErr("ほかの取得が実行中です","終わってからもう一度押してください。"); sound.playError(); return; }
+    if(!r.ok){ showErr("取得を始められません", j.error||("サーバエラー "+r.status)); sound.playError(); return; }
+    pollJob(j.job_id);
+  }catch(e){ showErr("通信エラー","サーバ(python app.py)が起動しているか確認してください。"+e); sound.playError(); }
+}
+function pollJob(id){
+  jdButtons(true);
+  const tick=async()=>{
+    try{
+      const s=await (await fetch("/api/status/"+encodeURIComponent(id))).json();
+      $("jd_info").textContent=`株価を取得中… ${s.done||0}/${s.total||0} ${s.current||""}`;
+      if(["done","blocked","error"].includes(s.state)){
+        jdButtons(false);
+        if(s.state!=="done"){ showErr(s.state==="blocked"?"取得が途中で止まりました（相手側の制限）":"取得中にエラー", (s.note||"")+" 取れた分だけで判定し直します。"); }
+        await runJudge();                          // 取れた分で自動的に判定し直す
+        return;
+      }
+    }catch(e){}
+    setTimeout(tick,1500);
+  };
+  tick();
+}
+$("jd_fetch_j").onclick=()=>{ sound.playClick(); startFetch("J"); };
+$("jd_fetch_y").onclick=()=>{ sound.playClick(); startFetch("Y"); };
+
+function render(){
+  const o=OVERALL||{};
+  $("k_n").textContent=(o.n||0).toLocaleString();
+  $("k_rate").textContent=pct(o.rate);
+  const pnlEl=$("k_pnl"); pnlEl.textContent=yen(o.pnl); pnlEl.style.color=(o.pnl||0)>=0?"#34d399":"#ff6b6b";
+  $("k_days").textContent=(o.n_days||DAYS.length||0);
+  $("k_break").innerHTML=
+     `<span class="pill">ストップ高 的中: <b>${o.up_hit||0}/${o.up_n||0}</b>（${pct((o.up_n? (o.up_hit/o.up_n):null))}）</span>`
+    +`<span class="pill">ストップ安 的中: <b>${o.down_hit||0}/${o.down_n||0}</b>（${pct((o.down_n? (o.down_hit/o.down_n):null))}）</span>`;
+  if($("k_rband")){
+    $("k_rband").innerHTML = RBANDS.length
+      ? `<table><thead><tr><th>予想時のsr</th><th>件数</th><th>的中</th><th>的中率</th></tr></thead><tbody>`
+        + RBANDS.map(b=>{
+            const col=b.rate>=0.9?"#34d399":(b.rate>=0.75?"#fcd34d":"#ff8d98");
+            return `<tr><td style="color:#e2e8f0">${esc(b.band)}</td>
+              <td class="font-mono-tech">${b.n}</td><td class="font-mono-tech">${b.hit}</td>
+              <td class="font-mono-tech" style="color:${col};font-weight:700">${(b.rate*100).toFixed(1)}%</td></tr>`;
+          }).join("") + "</tbody></table>"
+      : `<div class="p-2 text-xs text-slate-500">PTSと前日終値がそろった行が無いため、集計できません。</div>`;
+  }
+  drawRate(); drawPnl();
+  // 日付フィルタ
+  const dates=[...new Set(RECS.map(r=>r.date).filter(Boolean))].sort();
+  $("f_date").innerHTML='<option value="">全部</option>'+dates.map(d=>`<option>${esc(d)}</option>`).join("");
+  $("lg_result").style.display="block";
+  applyFilter();
+}
+
+function applyFilter(){
+  const d=$("f_date").value, t=$("f_type").value, h=$("f_hit").value, c=$("f_conf").value;
+  const q=$("f_q").value.trim().toLowerCase();
+  const rows=RECS.filter(r=>{
+    if(d && r.date!==d) return false;
+    if(t && r.type!==t) return false;
+    if(h==="hit" && !(r.hit==="〇"||r.hit==="○")) return false;
+    if(h==="miss" && r.hit!=="×") return false;
+    if(c && r.conf!==c) return false;
+    if(q && !((r.name||"").toLowerCase().includes(q) || String(r.code||"").toLowerCase().includes(q))) return false;
+    return true;
+  });
+  $("lg_count").textContent=`表示 ${rows.length} 件 / 全 ${RECS.length} 件`;
+  renderTable(rows);
+}
+["f_date","f_type","f_hit","f_conf"].forEach(id=>$(id).onchange=applyFilter);
+$("f_q").oninput=applyFilter;
+
+function hitMark(h){ if(h==="〇"||h==="○")return '<span class="mark-hit">〇</span>'; if(h==="×")return '<span class="mark-miss">×</span>'; return esc(h||"—"); }
+function renderTable(rows){
+  const head="<thead><tr><th>日付</th><th>種類</th><th>銘柄</th><th>コード</th><th>予想</th><th>的中</th><th>騰落率</th><th>結果</th><th>信用</th><th>使用シート</th><th>使用関数</th><th>理由</th></tr></thead>";
+  const body=rows.map(r=>{
+    const chg=r.change==null?"—":`<span style="color:${r.change>=0?'#34d399':'#ff6b6b'};font-family:'JetBrains Mono',monospace">${(r.change*100).toFixed(2)}%</span>`;
+    const typ=r.type==="ストップ高"?'<span class="tag-up">S高</span>':(r.type==="ストップ安"?'<span class="tag-down">S安</span>':esc(r.type));
+    return `<tr>
+      <td class="font-mono-tech">${esc(r.date)}</td><td>${typ}</td>
+      <td style="color:#e2e8f0">${esc(r.name)}</td><td class="font-mono-tech">${esc(r.code)}</td>
+      <td>${esc(r.pred||"")}</td><td>${hitMark(r.hit)}</td><td>${chg}</td>
+      <td>${esc(r.result||"—")}</td><td class="text-amber-300">${esc(r.conf||"")}</td>
+      <td style="color:#94a3b8">${esc(r.sheet_used||"")}</td>
+      <td class="font-mono-tech" style="color:#7dd3fc">${esc(r.func_used||"")}</td>
+      <td class="reason">${esc(r.reason||"")}</td></tr>`;
+  }).join("");
+  $("lg_tbl").innerHTML=head+"<tbody>"+(body||'<tr><td colspan="12" class="text-slate-500">該当なし</td></tr>')+"</tbody>";
+}
+
+/* ── canvas棒グラフ（外部ライブラリなし） ── */
+function fitCanvas(c){ const w=c.parentElement.clientWidth-2; c.width=w*devicePixelRatio; c.style.width=w+"px"; const h=c.height; c.height=h*devicePixelRatio; const x=c.getContext("2d"); x.scale(devicePixelRatio,devicePixelRatio); return {x,w,h}; }
+function drawRate(){
+  const c=$("c_rate"); if(!c)return; const {x,w,h}=fitCanvas(c);
+  const pad={l:34,r:8,t:10,b:42}; const n=DAYS.length; if(!n){x.clearRect(0,0,w,h);return;}
+  const bw=Math.max(4,(w-pad.l-pad.r)/n*0.68), gap=(w-pad.l-pad.r)/n;
+  x.clearRect(0,0,w,h);
+  x.strokeStyle="rgba(255,255,255,.08)"; x.fillStyle="#64748b"; x.font="10px 'JetBrains Mono'";
+  for(let p=0;p<=100;p+=25){ const y=pad.t+(h-pad.t-pad.b)*(1-p/100); x.beginPath();x.moveTo(pad.l,y);x.lineTo(w-pad.r,y);x.stroke(); x.fillText(p+"%",4,y+3); }
+  DAYS.forEach((d,i)=>{
+    const r=d.rate==null?0:d.rate; const bh=(h-pad.t-pad.b)*r; const bx=pad.l+gap*i+(gap-bw)/2, by=h-pad.b-bh;
+    const g=x.createLinearGradient(0,by,0,h-pad.b); const col=r>=0.6?["#10b981","#34d399"]:(r>=0.4?["#f59e0b","#fbbf24"]:["#ef4444","#f87171"]);
+    g.addColorStop(0,col[1]);g.addColorStop(1,col[0]); x.fillStyle=g; x.fillRect(bx,by,bw,bh);
+    x.save();x.translate(bx+bw/2,h-pad.b+4);x.rotate(-Math.PI/3);x.fillStyle="#94a3b8";x.font="9px 'JetBrains Mono'";x.textAlign="right";x.fillText((d.date||"").slice(5),0,0);x.restore();
+  });
+}
+function drawPnl(){
+  const c=$("c_pnl"); if(!c)return; const {x,w,h}=fitCanvas(c);
+  const pad={l:52,r:8,t:10,b:42}; const n=DAYS.length; if(!n){x.clearRect(0,0,w,h);return;}
+  const vals=DAYS.map(d=>d.pnl||0); const mx=Math.max(1,...vals.map(Math.abs));
+  const bw=Math.max(4,(w-pad.l-pad.r)/n*0.68), gap=(w-pad.l-pad.r)/n; const zero=pad.t+(h-pad.t-pad.b)*0.5;
+  x.clearRect(0,0,w,h);
+  x.strokeStyle="rgba(255,255,255,.12)"; x.beginPath();x.moveTo(pad.l,zero);x.lineTo(w-pad.r,zero);x.stroke();
+  x.fillStyle="#64748b"; x.font="9px 'JetBrains Mono'"; x.fillText("+"+(mx>=1e4?(mx/1e4).toFixed(0)+"万":mx),2,pad.t+8); x.fillText("-"+(mx>=1e4?(mx/1e4).toFixed(0)+"万":mx),2,h-pad.b);
+  DAYS.forEach((d,i)=>{
+    const v=d.pnl||0; const bh=(h-pad.t-pad.b)*0.5*(Math.abs(v)/mx); const bx=pad.l+gap*i+(gap-bw)/2;
+    const by=v>=0?zero-bh:zero; x.fillStyle=v>=0?"#34d399":"#ff6b6b"; x.fillRect(bx,by,bw,Math.max(1,bh));
+    x.save();x.translate(bx+bw/2,h-pad.b+4);x.rotate(-Math.PI/3);x.fillStyle="#94a3b8";x.font="9px 'JetBrains Mono'";x.textAlign="right";x.fillText((d.date||"").slice(5),0,0);x.restore();
+  });
+}
+addEventListener("resize",()=>{ if(OVERALL){ drawRate(); drawPnl(); } });
+
+/* 背景1: メッシュ */
+(function(){const c=$("meshCanvas");if(!c)return;const x=c.getContext("2d");let w=c.width=innerWidth,h=c.height=innerHeight;
+ addEventListener("resize",()=>{w=c.width=innerWidth;h=c.height=innerHeight;});
+ const orbs=[{x:w*.2,y:h*.2,vx:.4,vy:.3,r:w*.4,col:"rgba(245,158,11,.15)"},{x:w*.8,y:h*.3,vx:-.3,vy:.4,r:w*.38,col:"rgba(251,191,36,.14)"},{x:w*.5,y:h*.8,vx:.3,vy:-.4,r:w*.45,col:"rgba(6,182,212,.1)"},{x:w*.85,y:h*.85,vx:-.2,vy:-.3,r:w*.35,col:"rgba(139,92,246,.1)"}];
+ let t=0;(function render(){t+=.005;x.fillStyle="#030712";x.fillRect(0,0,w,h);x.save();x.globalCompositeOperation="screen";
+  orbs.forEach((o,i)=>{o.x+=o.vx+Math.sin(t+i)*.3;o.y+=o.vy+Math.cos(t*.8+i)*.3;if(o.x<-o.r*.2)o.vx=Math.abs(o.vx);if(o.x>w+o.r*.2)o.vx=-Math.abs(o.vx);if(o.y<-o.r*.2)o.vy=Math.abs(o.vy);if(o.y>h+o.r*.2)o.vy=-Math.abs(o.vy);
+   const g=x.createRadialGradient(o.x,o.y,0,o.x,o.y,o.r);g.addColorStop(0,o.col);g.addColorStop(.5,o.col.replace(/[\d.]+\)$/,'0.04)'));g.addColorStop(1,"transparent");x.fillStyle=g;x.beginPath();x.arc(o.x,o.y,o.r,0,Math.PI*2);x.fill();});
+  x.restore();requestAnimationFrame(render);})();})();
+
+/* 背景2: 回路パルス */
+(function(){const c=$("circuitCanvas");if(!c)return;const x=c.getContext("2d");let w=c.width=innerWidth,h=c.height=innerHeight,tracks=[],pulses=[];
+ function gen(){tracks=[];pulses=[];const n=Math.floor(Math.min(w,h)/90)+8;for(let i=0;i<n;i++){let cx=Math.random()*w,cy=Math.random()*h;const pts=[{x:cx,y:cy}];const segs=3+Math.floor(Math.random()*4);let total=0,L=[];for(let s=0;s<segs;s++){const d=Math.floor(Math.random()*4),len=60+Math.random()*160;if(d===0)cx+=len;else if(d===1)cy+=len;else if(d===2)cx-=len;else cy-=len;cx=Math.max(20,Math.min(w-20,cx));cy=Math.max(20,Math.min(h-20,cy));const p1=pts[pts.length-1],dd=Math.hypot(cx-p1.x,cy-p1.y);L.push(dd);total+=dd;pts.push({x:cx,y:cy});}if(total>80)tracks.push({pts,L,total});}
+  const cols=["#f59e0b","#fbbf24","#06b6d4","#38bdf8"];for(let p=0;p<tracks.length*2;p++)pulses.push({ti:Math.floor(Math.random()*tracks.length),pr:Math.random(),sp:.002+Math.random()*.004,col:cols[Math.floor(Math.random()*cols.length)],sz:2+Math.random()*2});}
+ gen();addEventListener("resize",()=>{w=c.width=innerWidth;h=c.height=innerHeight;gen();});
+ function pt(tr,pr){const tgt=pr*tr.total;let acc=0;for(let i=0;i<tr.L.length;i++){const l=tr.L[i];if(acc+l>=tgt){const sp=(tgt-acc)/(l||1),a=tr.pts[i],b=tr.pts[i+1];return{x:a.x+(b.x-a.x)*sp,y:a.y+(b.y-a.y)*sp};}acc+=l;}return tr.pts[tr.pts.length-1];}
+ (function render(){x.clearRect(0,0,w,h);x.lineWidth=1;x.strokeStyle="rgba(245,158,11,.12)";tracks.forEach(tr=>{x.beginPath();x.moveTo(tr.pts[0].x,tr.pts[0].y);for(let i=1;i<tr.pts.length;i++)x.lineTo(tr.pts[i].x,tr.pts[i].y);x.stroke();tr.pts.forEach(p=>{x.fillStyle="rgba(245,158,11,.22)";x.fillRect(p.x-1.5,p.y-1.5,3,3);});});
+  x.save();x.globalCompositeOperation="lighter";pulses.forEach(p=>{p.pr+=p.sp;if(p.pr>1){p.pr=0;p.ti=Math.floor(Math.random()*tracks.length);}const tr=tracks[p.ti];if(!tr)return;const q=pt(tr,p.pr);x.beginPath();x.arc(q.x,q.y,p.sz,0,Math.PI*2);x.fillStyle=p.col;x.shadowColor=p.col;x.shadowBlur=10;x.fill();});x.restore();requestAnimationFrame(render);})();})();
+
+loadOuts();
+</script>
+</body>
+</html>

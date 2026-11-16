@@ -1,0 +1,442 @@
+# -*- coding: utf-8 -*-
+"""ジョブ実行。モードに応じて bulk / browser / local を振り分ける。"""
+
+import traceback
+
+from . import bulk, merge, store
+from .exporter import export
+from . import jobs as jobmod
+from .jobs import BlockedError
+from .scrapers import MARGIN_JP, PRICE_JP, SCRAPERS, to_jp, with_names
+from .settings import MODES, WAF_BACKOFF, load_settings
+from .utils import jitter, sleep_interruptible
+
+
+def _rest(job, idx):
+    """一定件数ごとのクーリングオフ（理念1）。"""
+    every = int(job.opts.get("bulk_every", 50) or 0)
+    secs = int(job.opts.get("bulk_sleep", 30) or 0)
+    if every > 0 and idx > 0 and idx % every == 0 and secs > 0:
+        job.log("warn", f"{every}銘柄を処理しました。{secs}秒休止します")
+        sleep_interruptible(secs, job.stop_flag)
+
+
+def _run_browser(job):
+    from playwright.sync_api import sync_playwright
+
+    from .browser import BrowserSession, is_crash
+    from .extract import Chain
+
+    fn = SCRAPERS[job.mode]
+    collected = []
+    blocked = False
+    waf_left = int(job.opts.get("waf_retry", 2))
+    consecutive = 0
+    aborted = False
+    give_up = int(job.opts.get("fail_streak", 10))   # 連続失敗がこの数に達したら打ち切る
+    # 実験的：json_first がONなら JSON通信を先に読む（DOM描画完了を待たず速い）
+    _order = ("json", "table", "dom") if job.opts.get("json_first") else ("table", "json", "dom")
+    job.chain = Chain(job, order=_order, switch_after=int(job.opts.get("extract_switch_after", 3)))
+    crash_retried = set()                            # 異常終了からの再試行は1銘柄1回まで
+
+    with sync_playwright() as p:
+        sess = BrowserSession(p, job)
+        try:
+            i = 0
+            while i < len(job.tickers):
+                if job.stop_flag.is_set():
+                    job.log("warn", "停止要求を受けました。ここまでを保存します")
+                    break
+                ticker = job.tickers[i]
+                job.current = ticker
+                _rest(job, i)
+                if job.stop_flag.is_set():
+                    break
+                sess.maybe_recycle(i)                # ② 定期的な作り直し
+                try:
+                    rows = fn(sess, ticker, job)
+                    collected.extend(rows)
+                    job.rows = len(collected)
+                    consecutive = 0
+                    if rows:
+                        job.log("info", f"{ticker} — {len(rows)} 行")
+                except BlockedError:
+                    if waf_left > 0:
+                        wait = WAF_BACKOFF[min(len(WAF_BACKOFF) - 1,
+                                               int(job.opts.get("waf_retry", 2)) - waf_left)]
+                        waf_left -= 1
+                        job.log("warn", f"アクセス制限を検知。{wait}秒待って再試行します（残り{waf_left}回）")
+                        if not sleep_interruptible(wait, job.stop_flag):
+                            break
+                        continue                      # 同じ銘柄からやり直す
+                    job.log("error", f"{ticker} でアクセス制限。ここまでを保存して停止します")
+                    blocked = True
+                    job.remaining = job.tickers[i:]   # 弾かれた銘柄も再開対象に含める
+                    break
+                except Exception as e:
+                    # ② ブラウザが落ちた・ページが壊れた → 作り直して同じ銘柄を1回だけやり直す
+                    if is_crash(e) and ticker not in crash_retried:
+                        crash_retried.add(ticker)
+                        job.log("warn", f"{ticker} — ブラウザの異常を検知（{str(e)[:60]}）。作り直して再試行します")
+                        try:
+                            sess.recycle("異常からの復旧")
+                        except Exception as e2:
+                            job.log("error", f"ブラウザを作り直せませんでした: {e2}")
+                            job.remaining = job.tickers[i:]
+                            aborted = True
+                            break
+                        jitter(job.opts, job.stop_flag)
+                        continue
+                    job.fail(ticker, e)
+                    consecutive += 1
+                    if give_up > 0 and consecutive >= give_up:
+                        job.log("error", f"{give_up} 銘柄が連続で失敗しました。"
+                                         "通信または取得先の異常と判断して打ち切ります")
+                        job.remaining = job.tickers[i:]
+                        aborted = True
+                        break
+
+                i += 1
+                job.done = i
+                job.remaining = job.tickers[i:]
+                jitter(job.opts, job.stop_flag)
+        finally:
+            sess.close()
+
+    used = job.chain.summary()
+    if used:
+        job.log("info", "抽出方式の内訳: " + " / ".join(f"{k} {v}回" for k, v in used.items()))
+
+    if job.mode == "price_history":
+        payload = with_names(to_jp(collected, PRICE_JP))
+    elif job.mode == "margin_history":
+        payload = with_names(to_jp(collected, MARGIN_JP))
+    else:
+        payload = collected
+    return payload, blocked, aborted
+
+
+# 一括抽出の実行順（モード）。12・13はDB書き出し（モードではない）。
+BATCH_MODES = ["jquote", "jpx", "jindex", "jfut", "taisyaku",
+               "pts", "odx", "jax", "jpts",
+               "regional", "exstats", "jpxnews", "offexch", "pricerange",
+               "merge_margin", "merge_pts", "merge", "merge_ts",
+               "features"]
+
+
+def run_batch(job, fmt):
+    """一括抽出。指定モード群を順番に実行し、最後にDBから株価・指標を書き出す。
+    モード群は MODES[mode]['batch_modes']（無ければ全部=BATCH_MODES）。
+    各ステップは子ジョブとして同期実行（1つずつ）。理念1：並列化しない。"""
+    import os
+
+    from . import jobs as jobmod
+
+    batch_modes = MODES[job.mode].get("batch_modes", BATCH_MODES)
+    # 取得する項目を選べる：opts["batch_include"] に実行したいモードキーのリストを渡すと、
+    # そのバッチの構成のうち選ばれたものだけを実行する（順序は元の構成を保つ）。
+    include = job.opts.get("batch_include")
+    if include:
+        want = set(include)
+        sel = [m for m in batch_modes if m in want]
+        if sel:
+            skipped = [MODES[m]["label"] for m in batch_modes if m not in want]
+            batch_modes = sel
+            if skipped:
+                job.log("info", f"一括：選択により {len(sel)} 項目を実行（除外 {len(skipped)}：{'、'.join(skipped)}）")
+        else:
+            job.log("warn", "一括：選択がこの構成に該当しないため、全項目を実行します")
+    # このバッチに含まれるゲート付きモードは、一括では自動でオンにする
+    force_gates = {MODES[m]["gate"] for m in batch_modes if MODES.get(m, {}).get("gate")}
+
+    results = []
+    steps = len(batch_modes) + 2
+    job.total = steps
+    job.done = 0
+
+    for mode in batch_modes:
+        if job.stop_flag.is_set():
+            job.log("warn", "停止要求により一括抽出を中断しました")
+            break
+        label = MODES[mode]["label"]
+        job.current = label
+        pct = round(job.done / steps * 100)
+        job.log("info", f"[一括 {job.done + 1}/{steps} {pct}%] {label} を実行します")
+        try:
+            opts = dict(job.opts)
+            for g in force_gates:                # 含まれるゲート付きモードを一括では実行する
+                opts[g] = True
+            if mode == "offexch" and "offexch_exec" not in job.opts:
+                opts["offexch_exec"] = False     # 一括では重い約定情報(18区分)は既定スキップ（相場表CSV/気配/月次のみ）
+            child = jobmod.create(mode, ["BULK"], opts)
+            child.is_child = True           # running_job から除外（親が実行中ジョブ）
+            child.logs = job.logs           # 子のログを親のログに合流（＝単体実行と同じ詳細）
+            child.stop_flag = job.stop_flag  # 親の停止要求を子へ引き継ぐ
+            job.child = child               # スナップショットでこの子の進捗を親に映す
+            run_job(child)                  # 同期実行（内部ジョブ）
+            results.append({"ステップ": label, "状態": child.state,
+                            "行数": child.rows, "ファイル": os.path.basename(child.file or "")})
+            lvl = "success" if child.state == "done" else "warn"
+            job.log(lvl, f"[一括] {label}: {child.state} / {child.rows} 行")
+        except Exception as e:
+            results.append({"ステップ": label, "状態": "error", "行数": 0, "ファイル": str(e)[:80]})
+            job.log("error", f"[一括] {label}: {e}")
+        finally:
+            job.child = None
+        job.done += 1
+
+    # 12・13：DBから株価・指標を書き出す
+    for what, label, builder in (
+        ("prices", "株価DB書き出し", lambda: {"株価": to_jp(store.fetch_prices(), PRICE_JP)}),
+        ("indicators", "指標DB書き出し", lambda: {"指標": store.fetch_indicators()}),
+    ):
+        if job.stop_flag.is_set():
+            break
+        job.current = label
+        pct = round(job.done / steps * 100)
+        job.log("info", f"[一括 {job.done + 1}/{steps} {pct}%] {label}")
+        try:
+            path = export(f"db_{what}", builder(), fmt)
+            results.append({"ステップ": label, "状態": "done", "行数": "",
+                            "ファイル": __import__("os").path.basename(path)})
+            job.log("success", f"[一括] {label} → {__import__('os').path.basename(path)}")
+        except Exception as e:
+            results.append({"ステップ": label, "状態": "error", "行数": 0, "ファイル": str(e)[:80]})
+            job.log("error", f"[一括] {label}: {e}")
+        job.done += 1
+
+    import pandas as pd
+    df = pd.DataFrame(results)
+    job.rows = len(df)
+    job.file = export("batch", {"一括抽出サマリー": df}, fmt)
+    ng = [r for r in results if r["状態"] not in ("done",)]
+    job.finish("done" if not ng else "blocked",
+               "" if not ng else f"{len(ng)} ステップで問題あり（サマリー参照）")
+
+
+def run_catalog(job, fmt):
+    """日付指定ダウンロード。JPX配布ファイル目録から条件に合う実在ファイルを直DLする。
+    理念：公式(jpx.co.jp)のみ・SLEEP_FLOOR厳守・取得済み(同名ファイル)はスキップ・DBに入れない。"""
+    import os
+
+    from . import catalog as cat
+    from .exporter import export
+    from .settings import OUT_DIR, SLEEP_FLOOR
+    from .utils import sleep_interruptible
+
+    o = job.opts
+    dfrom = (o.get("catalog_from") or "").strip() or None
+    dto = (o.get("catalog_to") or "").strip() or None
+    query = (o.get("catalog_query") or "").strip()
+    cats = o.get("catalog_categories") or None
+    construct = bool(o.get("catalog_construct"))
+
+    plan = cat.search_catalog(dfrom, dto, query, cats)
+    if construct and dfrom and dto:
+        seen = {p["url"] for p in plan}
+        plan += [p for p in cat.construct_plan(dfrom, dto, cats) if p["url"] not in seen]
+    if not plan:
+        job.finish("done", "条件に合うファイルが目録にありません")
+        return
+
+    job.total = len(plan)
+    job.done = 0
+    wait = max(float(o.get("sleep_min", SLEEP_FLOOR)), SLEEP_FLOOR)   # 理念1
+    base = os.path.join(OUT_DIR, "catalog")
+    results = []
+    ok = skip = miss = err = 0
+
+    for p in plan:
+        if job.stop_flag.is_set():
+            job.log("warn", "停止要求を受けました。ここまでを保存します")
+            break
+        job.current = f"{p['date']} {p['name']}"
+        sub = os.path.join(base, (p["date"] or "undated").replace("-", ""))
+        os.makedirs(sub, exist_ok=True)
+        dest = os.path.join(sub, p["name"])
+        status = ""
+        if os.path.exists(dest) and os.path.getsize(dest) > 0:        # 理念4：二度取りしない
+            status, skip = "済(スキップ)", skip + 1
+        else:
+            try:
+                raw = bulk._get(p["url"], timeout=60)
+                if raw:
+                    with open(dest, "wb") as f:
+                        f.write(raw)
+                    status, ok = "取得", ok + 1
+                    job.log("success", f"{p['name']} ← {p['date']} ({len(raw):,}B)")
+                    if o.get("pdf_autoconvert", True) and dest.lower().endswith(".pdf"):
+                        try:
+                            from . import pdfconvert
+                            xlsx, _ = pdfconvert.convert_pdf_file(dest)
+                            if xlsx:
+                                job.log("info", f"  └ PDFを表に変換 → {os.path.basename(xlsx)}")
+                        except Exception as ce:
+                            job.log("warn", f"  └ PDF変換は不発（{str(ce)[:40]}）")
+                else:
+                    status, miss = "空", miss + 1
+            except Exception as e:
+                msg = str(e)
+                if "404" in msg or "HTTP Error 4" in msg:
+                    status, miss = "無し(404)", miss + 1
+                    if p["mode"] == "試行":
+                        job.log("info", f"{p['name']}: この日付の配布は無いようです")
+                    else:
+                        job.log("warn", f"{p['name']}: 目録にあるが取得不可（{msg[:40]}）")
+                else:
+                    status, err = f"エラー:{msg[:40]}", err + 1
+                    job.log("error", f"{p['name']}: {msg[:60]}")
+            sleep_interruptible(wait, job.stop_flag)                  # 理念1：1.5秒下限
+        results.append({"日付": p["date"], "分類": p["category"], "ファイル": p["name"],
+                        "方式": p["mode"], "状態": status, "URL": p["url"],
+                        "保存先": dest if status in ("取得", "済(スキップ)") else ""})
+        job.rows = ok + skip
+        job.done += 1
+
+    import pandas as pd
+    df = pd.DataFrame(results)
+    job.file = export("catalog", {"日付指定DL": df}, fmt)
+    job.log("info", f"取得 {ok} / スキップ {skip} / 無し {miss} / エラー {err}（計 {len(results)}）")
+    job.finish("done" if err == 0 else "blocked",
+               "" if err == 0 else f"{err} 件でエラー（サマリー参照）")
+
+
+def run_job(job):
+    prev = jobmod.get_current()
+    jobmod.set_current(job)               # 失敗した実URLをこのジョブに記録するため
+    try:
+        return _run_job_impl(job)
+    finally:
+        jobmod.set_current(prev)
+
+
+def _run_job_impl(job):
+    cfg = load_settings()
+    fmt = job.opts.get("export_format") or cfg.get("export_format", "xlsx")
+    job.state = "running"
+    meta = MODES[job.mode]
+    job.log("info", f"モード「{meta['label']}」開始 / 対象 {job.total} 件")
+
+    try:
+        if meta["engine"] == "batch":
+            run_batch(job, fmt)
+            return
+        if meta["engine"] == "catalog":
+            run_catalog(job, fmt)
+            return
+        if meta["engine"] == "bulk":
+            payload = bulk.BULK[job.mode](job)
+            job.done = job.total = 1
+            try:                                   # 規格書2.5：規制・売買停止等の該当を通知
+                from . import alerts
+                alerts.maybe_notify(job, meta["label"], payload or {})
+            except Exception as e:
+                job.log("warn", f"アラート処理をスキップ: {str(e)[:50]}")
+            # 全シートが失敗している場合は成功扱いにしない
+            ok = [k for k, v in (payload or {}).items()
+                  if getattr(v, "columns", None) is not None and "エラー" not in list(v.columns)]
+            if payload and not ok:
+                job.file = export(job.mode, payload, fmt)
+                job.log("error", "すべての取得に失敗しました。ログを確認してください")
+                job.finish("error", "全件取得失敗")
+                return
+        elif meta["engine"] == "local":
+            if job.mode == "merge_ts":
+                payload = merge.build_timeseries(job, job.opts.get('start_date') or None,
+                                                 job.opts.get('end_date') or None)
+            elif job.mode == "merge_margin":
+                payload = merge.build_margin(job, job.opts.get('as_of') or None)
+            elif job.mode == "merge_pts":
+                payload = merge.build_pts(job, job.opts.get('as_of') or None)
+            else:
+                payload = merge.build_master(job, job.opts.get('fetched_on') or None,
+                                             job.opts.get('as_of') or None)
+            job.done = job.total = 1
+            if payload is None:
+                job.finish("error", "結合対象がありません")
+                return
+        elif meta["engine"] == "custom":
+            job.log("info", "任意URLの取得は『データソース一覧(/sources)』の任意URL欄から行ってください")
+            job.finish("done", "任意URLは /sources から実行します")
+            return
+        else:
+            payload, blocked, aborted = _run_browser(job)
+            if job.skipped:
+                job.log("info", f"{job.skipped} 銘柄は取得済みのためスキップしました")
+
+        job.file = export(job.mode, payload, fmt)
+        job.log("success", f"{job.rows} 行を保存しました → {job.file}")
+
+        if job.opts.get("gsave") and payload:          # S1: Google(Apps Script)へ任意シート送信
+            try:
+                from . import gsink
+                res = gsink.push_payload(payload, job.mode, job.opts)
+                job.log("success", f"Google送信: {res}")
+            except Exception as e:
+                job.log("warn", f"Google送信に失敗（ローカル保存は完了）: {str(e)[:140]}")
+
+        if meta["engine"] != "browser":
+            state, note = "done", ""
+        elif aborted:
+            state = "error"
+            note = f"{len(job.failures)} 銘柄が連続失敗したため打ち切りました"
+        elif blocked:
+            state = "blocked"
+            note = f"アクセス制限により中断（失敗 {len(job.failures)} 件）"
+        else:
+            state = "done"
+            note = f"失敗 {len(job.failures)} 件" if job.failures else ""
+        job.finish(state, note)
+
+    except Exception as e:
+        job.log("error", f"処理が中断しました: {e}")
+        job.log("error", traceback.format_exc(limit=3))
+        job.finish("error", str(e)[:200])
+    finally:
+        _write_lineage(job)
+        _append_by_source(job)
+
+
+def _append_by_source(job):
+    """取得が終わるたび、増えた／更新された行を取得先別DB（data/by_source/）へ追記する。
+    本番DBは読み取りのみ。補助機能なので、失敗しても本処理は止めない（ログに残すだけ）。"""
+    if getattr(job, "is_child", False):
+        return                                  # 一括の子ジョブは親の終了時にまとめて追記する
+    try:
+        from . import bysite
+        added = bysite.append_new()
+        n = sum(sum(v.values()) for v in added.values())
+        if n:
+            job.log("info", "取得先別DBへ追記: " + " / ".join(
+                f"{k} {sum(v.values())}行" for k, v in sorted(added.items()) if sum(v.values())))
+    except Exception as e:
+        job.log("warn", f"取得先別DBへの追記をスキップ（取得データは本番DBに保存済み）: {str(e)[:80]}")
+
+
+def _write_lineage(job):
+    """来歴（リネージ）をJSONで残す（規格書3章・追跡可能性）。
+    どのモードが・いつ・何行を・どのファイルに出し・どんなソースを結合したかを記録。"""
+    import json
+    import os
+    from datetime import datetime
+
+    from .settings import OUT_DIR
+    try:
+        if getattr(job, "is_child", False):
+            return                              # 一括の子ジョブは親にまとめるため個別出力しない
+        d = os.path.join(OUT_DIR, "lineage")
+        os.makedirs(d, exist_ok=True)
+        sources = [l["msg"] for l in job.logs
+                   if l.get("level") == "info" and ("結合" in l["msg"] or "←" in l["msg"])]
+        rec = {
+            "job_id": job.id, "mode": job.mode, "state": job.state,
+            "rows": job.rows, "file": os.path.basename(job.file) if job.file else None,
+            "started_at": datetime.fromtimestamp(job.started).isoformat(timespec="seconds"),
+            "finished_at": (datetime.fromtimestamp(job.finished).isoformat(timespec="seconds")
+                            if job.finished else None),
+            "note": job.note, "sources": sources[:200],
+        }
+        with open(os.path.join(d, f"{job.id}.json"), "w", encoding="utf-8") as f:
+            json.dump(rec, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass                                    # 来歴は補助情報。失敗しても本処理は止めない

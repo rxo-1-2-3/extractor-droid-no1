@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>シート結合 - QUANTUM VIP EDITION</title>
+<link rel="stylesheet" href="/static/anim.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Noto+Sans+JP:wght@400;500;700;900&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+<style>
+  :root { --neon-cyan:#06b6d4; --neon-gold:#f59e0b; --neon-emerald:#10b981; --neon-purple:#8b5cf6; }
+  body { font-family:'Noto Sans JP',sans-serif; background-color:#030712; color:#f8fafc; overflow-x:hidden; }
+  .font-mono-tech { font-family:'JetBrains Mono',monospace; }
+  .font-heading { font-family:'Orbitron','Noto Sans JP',sans-serif; }
+  @keyframes spin-gradient { 0%{transform:rotate(0)} 100%{transform:rotate(360deg)} }
+  .glow-card { position:relative; border-radius:1rem; padding:1.5px; background:transparent; transition:all .3s ease; }
+  .glow-card::before { content:''; position:absolute; inset:-2px; border-radius:1rem;
+    background:conic-gradient(from 0deg, transparent 60%, var(--neon-emerald) 85%, #fff 95%, var(--neon-emerald) 100%);
+    animation:spin-gradient 5s linear infinite; z-index:0; opacity:.5; transition:opacity .3s ease; }
+  .glow-card:hover::before { opacity:.9; filter:drop-shadow(0 0 12px rgba(16,185,129,.55)); }
+  .glow-inner { position:relative; z-index:1; background:rgba(11,19,34,.88); backdrop-filter:blur(16px);
+    border-radius:calc(1rem - 1.5px); border:1px solid rgba(255,255,255,.08); }
+  .corner-tl{position:absolute;top:0;left:0;width:10px;height:10px;border-top:2px solid var(--neon-emerald);border-left:2px solid var(--neon-emerald);border-top-left-radius:4px;pointer-events:none;z-index:2}
+  .corner-tr{position:absolute;top:0;right:0;width:10px;height:10px;border-top:2px solid var(--neon-emerald);border-right:2px solid var(--neon-emerald);border-top-right-radius:4px;pointer-events:none;z-index:2}
+  .corner-bl{position:absolute;bottom:0;left:0;width:10px;height:10px;border-bottom:2px solid var(--neon-emerald);border-left:2px solid var(--neon-emerald);border-bottom-left-radius:4px;pointer-events:none;z-index:2}
+  .corner-br{position:absolute;bottom:0;right:0;width:10px;height:10px;border-bottom:2px solid var(--neon-emerald);border-right:2px solid var(--neon-emerald);border-bottom-right-radius:4px;pointer-events:none;z-index:2}
+  .hologram-grid{background-image:linear-gradient(rgba(16,185,129,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(16,185,129,.04) 1px,transparent 1px);background-size:32px 32px}
+  ::-webkit-scrollbar{width:6px;height:6px}
+  ::-webkit-scrollbar-track{background:#030712}
+  ::-webkit-scrollbar-thumb{background:#1e293b;border-radius:4px}
+  ::-webkit-scrollbar-thumb:hover{background:#10b981}
+  .drop{border:2px dashed rgba(16,185,129,.4);border-radius:1rem;padding:2rem 1rem;text-align:center;cursor:pointer;transition:all .25s ease;background:rgba(2,6,23,.4)}
+  .drop:hover,.drop.hover{border-color:var(--neon-emerald);background:rgba(16,185,129,.08);box-shadow:inset 0 0 30px rgba(16,185,129,.1)}
+  .qrow{display:flex;align-items:center;gap:10px;padding:.55rem .8rem;border:1px solid rgba(255,255,255,.08);border-radius:.6rem;background:rgba(2,6,23,.5);margin-top:8px}
+  .btn{padding:.6rem 1.3rem;border-radius:.6rem;font-weight:800;font-size:.8rem;cursor:pointer;border:0;transition:all .2s ease}
+  .btn:disabled{opacity:.4;cursor:not-allowed}
+  .btn-pri{background:linear-gradient(90deg,var(--neon-emerald),#34d399);color:#030712}
+  .btn-pri:not(:disabled):hover{filter:brightness(1.1)}
+  .btn-sec{background:rgba(255,255,255,.06);color:#cbd5e1;border:1px solid rgba(255,255,255,.15)}
+  .btn-x{background:rgba(255,77,94,.12);color:#ff8d98;border:1px solid rgba(255,77,94,.3);border-radius:.4rem;padding:.2rem .6rem;font-size:.75rem;cursor:pointer}
+  .dl{display:inline-flex;align-items:center;gap:6px;padding:.55rem 1.1rem;border-radius:.6rem;background:var(--neon-emerald);color:#030712;font-weight:800;font-size:.8rem;text-decoration:none}
+  .fld{display:block;font-size:12px;font-family:'JetBrains Mono',monospace;color:var(--neon-emerald);margin-bottom:6px}
+  select[multiple]{width:100%;background:rgba(2,6,23,.9);border:1px solid #334155;border-radius:.5rem;padding:.4rem;font-size:.8rem;color:#e2e8f0;min-height:140px}
+  select[multiple] option{padding:.3rem .5rem;border-radius:.3rem}
+  select[multiple] option:checked{background:linear-gradient(90deg,var(--neon-emerald),#34d399);color:#030712;font-weight:700}
+  .pill{display:inline-block;margin:3px 4px 0 0;padding:3px 10px;border-radius:9999px;font-size:11px;font-family:'JetBrains Mono',monospace;background:rgba(16,185,129,.12);color:#6ee7b7;border:1px solid rgba(16,185,129,.35)}
+</style>
+</head>
+<body class="min-h-screen relative overflow-x-hidden hologram-grid">
+<canvas id="meshCanvas" class="fixed inset-0 pointer-events-none -z-20 filter blur-[50px] opacity-75"></canvas>
+<canvas id="circuitCanvas" class="fixed inset-0 pointer-events-none -z-10 opacity-60"></canvas>
+
+<header class="sticky top-0 z-40 bg-slate-950/80 backdrop-blur-xl border-b border-white/10">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-tr from-emerald-500 via-teal-500 to-cyan-400 p-[1.5px] shadow-[0_0_15px_rgba(16,185,129,0.5)]">
+        <div class="w-full h-full bg-slate-950 rounded-[6px] flex items-center justify-center font-bold text-xs text-emerald-400">MG</div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="text-base font-extrabold font-heading tracking-wider text-white">QUANTUM<span class="text-emerald-400">MERGE</span></span>
+        <span class="text-[10px] px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-mono-tech uppercase">SHEET MERGE</span>
+      </div>
+    </div>
+    <nav class="flex items-center gap-3 text-xs font-medium">
+      <a href="/" class="text-slate-400 hover:text-emerald-400 transition-colors">← ポータル</a>
+      <button id="soundBtn" onclick="toggleSound()" class="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-900/80 text-slate-300 text-[11px] font-mono-tech hover:border-emerald-500/50">🔊 AUDIO: ON</button>
+    </nav>
+  </div>
+</header>
+
+<main class="max-w-4xl mx-auto px-4 py-8 space-y-6">
+  <section class="text-center space-y-2 py-2">
+    <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold tracking-wider font-mono-tech"><span>●</span> WORKBOOK CONSOLIDATION</div>
+    <h1 class="text-2xl sm:text-4xl font-extrabold font-heading text-white tracking-tight">シート結合</h1>
+    <p class="text-xs sm:text-sm text-slate-400 max-w-2xl mx-auto leading-relaxed">複数の <b class="text-emerald-300">.xlsx / .csv / .parquet</b> を1つのExcelブックに統合。各ファイル＝1タブに展開。</p>
+  </section>
+
+  <div class="glow-card"><div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+    <div class="glow-inner p-5 sm:p-6 space-y-4">
+      <div id="comb_drop" class="drop">
+        <div class="text-4xl mb-2">📄📄 → 📘</div>
+        <div class="text-sm"><b class="text-emerald-200">ここにドラッグ</b>、またはクリックして複数選択（.xlsx / .csv / .parquet）</div>
+      </div>
+      <input type="file" id="comb_file" accept=".xlsx,.xlsm,.xls,.csv,.parquet" multiple hidden>
+      <div id="comb_picked"></div>
+
+      <div>
+        <label class="fld">または出力フォルダから選ぶ（Ctrl / ⌘ で複数選択）</label>
+        <select multiple id="comb_outs"></select>
+      </div>
+
+      <div class="flex gap-2.5 items-center flex-wrap">
+        <button type="button" class="btn btn-pri" id="comb_go">1冊に結合する</button>
+        <button type="button" class="btn btn-sec" id="comb_clear">クリア</button>
+        <span class="text-xs font-mono-tech text-emerald-400" id="comb_state"></span>
+      </div>
+      <div id="comb_result"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s==null?"":s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+
+/* 効果音 */
+class SoundSystem{constructor(){this.ctx=null;this.enabled=true}init(){if(!this.ctx){const AC=window.AudioContext||window.webkitAudioContext;if(AC)this.ctx=new AC()}if(this.ctx&&this.ctx.state==='suspended')this.ctx.resume().catch(()=>{})}
+ beep(f1,f2,dur,type){if(!this.enabled)return;try{this.init();if(!this.ctx)return;const o=this.ctx.createOscillator(),g=this.ctx.createGain();o.type=type;o.frequency.setValueAtTime(f1,this.ctx.currentTime);o.frequency.exponentialRampToValueAtTime(f2,this.ctx.currentTime+dur);g.gain.setValueAtTime(.08,this.ctx.currentTime);g.gain.exponentialRampToValueAtTime(.001,this.ctx.currentTime+dur);o.connect(g);g.connect(this.ctx.destination);o.start();o.stop(this.ctx.currentTime+dur+.01)}catch(e){}}
+ playClick(){this.beep(140,40,.04,'triangle')} playSuccess(){this.beep(523.25,1046.5,.28,'sine')} playError(){this.beep(220,110,.3,'sawtooth')}}
+const sound=new SoundSystem();
+function toggleSound(){sound.enabled=!sound.enabled;$("soundBtn").textContent=sound.enabled?"🔊 AUDIO: ON":"🔇 AUDIO: OFF";if(sound.enabled)sound.playClick();}
+
+/* 出力フォルダ候補 */
+async function loadOuts(){
+  try{
+    const r=await fetch("/api/outputs"); const j=await r.json();
+    const files=(j.files||[]).filter(f=>/\.(xlsx|csv|parquet)$/i.test(f.name));
+    $("comb_outs").innerHTML=files.map(f=>`<option value="${esc(f.name)}">${esc(f.name)}</option>`).join("")
+      || `<option disabled>（出力フォルダに結合可能なファイルがありません）</option>`;
+  }catch(e){}
+}
+
+/* 結合キュー（ポータルのCombineと同一ロジック） */
+let combPicked=[];
+const combDrop=$("comb_drop"), combFile=$("comb_file");
+combDrop.onclick=()=>combFile.click();
+combDrop.ondragover=e=>{e.preventDefault();combDrop.classList.add("hover");};
+combDrop.ondragleave=()=>combDrop.classList.remove("hover");
+combDrop.ondrop=e=>{e.preventDefault();combDrop.classList.remove("hover");combAdd(e.dataTransfer.files);};
+combFile.onchange=()=>combAdd(combFile.files);
+
+function combAdd(fl){
+  let added=0;
+  for(const f of fl){ if(!combPicked.some(p=>p.name===f.name&&p.size===f.size)){combPicked.push(f);added++;} }
+  if(added)sound.playClick();
+  combRender();
+}
+function combRender(){
+  $("comb_picked").innerHTML=combPicked.map((f,i)=>`<div class="qrow">
+    <span class="flex-1 min-w-0 text-sm text-slate-200">${esc(f.name)}</span>
+    <span class="text-xs text-slate-500">${Math.round(f.size/1024)}KB</span>
+    <button type="button" class="btn-x" onclick="combRm(${i})">×</button></div>`).join("");
+}
+window.combRm=i=>{combPicked.splice(i,1);combRender();};
+$("comb_clear").onclick=()=>{
+  combPicked=[]; combRender();
+  [...$("comb_outs").options].forEach(o=>o.selected=false);
+  $("comb_result").innerHTML=""; $("comb_state").textContent="";
+};
+$("comb_go").onclick=async()=>{
+  const outs=[...$("comb_outs").selectedOptions].map(o=>o.value).filter(Boolean);
+  if(!combPicked.length&&!outs.length){alert("ファイルを選んでください");return;}
+  sound.playClick();
+  $("comb_go").disabled=true; $("comb_state").textContent="結合中…"; $("comb_result").innerHTML="";
+  const fd=new FormData();
+  combPicked.forEach(f=>fd.append("files",f));
+  outs.forEach(n=>fd.append("names",n));
+  try{
+    const r=await fetch("/api/combine-sheets",{method:"POST",body:fd});
+    const j=await r.json();
+    if(!r.ok){$("comb_state").textContent="⚠ "+(j.error||r.status);sound.playError();$("comb_go").disabled=false;return;}
+    $("comb_state").textContent=`${j.files}ファイル → ${j.sheets}タブ`;
+    $("comb_result").innerHTML=`<a class="dl" href="/api/out/${encodeURIComponent(j.name)}">📘 結合ブックをダウンロード：${esc(j.name)}</a>`
+      +`<div class="mt-2.5">`+(j.tabs||[]).map(t=>`<span class="pill">${esc(t)}</span>`).join("")+`</div>`;
+    sound.playSuccess(); if(window.confetti)confetti({particleCount:90,spread:70,origin:{y:.6},colors:['#10b981','#06b6d4','#34d399']});
+    loadOuts();
+  }catch(e){$("comb_state").textContent="通信エラー："+e;sound.playError();}
+  $("comb_go").disabled=false;
+};
+
+/* 背景1: メッシュ */
+(function(){const c=$("meshCanvas");if(!c)return;const x=c.getContext("2d");let w=c.width=innerWidth,h=c.height=innerHeight;
+ addEventListener("resize",()=>{w=c.width=innerWidth;h=c.height=innerHeight;});
+ const orbs=[{x:w*.2,y:h*.2,vx:.4,vy:.3,r:w*.4,col:"rgba(16,185,129,.16)"},{x:w*.8,y:h*.3,vx:-.3,vy:.4,r:w*.38,col:"rgba(6,182,212,.17)"},{x:w*.5,y:h*.8,vx:.3,vy:-.4,r:w*.45,col:"rgba(52,211,153,.12)"},{x:w*.85,y:h*.85,vx:-.2,vy:-.3,r:w*.35,col:"rgba(139,92,246,.1)"}];
+ let t=0;(function render(){t+=.005;x.fillStyle="#030712";x.fillRect(0,0,w,h);x.save();x.globalCompositeOperation="screen";
+  orbs.forEach((o,i)=>{o.x+=o.vx+Math.sin(t+i)*.3;o.y+=o.vy+Math.cos(t*.8+i)*.3;if(o.x<-o.r*.2)o.vx=Math.abs(o.vx);if(o.x>w+o.r*.2)o.vx=-Math.abs(o.vx);if(o.y<-o.r*.2)o.vy=Math.abs(o.vy);if(o.y>h+o.r*.2)o.vy=-Math.abs(o.vy);
+   const g=x.createRadialGradient(o.x,o.y,0,o.x,o.y,o.r);g.addColorStop(0,o.col);g.addColorStop(.5,o.col.replace(/[\d.]+\)$/,'0.04)'));g.addColorStop(1,"transparent");x.fillStyle=g;x.beginPath();x.arc(o.x,o.y,o.r,0,Math.PI*2);x.fill();});
+  x.restore();requestAnimationFrame(render);})();})();
+
+/* 背景2: 回路パルス */
+(function(){const c=$("circuitCanvas");if(!c)return;const x=c.getContext("2d");let w=c.width=innerWidth,h=c.height=innerHeight,tracks=[],pulses=[];
+ function gen(){tracks=[];pulses=[];const n=Math.floor(Math.min(w,h)/90)+8;for(let i=0;i<n;i++){let cx=Math.random()*w,cy=Math.random()*h;const pts=[{x:cx,y:cy}];const segs=3+Math.floor(Math.random()*4);let total=0,L=[];for(let s=0;s<segs;s++){const d=Math.floor(Math.random()*4),len=60+Math.random()*160;if(d===0)cx+=len;else if(d===1)cy+=len;else if(d===2)cx-=len;else cy-=len;cx=Math.max(20,Math.min(w-20,cx));cy=Math.max(20,Math.min(h-20,cy));const p1=pts[pts.length-1],dd=Math.hypot(cx-p1.x,cy-p1.y);L.push(dd);total+=dd;pts.push({x:cx,y:cy});}if(total>80)tracks.push({pts,L,total});}
+  const cols=["#10b981","#06b6d4","#34d399","#38bdf8"];for(let p=0;p<tracks.length*2;p++)pulses.push({ti:Math.floor(Math.random()*tracks.length),pr:Math.random(),sp:.002+Math.random()*.004,col:cols[Math.floor(Math.random()*cols.length)],sz:2+Math.random()*2});}
+ gen();addEventListener("resize",()=>{w=c.width=innerWidth;h=c.height=innerHeight;gen();});
+ function pt(tr,pr){const tgt=pr*tr.total;let acc=0;for(let i=0;i<tr.L.length;i++){const l=tr.L[i];if(acc+l>=tgt){const sp=(tgt-acc)/(l||1),a=tr.pts[i],b=tr.pts[i+1];return{x:a.x+(b.x-a.x)*sp,y:a.y+(b.y-a.y)*sp};}acc+=l;}return tr.pts[tr.pts.length-1];}
+ (function render(){x.clearRect(0,0,w,h);x.lineWidth=1;x.strokeStyle="rgba(16,185,129,.12)";tracks.forEach(tr=>{x.beginPath();x.moveTo(tr.pts[0].x,tr.pts[0].y);for(let i=1;i<tr.pts.length;i++)x.lineTo(tr.pts[i].x,tr.pts[i].y);x.stroke();tr.pts.forEach(p=>{x.fillStyle="rgba(16,185,129,.25)";x.fillRect(p.x-1.5,p.y-1.5,3,3);});});
+  x.save();x.globalCompositeOperation="lighter";pulses.forEach(p=>{p.pr+=p.sp;if(p.pr>1){p.pr=0;p.ti=Math.floor(Math.random()*tracks.length);}const tr=tracks[p.ti];if(!tr)return;const q=pt(tr,p.pr);x.beginPath();x.arc(q.x,q.y,p.sz,0,Math.PI*2);x.fillStyle=p.col;x.shadowColor=p.col;x.shadowBlur=10;x.fill();});x.restore();requestAnimationFrame(render);})();})();
+
+loadOuts(); combRender();
+</script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+flask>=3.0
+pandas>=2.0
+openpyxl>=3.1
+beautifulsoup4>=4.12
+playwright>=1.40
+schedule>=1.2
+pyarrow>=14.0      # Parquet出力を使う場合のみ
+pdfplumber>=0.11     # JPXの相場表PDFを解析
+pypdf>=4.0           # 古いPDFのページ構造を書き直して開けるようにする（PDF変換の修復）
+lxml                 # JPXのHTML表を読む
+xlrd==1.2.0        # JPXの .xls は旧BIFF形式。2.x では読めない
+# ↓ PDF変換の追加フォールバック（任意。未導入でも本体は動く＝その手法だけスキップ）
+camelot-py[cv]       # 罫線/余白の表抽出（pdfplumberで取れない表の保険）
+pdf2image            # スキャンPDFを画像化（OCR用。別途 poppler が必要）
+pytesseract          # 画像PDFのOCR（別途 tesseract 本体が必要。日本語は jpn 辞書）
+PyMuPDF              # 任意。壊れたPDFの修復・高速化（fitz。pdfplumberが開けないPDF対策）
+paddleocr            # 任意。日本語高精度OCR（tesseract+jpnで不足なとき。要 paddlepaddle）
+paddlepaddle         # 任意。paddleocr の実行基盤
+# ↓ ホワイトボックスAutoML（/ml）
+scikit-learn>=1.3    # 自動モデル探索（Pipeline+GridSearchCV）・特徴量重要度
+joblib>=1.3          # 学習済みモデルの保存(.pkl)
+lightgbm             # 任意。あれば勾配ブースティングに採用、無ければsklearnのGradientBoosting

@@ -1,0 +1,3638 @@
+# -*- coding: utf-8 -*-
+"""
+一括ダウンロード系。理念2：公式が配布しているファイルはスクレイピングせず直接取る。
+
+  taisyaku : 日本証券金融（貸借残高・品貸料率・制限措置）
+  jpx      : 日本取引所グループ（空売り規制・信用取引残高表）
+  pts      : Japannext PTS（公開JSからランキングを自前計算）
+"""
+
+import hashlib
+import io
+import json
+import os
+import re
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import date
+from html.parser import HTMLParser
+import http.cookiejar
+
+import pandas as pd
+
+from . import store
+
+
+def _note_error_url(url, reason, source=None):
+    """失敗した実URLを、いま動いているジョブに控える（赤文字→クリック調査用）。ジョブ外なら何もしない。"""
+    try:
+        from . import jobs
+        j = jobs.get_current()
+        if j is not None:
+            j.note_error_url(url, reason, source)
+    except Exception:
+        pass
+
+from .jquote import fetch_jquote, fetch_jquote_detail
+from .ychart import fetch_ychart
+from .jquants import fetch_jquants
+from .settings import RAW_DIR, UA
+from .utils import safe_sheet_name, to_num
+
+HEADERS = {"User-Agent": UA}
+
+# P0-04 アクセス間隔の一元管理：_get を通る全取得でホスト別に最低1.5秒を保証する（理念1）。
+# 並列化はしない前提だが、どの経路から呼ばれても同一ホストへの開始間隔が詰まらないようにする。
+# P1-04 入力検証：1ファイルの受信上限（ZIP爆弾・巨大ファイル防御）。
+_HOST_LOCK = threading.Lock()
+_HOST_LAST = {}
+_HOST_MIN_INTERVAL = 1.5
+_GET_MAX_BYTES = 120 * 1024 * 1024        # 受信(圧縮時)上限 120MB
+
+# 展開爆弾対策（zip/xlsx）：圧縮前のサイズだけでは不十分なので、展開後の合計・単一・件数・圧縮比を検査する。
+_ZIP_MAX_ENTRIES = 5000
+_ZIP_MAX_TOTAL = 800 * 1024 * 1024        # 展開後合計 800MB
+_ZIP_MAX_ONE = 300 * 1024 * 1024          # 単一エントリ 300MB
+_ZIP_MAX_RATIO = 250                      # 圧縮比(展開後/圧縮時)上限
+
+
+def _zip_bomb_guard(raw):
+    """zip/xlsx をメモリ展開する前に、ヘッダ記載の展開後サイズ・件数・圧縮比を検査する。
+    ヘッダは詐称され得るため、実読み出し側でも上限で打ち切ること。違反は RuntimeError。"""
+    import zipfile
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        infos = z.infolist()
+        if len(infos) > _ZIP_MAX_ENTRIES:
+            raise RuntimeError(f"ZIPエントリ過多({len(infos)}>{_ZIP_MAX_ENTRIES})")
+        total_u = sum(i.file_size for i in infos)
+        total_c = sum(i.compress_size for i in infos) or 1
+        if total_u > _ZIP_MAX_TOTAL:
+            raise RuntimeError(f"展開後合計が大きすぎ({total_u // 1024 // 1024}MB>{_ZIP_MAX_TOTAL // 1024 // 1024})")
+        if any(i.file_size > _ZIP_MAX_ONE for i in infos):
+            raise RuntimeError("展開後に巨大な単一エントリ")
+        if total_u / total_c > _ZIP_MAX_RATIO:
+            raise RuntimeError(f"圧縮比が異常({int(total_u / total_c)}:1>{_ZIP_MAX_RATIO})")
+
+
+def _zip_safe_first_bytes(raw):
+    """ガードを通した上でZIP先頭エントリを安全に読む。実読み出しも上限で打ち切る（ヘッダ詐称対策）。"""
+    import zipfile
+    _zip_bomb_guard(raw)
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        names = z.namelist()
+        if not names:
+            raise RuntimeError("ZIPが空です")
+        with z.open(names[0]) as fh:
+            data = fh.read(_ZIP_MAX_ONE + 1)
+        if len(data) > _ZIP_MAX_ONE:
+            raise RuntimeError("展開サイズが単一上限を超過")
+        return data
+
+
+def _throttle(url):
+    """ホスト別に最低 _HOST_MIN_INTERVAL 秒の開始間隔を空ける（P0-04）。"""
+    host = urllib.parse.urlparse(url).hostname or ""
+    with _HOST_LOCK:
+        now = time.time()
+        wait = max(0.0, _HOST_MIN_INTERVAL - (now - _HOST_LAST.get(host, 0.0)))
+        _HOST_LAST[host] = now + wait       # 次回のために予約（連続呼び出しが詰まらない）
+    if wait > 0:
+        time.sleep(wait)
+
+
+# P1-05 任意URL(/api/fetch-url)のSSRF対策：ホスト名をDNS解決し、内部/プライベート宛を拒否する。
+#  リダイレクトは自動追従せず1ホップずつ検証して追う（公開→内部への踏み台を防ぐ）。
+def _is_public_ip(ip):
+    import ipaddress
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return not (a.is_private or a.is_loopback or a.is_link_local
+                or a.is_reserved or a.is_multicast or a.is_unspecified)
+
+
+def _assert_public_url(url):
+    """http(s)のみ・解決先IPがすべてグローバルであることを保証。違反は ValueError。"""
+    import socket
+    p = urllib.parse.urlparse(url)
+    if p.scheme not in ("http", "https"):
+        raise ValueError("http(s) のURLのみ許可します")
+    host = p.hostname
+    if not host:
+        raise ValueError("ホスト名が不正です")
+    port = p.port or (443 if p.scheme == "https" else 80)
+    try:
+        infos = socket.getaddrinfo(host, port)
+    except OSError as e:
+        raise ValueError(f"名前解決に失敗: {host} ({e})")
+    ips = {i[4][0] for i in infos}
+    bad = [ip for ip in ips if not _is_public_ip(ip)]
+    if bad or not ips:
+        raise ValueError(f"内部/プライベート宛へのアクセスは禁止: {host} -> {sorted(ips)}")
+    return ips
+
+
+def _pin_ip(ips):
+    """検証済みIPから接続先を1つ選ぶ（IPv4優先。無ければIPv6）。"""
+    v4 = sorted(ip for ip in ips if ":" not in ip)
+    return v4[0] if v4 else sorted(ips)[0]
+
+
+def fetch_public_url(url, timeout=30, max_hops=4):
+    """任意URLを安全に1回取得する。SSRF対策を『検証したIPに実際に接続する』ところまで徹底する。
+    - http(s)のみ・解決先IP(v4/v6)が全てグローバルであることを検証（_assert_public_url）
+    - 検証で得たIPへ**ピン留め接続**（検証後に別IPへ化けるDNSリバインディングを無効化）
+    - httpsは server_hostname でSNI/証明書を元ホスト名に対して検証（IP接続でも正当性を担保）
+    - 自動リダイレクト無効。Location は毎ホップ再検証して追う。受信サイズ上限。
+    - プロキシは経由しない（プロキシ起点のSSRFを避けるため直結）。"""
+    import http.client
+    import socket
+    import ssl
+
+    for _ in range(max_hops):
+        ips = _assert_public_url(url)         # 毎ホップ：http(s)＋全解決IPがグローバル
+        p = urllib.parse.urlparse(url)
+        host = p.hostname
+        port = p.port or (443 if p.scheme == "https" else 80)
+        ip = _pin_ip(ips)
+        path = (p.path or "/") + (("?" + p.query) if p.query else "")
+        _throttle(url)
+        sock = socket.create_connection((ip, port), timeout=timeout)  # 検証したIPへ直結
+        try:
+            if p.scheme == "https":
+                ctx = ssl.create_default_context()
+                sock = ctx.wrap_socket(sock, server_hostname=host)    # 証明書は元ホスト名で検証
+            conn = http.client.HTTPConnection(host, port, timeout=timeout)
+            conn.sock = sock                  # ピン留め済みソケットを使わせる（再解決させない）
+            conn.request("GET", path, headers={**HEADERS, "Host": host})
+            res = conn.getresponse()
+            status = res.status
+            if status in (301, 302, 303, 307, 308):
+                loc = res.getheader("Location")
+                res.read(); conn.close()
+                if not loc:
+                    raise RuntimeError(f"リダイレクト先が不明({status})")
+                url = urllib.parse.urljoin(url, loc)
+                continue
+            if status in (429, 403):
+                ra = res.getheader("Retry-After")
+                res.read(); conn.close()
+                _note_error_url(url, f"アクセス制限({status})")
+                raise RuntimeError(f"アクセス制限({status})。Retry-After={ra or '不明'}")
+            if status >= 400:
+                res.read(); conn.close()
+                _note_error_url(url, f"HTTP {status}")
+                raise RuntimeError(f"HTTP {status}")
+            raw = res.read(_GET_MAX_BYTES + 1)
+            conn.close()
+            if len(raw) > _GET_MAX_BYTES:
+                raise RuntimeError(f"受信サイズ上限超過のため中止: {url}")
+            return raw
+        finally:
+            try:
+                sock.close()
+            except Exception:
+                pass
+    raise RuntimeError("リダイレクトが多すぎます（踏み台の疑い）")
+
+
+def _get(url, timeout=20, referer=None):
+    _throttle(url)                          # P0-04：ホスト別1.5秒ゲート
+    # Referer は「そのファイルが載っている自分のページ」を送るだけ（ブラウザと同じ挙動）。
+    #  JPXの /automation/ 配下は Referer 無しだと「リファラを送信してください」エラーを返す。
+    #  Cookie・IP偽装ではないので理念1には触れない（ODX/JAX でも同様に付けている既存実装あり）。
+    hdr = {**HEADERS, "Referer": referer} if referer else HEADERS
+    req = urllib.request.Request(url, headers=hdr)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as res:
+            raw = res.read(_GET_MAX_BYTES + 1)
+    except urllib.error.HTTPError as e:     # 429/403 はアクセス制限とみなし停止（理念1）
+        if e.code in (429, 403):
+            ra = e.headers.get("Retry-After") if e.headers else None
+            _note_error_url(url, f"アクセス制限({e.code})")
+            raise RuntimeError(f"アクセス制限({e.code})を検知。Retry-After={ra or '不明'}。取得を停止します")
+        _note_error_url(url, f"HTTP {e.code}")
+        raise
+    except Exception as e:                  # タイムアウト・接続エラー等も実URLを控える
+        _note_error_url(url, f"{type(e).__name__}: {str(e)[:80]}")
+        raise
+    if len(raw) > _GET_MAX_BYTES:           # P1-04：巨大ファイル防御
+        _note_error_url(url, "受信サイズ上限超過")
+        raise RuntimeError(f"受信サイズ上限({_GET_MAX_BYTES // 1024 // 1024}MB)超過のため中止: {url}")
+    return raw
+
+
+def _get_text(url, encoding="utf-8", timeout=20, bust=False):
+    if bust:
+        sep = "&" if "?" in url else "?"
+        url = f"{url}{sep}_t={int(time.time())}"
+    return _get(url, timeout).decode(encoding, errors="ignore")
+
+
+def _decode_csv(raw):
+    """日本の公式CSVはShift_JISが多い。UTF-8優先で順に試す。"""
+    for enc in ("utf-8-sig", "cp932", "utf-8"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("cp932", errors="replace")
+
+
+def _save_raw(source, sheet, ext, raw, rows):
+    """原本を保存する。P0-01：既存を上書きしない。
+    同一内容なら再利用、内容が異なれば時刻+ハッシュで版を分けて両方残す。
+    書き込みは tmp→fsync→rename の原子的確定で、途中停止でも壊れた原本を残さない。"""
+    on = date.today().isoformat()
+    d = os.path.join(RAW_DIR, on)
+    os.makedirs(d, exist_ok=True)
+    digest = hashlib.sha256(raw).hexdigest()        # P1-01：来歴にハッシュを残す
+    path = os.path.join(d, f"{source}_{safe_sheet_name(sheet)}{ext}")
+    if os.path.exists(path):
+        try:
+            with open(path, "rb") as f:
+                if f.read() == raw:                 # 同一内容＝再取得しただけ。参照のみ更新
+                    store.register_bulk_file(source, sheet, path, rows, on, sha256=digest)
+                    return path
+        except Exception:
+            pass
+        base, e = os.path.splitext(path)            # 内容が違う＝別版。消さずに併存させる
+        path = f"{base}__{time.strftime('%H%M%S')}_{digest[:8]}{e}"
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(raw)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)                           # 原子的に確定
+    store.register_bulk_file(source, sheet, path, rows, on, sha256=digest)
+    return path
+
+
+def _date_from_name(name):
+    """ファイル名の YYYYMMDD（例 20261001_mtdaily.xlsx）を 2026-10-01 にする。無ければ None。"""
+    m = re.search(r"(20\d{2})(\d{2})(\d{2})", str(name))
+    return f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else None
+
+
+def _save_parsed_csv(source, sheet, df):
+    """解析済みの表（証券コード付き）を、merge が読めるCSVとしても保存・登録する。
+    PDF原本は merge が読めないため、横結合マスターに載せたい表はここでCSV化する。"""
+    on = date.today().isoformat()
+    d = os.path.join(RAW_DIR, on)
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, f"{source}_{safe_sheet_name(sheet)}.csv")
+    with open(path, "w", encoding="cp932", errors="replace", newline="") as f:
+        df.to_csv(f, index=False)
+    store.register_bulk_file(source, sheet, path, len(df), on)
+    return path
+
+
+# 個別銘柄信用取引残高表（mtdaily）の固定列レイアウト（0始まり列番号 → 列名）
+# 注記行が約30行続いた後、「市場…コード…」の見出し行、英語副見出し行、以降データ。
+# コード列は 4桁コード×10（例 44400=4440, 36560=3656）で入っている。
+_MTDAILY_COLS = {
+    5: "銘柄種別",
+    8: "合計売残高", 9: "合計売残高_前日比", 10: "合計売残高_上場比",
+    11: "合計買残高", 12: "合計買残高_前日比", 13: "合計買残高_上場比",
+    14: "取組比率",
+    15: "一般売残高", 16: "一般売残高_前日比",
+    17: "制度売残高", 18: "制度売残高_前日比",
+    19: "一般買残高", 20: "一般買残高_前日比",
+    21: "制度買残高", 22: "制度買残高_前日比",
+}
+
+
+def parse_mtdaily(raw_df):
+    """個別銘柄信用取引残高表（多段ヘッダー）を 1銘柄1行の整形表にする。
+    入力は header=None で読んだ DataFrame。証券コードは ×10 を戻す。"""
+    import re as _re
+
+    def _c(v):
+        return "" if v is None else str(v).replace("\n", " ").strip()
+
+    hdr = None
+    for i in range(min(40, len(raw_df))):
+        row = [_c(x) for x in raw_df.iloc[i].tolist()]
+        if "市場" in row and "コード" in row:
+            hdr = i
+            break
+    if hdr is None:
+        return pd.DataFrame()
+
+    rows = []
+    for i in range(hdr + 1, len(raw_df)):
+        r = [_c(x) for x in raw_df.iloc[i].tolist()]
+        code_raw = r[6] if len(r) > 6 else ""
+        m = _re.fullmatch(r"(\d{4,5})(?:\.0)?", code_raw)
+        if not m:
+            continue
+        n = int(m.group(1))
+        code = str(n // 10) if (n % 10 == 0 and n >= 1000) else str(n)   # ×10 を戻す
+        if not _re.fullmatch(r"\d{3}[0-9A-Z]|\d{4}|\d{5}", code):
+            continue
+        rec = {"証券コード": code}
+        for idx, name in _MTDAILY_COLS.items():
+            rec[name] = r[idx] if len(r) > idx else None
+        rows.append(rec)
+    return pd.DataFrame(rows).drop_duplicates(subset=["証券コード"]) if rows else pd.DataFrame()
+
+
+# P0-03 見出し候補のヒント語（公式CSVの列名によく出る語）。注記行の誤認を避けるために使う。
+_CSV_HEAD_HINT = ("コード", "銘柄", "名称", "日付", "年月", "申込", "基準", "市場", "業種",
+                  "区分", "数量", "株数", "価格", "残高", "売", "買", "比率", "単元", "順位")
+_CSV_NUM_RE = re.compile(r"^[-+]?[\d.,%／/△▲\-　\s]+$")
+
+
+def _df_from_csv_text(text):
+    """見出し行の位置が一定でないため、見出しらしさをスコアで判定する（P0-03）。
+    『最も列数の多い行＝見出し』だと、注記や説明行の列数が多い場合に列名とデータがずれるため、
+    ヒント語・非数値率・列の埋まり具合で最良の行を見出しに選ぶ。該当が弱ければ従来どおり最大列数行。"""
+    import csv
+    rows = list(csv.reader(io.StringIO(text)))
+    if not rows:
+        return pd.DataFrame()
+    width = max(len(r) for r in rows)
+
+    def _score(r):
+        cells = [c.strip() for c in r if c.strip()]
+        if not cells:
+            return -1.0
+        nonnum = sum(1 for c in cells if not _CSV_NUM_RE.match(c))
+        hint = sum(1 for c in cells if any(h in c for h in _CSV_HEAD_HINT))
+        return hint * 3 + (nonnum / len(cells)) * 2 + (len(r) / width)
+
+    scan = list(range(min(25, len(rows))))              # 先頭25行から見出しを探す
+    hidx = max(scan, key=lambda i: _score(rows[i]))
+    if _score(rows[hidx]) < 1.0:                        # 見出しらしさが弱い→従来規則(最大列数行)
+        hidx = next((i for i, r in enumerate(rows) if len(r) == width), 0)
+    hw = len(rows[hidx])                                # 本文は見出し行の列数にそろえる
+    head, used = [], set()
+    for i, h in enumerate(rows[hidx]):
+        h = (h or "").strip() or f"col_{i}"
+        while h in used:
+            h = f"{h}_{i}"
+        used.add(h)
+        head.append(h)
+    body = [(r + [""] * hw)[:hw] for r in rows[hidx + 1:]]
+    return pd.DataFrame(body, columns=head)
+
+
+# ── 日証金 ────────────────────────────────────────────────────────────────
+TAISYAKU_BASE = "https://www.taisyaku.jp"
+TAISYAKU_FALLBACK = {
+    "銘柄別残高一覧": "/data/zandaka.csv",
+    "品貸料率一覧": "/data/shina.csv",
+    "貸借取引対象銘柄一覧": "/data/meigara.csv",
+    "制限措置等一覧": "/data/seigenichiran.csv",
+}
+
+
+def _taisyaku_targets(job):
+    """配布情報JSONから当日のファイルパスを解決。失敗したら既知パスにフォールバック。"""
+    try:
+        text = _get_text(f"{TAISYAKU_BASE}/data/download_info.json", bust=True)
+        info = json.loads(text)
+        found = {}
+
+        def walk(node, label=None):
+            if isinstance(node, dict):
+                name = node.get("name") or node.get("title") or label
+                for k, v in node.items():
+                    if isinstance(v, str) and v.lower().endswith((".csv", ".zip")):
+                        found[str(name or k)] = v
+                    else:
+                        walk(v, name or label)
+            elif isinstance(node, list):
+                for v in node:
+                    walk(v, label)
+
+        walk(info)
+        if found:
+            job.log("info", f"配布情報から {len(found)} 件のファイルを解決しました")
+            return found
+    except Exception as e:
+        job.log("warn", f"配布情報の取得に失敗（既知URLで続行）: {e}")
+    return dict(TAISYAKU_FALLBACK)
+
+
+def fetch_taisyaku(job):
+    job.log("info", "日本証券金融から貸借取引情報を取得します")
+    payload, total = {}, 0
+    for sheet, path in _taisyaku_targets(job).items():
+        url = path if path.startswith("http") else urllib.parse.urljoin(TAISYAKU_BASE, path)
+        try:
+            raw = _get(url)
+            if url.lower().endswith(".zip"):
+                raw = _zip_safe_first_bytes(raw)        # 展開爆弾ガード付きで先頭エントリを読む
+            df = _df_from_csv_text(_decode_csv(raw))
+            _save_raw("taisyaku", sheet, ".csv", raw, len(df))
+            payload[sheet] = df
+            total += len(df)
+            job.log("success", f"{sheet} — {len(df)} 行")
+        except Exception as e:
+            job.log("error", f"{sheet} の取得に失敗: {e}")
+            payload[sheet] = pd.DataFrame([{"エラー": str(e)}])
+        if job.stop_flag.is_set():
+            break
+    job.rows = total
+    return payload
+
+
+# ── JPX ──────────────────────────────────────────────────────────────────
+# 取得先は core/jpxsources.py のレジストリで管理する。
+from .jpxsources import (JPX_FILE_TARGETS, JPX_HTML_TARGETS, JPX_JS_TARGETS,
+                         JPX_JSON_FILE_TARGETS, JPX_PDF_TARGETS, JSDA_FILE_TARGETS)
+
+
+def _included(job, name):
+    """項目選択フィルタ。opts['include'] が空なら全取得、指定があればその名前だけ取得する。"""
+    inc = (getattr(job, "opts", {}) or {}).get("include")
+    return True if not inc else (name in set(inc))
+
+
+def _dedup_keep(seq):
+    seen, out = set(), []
+    for x in seq:
+        if x not in seen:
+            seen.add(x)
+            out.append(x)
+    return out
+
+DATE8_RE = re.compile(r"(20\d{6})")               # YYYYMMDD
+DATE6_RE = re.compile(r"(20\d{4})")               # YYYYMM（月間相場表 st_202608 等）
+YYMM_RE = re.compile(r"[a-z](\d{2})(\d{2})\.pdf$", re.I)  # 統計月報 06_perpbr2607.pdf 等
+CODE_COL_KEYS = ("コード", "証券コード", "銘柄コード", "銘柄", "Code", "Local Code")
+
+
+def _file_date_key(fname):
+    """ファイル名から日付を取り出して並べ替え専用の8桁キーにする（最新ファイル選択用）。
+    これは『新しい順』の比較キーであって対象日(effective_date)ではない。月次には末尾 "99" を
+    付け、その月の全日(01〜31)より後ろに並べる＝月末扱い。"99" は実在日でないので、将来この値を
+    誤って実日付と解釈してもすぐ気づける（P1-03：擬似日付 "…31" を廃止）。対象日が要るときは
+    別途 YYYY-MM として扱うこと。"""
+    m = DATE8_RE.search(fname)
+    if m:
+        return m.group(1)
+    m = DATE6_RE.search(fname)
+    if m:
+        return m.group(1) + "99"                   # 月次：その月の末尾に並べるソート番兵
+    m = YYMM_RE.search(fname)                      # 例: perpbr2607 → 2026-07
+    if m:
+        return f"20{m.group(1)}{m.group(2)}99"
+    return ""
+
+
+def _pick_by_pattern(html, page_url, pattern):
+    """href のファイル名が pattern に一致するリンクのうち、最も新しいものを返す。"""
+    from bs4 import BeautifulSoup
+    rx = re.compile(pattern, re.I)
+    soup = BeautifulSoup(html, "html.parser")
+    hits = []
+    for a in soup.find_all("a", href=True):
+        href = a["href"].split("?")[0]
+        fname = href.rsplit("/", 1)[-1]
+        if rx.search(fname):
+            hits.append((_file_date_key(fname), urllib.parse.urljoin(page_url, a["href"]), fname))
+    if not hits:
+        return None, None
+    hits.sort(key=lambda x: x[0], reverse=True)   # 日付入りなら最新、無ければ掲載順
+    return hits[0][1], hits[0][2]
+
+
+def _short_err(e):
+    """例外を短い理由文にする（404は明示）。"""
+    s = str(e)
+    if "404" in s or "Not Found" in s:
+        return "404（ファイルが存在しない）"
+    if "timed out" in s or "timeout" in s.lower():
+        return "タイムアウト"
+    return s[:60]
+
+
+def _catalog_matches(pattern):
+    """同梱の配布目録(jpx_catalog.csv)から pattern に一致するファイルを新しい順に返す。
+    [(日付, ファイル名, URL), …]。目録が無ければ空。"""
+    try:
+        from . import catalog as cat
+        rx = re.compile(pattern, re.I)
+        out = [(r["date"], r["name"], r["url"]) for r in cat.load_catalog()
+               if rx.search(r["name"])]
+        out.sort(reverse=True)
+        return out
+    except Exception:
+        return []
+
+
+def _fetch_dist_file(pattern, page_url, page_cache, back=14):
+    """配布ファイルを「成功可能性の高い順」に複数手法で試す。
+      1. 掲載ページのリンク（最新・最も確実。ただしJS描画だと空になる）
+      2. 配布目録(jpx_catalog.csv)が知っている正確なURL（ページがJSでもこれで取れる）
+      3. 目録のフォルダに最新日付を当てて遡る（-attフォルダ固定型のとき有効）
+    返り値 (url, fname, raw, method)。全滅時は試した手法と理由を連ねた RuntimeError。"""
+    reasons = []
+    # 手法1：掲載ページのリンク
+    try:
+        html = page_cache.setdefault(page_url, _get_text(page_url))
+        url, fname = _pick_by_pattern(html, page_url, pattern)
+        if url:
+            try:
+                return url, fname, _get(url, timeout=60), "掲載ページのリンク"
+            except Exception as e:
+                reasons.append(f"ページのリンクは有るが取得不可（{_short_err(e)}）")
+        else:
+            reasons.append("掲載ページに該当リンクが無い（JavaScript描画の可能性）")
+    except Exception as e:
+        reasons.append(f"掲載ページを取得できない（{_short_err(e)}）")
+
+    # 手法2＋3：配布目録
+    cands = _catalog_matches(pattern)
+    if not cands:
+        reasons.append("配布目録(jpx_catalog.csv)にも該当ファイルが無い")
+        raise RuntimeError("取得不可。試した手法と理由：" + " ／ ".join(reasons))
+
+    for d, name, url in cands[:3]:                 # 手法2：目録の既知URL
+        try:
+            return url, name, _get(url, timeout=60), f"配布目録の既知URL({d})"
+        except Exception as e:
+            reasons.append(f"目録URL {name} が取得不可（{_short_err(e)}）")
+
+    d0, name0, url0 = cands[0]                      # 手法3：フォルダ＋日付遡り
+    m = re.search(r"\d{8}", name0)
+    if m:
+        folder = url0.rsplit("/", 1)[0]
+        tmpl = folder + "/" + name0[:m.start()] + "{ymd}" + name0[m.end():]
+        u, f, raw = _recent_pdf_by_date(tmpl, back=back)
+        if u:
+            return u, f, raw, "目録フォルダ＋日付遡り"
+        reasons.append("目録フォルダに直近の日付ファイルが見つからない")
+    raise RuntimeError("取得不可。試した手法と理由：" + " ／ ".join(reasons))
+
+
+def _parse_pdf_best(raw, prefer):
+    """PDFを「読める可能性の高い順」に複数パーサで試す。最初に表が取れたものを返す。
+    返り値 (df, parser名)。全部空なら (空df, None)。"""
+    from .pdfparse import PARSERS
+    order, seen = [], set()
+    for p in (prefer, "tables", "quotes", "raw"):
+        if p in PARSERS and p not in seen:
+            seen.add(p)
+            order.append(p)
+    for p in order:
+        try:
+            df = PARSERS[p](raw)
+        except Exception:
+            continue
+        if df is not None and not df.empty:
+            return df, p
+    return pd.DataFrame(), None
+
+
+def _read_excel_bytes(raw, ext):
+    """配布Excelを読む。拡張子は信用せず、先頭のマジックバイトで実体を判定する
+    （.xls なのに中身が xlsx(zip) / HTML / PDF、という取り違えが多いため）。
+    判定: PK=xlsx(zip) / D0CF11E0=旧xls(OLE) / %PDF=PDF / '<'=HTML表 / それ以外=CSV。"""
+    from .utils import read_excel_bytes
+    errors = []
+    head = raw[:8]
+    if head[:2] == b"PK":                               # xlsx=zip：展開前に爆弾ガード
+        _zip_bomb_guard(raw)
+
+    def _html():
+        low = raw[:512].lstrip().lower()
+        if low[:1] == b"<" or b"<html" in low or b"<table" in low or b"<!doc" in low:
+            try:
+                from . import clean as _clean
+                return _clean.best_html_table(raw)       # メタ/ナビ表を避け、データ表を選ぶ
+            except Exception as e:
+                errors.append(f"html: {e.__class__.__name__}")
+        return None
+
+    def _csv():
+        try:
+            txt = _decode_csv(raw)
+            if txt and ("," in txt or "\t" in txt) and "\n" in txt:
+                return _df_from_csv_text(txt)
+        except Exception as e:
+            errors.append(f"csv: {e.__class__.__name__}")
+        return None
+
+    # 1) マジックバイトで本命エンジンを決める
+    if head[:4] == b"PK\x03\x04":                       # zip → xlsx/xlsm
+        try:
+            return read_excel_bytes(raw, "x.xlsx", header=None)
+        except Exception as e:
+            errors.append(f"xlsx: {e.__class__.__name__}")
+    elif head[:4] == b"\xd0\xcf\x11\xe0":               # OLE → 旧xls
+        try:
+            return read_excel_bytes(raw, "x.xls", header=None)
+        except ImportError:
+            errors.append("xlrd: 未導入（pip install xlrd==1.2.0）")
+        except Exception as e:
+            errors.append(f"xls: {e.__class__.__name__}")
+    elif head[:5] == b"%PDF-":
+        raise RuntimeError("実体はPDFでした（Excelではない）。PDFとして取得・解析してください")
+    else:                                               # マジック不明：まずHTML/CSVを疑う
+        df = _html()
+        if df is None:
+            df = _csv()
+        if df is not None:
+            return df
+
+    # 2) 本命で読めなければ総当たり（両エンジン→HTML→CSV）
+    for fn in ("x.xlsx", "x.xls"):
+        try:
+            return read_excel_bytes(raw, fn, header=None)
+        except Exception as e:
+            errors.append(f"{fn}: {e.__class__.__name__}")
+    df = _html()
+    if df is None:
+        df = _csv()
+    if df is not None:
+        return df
+    raise RuntimeError("Excelを読めませんでした → " + " / ".join(errors[:5]))
+
+
+def _resolve_pattern(pattern):
+    """pattern の {year} を「今年」に置き換える。
+    取引最終日の一覧のように、同じページに今年分と来年分が並ぶファイルで年を取り違えないため。
+    置き換えた結果が無ければ素直に失敗させる（別の年のファイルで代用しない）。"""
+    if "{year}" not in (pattern or ""):
+        return pattern
+    return pattern.replace("{year}", str(date.today().year))
+
+
+def _fetch_jpx_files(job, payload, page_cache, targets=None, source="jpx"):
+    opt_on = bool(getattr(job, "opts", {}).get("jpx_optional", False))
+    for t in (targets if targets is not None else JPX_FILE_TARGETS):
+        sheet = t["sheet"]
+        if not _included(job, sheet):                 # 項目選択で外されたものは取得しない
+            continue
+        if t.get("optional") and not opt_on:          # 旧・重複ターゲットは既定オフ
+            job.log("info", f"{sheet}: スキップ（任意項目。設定でオンにすると取得）")
+            continue
+        try:
+            url, fname, raw, method = _fetch_dist_file(
+                _resolve_pattern(t["pattern"]), t["url"], page_cache)
+            if method != "掲載ページのリンク":
+                job.log("info", f"{sheet}: 代替手法で取得（{method}）")
+            ext = os.path.splitext(urllib.parse.urlparse(url).path)[1].lower() or ".dat"
+            df = _df_from_csv_text(_decode_csv(raw)) if ext == ".csv" else _read_excel_bytes(raw, ext)
+            # 個別銘柄信用取引残高表は多段ヘッダーなので専用整形し、
+            # 横結合マスターに正しく載るよう整形CSVを登録する（生Excelは原本として別名保存）
+            special = parse_mtdaily(df) if sheet == "個別銘柄信用取引残高表" else None
+            if special is not None and not special.empty:
+                on = date.today().isoformat()
+                d = os.path.join(RAW_DIR, on)
+                os.makedirs(d, exist_ok=True)
+                with open(os.path.join(d, f"{source}_{safe_sheet_name(sheet)}_原本{ext}"), "wb") as f:
+                    f.write(raw)                       # 原本は保存のみ（merge登録はしない）
+                _save_parsed_csv(source, sheet, special)   # 整形CSVを登録 → merge が読む
+                payload[sheet] = special
+                # 制度/一般の内訳を「申込日」付きでDB蓄積（時系列マスター用）
+                mdate = _date_from_name(fname)
+                if mdate:
+                    n = 0
+                    for rec in special.to_dict("records"):
+                        code = rec.get("証券コード")
+                        if not code:
+                            continue
+                        pl = {k: v for k, v in rec.items() if k != "証券コード"}
+                        store.upsert_margin_detail(code, mdate, pl)
+                        n += 1
+                    job.log("info", f"信用残高内訳を蓄積：{n} 銘柄（{mdate} 申込分）")
+                else:
+                    job.log("warn", f"{sheet}: 申込日を特定できず、時系列蓄積はスキップ")
+                job.log("success", f"{sheet} — {len(special)} 行（整形）({fname})")
+            else:
+                _save_raw(source, sheet, ext, raw, len(df))
+                payload[sheet] = _promote_header(df)       # タイトル・注記行で見出しがずれるのを補正
+                job.log("success", f"{sheet} — {len(payload[sheet])} 行 ({fname})")
+        except Exception as e:
+            job.log("error", f"{sheet}: {e}")
+        if job.stop_flag.is_set():
+            return
+
+
+import re as _re_code
+_CODE_RE = _re_code.compile(r"^(?:\d{3}[0-9A-Za-z]|\d{4}|\d{5})$")
+# セル内のどこかにある証券コードを拾う（「銘柄名（7203）」「7203 トヨタ」などに対応）
+_CODE_IN = _re_code.compile(r"(?<![0-9A-Za-z])(\d{3}[0-9A-Z]|\d{5}|\d{4})(?![0-9A-Za-z])")
+
+
+def _extract_code(v):
+    m = _CODE_IN.search(str(v))
+    return m.group(1) if m else None
+
+
+# ── 見出し繰り上げ：先頭のタイトル・注記行を飛ばして本来の列名行を見出しにする ──────
+_HDR_HINTS = ("コード", "銘柄", "銘柄名", "申込", "決済", "日付", "数量", "株数", "残高", "比率",
+              "区分", "始値", "高値", "安値", "終値", "売買", "価格", "時価", "業種", "料率",
+              "貸借", "約定", "出来高", "前日比", "名称")
+_NUM_ONLY = re.compile(r"^[-+]?[\d.,]+%?$")
+_NOTE_HEAD = re.compile(r"^\s*[（(]注[）)]|^\s*[※*]")
+
+
+def _hint_count(cells):
+    filled = [str(c).strip() for c in cells if str(c).strip() and str(c).strip().lower() != "nan"]
+    return sum(1 for c in filled if any(h in c for h in _HDR_HINTS))
+
+
+def _promote_header(df, max_scan=15):
+    """先頭にタイトル・注記行がある表で、本来の列名行（コード・銘柄名・申込日…）を見出しに繰り上げる。
+    すでに先頭行が見出しらしい（＝列名ヒントを2つ以上含む）場合や、見つからない場合は何もしない。"""
+    if df is None or getattr(df, "empty", True) or len(df) < 2:
+        return df
+    rows = df.astype(str).values.tolist()
+    if _hint_count(rows[0]) >= 2:                        # 先頭が既に見出し＝触らない
+        return df
+    best_i, best = None, 0
+    for i in range(min(max_scan, len(rows) - 1)):
+        h = _hint_count(rows[i])
+        if h < 2:
+            continue
+        nxt = [c for c in rows[i + 1] if str(c).strip() and str(c).strip().lower() != "nan"]
+        nxt_num = sum(1 for c in nxt if _NUM_ONLY.match(str(c).replace(",", "").replace(" ", "")))
+        score = h * 3 + (1 if nxt_num >= 1 else 0)
+        if score > best:
+            best, best_i = score, i
+    if not best_i:                                       # 0 or None → 繰り上げ不要
+        return df
+    header, seen, cols = rows[best_i], {}, []
+    for k, c in enumerate(header):
+        name = str(c).strip() or f"列{k + 1}"
+        if name in seen:
+            seen[name] += 1
+            name = f"{name}_{seen[name]}"
+        else:
+            seen[name] = 0
+        cols.append(name)
+    width = len(cols)
+    body = []
+    for r in rows[best_i + 1:]:
+        filled = [c for c in r if str(c).strip() and str(c).strip().lower() != "nan"]
+        if len(filled) <= 1 and any(_NOTE_HEAD.match(str(c)) for c in r):   # 注記のみの行は除去
+            continue
+        body.append((list(r) + [""] * width)[:width])
+    return pd.DataFrame(body, columns=cols)
+
+
+def _consolidate_tables(sheets):
+    """PDF等から得た多数の表を、同じ列構成ごとに縦結合して断片シートの乱立を防ぐ。
+    どの断片（ページ/表）由来かを先頭『出所』列で残す。"""
+    by_sig = {}
+    for key, df in sheets.items():
+        if df is None or getattr(df, "empty", True):
+            continue
+        by_sig.setdefault(tuple(str(c) for c in df.columns), []).append((key, df))
+    out = {}
+    single = len(by_sig) == 1
+    for n, items in enumerate(by_sig.values(), 1):
+        parts = []
+        for key, df in items:
+            d = df.copy()
+            d.insert(0, "出所", key)
+            parts.append(d)
+        out["" if single else f"表{n}"] = pd.concat(parts, ignore_index=True)
+    return out
+
+
+def _html_code_col(df):
+    """HTML表の中から証券コード列を探す。見出し名→だめなら値の形で判定。見つからなければ None。"""
+    # 1) 見出し名で判定（「コード」「銘柄コード」などを含む列）
+    for c in df.columns:
+        cc = str(c).replace("\n", "").replace(" ", "")
+        if any(k in cc for k in ("証券コード", "銘柄コード", "コード", "Code")):
+            return c
+    # 2) 値の7割以上から証券コードが取れる列
+    for c in df.columns:
+        vals = [str(v).strip() for v in df[c].tolist() if str(v).strip() not in ("", "nan", "None")]
+        if vals and sum(bool(_extract_code(v)) for v in vals) >= len(vals) * 0.7:
+            return c
+    return None
+
+
+def _jpx_extra(items, keys):
+    """設定の追加ターゲット（[[シート, URL, パターン], …] など）を dict 化する。"""
+    out = []
+    for it in (items or []):
+        if isinstance(it, dict) and all(k in it for k in keys):
+            out.append({k: it[k] for k in keys})
+        elif isinstance(it, (list, tuple)) and len(it) >= len(keys):
+            out.append(dict(zip(keys, [str(x) for x in it[:len(keys)]])))
+    return out
+
+
+def _store_html_tables(job, payload, sheet, tables, via="", source="jpx"):
+    """HTML表（pandas.read_html の結果）を payload に格納し、コード列があれば整形CSVも登録する。
+    _fetch_jpx_html（静的）・_fetch_jpx_js（ブラウザ描画）・fetch_exstats（取引所統計）で共通利用。
+    source は整形CSVの保存先（取引所別に分ける）。"""
+    saved = 0
+    for i, df in enumerate(tables[:6]):
+        if isinstance(df.columns, pd.MultiIndex):          # 2段見出しを「親_子」で1段に
+            df.columns = ["_".join(str(c) for c in col if "Unnamed" not in str(c)).strip("_")
+                          for col in df.columns]
+        name = sheet if len(tables) == 1 else f"{sheet}_{i + 1}"
+        df = df.astype(str)
+        try:
+            from . import clean as _clean
+            df = _clean.clean_table(df)                    # 公表資料の空疎行・結合・指数表記を整形
+        except Exception:
+            pass
+        payload[name] = df
+        ccol = _html_code_col(df)                          # コード列があれば横結合マスターへ
+        if ccol is not None:
+            codes = df[ccol].map(_extract_code)
+            if codes.notna().sum() >= max(3, len(df) * 0.5):
+                out = df.copy()
+                out.insert(0, "証券コード", codes)
+                out = out.loc[:, ~out.columns.duplicated()]
+                out = out[out["証券コード"].notna()]
+                try:
+                    _save_parsed_csv(source, name, out)
+                    saved += 1
+                except Exception as e:
+                    job.log("warn", f"{name}: CSV保存に失敗（取り込みは次回）: {e}")
+    tail = f"／うち{saved}表をマスター取込" if saved else ""
+    job.log("success", f"{sheet} — {len(tables)} 表 / 計 "
+                       f"{sum(len(d) for d in tables)} 行{via}{tail}")
+
+
+def _fetch_jpx_json_files(job, payload, targets=None, source="jpx"):
+    """automation JSON が「日付＋ファイルパス」の一覧を配信するページから、最新の1本を取る。
+    JSONを1回＋ファイルを1回＝2リクエスト。ブラウザは使わない（理念2：配布物が先）。
+    日付が読めない行は捨て、一番新しい日付の行のファイルだけ落とす。"""
+    from .settings import SLEEP_FLOOR
+    from .utils import sleep_interruptible
+    wait = max(float((getattr(job, "opts", {}) or {}).get("sleep_min", 2.0) or 2.0), SLEEP_FLOOR)
+    for t in (targets if targets is not None else JPX_JSON_FILE_TARGETS):
+        sheet = t["sheet"]
+        if not _included(job, sheet):
+            continue
+        ref = t.get("referer")               # /automation/ はReferer必須（無いとリファラエラー）
+        try:
+            try:
+                raw = _get(t["json"], timeout=60, referer=ref)
+            except Exception as e:
+                raise RuntimeError(f"JSONを取得できません（{_short_err(e)}）")
+            try:
+                obj = json.loads(raw.decode("utf-8-sig", errors="replace"))
+            except Exception as e:
+                raise RuntimeError(f"JSONを読めません（{_short_err(e)}）")
+            rows = obj.get("TableDatas") if isinstance(obj, dict) else None
+            if not isinstance(rows, list):                 # キー名が変わった場合の保険
+                df0 = _json_to_df(raw)
+                rows = df0.to_dict("records") if df0 is not None else []
+            dk, fk = t["date"], t["file"]
+            cands = []
+            for r in rows:
+                if not isinstance(r, dict):
+                    continue
+                d, f = str(r.get(dk, "")), str(r.get(fk, "") or "")
+                if re.fullmatch(r"\d{8}", d) and f and f != "-":
+                    cands.append((d, f))
+            if not cands:
+                raise RuntimeError(f"JSONに有効な行がありません（{dk}/{fk} が読めない、"
+                                   f"または掲載が無い。行数{len(rows)}）")
+            cands.sort(reverse=True)
+            d, path = cands[0]
+            url = urllib.parse.urljoin(t["json"], path)
+            sleep_interruptible(wait, job.stop_flag)   # 理念1：JSONの直後に連続で叩かない
+            try:
+                fraw = _get(url, timeout=60, referer=ref)
+            except Exception as e:
+                raise RuntimeError(f"ファイルを取得できません（{_short_err(e)}）: {path}")
+            fname = path.rsplit("/", 1)[-1]
+            ext = os.path.splitext(urllib.parse.urlparse(url).path)[1].lower() or ".dat"
+            df = (_df_from_csv_text(_decode_csv(fraw)) if ext == ".csv"
+                  else _read_excel_bytes(fraw, ext))
+            _save_raw(source, sheet, ext, fraw, len(df))
+            payload[sheet] = _promote_header(df)
+            job.log("success", f"{sheet} — {len(payload[sheet])} 行 ({fname}／"
+                               f"{d[:4]}-{d[4:6]}-{d[6:]} 分・全{len(cands)}日掲載)")
+        except Exception as e:
+            job.log("error", f"{sheet}: {e}")
+        if job.stop_flag.is_set():
+            return
+
+
+def _fetch_jpx_html(job, payload, page_cache, targets=None):
+    for t in (targets if targets is not None else JPX_HTML_TARGETS):
+        sheet = t["sheet"]
+        if not _included(job, sheet):
+            continue
+        try:
+            try:
+                html = page_cache.setdefault(t["url"], _get_text(t["url"]))
+            except Exception as e:
+                raise RuntimeError(f"ページを取得できません（{_short_err(e)}）")
+            try:
+                tables = pd.read_html(io.StringIO(html), flavor="lxml")
+            except Exception:
+                tables = []
+            tables = [d for d in tables if len(d) > 1 and d.shape[1] > 1]
+            if not tables:
+                # ページは取れたが表が無い＝JavaScript描画の可能性が高い
+                raise RuntimeError("静的HTMLに表がありません"
+                                   "（JavaScriptで描画するページ。この方式では取得不可）")
+            _store_html_tables(job, payload, sheet, tables)
+        except Exception as e:
+            job.log("error", f"{sheet}: {e}")
+        if job.stop_flag.is_set():
+            return
+
+
+def _fetch_jpx_js(job, payload, targets=None):
+    """JavaScriptで描画されるJPXページを、ヘッドレスブラウザ(Playwright)で描画後に取得する。
+    静的HTMLに表が出ない売買代金ランキング・権利調整などが対象。理念1：1.5秒間隔・WAFで停止。"""
+    tgts = targets if targets is not None else JPX_JS_TARGETS
+    tgts = [t for t in tgts if _included(job, t["sheet"])]   # 項目選択フィルタ
+    if not tgts:
+        return
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception as e:
+        job.log("warn", f"Playwright未導入のためJS描画ページはスキップ（{_short_err(e)}）")
+        return
+    from .settings import PAGE_TIMEOUT, SLEEP_FLOOR, WAF_MARKERS
+    from .utils import sleep_interruptible
+    wait = max(float(job.opts.get("sleep_min", 2.0) or 2.0), SLEEP_FLOOR)
+    tmo = int(job.opts.get("wait_timeout_ms", 8000) or 8000)
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=bool(job.opts.get("headless", True)),
+                                    args=["--disable-blink-features=AutomationControlled"])
+        ctx = browser.new_context(locale="ja-JP", user_agent=UA)
+        page = ctx.new_page()
+        try:
+            for i, t in enumerate(tgts):
+                if job.stop_flag.is_set():
+                    break
+                sheet = t["sheet"]
+                try:
+                    page.goto(t["url"], timeout=PAGE_TIMEOUT, wait_until="domcontentloaded")
+                    try:
+                        page.wait_for_selector(t.get("wait", "table"), timeout=tmo)
+                    except Exception:
+                        pass                                 # 表が出なくても下で判定
+                    html = page.content()
+                    if any(m in html for m in WAF_MARKERS):
+                        job.log("error", f"{sheet}: アクセス制限を検知。JS取得を停止します")
+                        break
+                    try:
+                        tables = pd.read_html(io.StringIO(html), flavor="lxml")
+                    except Exception:
+                        tables = []
+                    tables = [d for d in tables if len(d) > 1 and d.shape[1] > 1]
+                    if not tables:
+                        raise RuntimeError("描画後も表が見つかりません（取得先の仕様変更の可能性）")
+                    _store_html_tables(job, payload, sheet, tables, via="（ブラウザ描画）")
+                except Exception as e:
+                    job.log("error", f"{sheet}: {_short_err(e)}")
+                if i < len(tgts) - 1 and not job.stop_flag.is_set():
+                    sleep_interruptible(wait, job.stop_flag)   # 理念1：必ず待つ
+        finally:
+            try:
+                ctx.close(); browser.close()
+            except Exception:
+                pass
+
+
+def _recent_pdf_by_date(template, back=12):
+    """日付で決まる固定URLのPDFを、直近営業日からさかのぼって最初に存在した日を取る。
+    template は {ym}=YYYYMM, {ymd}=YYYYMMDD を含む。見つからなければ (None, None, None)。"""
+    from datetime import date, timedelta
+    d = date.today()
+    for _ in range(back + 1):
+        if d.weekday() < 5:                      # 平日のみ試す（祝日は404で自動的に前日へ）
+            url = template.format(ym=d.strftime("%Y%m"), ymd=d.strftime("%Y%m%d"))
+            try:
+                raw = _get(url, timeout=60)       # 404等は例外。成功＝その日のPDF
+                return url, url.rsplit("/", 1)[-1], raw
+            except Exception:
+                pass
+        d -= timedelta(days=1)
+    return None, None, None
+
+
+def _fetch_jpx_pdf(job, payload, page_cache):
+    from .pdfparse import PARSERS
+    for t in JPX_PDF_TARGETS:
+        sheet = t["sheet"]
+        if not _included(job, sheet):
+            continue
+        try:
+            if t.get("direct"):                  # 日付でURLを直接組み立てる日報PDF
+                url, fname, raw = _recent_pdf_by_date(t["direct"])
+                if not url:                       # 直取り失敗 → 目録フォルダの既知URLで代替
+                    base = t["direct"].rsplit("/", 1)[-1].replace("{ymd}", r"\d{8}")
+                    cands = _catalog_matches(base + "$")
+                    if cands:
+                        url, fname, raw = cands[0][2], cands[0][1], _get(cands[0][2], timeout=60)
+                        job.log("info", f"{sheet}: 代替手法で取得（配布目録の既知URL {cands[0][0]}）")
+                    else:
+                        raise RuntimeError("直近約2週間に配信が無く、配布目録にも該当なし（この日付は未配信の可能性）")
+                else:
+                    job.log("info", f"{sheet} ← {fname}")
+            else:                                # ページ→目録→フォルダ遡り の順で試す
+                url, fname, raw, method = _fetch_dist_file(
+                _resolve_pattern(t["pattern"]), t["url"], page_cache)
+                if method != "掲載ページのリンク":
+                    job.log("info", f"{sheet}: 代替手法で取得（{method}）")
+                else:
+                    job.log("info", f"{sheet} ← {fname}")
+            _save_raw("jpx", sheet, ".pdf", raw, 0)
+            df, used = _parse_pdf_best(raw, t["parser"])   # 読める可能性の高い順に試す
+            if df.empty:
+                raise RuntimeError("PDFは取得できたが表として解釈できません"
+                                   "（画像のみのPDF、または想定と違う形式の可能性）")
+            if used != t["parser"]:
+                job.log("warn", f"{sheet}: {t['parser']} では読めず {used} で抽出しました")
+            payload[sheet] = df
+            # 証券コードを持つ相場表（quotes：前場/後場四本値・VWAP）は
+            # 横結合マスターに載せられるよう、CSVとしても保存・登録する
+            if used == "quotes" and "証券コード" in df.columns:
+                try:
+                    _save_parsed_csv("jpx", sheet, df)
+                except Exception as e:
+                    job.log("warn", f"{sheet}: CSV保存に失敗（マスター取り込みは次回）: {e}")
+            job.log("success", f"{sheet} — {len(df)} 行")
+        except Exception as e:
+            job.log("error", f"{sheet}: {e}")
+        if job.stop_flag.is_set():
+            return
+
+
+def _code_column(df):
+    for c in df.columns:
+        if str(c).strip().replace("\n", "") in CODE_COL_KEYS:
+            return c
+    return None
+
+
+XL_MAX_COLS = 16384                                   # Excel(.xlsx)の列上限
+
+
+def _merge_by_code(job, payload):
+    """証券コードを持つ表を1枚に横結合する。出力のシート数を抑えるのが目的。"""
+    from .utils import bare_code
+    master, used = None, []
+    for sheet, df in list(payload.items()):
+        if not isinstance(df, pd.DataFrame) or df.empty:
+            continue
+        col = _code_column(df)
+        if col is None:
+            # 配布Excelは見出しなしで読んでいるため、上から20行を走査して見出し行を探す
+            from .merge import _find_header
+            found = _find_header(df)
+            if found is not None:
+                df = found
+                col = _code_column(df)
+        if col is None:
+            continue
+        d = df.copy()
+        d["証券コード"] = d[col].map(lambda v: bare_code(str(v).strip()))
+        d = d[d["証券コード"].str.match(r"^(?:\d{3}[0-9A-Za-z]|\d{5})$", na=False)]
+        if d.empty:
+            continue
+        if col != "証券コード":
+            d = d.drop(columns=[col], errors="ignore")
+        d = d.drop_duplicates(subset=["証券コード"])
+        # 重複ラベルは横結合を指数的に膨張させる（同名列×同名列でクロス）ので先に解消
+        d = d.loc[:, ~d.columns.duplicated()]
+        body_cols = [c for c in d.columns if c != "証券コード"]
+        if len(body_cols) > 80:                       # 1表が極端に広い＝解析崩れ。横結合に載せず個別シートへ
+            job.log("warn", f"{sheet}: 列が{len(body_cols)}と多すぎるため横結合に含めません（個別シートで保存）")
+            continue
+        tag = re.sub(r"[^\wぁ-んァ-ヶ一-龠]", "", sheet)[:12]
+        d = d.rename(columns={c: f"{tag}_{c}" for c in body_cols})
+        if master is None:
+            master = d
+        else:
+            add = [c for c in d.columns if c == "証券コード" or c not in master.columns]
+            master = master.merge(d[add], on="証券コード", how="outer")
+            if master.shape[1] > XL_MAX_COLS:          # 念のための上限ガード（Excel列上限）
+                job.log("warn", f"横結合の列数が上限({XL_MAX_COLS})に達したため以降の表は個別シートに残します")
+                break
+        used.append(sheet)
+    if master is None:
+        return None, []
+    master = master.sort_values("証券コード").reset_index(drop=True)
+    cols = ["証券コード"] + [c for c in master.columns if c != "証券コード"]
+    return master[cols], used
+
+
+# 指数の情報ページ。構成銘柄ウエイト一覧・ラインナップ等のPDF/Excel/CSVがリンクされている。
+_JPX_INDEX_PAGES = [
+    "https://www.jpx.co.jp/markets/indices/jpx-prime150/index.html",
+    "https://www.jpx.co.jp/markets/indices/topix/index.html",
+    "https://www.jpx.co.jp/markets/indices/jpx-nikkei400/index.html",
+    "https://www.jpx.co.jp/markets/indices/jpx-startup100/index.html",
+    "https://www.jpx.co.jp/markets/indices/line-up/index.html",
+]
+
+
+def _fetch_jpx_index_files(job, payload, page_cache, cap=40):
+    """各指数ページから構成銘柄ウエイト・ラインナップ等の PDF/Excel/CSV を集めてDL・表化する。
+    リンク先は jpx.co.jp 公式のみ。1.5秒間隔・停止対応。任意項目（jpx_optional）で有効化。"""
+    from bs4 import BeautifulSoup
+    from .settings import SLEEP_FLOOR
+    from .utils import sleep_interruptible, safe_sheet_name
+    wait = max(float((getattr(job, "opts", {}) or {}).get("sleep_min", 2.0) or 2.0), SLEEP_FLOOR)
+    links, seen = [], set()
+    for page in _JPX_INDEX_PAGES:
+        if job.stop_flag.is_set():
+            break
+        try:
+            html = page_cache.get(page) or _get_text(page)
+            page_cache[page] = html
+        except Exception as e:
+            job.log("warn", f"指数ページ取得失敗（{_short_err(e)}）")
+            continue
+        for a in BeautifulSoup(html, "html.parser").find_all("a"):
+            href = (a.get("href") or "").strip()
+            low = href.lower().split("?")[0]
+            if not low.endswith((".pdf", ".xls", ".xlsx", ".xlsm", ".csv")):
+                continue
+            u = urllib.parse.urljoin(page, href)
+            if urllib.parse.urlparse(u).netloc != "www.jpx.co.jp" or u in seen:
+                continue
+            seen.add(u)
+            label = (a.get_text() or "").strip() or low.rsplit("/", 1)[-1]
+            links.append((label, u, low.rsplit(".", 1)[-1]))
+        sleep_interruptible(wait, job.stop_flag)
+    if not links:
+        job.log("info", "指数構成ファイル：ダウンロード可能なファイルが見つかりませんでした")
+        return
+    job.log("info", f"指数構成ファイルを {min(len(links), cap)} 件ダウンロード・表化します")
+    for i, (label, u, ext) in enumerate(links[:cap]):
+        if job.stop_flag.is_set():
+            break
+        try:
+            raw = _get(u, timeout=60)
+            _save_raw("jpx", f"指数_{label[:24]}", "." + ext, raw, 0)
+            if ext == "csv":
+                df = _df_from_csv_text(_decode_csv(raw))
+            elif ext.startswith("xls"):
+                df = _read_excel_bytes(raw, "." + ext)
+            else:
+                from .pdfparse import parse_tables, parse_raw
+                df = parse_tables(raw)
+                if df is None or df.empty:
+                    df = parse_raw(raw)
+            if df is not None and not df.empty:
+                name = safe_sheet_name(f"指数F_{label[:18]}")
+                base, k = name, 2
+                while name in payload:
+                    name = f"{base}_{k}"; k += 1
+                payload[name] = _promote_header(df.astype(str))
+                job.rows += len(payload[name])
+        except Exception as e:
+            job.log("warn", f"{label}: 取得失敗（{_short_err(e)}）")
+        if i < min(len(links), cap) - 1 and not job.stop_flag.is_set():
+            sleep_interruptible(wait, job.stop_flag)
+    job.log("success", "指数構成ファイルの取得が完了しました")
+
+
+def fetch_jpx(job):
+    job.log("info", "JPX・JSDAの配布ファイル・HTML表・PDFをまとめて取得します")
+    payload, page_cache = {}, {}
+    opts = getattr(job, "opts", {}) or {}
+    # 組み込み＋設定で足した追加ターゲット（目録から任意URLを追加できる）
+    file_targets = list(JPX_FILE_TARGETS) + _jpx_extra(opts.get("jpx_extra_files"), ("sheet", "url", "pattern"))
+    html_targets = list(JPX_HTML_TARGETS) + _jpx_extra(opts.get("jpx_extra_html"), ("sheet", "url"))
+    _fetch_jpx_files(job, payload, page_cache, file_targets)
+    _fetch_jpx_json_files(job, payload)                  # automation JSON＋日次ファイル
+    _fetch_jpx_html(job, payload, page_cache, html_targets)
+    if opts.get("jpx_browser_pages", True):              # JS描画ページをブラウザで取得
+        js_targets = list(JPX_JS_TARGETS) + _jpx_extra(opts.get("jpx_extra_js"), ("sheet", "url"))
+        _fetch_jpx_js(job, payload, js_targets)
+    _fetch_jpx_pdf(job, payload, page_cache)
+    _fetch_jpx_files(job, payload, page_cache, JSDA_FILE_TARGETS, source="jsda")
+    if opts.get("jpx_optional"):                          # 任意項目ONのとき指数構成ファイルも収集
+        _fetch_jpx_index_files(job, payload, page_cache)
+
+    if not payload:
+        job.rows = 0
+        return {"エラー": pd.DataFrame([{"エラー": "すべての取得に失敗しました"}])}
+
+    master, used = _merge_by_code(job, payload)
+    out = {}
+    if master is not None:
+        from . import store
+        names = store.stock_names(master["証券コード"].tolist())
+        if names:
+            master["銘柄名"] = master["証券コード"].map(names)
+            head = ["証券コード", "銘柄名"]
+            master = master[head + [c for c in master.columns if c not in head]]
+        out["JPXマスター"] = master
+        job.log("success",
+                f"{len(used)} 表を証券コードで横結合 → {len(master)} 銘柄 / {len(master.columns)} 列")
+        job.log("info", "結合元: " + " / ".join(used))
+    # 結合できなかった表（コード列を持たない市況・ランキング等）は個別シートで残す
+    for sheet, df in payload.items():
+        if sheet not in used:
+            out[sheet] = df
+    job.rows = len(master) if master is not None else sum(
+        len(d) for d in payload.values() if isinstance(d, pd.DataFrame))
+    return out
+
+
+# ── Japannext PTS ────────────────────────────────────────────────────────
+# 配布物は JSON ではなく JavaScript の配列代入文。
+#   mdata[ i ]     = [ code, state, type, unit, 始値, 高値, 安値, 現在値, 出来高 ]
+#   all_stock[ i ] = [ code, 英語名, 種別, 売買単位 ]
+# 基準値段（前日終値）は配布されていないため、騰落率は始値比で算出する。
+JNX = "https://www.japannext.co.jp/pub_data/pts_info"
+JNX_MASTER = f"{JNX}/pts_info_stock_ref_data.js"
+JNX_EXEC = f"{JNX}/pts_info_execution_J.js"
+
+JS_FIELD_RE = re.compile(r'"([^"]*)"')
+
+
+def _parse_js_rows(text, varname):
+    """varname[ n ] = [ "a", "b", ... ]; を全件取り出す。"""
+    pat = re.compile(re.escape(varname) + r"\[\s*\d+\s*\]\s*=\s*\[(.*?)\]\s*;", re.S)
+    rows = []
+    for m in pat.finditer(text):
+        fields = JS_FIELD_RE.findall(m.group(1))
+        if fields:
+            rows.append(fields)
+    return rows
+
+
+def _f(v):
+    n = to_num(v)
+    try:
+        return float(n)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def fetch_pts(job):
+    from . import store
+    job.log("info", "Japannext PTS の公開データを取得します")
+    execs = _parse_js_rows(_get_text(JNX_EXEC, bust=True), "mdata")
+    master = _parse_js_rows(_get_text(JNX_MASTER, bust=True), "all_stock")
+    job.log("info", f"マスター {len(master)} 件 / 約定 {len(execs)} 件")
+
+    if not execs:
+        job.log("warn", "PTSの取引データが空でした（時間帯によっては正常です）")
+        return {"全銘柄": pd.DataFrame([{"Message": "データなし"}])}
+
+    units = {r[0]: r[3] for r in master if len(r) > 3}
+    en_names = {r[0]: r[1] for r in master if len(r) > 1}
+    jp_names = store.stock_names()          # 日本語の銘柄名は自前のマスターから
+
+    rows = []
+    for r in execs:
+        if len(r) < 9:
+            continue
+        code = r[0].strip()
+        op, hi, lo, last, vol = (_f(r[4]), _f(r[5]), _f(r[6]), _f(r[7]), _f(r[8]))
+        if last == 0 and vol == 0:
+            continue
+        chg = last - op if op else 0.0
+        pct = (chg / op * 100) if op else 0.0
+        rows.append({
+            "証券コード": code,
+            "銘柄名": jp_names.get(code) or en_names.get(code) or "-",
+            "始値": op, "高値": hi, "安値": lo, "現在値": last,
+            "始値比": round(chg, 2), "始値比(%)": round(pct, 2),
+            "出来高": int(vol), "売買単位": units.get(code, ""),
+        })
+
+    job.rows = len(rows)
+    if not rows:
+        job.log("warn", "取引のあった銘柄がありませんでした")
+        return {"全銘柄": pd.DataFrame([{"Message": "データなし"}])}
+
+    df = pd.DataFrame(rows)
+    top = lambda key, asc: df.sort_values(key, ascending=asc).head(50).reset_index(drop=True)
+    payload = {
+        "全銘柄": df,
+        "値上がり率TOP50": top("始値比(%)", False),
+        "値下がり率TOP50": top("始値比(%)", True),
+        "出来高TOP50": top("出来高", False),
+    }
+    raw = df.to_csv(index=False).encode("utf-8-sig")
+    _save_raw("pts", "全銘柄", ".csv", raw, len(df))
+    job.log("success", f"{len(df)} 銘柄を集計しました（騰落率は始値比。基準値段は非配布）")
+    return payload
+
+
+# ── JapanAlternativeX（PTS / ODX）────────────────────────────────────────
+# 理念2：ページ(Next.js/RSC)ではなく、サイトが配布する CSV API を直接取る。
+# 昼/夜の気配表は RSC 経由のため未対応。ここで取るのは公式配布の規制・公表リスト。
+JAX_HOST = "https://www.japanalternativex.co.jp"
+JAX_DOWNLOAD = JAX_HOST + "/api/download"     # ここに {url, filename} をPOSTしてCSVを受け取る
+JAX_CSV_TARGETS = [
+    # (シート名, APIの相対パス, filename)。filename は実サイトの値に一致させる（サーバーが使う場合に備え）。
+    ("JAX_全銘柄_デイ", "/api/web/instruments/day/list/csv/", "instruments_day_list"),
+    ("JAX_全銘柄_ナイト", "/api/web/instruments/night/list/csv/", "instruments_night_list"),
+    ("JAX_売買停止銘柄_デイ", "/api/web/instruments/day/suspension/csv/", "suspended_instruments_day"),
+    ("JAX_売買停止銘柄_ナイト", "/api/web/instruments/night/suspension/csv/", "suspended_instruments_night"),
+    ("JAX_PTS信用取引禁止銘柄", "/api/web/instruments/margin_restriction/csv/", "margin-restricted_instruments"),
+    ("JAX_PTS信用残高日々公表銘柄", "/api/web/instruments/daily_publication/csv/", "daily-publication_instruments"),
+    ("JAX_空売り規制トリガー抵触_デイ", "/api/web/instruments/day/short_sale_restriction/csv/", "ssr_instruments_day"),
+    ("JAX_空売り規制トリガー抵触_ナイト", "/api/web/instruments/night/short_sale_restriction/csv/", "ssr_instruments_night"),
+]
+# 信用残の配布Excel（静的ファイル・日付入り。直GET）。YYYY-MM-DD でさかのぼって最新を取る。
+JAX_FILES = [
+    ("JAX_銘柄別信用取引残高", "/files/margin_reports/jax-margin-daily.{d}.xlsx"),
+    ("JAX_日々公表信用取引残高", "/files/margin_reports/jax-margin-daily-pub.{d}.xlsx"),
+    ("JAX_信用取引現在高", "/files/margin_reports/jax-margin-summary.{d}.xlsx"),
+]
+
+
+def _jax_recent_file(template, back=12):
+    """JAXの日付入り静的ファイル（{d}=YYYY-MM-DD）を直近営業日からさかのぼって取得する。"""
+    from datetime import date, timedelta
+    hdr = {**HEADERS, "Referer": f"{JAX_HOST}/ja"}
+    d = date.today()
+    for _ in range(back + 1):
+        if d.weekday() < 5:
+            u = JAX_HOST + template.format(d=d.strftime("%Y-%m-%d"))
+            try:
+                req = urllib.request.Request(u, headers=hdr)
+                with urllib.request.urlopen(req, timeout=60) as r:
+                    return r.read(), u
+            except Exception:
+                pass
+        d -= timedelta(days=1)
+    return None, None
+
+
+def fetch_jax(job):
+    """JapanAlternativeX（PTS）の規制・公表リストCSVを取得する。既定オフ。
+    直GETは404。実際は /api/download に {url, filename} をPOSTしてCSVを受け取る方式。"""
+    sleep = max(float(getattr(job, "opts", {}).get("sleep_min", 2.0) or 2.0), 1.5)
+    headers = {**HEADERS, "Content-Type": "application/json",
+               "Accept": "text/csv,application/octet-stream,application/json,*/*",
+               "Origin": JAX_HOST, "Referer": f"{JAX_HOST}/ja"}
+    payload = {}
+    for i, (name, path, fname) in enumerate(JAX_CSV_TARGETS):
+        if i:
+            time.sleep(sleep)                         # 理念1：1本ごとに待つ
+        try:
+            body = json.dumps({"url": path, "filename": fname}).encode("utf-8")
+            req = urllib.request.Request(JAX_DOWNLOAD, data=body, headers=headers, method="POST")
+            with urllib.request.urlopen(req, timeout=30) as r:
+                raw = r.read()
+            text = _decode_csv(raw)
+            if text.lstrip()[:1] == "<":              # HTML（制限ページ）が返ったら弾く
+                raise RuntimeError("CSVではなくHTMLが返りました（アクセス制限の可能性）")
+            df = _df_from_csv_text(text)
+            if df.empty:                              # 0件（売買停止なしの日など）は正常
+                job.log("info", f"{name}: 0件（本日該当なし）")
+                continue
+            _save_raw("jax", name, ".csv", raw, len(df))
+            payload[name] = df
+            job.log("success", f"{name} — {len(df)} 行")
+        except Exception as e:
+            job.log("error", f"{name}: {e}")
+
+    # 信用残の配布Excel（銘柄別・日々公表・現在高）。日付でさかのぼって最新1本ずつ
+    from .merge import _find_header
+    from .utils import read_excel_bytes
+    for name, template in JAX_FILES:
+        if job.stop_flag.is_set():
+            break
+        time.sleep(sleep)
+        try:
+            raw, u = _jax_recent_file(template)
+            if raw is None:
+                job.log("warn", f"{name}: 直近の配布ファイルが見つかりません")
+                continue
+            df = read_excel_bytes(raw, "x.xlsx", header=None)
+            tidy = _find_header(df)
+            if tidy is not None and not tidy.empty:
+                df = tidy
+            _save_raw("jax", name, ".xlsx", raw, len(df))
+            payload[name] = df.astype(str)
+            job.log("success", f"{name} — {len(df)} 行（{u.rsplit('/', 1)[-1]}）")
+        except Exception as e:
+            job.log("error", f"{name}: {e}")
+
+    if not payload:
+        job.log("warn", "JapanAlternativeX のデータを取得できませんでした（アクセス制限の可能性）")
+        return {"エラー": pd.DataFrame([{"メッセージ": "JapanAlternativeX：取得失敗"}])}
+    job.rows = sum(len(v) for v in payload.values() if hasattr(v, "__len__"))
+    return payload
+
+
+# ── JPX 指数リアルタイム値 ────────────────────────────────────────────────
+# 理念2：realvalues ページ(JS描画)ではなく、ページが裏で読む公式S3配信JSONを直接取る。
+# 理念1：1実行につき1回だけ取得する。ページのような数秒ごとのポーリングはしない。
+# 本文は先頭 --- の後にJSON。時刻フィールドは無いので HTTP Last-Modified を採用する。
+# realvalues ページが裏で読む公式配信JSON。現行の本命は 3.1（13系統＝TOPIX/規模別/業種別/
+# REIT/テーマ別等を網羅）。旧 3 を予備に残す（配信切替時のフォールバック）。
+JPX_INDEX_URLS = ("https://www.jpx.co.jp/market/indices/indices_stock_price3.1.txt",
+                  "https://www.jpx.co.jp/market/indices/indices_stock_price3.txt")
+_IDX_FIELDS = [
+    ("openingPrice", "始値"), ("highPrice", "高値"), ("lowPrice", "安値"),
+    ("currentPrice", "現在値"), ("previousDayComparison", "前日比"),
+    ("previousDayRatio", "前日比率"),
+]
+
+# realvalues / factsheets ページが JavaScript で裏から読む補助データ（静的HTMLには出ない）。
+#   time.txt    … 配信の更新時刻（Last-Modified より確実なデータ時刻）
+#   i15r6c…html … 指数一覧のHTML断片（AJAX差し込み）
+#   tvdivq…xml  … 指数メタ情報のXML
+# いずれも取得は1実行につき1回のみ（理念1：ページのようなポーリングはしない）。
+JPX_INDEX_TIME_URL = "https://www.jpx.co.jp/market/indices/indices_stock_price3.time.txt"
+# 関連指数の値ページ(related/value)が裏で叩く公式JSON。JPXには automation/<ページパス>/json/<名>.json
+# という構造化JSONツリーがあり、JS描画ページの実データはここから配信される（静的HTMLには出ない）。
+JPX_INDEX_AUX = (
+    ("https://www.jpx.co.jp/automation/markets/indices/related/value/json/market_values.json",
+     "json", "関連指数の値"),
+    ("https://www.jpx.co.jp/i15r6c0000003p10.html", "html", "指数一覧HTML"),
+    ("https://www.jpx.co.jp/tvdivq000000zpw5.xml",  "xml",  "指数メタXML"),
+)
+
+
+def _json_to_df(raw):
+    """JSONをフラット表に。最大の辞書リストをレコード群とみなす。無ければトップを正規化。"""
+    try:
+        obj = json.loads(raw.decode("utf-8", errors="replace"))
+    except Exception:
+        return None
+
+    def _find_list(o):
+        best = []
+        if isinstance(o, list):
+            if o and all(isinstance(x, dict) for x in o):
+                return o
+            for x in o:
+                r = _find_list(x)
+                if len(r) > len(best):
+                    best = r
+            return best
+        if isinstance(o, dict):
+            for v in o.values():
+                r = _find_list(v)
+                if len(r) > len(best):
+                    best = r
+        return best
+
+    rows = _find_list(obj)
+    try:
+        if rows:
+            return pd.json_normalize(rows)
+        if isinstance(obj, dict):
+            return pd.json_normalize(obj)
+    except Exception:
+        return None
+    return None
+
+
+def _xml_to_df(raw):
+    """XMLをフラット表に。繰り返し出現する子要素を1レコードとみなして表化する。"""
+    import xml.etree.ElementTree as ET
+    from collections import Counter
+
+    def _strip(t):
+        return t.rsplit("}", 1)[-1]                    # 名前空間 {ns}tag を除去
+
+    try:
+        root = ET.fromstring(raw)
+    except Exception:
+        return None
+    counts = Counter()
+    for parent in root.iter():
+        for ch in list(parent):
+            counts[_strip(ch.tag)] += 1
+    rows = []
+    if counts:
+        rec_tag = counts.most_common(1)[0][0]          # 最頻の子タグ＝レコード単位
+        for el in root.iter():
+            if _strip(el.tag) != rec_tag:
+                continue
+            rec = {}
+            for ch in list(el):
+                txt = (ch.text or "").strip()
+                if txt:
+                    rec[_strip(ch.tag)] = txt
+            for k, v in el.attrib.items():
+                rec[_strip(k)] = v
+            if rec:
+                rows.append(rec)
+    if not rows:                                       # 構造不明：全リーフを タグ/値 で
+        for el in root.iter():
+            txt = (el.text or "").strip()
+            if txt and len(list(el)) == 0:
+                rows.append({"タグ": _strip(el.tag), "値": txt})
+    return pd.DataFrame(rows) if rows else None
+
+
+def _fetch_jindex_aux(job):
+    """realvalues/factsheets が裏で読む補助データ(更新時刻/一覧HTML/メタXML)を1回ずつ取得する。
+    本体(指数値)とは独立。失敗しても本体には影響させない。戻り値 (asof, {シート名: DataFrame})。"""
+    from .settings import SLEEP_FLOOR
+    out, asof = {}, ""
+    try:                                               # 更新時刻（text1行）
+        asof = _get_text(JPX_INDEX_TIME_URL, timeout=20).strip()
+    except Exception:
+        pass
+    for url, kind, label in JPX_INDEX_AUX:
+        time.sleep(SLEEP_FLOOR)                         # 理念：公式に負荷をかけない間隔を守る
+        try:
+            raw = _get(url, timeout=25)
+        except Exception as e:
+            job.log("warn", f"指数補助({label})取得不可: {str(e)[:50]}")
+            continue
+        df = None
+        try:
+            if kind == "html":
+                from . import clean as _clean
+                df = _clean.best_html_table(raw)
+            elif kind == "json":
+                df = _json_to_df(raw)
+            else:
+                df = _xml_to_df(raw)
+        except Exception as e:
+            job.log("warn", f"指数補助({label})解析不可: {e.__class__.__name__}")
+        if df is not None and not df.empty:
+            out[f"指数_{label}"] = df.astype(str)
+            _save_raw("jindex", f"指数_{label}", ".csv",
+                      df.to_csv(index=False).encode("utf-8-sig"), len(df))
+            job.log("success", f"指数補助({label}) {len(df)}行を取得")
+    return asof, out
+
+
+def _collect_index_entries(node, section, out):
+    """marketName を持つ辞書を指数エントリとみなし、入れ子を問わず再帰的に集める。"""
+    if isinstance(node, dict):
+        if "marketName" in node:
+            rec = {"区分": section, "指数名": node.get("marketName")}
+            for key, jp in _IDX_FIELDS:
+                rec[jp] = to_num(node.get(key))        # "4,162.26"/"--"/"-5.41" を数値化
+            out.append(rec)
+        else:
+            for v in node.values():
+                _collect_index_entries(v, section, out)
+    elif isinstance(node, list):
+        for v in node:
+            _collect_index_entries(v, section, out)
+
+
+def fetch_jindex(job):
+    """JPXの指数リアルタイム値（準リアルタイム・公式S3配信JSON）を1回だけ取得する。既定オフ。"""
+    import email.utils
+    from datetime import timedelta, timezone
+
+    job.log("info", "JPX 指数リアルタイム値（公式配信JSON）を取得します（1回のみ）")
+    rows, lastmod, used, last_err = [], None, None, ""
+    for u in JPX_INDEX_URLS:                            # 3.1 を本命、ダメなら 3 にフォールバック
+        try:
+            req = urllib.request.Request(u, headers=HEADERS)
+            with urllib.request.urlopen(req, timeout=30) as r:
+                raw = r.read()
+                lm = r.headers.get("Last-Modified")
+        except Exception as e:
+            last_err = str(e)[:80]
+            continue
+        text = raw.decode("utf-8", errors="replace")
+        try:
+            obj = json.loads(text[text.index("{"): text.rindex("}") + 1])   # 先頭の --- を飛ばす
+        except (ValueError, json.JSONDecodeError) as e:
+            last_err = f"解析失敗: {str(e)[:60]}"
+            continue
+        got = []
+        for sec, val in obj.items():
+            _collect_index_entries(val, sec, got)
+        if got:
+            rows, lastmod, used = got, lm, u
+            break
+    if not rows:
+        job.log("error", f"指数JSONを取得/解析できません（{last_err or '不明'}）")
+        return {"エラー": pd.DataFrame([{"メッセージ": f"指数取得失敗: {last_err or '不明'}"}])}
+    if used and used.endswith("3.txt"):
+        job.log("warn", "3.1 配信が不可のため旧 3 にフォールバックしました（指数系統が少なめ）")
+
+    asof = ""
+    if lastmod:                                        # データ時刻は Last-Modified(JST)
+        try:
+            dt = email.utils.parsedate_to_datetime(lastmod)
+            asof = dt.astimezone(timezone(timedelta(hours=9))).strftime("%Y-%m-%d %H:%M:%S JST")
+        except Exception:
+            asof = lastmod
+
+    # 補助データ（更新時刻/一覧HTML/メタXML）。time.txt の時刻があれば Last-Modified より優先。
+    aux_time, aux_sheets = _fetch_jindex_aux(job)
+    if aux_time:
+        asof = aux_time
+
+    df = pd.DataFrame(rows)
+    if asof:
+        df.insert(0, "データ時刻", asof)
+    _save_raw("jindex", "市場指数", ".csv", df.to_csv(index=False).encode("utf-8-sig"), len(df))
+    job.rows = len(df)
+    job.log("success", f"{len(df)} 指数を取得しました（{asof or '時刻不明'}）")
+    out = {"市場指数": df}
+    out.update(aux_sheets)
+    return out
+
+
+# ── ODX（大阪デジタルエクスチェンジ・PTS）───────────────────────────────────
+# 理念2：公式PTSが配布するファイルを直接取る。日報は一覧API、信用残・品貸料は
+# contents/file ポインタAPIが返す絶対URLを辿って取得する。
+# どのAPIもブラウザ用ヘッダ（Referer/Origin）が無いと 403/500 を返すため付与する（Cookie不使用）。
+ODX_API = "https://api.odx.co.jp/eq/search/daily-report?lang=JA"
+ODX_BASES = ("https://www.odx.co.jp/equity/", "https://www.odx.co.jp/", "https://api.odx.co.jp/")
+ODX_CONTENTS_API = "https://api.odx.co.jp/contents/file?contentsCode="
+ODX_TABLE_API = "https://api.odx.co.jp/contents/table?contentsCode="
+# contents/file（Fコード）：ポインタJSON {url, filename, updatetime} → 実ファイル(xlsx/csv)
+ODX_CONTENTS = [
+    ("F5020", "ODX信用残高"),        # ODX_MARGIN_OUTSTANDING（売残/買残）
+    ("F5010", "ODX信用残_日々公表"),  # ODX_MARGIN_PUBLICATION
+    ("F5030", "ODX信用現在高"),      # ODX_MARGIN_CURRENT
+    ("F5050", "ODX品貸料率"),        # ShinagahiRate.csv
+    ("F6010", "ODX市況概況"),        # MarketOverview.csv
+]
+# contents/table（Tコード）：JSONの表を直接返す {updatetime, list:[{localCode, name, …}]}
+# コードはページごとに異なるため既定は空。設定 odx_table_codes で追加する。
+ODX_TABLES = []
+ODX_HEADERS = {**HEADERS, "Accept": "application/json,*/*",
+               "Origin": "https://www.odx.co.jp",
+               "Referer": "https://www.odx.co.jp/equity/ja/market_info/daily_report/"}
+
+
+def _odx_json(url):
+    req = urllib.request.Request(url, headers=ODX_HEADERS)
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read().decode("utf-8", errors="replace"))
+
+
+def _odx_list():
+    """日報一覧APIを取得し (updateTime, [(日付, 相対パス)…] 新しい順) を返す。"""
+    obj = _odx_json(ODX_API)
+    items = []
+    for row in obj.get("table", {}).get("body", []):
+        d = p = None
+        for cell in (row if isinstance(row, list) else []):
+            for k, v in cell.items():
+                if k.startswith("secrets") and isinstance(v, str):
+                    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+                        d = v
+                    elif v.lower().endswith((".xlsx", ".xls", ".csv", ".pdf")):
+                        p = v.lstrip("/")
+        if d and p:
+            items.append((d, p))
+    items.sort(reverse=True)
+    return obj.get("updateTime"), items
+
+
+def _odx_parse(raw, filename):
+    """ODX配布ファイル(xlsx/xls/csv)をDataFrameにする。見出し行を探して整形する。"""
+    from .merge import _find_header
+    from .utils import read_excel_bytes
+    ext = os.path.splitext(filename or "")[1].lower()
+    if ext == ".csv":
+        return _df_from_csv_text(_decode_csv(raw)), ext
+    df = read_excel_bytes(raw, "x" + (ext or ".xlsx"), header=None)
+    tidy = _find_header(df)
+    return (tidy if tidy is not None and not tidy.empty else df), (ext or ".xlsx")
+
+
+def _odx_get(urls, timeout=60):
+    """候補URL（絶対URL1本、または相対パスを複数ベースで）を順に試して最初の成功を返す。"""
+    for u in urls:
+        try:
+            return _get(u, timeout=timeout), u
+        except Exception:
+            continue
+    return None, None
+
+
+def _odx_table_df(code):
+    """contents/table?contentsCode=... の {updatetime, list:[…]} を整形して返す。
+    localCode があれば証券コード列にする。"""
+    j = _odx_json(ODX_TABLE_API + code)
+    lst = j.get("list") or j.get("data") or []
+    if not isinstance(lst, list) or not lst:
+        return pd.DataFrame(), j.get("updatetime")
+    df = pd.json_normalize(lst)
+    if "localCode" in df.columns:                     # 証券コード列として前に出す
+        df = df.rename(columns={"localCode": "証券コード"})
+        cols = ["証券コード"] + [c for c in df.columns if c != "証券コード"]
+        df = df[cols]
+    return df, j.get("updatetime")
+
+
+def _odx_pairs(items, user):
+    """組み込み既定 + 設定のユーザー追加を (code, label) に正規化して結合する。"""
+    out = list(items)
+    for it in (user or []):
+        if isinstance(it, (list, tuple)) and len(it) >= 2:
+            out.append((str(it[0]), str(it[1])))
+        elif isinstance(it, str) and it.strip():
+            out.append((it.strip(), it.strip()))
+    seen, uniq = set(), []
+    for code, label in out:
+        if code not in seen:
+            seen.add(code); uniq.append((code, label))
+    return uniq
+
+
+def fetch_odx(job):
+    """ODX（大阪デジタルエクスチェンジ）の公式配布を取得する。既定オフ。
+    日報（一覧API→最新Excel）＋信用残・品貸料（contents/fileポインタAPI→実ファイル）。"""
+    from .merge import _code_column
+    job.log("info", "ODX（公式PTS配布）：日報・信用残・品貸料を取得します")
+    payload, total = {}, 0
+
+    # 1) 日報（最新1本）
+    try:
+        upd, items = _odx_list()
+        if items:
+            date_s, path = items[0]
+            job.log("info", f"日報一覧 {len(items)} 件（更新 {upd}）→ 最新 {date_s}")
+            time.sleep(1.5)
+            cand = [path] if path.startswith("http") else [urllib.parse.urljoin(b, path) for b in ODX_BASES]
+            raw, url = _odx_get(cand)
+            if raw is not None:
+                df, ext = _odx_parse(raw, path)
+                _save_raw("odx", f"ODX日報_{date_s}", ext, raw, len(df))
+                payload[f"ODX日報_{date_s}"] = df.astype(str)
+                total += len(df)
+                job.log("success", f"ODX日報_{date_s} — {len(df)} 行（{url.rsplit('/', 1)[-1]}）")
+            else:
+                job.log("error", f"日報ファイルを取得できません（{path}）")
+        else:
+            job.log("warn", "日報一覧が空でした")
+    except Exception as e:
+        job.log("error", f"ODX日報の取得に失敗: {e}")
+
+    opts = getattr(job, "opts", {}) or {}
+
+    # 2) 信用残・品貸料・市況（contents/file ポインタ → 実ファイル）。設定で追加可
+    for code, sheet in _odx_pairs(ODX_CONTENTS, opts.get("odx_file_codes")):
+        if job.stop_flag.is_set():
+            break
+        time.sleep(1.5)                               # 理念1：各リクエストを空ける
+        try:
+            j = _odx_json(ODX_CONTENTS_API + code)
+            furl, fname, fupd = j.get("url"), j.get("filename"), j.get("updatetime")
+            if not furl:
+                job.log("warn", f"{sheet}({code}): ポインタにURLがありません")
+                continue
+            time.sleep(1.5)
+            raw, url = _odx_get([furl])
+            if raw is None:
+                job.log("error", f"{sheet}({code}): ファイルを取得できません（{furl}）")
+                continue
+            df, ext = _odx_parse(raw, fname or furl)
+            name = f"{sheet}_{fupd}" if fupd else sheet
+            _save_raw("odx", name, ext, raw, len(df))
+            payload[sheet] = df.astype(str)
+            total += len(df)
+            cc = ""
+            try:
+                cc = "／コード列あり" if _code_column(df) is not None else ""
+            except Exception:
+                pass
+            job.log("success", f"{sheet} — {len(df)} 行（{fname}）{cc}")
+        except Exception as e:
+            job.log("error", f"{sheet}({code}): {e}")
+
+    # 3) contents/table（Tコード）：JSONの表を直接取得。既定は空、設定 odx_table_codes で追加
+    for code, sheet in _odx_pairs(ODX_TABLES, opts.get("odx_table_codes")):
+        if job.stop_flag.is_set():
+            break
+        time.sleep(1.5)
+        try:
+            df, tupd = _odx_table_df(code)
+            if df.empty:
+                job.log("warn", f"{sheet}({code}): 表が空でした")
+                continue
+            name = f"{sheet}_{tupd[:10]}" if tupd else sheet
+            _save_raw("odx", name, ".csv", df.to_csv(index=False).encode("utf-8-sig"), len(df))
+            payload[sheet] = df.astype(str)
+            total += len(df)
+            job.log("success", f"{sheet} — {len(df)} 行（table {code}）")
+        except Exception as e:
+            job.log("error", f"{sheet}({code}): {e}")
+
+    if not payload:
+        job.log("warn", "ODX：取得できたファイルがありません（Referer制限・一時障害の可能性）")
+        return {"エラー": pd.DataFrame([{"メッセージ": "ODX取得失敗"}])}
+    job.rows = total
+    return payload
+
+
+# ── JPX 先物（port.jpx.co.jp・公式JSON）────────────────────────────────────
+# 理念2：先物ポータルの公式JSON（F=ctl/future。名称はqjsonpだがJSONP包みなしの素JSON）を取得。
+# 株式ではなくデリバティブ（証券コードなし）＝市場コンテキスト用。1セッション1回・既定オフ。
+JFUT_API = "https://port.jpx.co.jp/jpxhp/jcgi/wrap/qjsonp.aspx?F=ctl/future&DISPTYPE="
+JFUT_SESSIONS = [("day_through", "日中"), ("night", "ナイト")]
+# 確信のあるフィールドだけ和名化（DOP/DHP/DLP/DPP/DV は jquote と同じJPXコード）。残りは原コード保持。
+JFUT_MAP = {"DELI": "限月", "DELIE": "限月(英)", "DOP": "始値", "DHP": "高値",
+            "DLP": "安値", "DPP": "現在値", "DPPT": "時刻", "DV": "出来高",
+            "DOI": "取組高", "ST": "清算値", "QAP": "売気配値", "QBP": "買気配値",
+            "DSPH": "値幅上限", "DSPL": "値幅下限"}
+
+
+def fetch_jfut(job):
+    """JPXの先物（日中・ナイト）の公式JSONを取得する。既定オフ。
+    23商品×限月を1行ずつに展開。確信のある列は和名化し、他は原コードのまま残す。"""
+    job.log("info", "JPX 先物（日中/ナイト・公式JSON）を取得します")
+    payload, total = {}, 0
+    for i, (disp, label) in enumerate(JFUT_SESSIONS):
+        if i:
+            time.sleep(1.5)                               # 理念1：セッション間も待つ
+        try:
+            text = _get(JFUT_API + disp, timeout=30).decode("utf-8", errors="replace")
+            obj = json.loads(text[text.index("{"): text.rindex("}") + 1])
+            groups = (obj.get("section1") or {}).get("data") or []
+            rows = []
+            for g in groups:
+                gname = g.get("name") or g.get("namee") or ""
+                for fut in (g.get("future") or []):
+                    rec = {"商品": gname, "セッション": label}
+                    for k, v in fut.items():
+                        rec[JFUT_MAP.get(k, k)] = v
+                    rows.append(rec)
+            if not rows:
+                job.log("warn", f"先物({label})：データが空でした（時間帯により正常）")
+                continue
+            df = pd.DataFrame(rows)
+            _save_raw("jfut", f"JPX先物_{label}", ".csv",
+                      df.to_csv(index=False).encode("utf-8-sig"), len(df))
+            payload[f"JPX先物_{label}"] = df.astype(str)
+            total += len(df)
+            job.log("success", f"JPX先物_{label} — {len(df)} 行 / {len(groups)} 商品")
+        except Exception as e:
+            job.log("error", f"先物({label}): {e}")
+    if not payload:
+        job.log("warn", "JPX先物：取得できませんでした（時間帯・一時障害の可能性）")
+        return {"エラー": pd.DataFrame([{"メッセージ": "JPX先物取得失敗"}])}
+    job.rows = total
+    return payload
+
+
+# ── Japannext 詳細（jpts モード）────────────────────────────────────────────
+# japannext.co.jp が公開する CSV / JSON / 信用残高xlsx を網羅取得する。既定オフ。
+# すべて公式配布。取得物は必ず raw 保存（理念3）、表は best-effort で解析。
+JPTS_HOST = "https://www.japannext.co.jp"
+_CS = f"{JPTS_HOST}/csv_download"
+_PB = f"{JPTS_HOST}/pub_data"
+
+# 銘柄マスター（JSON。Orderbook行に各種フラグ）
+JPTS_MASTER = [
+    ("Japannext銘柄マスター_昼", f"{_PB}/daily_trade_data/JNX_MASTER_DAY.json"),
+    ("Japannext銘柄マスター_夜", f"{_PB}/daily_trade_data/JNX_MASTER_NIGHT.json"),
+]
+# 当日CSV（日付なしエンドポイント。末尾はセッション/区分コード）
+JPTS_CSV = [
+    ("売買代金別", f"{_CS}/dnd_by_turnover"),
+    ("市場シェア別", f"{_CS}/dnd_by_marketshare"),
+    ("ヒストリカル売買代金", f"{_CS}/dnd_historical_turnover"),
+    ("銘柄ディレクトリ_昼U", f"{_CS}/dnd_sec_directory/DAYU"),
+    ("銘柄ディレクトリ_夜", f"{_CS}/dnd_sec_directory/NGHT"),
+    ("歩み値_夜", f"{_CS}/dnd_ha/NGHT"),
+    ("空売り規制CB_夜", f"{_CS}/dnd_ss_cb/NGHT"),
+    ("売買単位調整_昼X", f"{_CS}/dnd_trd_unit_adj/DAYX"),
+    ("トップランキング_昼X", f"{_CS}/dnd_top_ranking/DAYX"),
+    ("マーケットムーバー_夜", f"{_CS}/dnd_market_movers/NGHT"),
+    ("信用情報_除外", f"{_CS}/dnd_margin_info/disqualified/STD"),
+    ("信用情報_選定", f"{_CS}/dnd_margin_info/selected/STD"),
+    ("信用規制_日次", f"{_CS}/dnd_margin_restrictions/daily/SEL"),
+    ("信用規制_委託保証金", f"{_CS}/dnd_margin_restrictions/collateral/SEL"),
+    ("信用規制_貸株", f"{_CS}/dnd_margin_restrictions/loan/SEL"),
+    ("信用規制_特別", f"{_CS}/dnd_margin_restrictions/special"),
+    ("Web信用情報", f"{_PB}/margin/web_margin_info.csv"),
+]
+# 日付入りCSV（直近営業日から遡る。{date}=YYYY-MM-DD）
+JPTS_DATED_CSV = [
+    ("FSA日報_株式", f"{_PB}/fsa_daily_reports/jnx_daily_report_EQUITIES_{{date}}.csv"),
+    ("FSA日報_JGB", f"{_PB}/fsa_daily_reports/jnx_daily_report_JGB_{{date}}.csv"),
+    ("FSA四本値_昼U", f"{_PB}/fsa_daily_reports/jnx_daily_stock_quotation_DAYU_{{date}}.csv"),
+    ("FSA四本値_昼X", f"{_PB}/fsa_daily_reports/jnx_daily_stock_quotation_DAYX_{{date}}.csv"),
+    ("FSA四本値_昼", f"{_PB}/fsa_daily_reports/jnx_daily_stock_quotation_DAY_{{date}}.csv"),
+    ("FSA四本値_JGB", f"{_PB}/fsa_daily_reports/jnx_daily_stock_quotation_JGB_{{date}}.csv"),
+    ("FSA四本値_夜", f"{_PB}/fsa_daily_reports/jnx_daily_stock_quotation_NGHT_{{date}}.csv"),
+]
+# 日付入りxlsx（信用残高。{ymd}=YYYYMMDD）
+JPTS_DATED_XLSX = [
+    ("信用残高_日次", f"{_PB}/margin_reports/JNX_BALANCE_REPORT_DAILY_{{ymd}}.xlsx"),
+    ("信用残高_全体", f"{_PB}/margin_reports/JNX_BALANCE_REPORT_ALL_{{ymd}}.xlsx"),
+    ("信用残高_合計", f"{_PB}/margin_reports/TOTAL_CREDIT_BALANCE_{{ymd}}.xlsx"),
+]
+
+
+def _jpts_csv_df(raw):
+    """Japannext CSV をDataFrameに。先頭の `TIME,...` メタ行があれば落とす。"""
+    text = _decode_csv(raw)
+    lines = text.splitlines()
+    if lines and lines[0].upper().startswith("TIME,"):
+        text = "\n".join(lines[1:])
+    return _df_from_csv_text(text)
+
+
+def _jpts_master_df(raw):
+    """JNX_MASTER_*.json（配列）から Orderbook 行を取り出して表にする。"""
+    data = json.loads(_decode_csv(raw))
+    rows = [r for r in data if isinstance(r, dict) and r.get("MessageType") == "Orderbook"]
+    return pd.json_normalize(rows) if rows else pd.json_normalize(data)
+
+
+# 福証/札証/名証は「存在しない日付ファイル」に対し 404 ではなく HTTP 200 でサイトの通常
+# ページ（トップ等）を返すことがある（ソフト404）。これを配布ファイルと誤認するとトップHTMLを
+# .pdf 等として保存してしまう。一方で福証の一部xlsは正規データでもHTML表なので、HTML全部を
+# 弾くのではなく「サイトの枠（トップ/ヘッダ/GTM/検索窓）を持つページ」だけを無効扱いにする。
+_SITE_PAGE_MARKERS = (b"p-top", b'nav class="header"', b"header__logo",
+                      b"header-top__", b"googletagmanager", b"gtm-",
+                      b"google tag manager", b"cse.google.com")
+
+
+def _looks_like_site_page(raw):
+    if not raw:
+        return False
+    head = raw[:16384].lower()
+    if b"<html" not in head and b"<!doctype html" not in head and b"<body" not in head:
+        return False                                    # そもそもHTMLでない＝ファイル本体
+    return any(m in head for m in _SITE_PAGE_MARKERS)   # サイト枠あり＝ソフト404ページ
+
+
+def _jpts_recent(tmpl, back=10):
+    """日付入りURLを直近営業日から遡って最初に存在した日を取る。{date}/{ymd}/{ym}/{ymd2} 対応。
+    {ymd2}=YYMMDD（2桁年。名証の karahibi 用）。ソフト404（サイト通常ページ）は無効扱いで遡る。"""
+    from datetime import date, timedelta
+    d = date.today()
+    for _ in range(back + 1):
+        if d.weekday() < 5:
+            url = tmpl.format(date=d.isoformat(), ymd=d.strftime("%Y%m%d"),
+                              ym=d.strftime("%Y%m"), ymd2=d.strftime("%y%m%d"))
+            try:
+                raw = _get(url, timeout=60)
+                if raw and not _looks_like_site_page(raw):
+                    return url, raw
+            except Exception:
+                pass
+        d -= timedelta(days=1)
+    return None, None
+
+
+def _recent_month(tmpl, back=4):
+    """月次URL（{ym}=YYYYMM, {ym2}=YYMM）を当月から遡って最初に存在した月を取る。
+    {ym2} は2桁年（名証の gepo_* 用）。"""
+    from datetime import date
+    y, m = date.today().year, date.today().month
+    for _ in range(back + 1):
+        url = tmpl.format(ym=f"{y:04d}{m:02d}", ym2=f"{y % 100:02d}{m:02d}")
+        try:
+            raw = _get(url, timeout=60)
+            if raw and not _looks_like_site_page(raw):   # ソフト404（通常ページ）は無効扱い
+                return url, raw
+        except Exception:
+            pass
+        m -= 1
+        if m == 0:
+            y, m = y - 1, 12
+    return None, None
+
+
+def fetch_jpts(job):
+    """Japannext 詳細データ（CSV/JSON/信用残高xlsx）を網羅取得する。既定オフ。"""
+    from .settings import RAW_DIR, SLEEP_FLOOR
+    from .utils import sleep_interruptible
+    job.log("info", "Japannext PTS の詳細データ（CSV/JSON/信用残高xlsx）を取得します")
+    opts = getattr(job, "opts", {}) or {}
+    wait = max(float(opts.get("sleep_min", 2.0) or 2.0), SLEEP_FLOOR)
+    skip_fetched = bool(opts.get("skip_fetched"))      # 本日取得済みは再取得しない
+    on = date.today().isoformat()
+
+    items = ([(s, "json", u) for s, u in JPTS_MASTER]
+             + [(s, "csv", u) for s, u in JPTS_CSV]
+             + [(s, "dcsv", t) for s, t in JPTS_DATED_CSV]
+             + [(s, "dxlsx", t) for s, t in JPTS_DATED_XLSX])
+    payload = {}
+    skipped = []
+    job.total = len(items)
+    job.done = 0
+    for i, (sheet, kind, ref) in enumerate(items):
+        if job.stop_flag.is_set():
+            job.log("warn", "停止要求を受けました。ここまでを保存します")
+            break
+        job.current = sheet
+        ext = ".json" if kind == "json" else (".xlsx" if kind == "dxlsx" else ".csv")
+        rawpath = os.path.join(RAW_DIR, on, f"pts_{safe_sheet_name(sheet)}{ext}")
+        if skip_fetched and os.path.exists(rawpath) and os.path.getsize(rawpath) > 0:
+            job.log("info", f"{sheet}: 本日取得済みのためスキップ")
+            skipped.append(sheet)
+            job.done = i + 1
+            continue
+        try:
+            datestr = on                               # 表示名に入れる日付（既定は本日）
+            if kind == "json":
+                raw = _get(ref, timeout=60)
+                df = _jpts_master_df(raw)
+            elif kind == "csv":
+                raw = _get(ref, timeout=60)
+                df = _jpts_csv_df(raw)
+            else:                                      # dcsv / dxlsx（日付入り・遡って取得）
+                url, raw = _jpts_recent(ref)
+                if not url:
+                    raise RuntimeError("直近約2週間に該当日付のファイルが無い")
+                m = re.search(r"\d{4}-\d{2}-\d{2}", url) or re.search(r"\d{8}", url)
+                if m:
+                    g = m.group(0)
+                    datestr = g if "-" in g else f"{g[0:4]}-{g[4:6]}-{g[6:8]}"
+                df = _jpts_csv_df(raw) if kind == "dcsv" else _read_excel_bytes(raw, ".xlsx")
+            _save_raw("pts", sheet, ext, raw, 0)
+            name = f"Japannext_{datestr}_{sheet}"       # シート名に日付とJapannext
+            if df is None or df.empty:
+                payload[name] = pd.DataFrame([{"結果": "データなし"}])
+                job.log("warn", f"{sheet}: 空（時間帯・休配の可能性）")
+            else:
+                df = df.astype(str)
+                payload[name] = df
+                ccol = _html_code_col(df)                 # コード列があれば merge 連携（source=pts）
+                if ccol is not None:
+                    codes = df[ccol].map(_extract_code)
+                    if codes.notna().sum() >= max(3, len(df) * 0.5):
+                        out = df.copy()
+                        out.insert(0, "証券コード", codes)
+                        out = out.loc[:, ~out.columns.duplicated()]
+                        out = out[out["証券コード"].notna()]
+                        try:
+                            _save_parsed_csv("pts", name, out)
+                        except Exception:
+                            pass
+                job.log("success", f"{name} — {len(df)} 行")
+        except Exception as e:
+            payload[f"Japannext_{on}_{sheet}"] = pd.DataFrame([{"エラー": _short_err(e)}])
+            job.log("error", f"{sheet}: {_short_err(e)}")
+        job.done = i + 1
+        job.rows = sum(len(v) for v in payload.values())
+        if i < len(items) - 1 and not job.stop_flag.is_set():
+            sleep_interruptible(wait, job.stop_flag)       # 理念1：必ず待つ
+    if not payload:                                        # 全件スキップ等＝空のまま返さない
+        note = "すべて本日取得済みのためスキップ" if skipped else "取得対象がありません"
+        payload["スキップ一覧"] = pd.DataFrame(
+            [{"スキップ": s} for s in skipped] or [{"結果": note}])
+        job.log("info", f"Japannext詳細: {note}（{len(skipped)}件）")
+    return payload
+
+
+# ── 地方取引所（regional モード）────────────────────────────────────────────
+# 福証(fse.or.jp)・札証(sse.or.jp) の公式配布を取得。既定オフ。すべて raw 保存。
+# CSV/xls/xlsx は表に、PDF は pdfconvert で自動表化（罫線→座標→OCRの多段）。
+_FSE = "https://www.fse.or.jp"
+_SSE = "https://www.sse.or.jp"
+# 福証：日付入り（{ymd}=YYYYMMDD、直近営業日から遡る）
+REGIONAL_FSE_DATED = [
+    ("福証_日報", "pdf", f"{_FSE}/files/mar_day/{{ymd}}daily.pdf"),
+    ("福証_空売り規制翌日", "csv", f"{_FSE}/files/mar_dfl/{{ymd}}Stocks_Restricted_Nextday.csv"),
+    ("福証_空売りトリガー", "xls", f"{_FSE}/files/mar_dfl/{{ymd}}karatrigger.xls"),
+    ("福証_気配", "pdf", f"{_FSE}/files/cnt_inf/{{ymd}}kakui.pdf"),
+    ("福証_空売り価格規制", "pdf", f"{_FSE}/files/mar_stp/{{ymd}}kakui.pdf"),
+    ("福証_空売り価格規制2", "pdf", f"{_FSE}/files/mar_stp/{{ymd}}kakui1.pdf"),
+    ("福証_信用取引残高週次", "xls", f"{_FSE}/files/tru_bas/{{ymd}}shintai_weekly.xls"),
+    # サイト調査(2026-10-19)で発見した定期配布
+    ("福証_空売り集計日次", "pdf", f"{_FSE}/files/mar_dfl/{{ymd}}karauri.pdf"),
+    ("福証_空売り残高日次", "pdf", f"{_FSE}/files/mar_dfl/{{ymd}}karazan.pdf"),
+]
+# 福証：月次（{ym}=YYYYMM、当月から遡る）
+REGIONAL_FSE_MONTHLY = [
+    ("福証_月次相場表", "xlsx", f"{_FSE}/files/mar_quo/{{ym}}soubahyo.xlsx"),
+    # サイト調査(2026-10-19)で発見した月次配布
+    ("福証_月間相場表価格", "xls", f"{_FSE}/files/mar_pri/{{ym}}index.xls"),
+    ("福証_月間売買高", "xls", f"{_FSE}/files/mar_buy/{{ym}}bdaily.xls"),
+    ("福証_銘柄別売買", "xls", f"{_FSE}/files/mar_bra/{{ym}}mdaily.xls"),
+    ("福証_空売り月次集計", "pdf", f"{_FSE}/files/sta_mon3/{{ym}}karauri.pdf"),
+    ("福証_月末時価総額", "xlsx", f"{_FSE}/files/lir_bra/{{ym}}mjika.xlsx"),
+    ("福証_業種別時価総額", "pdf", f"{_FSE}/files/lir_ind/{{ym}}gjika.pdf"),
+    ("福証_上場会社一覧", "pdf", f"{_FSE}/files/lir_cmn/{{ym}}kaisya.pdf"),
+]
+# 福証：静的URL（日付を含まない定点ファイル）
+REGIONAL_FSE_STATIC = [
+    ("福証_気配標準", "xls", f"{_FSE}/files/mar_std/kehai.xls"),
+    ("福証_品貸料資料", "pdf", f"{_FSE}/files/tru_bas/sinagasiryou.pdf"),
+]
+# 福証 株式分布状況調査（全国証取 共同・年次）。ページ内の /files/sta_dis/ リンクを辿って
+# 全ファイル（xlsx/pdf、任意でzip）を取得する。推測URLではなく一覧ページ読み取り方式。
+REGIONAL_FSE_DIST_PAGE = f"{_FSE}/market-info/distribution/"
+_SDIS_ROW = re.compile(r"<td[^>]*>([^<]*?)</td>\s*<td[^>]*>(.*?)</td>", re.S)
+_SDIS_HREF = re.compile(r'href="(/files/sta_dis/([^"]+))"')
+# 札証：静的PDF＋日報索引JSON
+REGIONAL_SSE_STATIC = [
+    ("札証_前場気配", "pdf", f"{_SSE}/files/web/morning_session_quotation.pdf"),
+]
+SSE_INDEX = f"{_SSE}/files/web/daily_report.json"
+
+# 札証 週末信用残高（金曜日付のPDF。ファイル名は shinyou-m/z{YYMMDD}。
+# 置き場所 /wp-content/uploads/{YYYY}/{MM}/ の月は「公開月」で約定週とズレることがあるため、
+# その週の月＋翌月の両フォルダを試す）。
+REGIONAL_SSE_WEEKLY = [
+    ("札証_信用週末残高", "shinyou-m"),
+    ("札証_信用週末現在高", "shinyou-z"),
+]
+
+
+def _sse_weekly_recent(stem, back=8):
+    from datetime import date, timedelta
+    d = date.today()
+    while d.weekday() != 4:                              # 直近の金曜まで戻す
+        d -= timedelta(days=1)
+    for _ in range(back + 1):
+        fname = f"{stem}{d.strftime('%y%m%d')}.pdf"
+        nxt = d + timedelta(days=20)                     # 翌月フォルダ候補
+        for fy, fm in [(d.year, d.month), (nxt.year, nxt.month)]:
+            url = f"{_SSE}/wp-content/uploads/{fy:04d}/{fm:02d}/{fname}"
+            try:
+                return url, _get(url, timeout=60)
+            except Exception:
+                pass
+        d -= timedelta(days=7)
+    return None, None
+
+# 名証(nse.or.jp)。すべて公式配布PDF・日付入り。{ymd}=YYYYMMDD（日報）、
+# {ymd2}=YYMMDD（空売り karahibi）、{ym2}=YYMM（月報 gepo_*）。
+_NSE = "https://www.nse.or.jp"
+REGIONAL_NSE_DATED = [
+    ("名証_日報", "pdf", f"{_NSE}/market/condition/report/files/{{ymd}}.pdf"),
+    ("名証_空売り日次", "pdf", f"{_NSE}/market/statistics/files/karahibi{{ymd2}}.pdf"),
+]
+REGIONAL_NSE_MONTHLY = [
+    ("名証_月報株式投信", "pdf", f"{_NSE}/market/statistics/monthly/files/gepo_kabu_{{ym2}}.pdf"),
+    ("名証_月報債券", "pdf", f"{_NSE}/market/statistics/monthly/files/gepo_saiken_{{ym2}}.pdf"),
+    ("名証_月報参考統計", "pdf", f"{_NSE}/market/statistics/monthly/files/gepo_sanko_{{ym2}}.pdf"),
+]
+
+
+def _regional_add_pdf(job, payload, label, raw):
+    """PDFを表化してpayloadへ。ページ/表ごとの断片は同じ列構成で縦結合し、乱立を防ぐ。
+    取れなければ改良版parse_tables→それも駄目なら生保存。"""
+    sheets = {}
+    if label == "名証_日報":                              # 2段組の座標ベース専用パーサ
+        try:
+            from .pdfparse import parse_nse_daily
+            sheets = parse_nse_daily(raw) or {}
+        except Exception as e:
+            job.log("warn", f"{label}: 専用パーサ不発（{_short_err(e)}）")
+    elif label.startswith("名証_月報"):                    # 罫線ベースの月報専用パーサ
+        try:
+            from .pdfparse import parse_nse_monthly
+            sheets = parse_nse_monthly(raw) or {}
+        except Exception as e:
+            job.log("warn", f"{label}: 月報パーサ不発（{_short_err(e)}）")
+    if not sheets:
+        try:
+            from . import pdfconvert
+            sheets, _ = pdfconvert.convert_pdf_bytes(raw, label)
+        except Exception as e:
+            job.log("warn", f"{label}: PDF変換は不発（{_short_err(e)}）")
+    if not sheets:                                        # フォールバック：文字位置＋ヘッダー結合
+        try:
+            from .pdfparse import parse_tables
+            d = parse_tables(raw)
+            if d is not None and not d.empty:
+                sheets = {"p1": d}
+        except Exception:
+            pass
+    if sheets:
+        groups = _consolidate_tables(sheets)              # 同一列構成を縦結合（出所列つき）
+        for name, df in groups.items():
+            payload[f"{label}_{name}" if name else label] = df.astype(str)
+        job.log("success", f"{label} — {sum(len(d) for d in groups.values())} 行"
+                           f"（{len(groups)}表／{len(sheets)}断片を統合）")
+        return
+    # 表化が全滅でも、理念：データは捨てない。行テキストをそのままシートに残す（1列）。
+    try:
+        from .pdfparse import parse_raw
+        d = parse_raw(raw)
+        if d is not None and not d.empty:
+            payload[label] = d.astype(str)
+            job.log("success", f"{label} — 表化不可のため行テキストで保存（{len(d)} 行）")
+            return
+    except Exception:
+        pass
+    payload[label] = pd.DataFrame([{"結果": "PDF取得・生保存（表化なし）"}])
+    job.log("success", f"{label} — PDF取得（生保存）")
+
+
+def _regional_add_table(job, payload, label, df):
+    if df is None or df.empty:
+        payload[label] = pd.DataFrame([{"結果": "データなし"}])
+        job.log("warn", f"{label}: 空")
+        return
+    df = _promote_header(df.astype(str))                # タイトル・注記行の見出しずれを補正
+    payload[label] = df
+    ccol = _html_code_col(df)                           # コード列があれば整形CSV登録
+    if ccol is not None:
+        codes = df[ccol].map(_extract_code)
+        if codes.notna().sum() >= max(3, len(df) * 0.5):
+            out = df.copy()
+            out.insert(0, "証券コード", codes)
+            out = out.loc[:, ~out.columns.duplicated()]
+            out = out[out["証券コード"].notna()]
+            try:
+                _save_parsed_csv("fse", label, out)
+            except Exception:
+                pass
+    job.log("success", f"{label} — {len(df)} 行")
+
+
+def _fse_dist_links(html):
+    """株式分布状況ページのHTMLから (書類名, 絶対URL, ファイル名) を全件取り出す。"""
+    base = "https://www.fse.or.jp"
+    out, seen = [], set()
+    for name, cell in _SDIS_ROW.findall(html):
+        for url, fn in _SDIS_HREF.findall(cell):
+            full = base + url
+            if full not in seen:
+                out.append((name.strip(), full, fn)); seen.add(full)
+    for url, fn in _SDIS_HREF.findall(html):            # 表構造に乗らない残りも拾う
+        full = base + url
+        if full not in seen:
+            out.append(("", full, fn)); seen.add(full)
+    return out
+
+
+def _xlsx_all_concat(raw):
+    """複数シートxlsxを、全シートを縦結合した1表にする（_シート列つき・原文のまま文字列）。"""
+    import io as _io
+    _zip_bomb_guard(raw)                                # xlsx=zip：展開爆弾ガード
+    sheets = pd.read_excel(_io.BytesIO(raw), sheet_name=None, header=None)
+    frames = []
+    for sn, d in sheets.items():
+        if d is None or d.empty:
+            continue
+        d = d.astype(str)
+        d.insert(0, "_シート", sn)
+        frames.append(d)
+    return pd.concat(frames, ignore_index=True) if frames else None
+
+
+def _fetch_fse_distribution(job, payload, wait):
+    """福証 株式分布状況ページの全ファイルを一覧から辿って取得する。
+    xlsx=全シート縦結合 / pdf=表化(不可なら行テキスト) / zip=既定スキップ(opts fse_dist_zip でDL保存)。"""
+    from .utils import sleep_interruptible
+    opts = getattr(job, "opts", {}) or {}
+    want_zip = bool(opts.get("fse_dist_zip"))
+    try:
+        html = _get(REGIONAL_FSE_DIST_PAGE, timeout=40).decode("utf-8", errors="replace")
+    except Exception as e:
+        payload["福証_株式分布状況"] = pd.DataFrame([{"エラー": _short_err(e)}])
+        job.log("error", f"福証_株式分布状況：ページ取得失敗（{_short_err(e)}）")
+        return
+    links = _fse_dist_links(html)
+    if not links:
+        payload["福証_株式分布状況"] = pd.DataFrame([{"結果": "リンクが見つかりません"}])
+        return
+    job.log("info", f"福証_株式分布状況：{len(links)} ファイルを取得します"
+                    f"（zip {'含む' if want_zip else '除く'}）")
+    used, n = set(), 0
+    for i, (name, url, fn) in enumerate(links):
+        if job.stop_flag.is_set():
+            job.log("warn", "停止要求を受けました。ここまでを保存します")
+            break
+        ext = fn.rsplit(".", 1)[-1].lower()
+        if ext == "zip" and not want_zip:
+            continue
+        stem = (name or fn).strip()[:24] or fn
+        key = f"分布_{stem}"
+        c = 2
+        while key in used:
+            key = f"分布_{stem}_{c}"; c += 1
+        used.add(key)
+        try:
+            raw = _get(url, timeout=60)
+            _save_raw("fse", f"分布_{fn}", "." + ext, raw, 0)
+            if ext in ("xlsx", "xls"):
+                df = _xlsx_all_concat(raw) if ext == "xlsx" else _read_excel_bytes(raw, "." + ext)
+                if df is not None and not df.empty:
+                    payload[key] = df.astype(str); n += 1
+            elif ext == "pdf":
+                from .pdfparse import parse_tables, parse_raw
+                df = parse_tables(raw)
+                if df is None or df.empty:
+                    df = parse_raw(raw)
+                if df is not None and not df.empty:
+                    payload[key] = df.astype(str); n += 1
+            elif ext == "zip":
+                payload[key] = pd.DataFrame([{"ファイル": fn, "保存": "rawのみ（zip）", "URL": url}])
+                n += 1
+        except Exception as e:
+            job.log("warn", f"福証_株式分布状況 {fn}: {_short_err(e)}")
+        job.rows = sum(len(v) for v in payload.values())
+        if i < len(links) - 1 and not job.stop_flag.is_set():
+            sleep_interruptible(wait, job.stop_flag)
+    job.log("success", f"福証_株式分布状況：{n} ファイルを取り込みました")
+
+
+def fetch_regional(job):
+    """地方取引所（福証・札証・名証）の公式配布データを取得する。既定オフ。"""
+    from .settings import SLEEP_FLOOR
+    from .utils import sleep_interruptible
+    job.log("info", "地方取引所（福証・札証・名証）の公開データを取得します")
+    opts = getattr(job, "opts", {}) or {}
+    wait = max(float(opts.get("sleep_min", 2.0) or 2.0), SLEEP_FLOOR)
+    payload = {}
+
+    jobs_list = []                                      # (label, kind, 'dated'|'monthly'|'static'|'sse')
+    for lbl, kind, tmpl in REGIONAL_FSE_DATED:
+        jobs_list.append((lbl, kind, "dated", tmpl))
+    for lbl, kind, tmpl in REGIONAL_FSE_MONTHLY:
+        jobs_list.append((lbl, kind, "monthly", tmpl))
+    for lbl, kind, url in REGIONAL_FSE_STATIC:
+        jobs_list.append((lbl, kind, "static", url))
+    for lbl, kind, url in REGIONAL_SSE_STATIC:
+        jobs_list.append((lbl, kind, "static", url))
+    jobs_list.append(("札証_日報", "pdf", "sse", SSE_INDEX))
+    for lbl, stem in REGIONAL_SSE_WEEKLY:
+        jobs_list.append((lbl, "pdf", "sse_weekly", stem))
+    for lbl, kind, tmpl in REGIONAL_NSE_DATED:
+        jobs_list.append((lbl, kind, "dated", tmpl))
+    for lbl, kind, tmpl in REGIONAL_NSE_MONTHLY:
+        jobs_list.append((lbl, kind, "monthly", tmpl))
+    jobs_list.append(("福証_株式分布状況", "", "fse_dist", REGIONAL_FSE_DIST_PAGE))
+
+    jobs_list = [j for j in jobs_list if _included(job, j[0])]   # 項目選択フィルタ
+    if not jobs_list:
+        return {"結果": pd.DataFrame([{"結果": "選択された項目がありません"}])}
+    job.total = len(jobs_list)
+    job.done = 0
+    for i, (label, kind, how, ref) in enumerate(jobs_list):
+        if job.stop_flag.is_set():
+            job.log("warn", "停止要求を受けました。ここまでを保存します")
+            break
+        job.current = label
+        if how == "fse_dist":                            # 一覧ページ読み取り（複数ファイル）
+            _fetch_fse_distribution(job, payload, wait)
+            job.done = i + 1
+            if i < len(jobs_list) - 1 and not job.stop_flag.is_set():
+                sleep_interruptible(wait, job.stop_flag)
+            continue
+        try:
+            if how == "dated":
+                url, raw = _jpts_recent(ref)
+            elif how == "monthly":
+                url, raw = _recent_month(ref)
+            elif how == "sse_weekly":
+                url, raw = _sse_weekly_recent(ref)
+            elif how == "static":
+                url, raw = ref, _get(ref, timeout=60)
+                if _looks_like_site_page(raw):           # ソフト404：配布ファイルが無い
+                    raise RuntimeError("配布ファイルが見つかりません（サイトの通常ページが返却）")
+            else:                                       # sse: 索引JSON→最新PDF
+                idx = json.loads(_decode_csv(_get(ref, timeout=60)))
+                fp = None
+                for yr in idx if isinstance(idx, list) else []:
+                    for mo in yr.get("monthly", []):
+                        for day in mo.get("date", []):
+                            if day.get("filepass"):
+                                fp = day["filepass"]
+                if not fp:
+                    raise RuntimeError("日報索引に有効なPDFリンクがありません")
+                url = _SSE + fp
+                raw = _get(url, timeout=60)
+            if not url or not raw:
+                raise RuntimeError("直近に該当ファイルが見つかりません")
+            ext = "." + kind
+            src = ("fse" if label.startswith("福証")
+                   else "nse" if label.startswith("名証") else "sse")
+            _save_raw(src, label, ext, raw, 0)
+            if kind == "pdf":
+                _regional_add_pdf(job, payload, label, raw)
+            elif kind == "csv":
+                _regional_add_table(job, payload, label, _jpts_csv_df(raw))
+            else:                                       # xls / xlsx
+                _regional_add_table(job, payload, label, _read_excel_bytes(raw, ext))
+        except Exception as e:
+            payload[label] = pd.DataFrame([{"エラー": _short_err(e)}])
+            job.log("error", f"{label}: {_short_err(e)}")
+        job.done = i + 1
+        job.rows = sum(len(v) for v in payload.values())
+        if i < len(jobs_list) - 1 and not job.stop_flag.is_set():
+            sleep_interruptible(wait, job.stop_flag)
+    return payload or {"結果": pd.DataFrame([{"結果": "取得なし"}])}
+
+
+# ── サイト調査（データファイルの自動発見）──────────────────────────────────
+# 理念1：公式サイトを控えめに巡回（1.5秒待ち・並列なし・WAFで停止・巡回上限）。
+# 手でURLを登録する代わりに、サイト内のリンクをたどって配布ファイル(.pdf/.xls/.csv等)を
+# 一括で洗い出す。基点URL(scan_base)を変えれば札証・名証にも使える。既定は福証。
+_SCAN_DATA_EXT = (".pdf", ".xls", ".xlsx", ".xlsm", ".csv", ".tsv", ".zip", ".json")
+_SCAN_SKIP_EXT = (".jpg", ".jpeg", ".png", ".gif", ".svg", ".css", ".js", ".ico",
+                  ".woff", ".woff2", ".ttf", ".mp4", ".webp")
+
+
+def _scan_links(html, page_url, host):
+    """ページHTMLから (同一ホストのページ候補, データファイルURL, POSTダウンロード) を返す。
+    POSTダウンロードは onclick="doSubmit('action', bool, 'k=v&...')" を解釈した実体DL先。"""
+    pages, files, downloads = [], [], []
+    anchors = []
+    try:
+        from bs4 import BeautifulSoup
+        anchors = BeautifulSoup(html, "html.parser").find_all("a")
+        hrefs = [a.get("href") for a in anchors]
+    except Exception:
+        hrefs = re.findall(r'href=["\']([^"\']+)["\']', html or "")
+    for h in hrefs:
+        if not h:
+            continue
+        h = h.strip()
+        if h.startswith(("mailto:", "tel:", "javascript:", "#")):
+            continue
+        u = urllib.parse.urljoin(page_url, h).split("#")[0]
+        p = urllib.parse.urlparse(u)
+        if p.scheme not in ("http", "https") or p.netloc != host:
+            continue
+        low = p.path.lower()
+        if low.endswith(_SCAN_DATA_EXT):
+            files.append(u)
+        elif not low.endswith(_SCAN_SKIP_EXT):
+            pages.append(u)
+    for a in anchors:                                    # doSubmit型のCSV/PDFダウンロード（off-exchange等）
+        m = _DOSUBMIT_RE.search(a.get("onclick") or "")
+        if not m:
+            continue
+        action, params = m.group(1), (m.group(2) or "")
+        if not params:                                   # パラメータ無し＝検索ボタン等
+            continue
+        key = (a.get_text() or "").strip().upper()
+        kind = "csv" if "CSV" in key else ("pdf" if "PDF" in key else "")
+        if not kind:
+            continue
+        post = urllib.parse.urljoin(page_url, action)
+        if urllib.parse.urlparse(post).netloc != host:
+            continue
+        label = ""
+        tr = a.find_parent("tr")
+        if tr:
+            td = tr.find("td")
+            if td:
+                label = " ".join(td.get_text().split())
+        downloads.append({"URL": post, "種類": kind, "ファイル名": action,
+                          "取得方法": "POST(doSubmit)", "パラメータ": params,
+                          "ラベル": label, "発見元ページ": page_url})
+    return pages, files, downloads
+
+
+def _scan_known_fse():
+    """既存の福証ターゲットURL（日付・月は伏せ字化）を集合で返す。発見結果の既知/新規判定用。"""
+    out = set()
+    for lst in (REGIONAL_FSE_DATED, REGIONAL_FSE_MONTHLY):
+        for _, _, tmpl in lst:
+            out.add(re.sub(r"\{ym\}|\{ymd\}|\{ymd2\}|\{ym2\}", "*", tmpl))
+    for _, _, url in REGIONAL_FSE_STATIC:
+        out.add(url)
+    return out
+
+
+def _scan_norm(u):
+    """URL中の日付（8桁/6桁）や年月を * に伏せて、既知パターンと突き合わせる。"""
+    return re.sub(r"\d{8}|\d{6}", "*", u)
+
+
+def _scan_pattern(u):
+    """発見URLの“更新で変わる日付部分”をトークン化した安定パターンを返す。
+    例 …/20261015daily.pdf → …/{ymd}daily.pdf。ローテーション名をそのまま取得対象にできる。"""
+    p = re.sub(r"(?<!\d)\d{8}(?!\d)", "{ymd}", u)         # YYYYMMDD
+    p = re.sub(r"(?<!\d)\d{6}(?!\d)", "{ym}", p)          # YYYYMM（or YYMMDD）
+    return p
+
+
+def _scan_render_page(page, url, waf_markers):
+    """Playwrightで1ページ描画し、(描画後HTML, 収集したAPI/JSON応答, WAF検知) を返す。
+    応答は page.on('response') で集める（JSON/XHRのエンドポイント発見用）。"""
+    apis = []
+
+    def _on_resp(resp):
+        try:
+            ct = (resp.headers or {}).get("content-type", "")
+            u = resp.url
+            if ("json" in ct or "/api" in u or "/ajax/" in u or u.endswith(".json")):
+                apis.append({"API_URL": u, "ステータス": resp.status,
+                             "content-type": ct.split(";")[0], "種別": "JSON/API"})
+        except Exception:
+            pass
+
+    page.on("response", _on_resp)
+    try:
+        from .settings import PAGE_TIMEOUT
+        page.goto(url, timeout=PAGE_TIMEOUT, wait_until="domcontentloaded")
+        try:
+            page.wait_for_load_state("networkidle", timeout=5000)
+        except Exception:
+            pass
+        html = page.content()
+    finally:
+        try:
+            page.remove_listener("response", _on_resp)
+        except Exception:
+            pass
+    return html, apis, any(m in (html or "") for m in waf_markers)
+
+
+def fetch_sitescan(job):
+    """取引所サイトを巡回してデータファイル・API/JSONを自動発見する。既定オフ。
+    opts: scan_base（基点URL・既定 福証）、scan_seeds（開始ページ）、scan_max_pages（既定80）、
+    scan_depth（既定2）、scan_js（JS描画してJS生成リンク＆API/JSONも収集・既定False）。
+    理念1：1.5秒待ち・WAFで停止・同一ホストのみ・上限で打ち切り。"""
+    from collections import deque
+
+    from .settings import SLEEP_FLOOR, WAF_MARKERS
+    from .utils import sleep_interruptible
+    opts = getattr(job, "opts", {}) or {}
+    base = (opts.get("scan_base") or "https://www.fse.or.jp").rstrip("/")
+    host = urllib.parse.urlparse(base).netloc
+    wait = max(float(opts.get("sleep_min", 2.0) or 2.0), SLEEP_FLOOR)
+    max_pages = int(opts.get("scan_max_pages", 80) or 80)
+    max_depth = int(opts.get("scan_depth", 2) or 2)
+    use_js = bool(opts.get("scan_js", False))
+    seeds = opts.get("scan_seeds")
+    if not seeds:                                        # 既定シード：基点のみ（福証だけ既知の統計ページも足す）
+        seeds = [base]
+        if host.endswith("fse.or.jp"):
+            seeds += [base + "/market-info/", base + "/market/"]
+
+    # JS描画モード：Playwrightのブラウザを1つ用意（描画後HTML＋ネットワーク応答でAPI/JSONを収集）
+    pw = browser = page = None
+    if use_js:
+        try:
+            from playwright.sync_api import sync_playwright
+            pw = sync_playwright().start()
+            browser = pw.chromium.launch(headless=bool(opts.get("headless", True)),
+                                         args=["--disable-blink-features=AutomationControlled"])
+            page = browser.new_context(locale="ja-JP", user_agent=UA).new_page()
+            job.log("info", "JS描画モード：ブラウザでレスポンスも調べ、API/JSONも収集します")
+        except Exception as e:
+            use_js = False
+            job.log("warn", f"Playwright未導入のため静的HTMLで巡回します（{_short_err(e)}）")
+
+    job.log("info", f"{host} を巡回してデータ・API を探します（最大{max_pages}ページ・{wait}秒間隔）")
+    seen_pages, queue = set(), deque()
+    for s in seeds:
+        if s not in seen_pages:
+            seen_pages.add(s); queue.append((s, 0))
+    found, apis, dls, pages_log = {}, {}, {}, []
+    n = 0
+    try:
+        while queue and n < max_pages:
+            if job.stop_flag.is_set():
+                job.log("warn", "停止要求を受けました。ここまでを保存します")
+                break
+            url, depth = queue.popleft()
+            n += 1
+            job.current = url
+            job.done = n
+            try:
+                if use_js:
+                    html, page_apis, waf = _scan_render_page(page, url, WAF_MARKERS)
+                    for a in page_apis:
+                        apis.setdefault(a["API_URL"], a)
+                else:
+                    html = _get_text(url, timeout=30)
+                    waf = any(m in html for m in WAF_MARKERS)
+                if waf:
+                    job.log("error", "アクセス制限を検知。巡回を停止します")
+                    break
+                pages, files, downloads = _scan_links(html, url, host)
+                for d in downloads:                       # doSubmit型DL（POST）を収集
+                    dls.setdefault((d["URL"], d["パラメータ"]), d)
+                pages_log.append({"ページ": url, "深さ": depth, "状態": "OK",
+                                  "発見ファイル数": len(files), "DLボタン数": len(downloads)})
+                for f in files:
+                    if f not in found:
+                        path = urllib.parse.urlparse(f).path
+                        found[f] = {"URL": f, "種類": path.rsplit(".", 1)[-1].lower(),
+                                    "フォルダ": path.rsplit("/", 1)[0],
+                                    "ファイル名": path.rsplit("/", 1)[-1],
+                                    "日付入り": "はい" if re.search(r"\d{6,8}", path) else "",
+                                    "取得パターン": _scan_pattern(f)}
+                if depth < max_depth:
+                    for p in pages:
+                        if p not in seen_pages and len(seen_pages) < max_pages * 4:
+                            seen_pages.add(p); queue.append((p, depth + 1))
+            except Exception as e:
+                pages_log.append({"ページ": url, "深さ": depth, "状態": _short_err(e),
+                                  "発見ファイル数": 0})
+                job.log("warn", f"{url}: {_short_err(e)}")
+            job.rows = len(found)
+            if queue and n < max_pages and not job.stop_flag.is_set():
+                sleep_interruptible(wait, job.stop_flag)   # 理念1：必ず待つ
+    finally:
+        if browser is not None:
+            try:
+                browser.close(); pw.stop()
+            except Exception:
+                pass
+
+    # 既知/新規の判定（福証のときのみ既存ターゲットと突き合わせ）。
+    known = _scan_known_fse() if host.endswith("fse.or.jp") else set()
+    for f, rec in found.items():
+        rec["既存登録"] = "既知" if _scan_norm(f) in known else ("新規" if known else "")
+
+    files_df = (pd.DataFrame(sorted(found.values(), key=lambda r: (r["フォルダ"], r["ファイル名"])))
+                if found else pd.DataFrame([{"結果": "データファイルが見つかりませんでした"}]))
+    apis_df = (pd.DataFrame(sorted(apis.values(), key=lambda r: r["API_URL"]))
+               if apis else pd.DataFrame([{"結果": "API/JSONは見つかりませんでした"
+                                           + ("" if use_js else "（JS描画オフ）")}]))
+    dl_df = (pd.DataFrame(sorted(dls.values(), key=lambda r: (r["種類"], r["ラベル"])))
+             if dls else pd.DataFrame([{"結果": "POSTダウンロード(doSubmit)は見つかりませんでした"}]))
+    job.log("success", f"巡回 {n} ページ / ファイル {len(found)} 件 / DLボタン {len(dls)} 件 / "
+                       f"API・JSON {len(apis)} 件を発見")
+    return {"発見データファイル": files_df,
+            "発見ダウンロード_POST": dl_df,
+            "発見API_JSON": apis_df,
+            "巡回ページ": pd.DataFrame(pages_log) if pages_log else pd.DataFrame([{"結果": "なし"}])}
+
+
+# ── 取引所HTMLページ統計（5取引所）────────────────────────────────────────
+# 理念2：直配布ファイルで取れないものに限り、公式サイトのHTMLページから表を総取りする。
+# 各ページ固有の作り込みはしない（壊れやすいため）。静的HTMLで表が取れなければ
+# Playwrightで描画してから抽出する。集約サイト・再配布は一切経由しない（すべて取引所公式）。
+# ex=取引所名、src=整形CSVの保存先、url=公式ページ。
+EXSTATS_TARGETS = [
+    # 東京（JPX）：jpxモードで未取得の統計HTMLのみ補完
+    {"ex": "東京", "src": "jpx", "sheet": "東証_投資部門別売買状況",
+     "url": "https://www.jpx.co.jp/markets/statistics-equities/investor-type/index.html"},
+    {"ex": "東京", "src": "jpx", "sheet": "東証_規模別・業種別",
+     "url": "https://www.jpx.co.jp/markets/statistics-equities/misc/index.html"},
+    # 名古屋（名証）
+    {"ex": "名古屋", "src": "nse", "sheet": "名証_本日の市況",
+     "url": "https://www.nse.or.jp/market/condition/daily/"},
+    {"ex": "名古屋", "src": "nse", "sheet": "名証_前場相場表",
+     "url": "https://www.nse.or.jp/market/condition/table/"},
+    {"ex": "名古屋", "src": "nse", "sheet": "名証_相場表速報",
+     "url": "https://www.nse.or.jp/market/condition/quick/"},
+    {"ex": "名古屋", "src": "nse", "sheet": "名証_信用取引残高",
+     "url": "https://www.nse.or.jp/market/statistics/balances/"},
+    {"ex": "名古屋", "src": "nse", "sheet": "名証_投資部門別売買状況",
+     "url": "https://www.nse.or.jp/market/statistics/sector/"},
+    {"ex": "名古屋", "src": "nse", "sheet": "名証_月末時価総額",
+     "url": "https://www.nse.or.jp/market/statistics/jika/"},
+    {"ex": "名古屋", "src": "nse", "sheet": "名証_売買高上位20",
+     "url": "https://www.nse.or.jp/market/statistics/brands/"},
+    {"ex": "名古屋", "src": "nse", "sheet": "名証_月間相場表",
+     "url": "https://www.nse.or.jp/market/statistics/table/"},
+    # 札幌（札証）
+    {"ex": "札幌", "src": "sse", "sheet": "札証_空売り集計日次",
+     "url": "https://www.sse.or.jp/market/karauri/daily"},
+    {"ex": "札幌", "src": "sse", "sheet": "札証_空売り集計月次",
+     "url": "https://www.sse.or.jp/market/karauri/monthly"},
+    {"ex": "札幌", "src": "sse", "sheet": "札証_空売り残高情報",
+     "url": "https://www.sse.or.jp/market/karauri/zandakajyouhou"},
+    {"ex": "札幌", "src": "sse", "sheet": "札証_月間出来高",
+     "url": "https://www.sse.or.jp/market/dekidaka"},
+    {"ex": "札幌", "src": "sse", "sheet": "札証_時価総額",
+     "url": "https://www.sse.or.jp/market/brand"},
+    {"ex": "札幌", "src": "sse", "sheet": "札証_売買高推移",
+     "url": "https://www.sse.or.jp/market/totalization"},
+    {"ex": "札幌", "src": "sse", "sheet": "札証_上場会社数",
+     "url": "https://www.sse.or.jp/market/corpnum"},
+    # 福岡（福証）
+    {"ex": "福岡", "src": "fse", "sheet": "福証_過去の株価",
+     "url": "https://www.fse.or.jp/market-info/daily/"},
+    {"ex": "福岡", "src": "fse", "sheet": "福証_売買停止情報",
+     "url": "https://www.fse.or.jp/market-info/trading-halts/"},
+    {"ex": "福岡", "src": "fse", "sheet": "福証_注意喚起情報",
+     "url": "https://www.fse.or.jp/market-info/alert/"},
+    {"ex": "福岡", "src": "fse", "sheet": "福証_新規上場",
+     "url": "https://www.fse.or.jp/market-info/new-listings/"},
+    # 大阪（OSE＝JPXデリバティブ。多くはJS描画。描画後に表が出れば取得）
+    {"ex": "大阪", "src": "jpx", "sheet": "大阪_デリバティブ日次統計",
+     "url": "https://www.jpx.co.jp/markets/statistics-derivatives/daily/index.html"},
+    {"ex": "大阪", "src": "jpx", "sheet": "大阪_建玉残高",
+     "url": "https://www.jpx.co.jp/markets/statistics-derivatives/open-interest/index.html"},
+    {"ex": "大阪", "src": "jpx", "sheet": "大阪_月間取引高",
+     "url": "https://www.jpx.co.jp/markets/statistics-derivatives/monthly/index.html"},
+    {"ex": "大阪", "src": "jpx", "sheet": "大阪_取引参加者別取引高",
+     "url": "https://www.jpx.co.jp/markets/derivatives/participant-volume/index.html"},
+]
+
+
+def _tables_from_html(html):
+    try:
+        tables = pd.read_html(io.StringIO(html), flavor="lxml")
+    except Exception:
+        tables = []
+    return [d for d in tables if len(d) > 1 and d.shape[1] > 1]
+
+
+def fetch_exstats(job):
+    """5取引所（東京・名古屋・大阪・札幌・福岡）の公式HTMLページから統計表を総取りする。既定オフ。
+    まず静的HTML、表が出なければPlaywrightで描画してから抽出。各ページは独立に処理し、
+    1ページ失敗しても止まらない。理念1：1ページごとに必ず待つ・WAF検知で停止。"""
+    from .settings import SLEEP_FLOOR, WAF_MARKERS
+    from .utils import sleep_interruptible
+    opts = getattr(job, "opts", {}) or {}
+    wait = max(float(opts.get("sleep_min", 2.0) or 2.0), SLEEP_FLOOR)
+    tgts = [t for t in EXSTATS_TARGETS if _included(job, t["sheet"])]   # 項目選択フィルタ
+    if not tgts:
+        return {"結果": pd.DataFrame([{"結果": "選択された項目がありません"}])}
+    job.log("info", f"取引所HTML統計（東京・名古屋・大阪・札幌・福岡）を {len(tgts)} ページ取得します")
+    payload = {}
+    page = None
+    pw = None
+    job.total = len(tgts)
+    job.done = 0
+    try:
+        for i, t in enumerate(tgts):
+            if job.stop_flag.is_set():
+                job.log("warn", "停止要求を受けました。ここまでを保存します")
+                break
+            sheet, url, src = t["sheet"], t["url"], t["src"]
+            job.current = sheet
+            try:
+                # 1) 静的HTML
+                html = None
+                try:
+                    html = _get_text(url, timeout=30)
+                except Exception as e:
+                    raise RuntimeError(f"ページを取得できません（{_short_err(e)}）")
+                if any(m in html for m in WAF_MARKERS):
+                    job.log("error", f"{sheet}: アクセス制限を検知。取得を停止します")
+                    break
+                _save_raw(src, sheet, ".html", html.encode("utf-8", "ignore"), 0)
+                tables = _tables_from_html(html)
+                via = ""
+                # 2) 静的で表が無ければブラウザ描画にフォールバック
+                if not tables:
+                    r = _exstats_render(job, url)
+                    if r is not None:
+                        rendered, waf = r
+                        if waf:
+                            job.log("error", f"{sheet}: アクセス制限を検知。取得を停止します")
+                            break
+                        tables = _tables_from_html(rendered)
+                        via = "（ブラウザ描画）"
+                if not tables:
+                    raise RuntimeError("表が見つかりません（ファイル配布型ページか、JS描画に表が無い）")
+                _store_html_tables(job, payload, sheet, tables, via=via, source=src)
+            except Exception as e:
+                payload[sheet] = pd.DataFrame([{"状態": _short_err(e)}])
+                job.log("error", f"{sheet}: {_short_err(e)}")
+            job.done = i + 1
+            job.rows = sum(len(v) for v in payload.values())
+            if i < len(tgts) - 1 and not job.stop_flag.is_set():
+                sleep_interruptible(wait, job.stop_flag)        # 理念1：必ず待つ
+    finally:
+        pass
+    return payload or {"結果": pd.DataFrame([{"結果": "取得なし"}])}
+
+
+def _exstats_render(job, url):
+    """1ページをPlaywrightで描画してHTMLを返す。(html, waf検知) を返す。未導入/失敗は None。"""
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception as e:
+        job.log("warn", f"Playwright未導入のためJS描画はスキップ（{_short_err(e)}）")
+        return None
+    from .settings import PAGE_TIMEOUT, WAF_MARKERS
+    tmo = int((getattr(job, "opts", {}) or {}).get("wait_timeout_ms", 8000) or 8000)
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(
+                headless=bool((getattr(job, "opts", {}) or {}).get("headless", True)),
+                args=["--disable-blink-features=AutomationControlled"])
+            ctx = browser.new_context(locale="ja-JP", user_agent=UA)
+            pg = ctx.new_page()
+            try:
+                pg.goto(url, timeout=PAGE_TIMEOUT, wait_until="domcontentloaded")
+                try:
+                    pg.wait_for_selector("table", timeout=tmo)
+                except Exception:
+                    pass
+                html = pg.content()
+                return html, any(m in html for m in WAF_MARKERS)
+            finally:
+                try:
+                    ctx.close(); browser.close()
+                except Exception:
+                    pass
+    except Exception as e:
+        job.log("warn", f"描画に失敗（{_short_err(e)}）")
+        return None
+
+
+# ── 立会外取引 月間報告（日本証券業協会 JSDA・off-exchange.jp）────────────────
+# 理念2：JSDA公式の検索フォームを、画面のフォーム項目をそのまま読み取って再送する
+# （年月・_OSIAToken等は推測せずフォームから継承。inDto.transactionTime だけ時間帯で差し替え）。
+# 全19時間帯を順にPOST→各結果表を解析→改ページ(POST)も追って1枚に連結。1.5秒間隔・公式のみ。
+_OFFEX = "https://off-exchange.jp/offexchange/"
+# 時間帯セレクトの既定値（フォームから取れなければこれを使う）
+_OFFEX_TIMES = ["000000-082959", "083000-090059", "090100-093059", "093100-100059",
+                "100100-103059", "103100-110059", "110100-113059", "113100-120059",
+                "120100-123059", "123100-130059", "130100-133059", "133100-140059",
+                "140100-143059", "143100-150059", "150100-153059", "153100-160059",
+                "160100-163059", "163100-235959", "HUGE"]
+
+
+def _offex_opener():
+    import http.cookiejar
+    cj = http.cookiejar.CookieJar()
+    return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+
+
+def _offex_get(op, url):
+    with op.open(urllib.request.Request(url, headers=HEADERS), timeout=30) as r:
+        return r.read().decode("utf-8", "ignore")
+
+
+def _offex_post(op, url, fields):
+    data = urllib.parse.urlencode(fields).encode()
+    req = urllib.request.Request(url, data=data, headers={
+        **HEADERS, "Content-Type": "application/x-www-form-urlencoded", "Referer": _OFFEX})
+    with op.open(req, timeout=60) as r:
+        return r.read().decode("utf-8", "ignore")
+
+
+def _offex_form(html):
+    """最初の<form>から (全フィールド名→既定値, 時間帯の選択肢) を取り出す。"""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "html.parser")
+    form = soup.find("form")
+    fields, times = {}, []
+    if not form:
+        return fields, times
+    for inp in form.find_all("input"):
+        n = inp.get("name")
+        t = (inp.get("type") or "text").lower()
+        if not n or t in ("submit", "button", "image", "reset"):
+            continue
+        if t in ("checkbox", "radio") and not inp.has_attr("checked"):
+            continue
+        fields[n] = inp.get("value", "")
+    for sel in form.find_all("select"):
+        n = sel.get("name")
+        optL = sel.find_all("option")
+        val = next((o.get("value", "") for o in optL if o.has_attr("selected")),
+                   (optL[0].get("value", "") if optL else ""))
+        if n:
+            fields[n] = val
+        if n == "inDto.transactionTime":
+            times = [o.get("value", "") for o in optL if o.get("value")]
+    return fields, times
+
+
+def _offex_best_table(html):
+    """結果ページから“最も行数の多い3列以上の表”を結果表として返す（年ナビ等の小表を除外）。"""
+    try:
+        tabs = pd.read_html(io.StringIO(html), flavor="lxml")
+    except Exception:
+        return None
+    cand = [t for t in tabs if t.shape[1] >= 3 and len(t) >= 1]
+    return max(cand, key=len) if cand else None
+
+
+def _offex_pages(op, action, fields, first_html, maxp):
+    """1時間帯分：先頭ページ＋改ページ(POST)を追って結果表のリストを返す。"""
+    from bs4 import BeautifulSoup
+    out = []
+    t0 = _offex_best_table(first_html)
+    if t0 is not None:
+        out.append(t0)
+    soup = BeautifulSoup(first_html, "html.parser")
+    seen, cnt = set(), 0
+    for box in soup.select(".common-js-changePage"):
+        for a in box.find_all("a"):
+            pn, no, href = a.get("data-page-name"), a.get("data-page-no"), a.get("href")
+            if not (pn and no and href) or (pn, no) in seen:
+                continue
+            seen.add((pn, no)); cnt += 1
+            if cnt > maxp:
+                return out
+            url = href if href.startswith("http") else urllib.parse.urljoin(action, href)
+            f = dict(fields); f[pn] = no; f["inDto.pageFlag"] = "true"
+            try:
+                t = _offex_best_table(_offex_post(op, url, f))
+                if t is not None:
+                    out.append(t)
+            except Exception:
+                pass
+    return out
+
+
+def _offex_get_bytes(op, url):
+    with op.open(urllib.request.Request(url, headers=HEADERS), timeout=90) as r:
+        return r.read()
+
+
+def _offex_host_ok(url):
+    try:
+        return urllib.parse.urlparse(url).netloc.lower().endswith("off-exchange.jp")
+    except Exception:
+        return False
+
+
+def _offex_links(html, action):
+    """結果ページから実体ファイル（.pdf / .csv）へのリンクを (ラベル, 種別, URL) で返す。
+    read_html はリンク先を落としてセルに『PDF』『CSV』という文字だけ残すため、ここで補う。
+    拡張子リンクに加え、リンク文言が「CSV/PDF」のもの、action に csv/pdf を含むフォームも拾う。"""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "html.parser")
+    out, seen = [], set()
+
+    def add(label, kind, href):
+        href = (href or "").strip()
+        low = href.lower()
+        if not href or low.startswith("javascript") or low.startswith("#"):
+            return
+        url = href if href.startswith("http") else urllib.parse.urljoin(action, href)
+        if url in seen:
+            return
+        seen.add(url)
+        out.append((label or kind.upper(), kind, url))
+
+    for a in soup.find_all("a"):
+        href = (a.get("href") or "").strip()
+        low = href.lower()
+        txt = (a.get_text() or "").strip()
+        key = txt.upper().replace(" ", "").replace("　", "")
+        ext = "pdf" if ".pdf" in low else ("csv" if ".csv" in low else "")
+        bytxt = "csv" if key in ("CSV", "CSVダウンロード", "CSV形式") else \
+                ("pdf" if key in ("PDF", "PDFダウンロード", "PDF形式") else "")
+        kind = ext or bytxt
+        if kind:
+            add(txt, kind, href)
+    for fm in soup.find_all("form"):                 # CSV/PDF をPOST/GETで吐くフォーム
+        al = (fm.get("action") or "").strip().lower()
+        kind = "csv" if "csv" in al else ("pdf" if "pdf" in al else "")
+        if kind:
+            add(kind.upper(), kind, fm.get("action"))
+    return out
+
+
+def _offex_parse_file(raw, kind):
+    """ダウンロードした実体を DataFrame にする。CSVは直読み、PDFは表抽出→本文の順。"""
+    if kind == "csv":
+        return _df_from_csv_text(_decode_csv(raw))
+    try:
+        from .pdfparse import parse_tables, parse_raw
+        df = parse_tables(raw)
+        if df is None or df.empty:
+            df = parse_raw(raw)
+        return df
+    except Exception:
+        return pd.DataFrame()
+
+
+_DOSUBMIT_RE = re.compile(r"doSubmit\(\s*'([^']+)'\s*,\s*(?:true|false)\s*(?:,\s*'([^']*)')?\s*\)")
+
+
+def _offex_post_bytes(op, url, fields, referer=None):
+    """実体ダウンロード用POST。サーバがCSVを返すには Origin と 正しい Referer が要る。"""
+    data = urllib.parse.urlencode(fields).encode()
+    req = urllib.request.Request(url, data=data, headers={
+        **HEADERS, "Content-Type": "application/x-www-form-urlencoded",
+        "Origin": "https://off-exchange.jp", "Referer": referer or _OFFEX})
+    with op.open(req, timeout=90) as r:
+        return r.read()
+
+
+def _offex_is_file(raw, kind):
+    """ダウンロード結果が実ファイルか（HTMLエラーページを弾く）。CSV=カンマ+改行、PDF=%PDF。"""
+    if not raw:
+        return False
+    if kind == "pdf":
+        return raw[:5] == b"%PDF-"
+    if raw.lstrip()[:1] == b"<":                         # HTMLエラーページ
+        return False
+    try:
+        txt = _decode_csv(raw)
+    except Exception:
+        return False
+    return ("," in txt or "\t" in txt) and "\n" in txt
+
+
+def _offex_browser_downloads(job, targets, wait):
+    """Playwrightで発見元ページ（GETで表示される相場表日次・気配状況表）を開き、
+    CSV/PDFリンクを“実クリック”してダウンロードを捕捉する。座標ではなく onclick内のinDto.idで
+    リンク要素を特定するので確実。返り値 {(ラベル,種別): bytes}。HTTP直POSTが弾かれる場合の保険。"""
+    out = {}
+    # GETで表示されるページ（findMonthReportは年POST後なので対象外）だけブラウザで開く
+    usable = [t for t in targets if t[4].endswith(("findDayReport", "quoteReport")) and t[3].get("inDto.id")]
+    if not usable:
+        return out
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception as e:
+        job.log("warn", f"Playwright未導入のためブラウザDLは不可（{_short_err(e)}）")
+        return out
+    from .settings import PAGE_TIMEOUT
+    from .utils import sleep_interruptible
+    opts = getattr(job, "opts", {}) or {}
+    groups = {}
+    for t in usable:
+        groups.setdefault(t[4], []).append(t)
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=bool(opts.get("headless", True)),
+                                    args=["--disable-blink-features=AutomationControlled"])
+        ctx = browser.new_context(locale="ja-JP", user_agent=UA, accept_downloads=True)
+        try:
+            for src, items in groups.items():
+                page = ctx.new_page()
+                try:
+                    page.goto(src, timeout=PAGE_TIMEOUT, wait_until="domcontentloaded")
+                except Exception as e:
+                    job.log("warn", f"{src} を開けません（{_short_err(e)}）")
+                    page.close()
+                    continue
+                for i, (label, kind, action, fields, _src) in enumerate(items):
+                    if job.stop_flag.is_set():
+                        break
+                    vid = fields.get("inDto.id", "")
+                    try:
+                        loc = page.locator(f'a[onclick*="{vid}"]')
+                        with page.expect_download(timeout=PAGE_TIMEOUT) as dli:
+                            loc.first.click()
+                        out[(label, kind)] = open(dli.value.path(), "rb").read()
+                        job.log("success", f"{label} — ブラウザでDL（{kind}）")
+                    except Exception as e:
+                        job.log("warn", f"{label}: ブラウザDL失敗（{_short_err(e)}）")
+                    if i < len(items) - 1 and not job.stop_flag.is_set():
+                        sleep_interruptible(wait, job.stop_flag)
+                page.close()
+        finally:
+            try:
+                browser.close()
+            except Exception:
+                pass
+    return out
+
+
+def _offex_year(html):
+    from bs4 import BeautifulSoup
+    sel = BeautifulSoup(html, "html.parser").find("select", {"name": "inDto.year"})
+    if not sel:
+        return None
+    o = sel.find("option", selected=True) or sel.find("option")
+    return o.get("value") if o else None
+
+
+def _offex_download_links(html, ctx="", src=""):
+    """onclick="doSubmit('action', bool, 'k=v&...')" を持つCSV/PDFダウンロードリンクを抽出する。
+    返り値 [(ラベル, 'csv'|'pdf', action, {フィールド}, 発見元URL)]。ラベルは行(tr)の先頭セルから補う。"""
+    from bs4 import BeautifulSoup
+    out = []
+    for a in BeautifulSoup(html, "html.parser").find_all("a"):
+        m = _DOSUBMIT_RE.search(a.get("onclick") or "")
+        if not m:
+            continue
+        action, params = m.group(1), (m.group(2) or "")
+        if not params:                               # パラメータ無し＝検索ボタン等。DL対象外
+            continue
+        key = (a.get_text() or "").strip().upper()
+        kind = "csv" if "CSV" in key else ("pdf" if "PDF" in key else "")
+        if not kind:
+            continue
+        label = ""
+        tr = a.find_parent("tr")
+        if tr:
+            td = tr.find("td")
+            if td:
+                label = " ".join(td.get_text().split())
+        label = f"{ctx} {label}".strip() or action
+        fields = {}
+        for kv in params.split("&"):
+            if "=" in kv:
+                k, v = kv.split("=", 1)
+                fields[k.strip()] = v.strip()
+        out.append((label, kind, action, fields, src))
+    return out
+
+
+def fetch_offexch(job):
+    """立会外取引（JSDA・off-exchange.jp）を取得する。既定オフ。
+    (A) 相場表（日次・月次）のCSV/PDFを doSubmit('dayReportDownLoad', …) のPOSTで実体DL。
+    (B) 約定情報を時間帯別に取得（findLatestExecutionSearch へ inDto.transactionTime をPOST→HTML表）。
+    opts: offexch_pdf(PDFも=既定False) / offexch_exec(約定情報も=既定True) /
+          offexch_times(時間帯の絞り込み) / offexch_symbol(銘柄コード) / offexch_max_files(既定60)。"""
+    from .settings import SLEEP_FLOOR
+    from .utils import sleep_interruptible, safe_sheet_name
+    opts = getattr(job, "opts", {}) or {}
+    wait = max(float(opts.get("sleep_min", 2.0) or 2.0), SLEEP_FLOOR)
+    cap = int(opts.get("offexch_max_files", 60) or 60)
+    want_pdf = bool(opts.get("offexch_pdf", False))
+    maxp = int(opts.get("offexch_max_pages", 20) or 20)
+    op = _offex_opener()
+    payload = {}
+
+    # ── (A) 相場表（日次・月次）＋気配状況表の CSV/PDF を全部DL ──────────
+    job.log("info", "立会外取引(JSDA)：相場表・気配状況表のCSV/PDFを収集して実体を一括ダウンロードします")
+    links = []
+    for page, ctx in (("findDayReport", "日次"), ("quoteReport", "気配")):
+        try:
+            url = _OFFEX + page
+            links += _offex_download_links(_offex_get(op, url), ctx, url)
+        except Exception as e:
+            job.log("warn", f"{ctx}相場表/気配の取得に失敗: {_short_err(e)}")
+    try:
+        enter = _offex_get(op, _OFFEX + "findMonthReportEnter")
+        yr = _offex_year(enter)
+        if yr:
+            src = _OFFEX + "findMonthReport"
+            mr = _offex_post(op, src, {"inDto.year": yr})
+            links += _offex_download_links(mr, f"月次{yr}", src)
+    except Exception as e:
+        job.log("warn", f"月次相場表の取得に失敗: {_short_err(e)}")
+
+    def _add_sheet(label, kind, raw):
+        _save_raw("jsda", f"{label}_{kind}", "." + kind, raw, 0)
+        df = _offex_parse_file(raw, kind)
+        if df is None or df.empty:
+            job.log("info", f"{label} — 中身を表にできませんでした（{kind}）")
+            return
+        name = safe_sheet_name(f"立会外_{label}")
+        base, k = name, 2
+        while name in payload:
+            name = f"{base}_{k}"; k += 1
+        payload[name] = df.astype(str)
+        job.rows += len(df)
+        job.log("success", f"{label} — {len(df)} 行（{kind}）")
+
+    want = [l for l in links if l[1] == "csv" or (want_pdf and l[1] == "pdf")]
+    if want:
+        payload["立会外_ダウンロード"] = pd.DataFrame(
+            [{"区分": lb, "種別": kd, "action": ac, "発見元": sr} for (lb, kd, ac, _f, sr) in want])
+        seen, failed = set(), []
+        for n, (label, kind, action, fields, src) in enumerate(want[:cap]):
+            if job.stop_flag.is_set():
+                job.log("warn", "停止要求を受けました。ここまでを保存します")
+                break
+            job.current = label
+            sig = (action, tuple(sorted(fields.items())))
+            if sig not in seen:
+                seen.add(sig)
+                ref = src or _OFFEX                          # 正しいRefererを送る（サーバの必須条件）
+                try:
+                    raw = _offex_post_bytes(op, _OFFEX + action, fields, referer=ref)
+                    if _offex_is_file(raw, kind):            # 実ファイルか検証（HTMLエラーを弾く）
+                        _add_sheet(label, kind, raw)
+                    else:
+                        job.log("warn", f"{label}: 実体が返りませんでした。ブラウザDLで再試行します")
+                        failed.append((label, kind, action, fields, src))
+                except Exception as e:
+                    job.log("warn", f"{label}: 取得失敗（{_short_err(e)}）。ブラウザDLで再試行します")
+                    failed.append((label, kind, action, fields, src))
+            if n < min(len(want), cap) - 1 and not job.stop_flag.is_set():
+                sleep_interruptible(wait, job.stop_flag)
+
+        # HTTPで取れなかった分は、ブラウザでリンクを実クリックしてDL捕捉（既定で有効）
+        if failed and opts.get("offexch_browser", True) and not job.stop_flag.is_set():
+            for (label, kind), raw in _offex_browser_downloads(job, failed, wait).items():
+                if _offex_is_file(raw, kind):
+                    _add_sheet(label, kind, raw)
+
+    # ── (B) 約定情報（時間帯別・findLatestExecutionSearch） ─────────
+    if opts.get("offexch_exec", True) and not job.stop_flag.is_set():
+        action = _OFFEX + "findLatestExecutionSearch"
+        slots = opts.get("offexch_times") or [t for t in _OFFEX_TIMES if t != "HUGE"]
+        sym = str(opts.get("offexch_symbol", "") or "")
+        job.log("info", f"約定情報を時間帯別に取得します（{len(slots)}区分・{wait}秒間隔）")
+        exec_frames = []
+        for i, slot in enumerate(slots):
+            if job.stop_flag.is_set():
+                job.log("warn", "停止要求を受けました。ここまでを保存します")
+                break
+            job.current = f"約定 {slot}"
+            try:
+                f = {"inDto.symbol": sym, "inDto.transactionTime": slot}
+                html = _offex_post(op, action, f)
+                got = 0
+                for df in _offex_pages(op, action, f, html, maxp):
+                    df = df.astype(str)
+                    df.insert(0, "報告受付時間", slot)
+                    exec_frames.append(df)
+                    got += len(df)
+                job.log("success" if got else "info", f"約定 {slot} — {got} 行")
+            except Exception as e:
+                job.log("warn", f"約定 {slot}: {_short_err(e)}")
+            if i < len(slots) - 1 and not job.stop_flag.is_set():
+                sleep_interruptible(wait, job.stop_flag)       # 理念1：必ず待つ
+        if exec_frames:
+            payload["約定情報"] = pd.concat(exec_frames, ignore_index=True)
+            job.rows += len(payload["約定情報"])
+
+    if not payload:
+        return {"結果": pd.DataFrame([{"結果": "取得できませんでした（相場表・約定情報とも該当なし）"}])}
+    return payload
+
+
+# ── JPXニュース（お知らせJSON）──────────────────────────────────────────────
+# 理念2：JPX公式が配信する静的JSON（お知らせ一覧）を直接取る。サイト調査で発見。
+#   news_ym_00.json=当月、_01=前月…（過去にさかのぼる）、news_search_info(_static).json=索引。
+# フィールド名に依存しないよう、JSON内の「辞書のリスト」を探して表に平坦化する。
+JPXNEWS_BASE = "https://www.jpx.co.jp/news/"
+
+
+def _news_frame(obj):
+    """JSON（リスト or 辞書）から辞書のリストを見つけて DataFrame に平坦化する。"""
+    rows = None
+    if isinstance(obj, list):
+        rows = obj
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            if isinstance(v, list) and v and isinstance(v[0], dict):
+                rows = v
+                break
+        if rows is None:
+            rows = [obj]
+    if not rows:
+        return pd.DataFrame()
+    try:
+        return pd.json_normalize(rows).astype(str)
+    except Exception:
+        return pd.DataFrame(rows).astype(str)
+
+
+def fetch_jpxnews(job):
+    """JPX公式のお知らせ(JSON)を月別に取得して1枚にまとめる。既定オフ。"""
+    from .settings import SLEEP_FLOOR
+    from .utils import sleep_interruptible
+    opts = getattr(job, "opts", {}) or {}
+    wait = max(float(opts.get("sleep_min", 2.0) or 2.0), SLEEP_FLOOR)
+    back = int(opts.get("jpxnews_months", 13) or 13)
+    job.log("info", "JPX公式のお知らせ(JSON)を取得します")
+    payload, frames = {}, []
+    miss = 0
+    for i in range(back + 1):
+        if job.stop_flag.is_set():
+            break
+        url = f"{JPXNEWS_BASE}news_ym_{i:02d}.json"
+        job.current = f"news_ym_{i:02d}"
+        job.done = i
+        try:
+            df = _news_frame(json.loads(_decode_csv(_get(url, timeout=30))))
+            miss = 0
+            if len(df):
+                df.insert(0, "取得元", f"news_ym_{i:02d}")
+                frames.append(df)
+                job.log("success", f"news_ym_{i:02d} — {len(df)} 件")
+        except Exception:
+            miss += 1
+            if miss >= 2:
+                break                                    # 連続で無ければ過去月は尽きたとみなす
+        sleep_interruptible(wait, job.stop_flag)
+    if frames:
+        payload["JPXお知らせ"] = pd.concat(frames, ignore_index=True)
+    for name, fn in (("検索索引", "news_search_info.json"),
+                     ("検索索引static", "news_search_info_static.json")):
+        try:
+            payload[name] = _news_frame(json.loads(_decode_csv(_get(JPXNEWS_BASE + fn, timeout=30))))
+        except Exception as e:
+            job.log("warn", f"{name}: {_short_err(e)}")
+    job.rows = sum(len(v) for v in payload.values())
+    return payload or {"結果": pd.DataFrame([{"結果": "取得できませんでした"}])}
+
+
+# ── 値幅制限（制限値幅）──────────────────────────────────────────────────
+# 理念1：東証の公式ルール表を自前で持つ純計算（外部サイト非依存・ネット不要・即時）。
+# 第三者ライブラリ JPX.data.tse.price_range 相当だが、集約サイトを一切経由しない。
+def fetch_pricerange(job):
+    from . import pricerange as pr
+    job.log("info", "値幅制限（制限値幅）を計算します（公式ルール表・ネット不要）")
+    payload = {"値幅制限表": pd.DataFrame(pr.table_rows())}
+
+    # 任意：opts["prices"] に基準値段のリスト/カンマ文字列を渡すと個別計算する
+    raw_prices = job.opts.get("prices") if hasattr(job, "opts") else None
+    prices = []
+    if isinstance(raw_prices, str):
+        raw_prices = raw_prices.replace("，", ",").replace("、", ",").split(",")
+    for v in (raw_prices or []):
+        try:
+            prices.append(float(str(v).strip().replace(",", "")))
+        except (TypeError, ValueError):
+            continue
+    if prices:
+        payload["値幅計算"] = pd.DataFrame([pr.price_range(p) for p in prices])
+        job.log("success", f"指定 {len(prices)} 件の値幅を計算しました")
+
+    # 銘柄別ストップ高/安：DBに最新終値があれば自動で付ける（無ければスキップ・非致命）
+    try:
+        from . import store
+        latest = store.latest_close_all() if hasattr(store, "latest_close_all") else None
+        if latest:
+            rows = []
+            for code, (date, close) in latest.items():
+                if close is None:
+                    continue
+                r = pr.price_range(close)
+                rows.append({"コード": code, "基準日": date, "終値": close,
+                             "制限値幅": r["制限値幅"], "ストップ高": r["ストップ高"],
+                             "ストップ安": r["ストップ安"]})
+            if rows:
+                payload["銘柄別ストップ高安"] = pd.DataFrame(rows)
+                job.log("success", f"DBの最新終値から {len(rows)} 銘柄のストップ高安を算出")
+    except Exception as e:
+        job.log("warn", f"銘柄別ストップ高安はスキップ（{_short_err(e)}）")
+
+    job.rows = sum(len(v) for v in payload.values())
+    return payload
+
+
+# ── 特徴量生成（AutoML向け）────────────────────────────────────────────────
+# 理念5：DBの株価（prices）だけから自前計算。外部データ源・外部送信なし。
+# 出力ファイルはそのままAutoMLの説明変数に使える（/api/outputs に並ぶ）。
+def fetch_features(job):
+    from . import features as F
+    from . import store
+    opts = getattr(job, "opts", {}) or {}
+    job.log("info", "DBの株価から特徴量を生成します（調整後終値・多期間リターン・ボラ等）")
+
+    codes = opts.get("tickers") or opts.get("codes") or None
+    try:
+        rows = store.fetch_prices(codes=codes)
+    except Exception as e:
+        job.log("error", f"株価の読み込みに失敗: {_short_err(e)}")
+        return {"結果": pd.DataFrame([{"結果": f"株価読み込み失敗: {_short_err(e)}"}])}
+    if not rows:
+        job.log("warn", "DBに株価がありません。先に株価時系列を取得してください")
+        return {"結果": pd.DataFrame([{"結果": "DBに株価データがありません"}])}
+
+    df = pd.DataFrame(rows)
+    job.log("info", f"対象 {df['code'].nunique()} 銘柄 / {len(df)} 行から特徴量を計算中")
+    feats = F.build_features(df)
+    if feats is None or feats.empty:
+        return {"結果": pd.DataFrame([{"結果": "特徴量を生成できませんでした"}])}
+
+    feats = feats.sort_values(["code", "date"])
+    feats, dropped = F.prune_sparse(feats, min_rate=0.0)   # 全欠損の長期指標列は出力しない
+    cov = F.coverage(feats)
+    hist = F.code_history(df)
+    med = int(hist["日数"].median()) if len(hist) else 0
+    feats["date"] = feats["date"].astype(str)
+    payload = {"特徴量": feats, "特徴量の説明": F.feature_legend(),
+               "充足率": cov, "履歴日数": hist}
+    job.log("success", f"特徴量 {feats.shape[1]} 列 × {len(feats)} 行を生成")
+    if dropped:
+        job.log("warn", f"履歴不足で全欠損の {len(dropped)} 列を出力から除外: {', '.join(dropped)}")
+    if med and med < 75:
+        job.log("warn", f"保有履歴の中央値が {med} 営業日。長期指標(ma_75/vol_60/ret_60等)はほぼ埋まりません。"
+                        f"75営業日以上(推奨250日)で大きく改善します。日次実行の蓄積か『データを注入』でバックフィルを")
+
+    # 参考：将来リターンそのものを“予測代わり”に使った理論上限のSharpe（健全性チェック用）
+    try:
+        ev = F.sharpe_eval(feats, pred_col="target_fwd1")
+        if "error" not in ev:
+            payload["Sharpe参考"] = pd.DataFrame([ev])
+            job.log("info", f"参考Sharpe（将来リターンを完全予測した理論上限）= {ev['Sharpe(年率)']:.2f}")
+    except Exception as e:
+        job.log("warn", f"Sharpe参考はスキップ（{_short_err(e)}）")
+
+    job.rows = len(feats)
+    return payload
+
+
+# 項目選択（opts["include"]）に出す、モード別の取得項目一覧。静的に名前が決まるモードのみ。
+# UIはこれをチェックボックスで並べ、選ばれた名前だけ include として送る。
+MODE_ITEMS = {
+    "jpx": _dedup_keep([t["sheet"] for t in
+                        (list(JPX_FILE_TARGETS) + list(JPX_HTML_TARGETS) + list(JPX_JS_TARGETS)
+                         + list(JPX_PDF_TARGETS) + list(JSDA_FILE_TARGETS))]),
+    "exstats": _dedup_keep([t["sheet"] for t in EXSTATS_TARGETS]),
+    "regional": _dedup_keep(
+        [t[0] for t in (list(REGIONAL_FSE_DATED) + list(REGIONAL_FSE_MONTHLY) + list(REGIONAL_FSE_STATIC))]
+        + [t[0] for t in list(REGIONAL_SSE_STATIC)] + ["札証_日報"]
+        + [t[0] for t in list(REGIONAL_SSE_WEEKLY)]
+        + [t[0] for t in (list(REGIONAL_NSE_DATED) + list(REGIONAL_NSE_MONTHLY))]
+        + ["福証_株式分布状況"]),
+}
+
+
+# ── JPX/TSE 上場銘柄一覧（銘柄マスター）: 公式検索フォーム JJK010020 ──────────────
+# 理念: 公式(www2.jpx.co.jp)のみ・標準UA(settings.UA)・ホスト別1.5秒ゲート(_throttle)・
+#       429/403で停止・生HTMLを全ページ保存・ログイン/認証は一切なし。
+# ページ送りに必要な「匿名セッション(JSESSIONID)」とフォームhiddenのみ使用（認証情報は送らない）。
+# 理念2の補足：JPX公式配布の銘柄一覧Excel(data_j.xls)が最良だが -att ハッシュ階層が回り
+#   URLが壊れやすい。本モードはアクションURLが安定した公式検索を使い、生HTMLは必ず残す。
+JLIST_URL = "https://www2.jpx.co.jp/tseHpFront/JJK010020Action.do"
+_JLIST_HEADERS = {"User-Agent": UA, "Referer": JLIST_URL,
+                  "Content-Type": "application/x-www-form-urlencoded"}
+_JLIST_CODE_RE = re.compile(r"gotoBaseJh\(\s*'([0-9A-Za-z]{4,5})'")
+_JLIST_CODE_CELL = re.compile(r"^[0-9][0-9A-Za-z]{3,4}$")      # 4桁(1301/130A)・5桁(13010)の両対応
+
+
+class _FormFieldsParser(HTMLParser):
+    """各 <form> 内の input/select/textarea の name→既定値を集める（stdlibのみ・bs4不要）。
+    検索フォームは hidden 以外の input も POST に必要なため、全フィールドを拾う
+    （元の動作スクリプトと同様に form.find_all(['input','select']) 相当）。"""
+    def __init__(self):
+        super().__init__()
+        self.forms = []          # [(form_name, {field: value}), ...]
+        self._cur = None         # 現在のフォーム (name, dict)
+        self._sel = None         # 現在の <select> 名
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "form":
+            self._cur = ((a.get("name") or ""), {})
+            self.forms.append(self._cur)
+            self._sel = None
+        elif self._cur is not None and tag == "input":
+            nm = a.get("name")
+            if nm:
+                t = (a.get("type") or "text").lower()
+                if t in ("checkbox", "radio") and "checked" not in a:
+                    self._cur[1].setdefault(nm, a.get("value", "") or "")   # 未選択は空で確保のみ
+                else:
+                    self._cur[1][nm] = a.get("value", "") or ""
+        elif self._cur is not None and tag == "select" and a.get("name"):
+            self._sel = a["name"]
+            self._cur[1].setdefault(self._sel, "")
+        elif tag == "option" and self._cur is not None and self._sel and "selected" in a:
+            self._cur[1][self._sel] = a.get("value", "") or ""
+        elif self._cur is not None and tag == "textarea" and a.get("name"):
+            self._cur[1].setdefault(a["name"], "")
+
+    def handle_endtag(self, tag):
+        if tag == "form":
+            self._cur = None
+            self._sel = None
+        elif tag == "select":
+            self._sel = None
+
+
+def _jlist_form_fields(html_text):
+    """検索フォーム(JJK…)を優先し、無ければ最多フィールドのフォームの name→値を返す。"""
+    p = _FormFieldsParser()
+    p.feed(html_text)
+    if not p.forms:
+        return {}
+    name, fields = max(p.forms, key=lambda f: len(f[1]) + (10000 if "JJK0100" in f[0] else 0))
+    return dict(fields)
+
+
+def _jlist_open(opener, url, data=None, timeout=25):
+    """匿名セッション付き opener で GET/POST。_throttle でホスト別1.5秒を厳守。429/403は停止。"""
+    _throttle(url)                                   # 理念1：ホスト別1.5秒ゲート
+    req = urllib.request.Request(url, data=data, headers=_JLIST_HEADERS)
+    try:
+        with opener.open(req, timeout=timeout) as res:
+            raw = res.read(_GET_MAX_BYTES + 1)
+    except urllib.error.HTTPError as e:              # 429/403＝アクセス制限→停止（理念1）
+        if e.code in (429, 403):
+            ra = e.headers.get("Retry-After") if e.headers else None
+            raise RuntimeError(f"アクセス制限({e.code})を検知。Retry-After={ra or '不明'}。取得を停止します")
+        raise
+    if len(raw) > _GET_MAX_BYTES:
+        raise RuntimeError(f"受信サイズ上限({_GET_MAX_BYTES // 1024 // 1024}MB)超過のため中止")
+    return raw
+
+
+def _jlist_table(html_text):
+    """ページHTMLから銘柄表を取り出す。コードらしい値が最も多い表を採用する。"""
+    try:
+        tables = pd.read_html(io.StringIO(html_text))
+    except Exception:
+        return None
+    best, best_score = None, 0
+    for t in tables:
+        try:
+            vals = [str(x).strip() for x in t.astype(str).values.ravel()]
+        except Exception:
+            continue
+        score = sum(1 for v in vals if _JLIST_CODE_CELL.match(v))
+        if score > best_score:
+            best, best_score = t, score
+    return best if best_score > 0 else None
+
+
+def _jlist_to_stocks(df, codes_seen):
+    """解析表から銘柄マスター用レコードを作る。コード列・銘柄名・市場・業種を推定。
+    コードは4桁へ正規化（13010→1301 / 130A0→130A）し、既存マスター(4桁)と揃える。
+    JJKは常に「4桁コード＋チェック桁1＝5桁」なので5文字は末尾1桁を落とす。
+    表に載らなかったコード（gotoBaseJh由来）もコードだけで追加する（データを捨てない）。"""
+    def _canon_code(raw):
+        raw = str(raw).strip()
+        return raw[:4] if re.fullmatch(r"[0-9A-Za-z]{5}", raw) else raw
+    recs, mapped = [], set()
+    if df is not None and not df.empty:
+        cols = list(df.columns)
+
+        def pick(*keys):
+            for k in keys:
+                for c in cols:
+                    if k in str(c):
+                        return c
+            return None
+
+        code_col = None
+        for c in cols:
+            s = df[c].astype(str).str.strip()
+            if len(s) and s.str.match(_JLIST_CODE_CELL).mean() > 0.6:
+                code_col = c
+                break
+        name_col = pick("銘柄名", "名称", "銘柄")
+        market_col = pick("市場", "区分")
+        sec_col = pick("業種")
+        if code_col is not None:
+            for _, r in df.iterrows():
+                raw = str(r[code_col]).strip()
+                if not _JLIST_CODE_CELL.match(raw):
+                    continue
+                code = _canon_code(raw) or raw
+                recs.append({
+                    "code": code,
+                    "name": (str(r[name_col]).strip() if name_col is not None else None) or None,
+                    "market": (str(r[market_col]).strip() if market_col is not None else None) or None,
+                    "sector33": (str(r[sec_col]).strip() if sec_col is not None else None) or None,
+                })
+                mapped.add(code)
+    for raw in sorted(codes_seen):
+        code = _canon_code(raw) or raw
+        if code not in mapped:
+            recs.append({"code": code})
+            mapped.add(code)
+    return recs
+
+
+def fetch_jpx_listed(job):
+    """JPX/TSE 公式検索(JJK010020)から全上場銘柄一覧を取得し、銘柄マスターを更新する。
+    理念: 公式のみ・標準UA・1.5秒以上の間隔・429/403停止・生HTML全保存・認証なし。
+    opts: jlist_per_page(既定100) / jlist_max_pages(既定200) / sleep_min。"""
+    opts = getattr(job, "opts", {}) or {}
+    sleep = max(float(opts.get("sleep_min", 2.0) or 2.0), _HOST_MIN_INTERVAL)
+    per_page = max(1, int(opts.get("jlist_per_page", 100) or 100))
+    max_pages = max(1, int(opts.get("jlist_max_pages", 200) or 200))
+
+    opener = urllib.request.build_opener(
+        urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))  # 匿名セッションのみ
+
+    try:
+        first_raw = _jlist_open(opener, JLIST_URL)                 # 初期GET（hidden＋匿名セッション）
+    except Exception as e:
+        job.log("error", f"銘柄一覧：初期ページ取得に失敗（{e}）")
+        return {"エラー": pd.DataFrame([{"エラー": f"取得失敗: {e}"}])}
+
+    first_html = first_raw.decode("utf-8", errors="ignore")
+    payload = _jlist_form_fields(first_html)          # hidden以外も含む全フォーム項目（空検索＝全件）
+    payload["Transition"] = "Transition"
+    payload["Show"] = "Show"
+    payload["dspGs"] = str(per_page)
+    payload["lstDspPg"] = "1"
+
+    try:
+        total = int(re.sub(r"[^0-9]", "", str(payload.get("souKnsu", ""))) or "0")
+    except Exception:
+        total = 0
+    total_pages = (total + per_page - 1) // per_page if total else max_pages
+    total_pages = max(1, min(total_pages, max_pages))
+    job.total = total_pages
+    job.done = 0
+    job.log("info", f"銘柄一覧：公式検索から取得（総{total or '?'}件 / 1ページ{per_page}件 / "
+                    f"全{total_pages}ページ・{sleep:.1f}秒間隔・公式/標準UA/認証なし）")
+
+    frames, codes_seen = [], set()
+    for page in range(1, total_pages + 1):
+        if job.stop_flag.is_set():
+            job.log("warn", "停止要求を受けました。ここまでを保存します")
+            break
+        payload["lstDspPg"] = str(page)
+        data = urllib.parse.urlencode(payload).encode("utf-8")
+        try:
+            raw = _jlist_open(opener, JLIST_URL, data=data)        # 1.5秒ゲートは内部で厳守
+        except RuntimeError as e:                                  # 429/403等＝停止
+            job.log("error", f"銘柄一覧：{page}ページ目で停止（{e}）")
+            break
+        except Exception as e:
+            job.log("warn", f"銘柄一覧：{page}ページ目を飛ばします（{e}）")
+            continue
+        _save_raw("銘柄一覧", f"p{page:03d}", ".html", raw, 0)     # 理念：生HTMLを必ず残す
+        page_html = raw.decode("utf-8", errors="ignore")
+        page_codes = _JLIST_CODE_RE.findall(page_html)             # 権威あるコード
+        tbl = _jlist_table(page_html)
+        if tbl is not None and not tbl.empty:
+            frames.append(tbl.astype(str))
+        codes_seen.update(page_codes)
+        job.done = page
+        job.rows = len(codes_seen)
+        job.current = f"{page}/{total_pages}ページ（累計 {len(codes_seen):,}銘柄）"
+        if page % 10 == 0 or page == total_pages:
+            job.log("info", f"  {page}/{total_pages}ページ（累計 {len(codes_seen):,}銘柄）")
+        if not page_codes and (tbl is None or tbl.empty):          # データが尽きた
+            break
+        if page < total_pages and not job.stop_flag.is_set():
+            time.sleep(sleep)                                      # 理念1：必ず待つ
+
+    df = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(
+        {"証券コード": sorted(codes_seen)})
+
+    try:
+        n = store.upsert_stocks(_jlist_to_stocks(df if frames else None, codes_seen))
+        job.log("info", f"銘柄一覧：銘柄マスターへ {n:,} 件を反映（既存属性はCOALESCEで保持）")
+    except Exception as e:
+        job.log("warn", f"銘柄マスター更新で警告（{e}）")
+
+    if not codes_seen and not frames:
+        return {"銘柄一覧": pd.DataFrame([{"結果": "取得なし（HTML構造の変化の可能性。生HTMLを確認）"}])}
+    job.log("success", f"銘柄一覧：{len(codes_seen):,}銘柄 / 生HTML {job.done}ページを保存しました")
+    return {safe_sheet_name("JPX上場銘柄一覧"): df}
+
+
+BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
+        "jquote": fetch_jquote, "jquote_detail": fetch_jquote_detail,
+        "jax": fetch_jax, "jindex": fetch_jindex,
+        "odx": fetch_odx, "jfut": fetch_jfut, "jpts": fetch_jpts,
+        "regional": fetch_regional, "pricerange": fetch_pricerange,
+        "exstats": fetch_exstats, "features": fetch_features,
+        "sitescan": fetch_sitescan, "jpxnews": fetch_jpxnews,
+        "offexch": fetch_offexch, "jlist": fetch_jpx_listed,
+        "ychart": fetch_ychart, "jquants": fetch_jquants}

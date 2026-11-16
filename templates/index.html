@@ -1,0 +1,1332 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>try{var _t=localStorage.getItem("qs.theme");if(_t==="light"||_t==="dark")document.documentElement.setAttribute("data-theme",_t);}catch(e){}</script>
+<title>抽出ロイド君1号</title>
+<style>
+:root{
+  --ink:#070d18; --app:#0b1322; --hull:#111b2e; --hull2:#0d1526;
+  --rim:rgba(201,162,39,.20); --rim-hot:rgba(201,162,39,.55);
+  --line:rgba(255,255,255,.08); --line2:rgba(255,255,255,.05); --off:rgba(255,255,255,.05);
+  --gold:#c9a227; --gold-lit:#f0d384; --navy:#1a2740; --accent:#5a9bff;
+  --text:#e4ebf7; --muted:#8294ae; --ok:#34d399; --warn:#e8b44c; --err:#ff6b6b; --r:12px; color-scheme:dark;
+  --bar:linear-gradient(#1b2740,#141d31);
+  --sh:0 1px 0 rgba(255,255,255,.04) inset,0 10px 30px rgba(0,0,0,.35);
+  --sans:"Hiragino Kaku Gothic ProN","Hiragino Sans","Yu Gothic UI","Yu Gothic","Noto Sans JP","Segoe UI",system-ui,sans-serif;
+  --mono:"SFMono-Regular",Consolas,"Courier New",monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{min-height:100vh;color:var(--text);font-family:var(--sans);font-size:14.5px;line-height:1.6;
+  padding-bottom:40px;
+  background:
+    radial-gradient(1100px 620px at 80% -10%,rgba(201,162,39,.10),transparent 60%),
+    radial-gradient(900px 700px at 0% 110%,rgba(38,74,130,.18),transparent 58%),
+    var(--ink);
+  -webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--gold-lit);outline-offset:2px;border-radius:6px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ===== ウィンドウ・タイトルバー ===== */
+.topbar{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:14px;padding:9px 16px;
+  background:var(--bar);border-bottom:1px solid rgba(201,162,39,.25);
+  box-shadow:0 1px 0 rgba(255,255,255,.05) inset,0 6px 20px rgba(0,0,0,.3)}
+.lights{display:flex;gap:7px;margin-right:2px}
+.lights i{width:12px;height:12px;border-radius:50%;display:block;box-shadow:0 0 0 1px rgba(0,0,0,.25) inset}
+.lights i:nth-child(1){background:#ff5f57}
+.lights i:nth-child(2){background:#febc2e}
+.lights i:nth-child(3){background:#28c840}
+.brand{display:flex;align-items:baseline;gap:9px;margin-right:auto}
+.brand b{font-size:16px;font-weight:700;letter-spacing:.02em}
+.brand span{color:var(--muted);font-size:11.5px}
+.mark{width:24px;height:24px;border-radius:7px;align-self:center;position:relative;
+  background:linear-gradient(145deg,var(--gold-lit),var(--gold));box-shadow:0 0 16px rgba(201,162,39,.4)}
+.mark::after{content:"抽";position:absolute;inset:0;display:grid;place-items:center;
+  font-size:13px;font-weight:800;color:#141d31}
+/* ツールバー（旧ナビ）：アプリのツールバーボタン風にまとめる */
+.navlink{text-decoration:none;color:var(--muted);border:1px solid transparent;
+  padding:6px 11px;border-radius:8px;font-size:12.5px;font-weight:600;white-space:nowrap;transition:.12s}
+.navlink:hover{color:var(--text);background:rgba(255,255,255,.06);border-color:var(--line)}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:5px 13px;border-radius:999px;font-size:12.5px;
+  border:1px solid var(--rim);background:rgba(0,0,0,.25)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--muted);box-shadow:0 0 0 1px rgba(0,0,0,.3) inset}
+.pill[data-s="running"] .dot{background:var(--gold-lit);box-shadow:0 0 8px var(--gold-lit);animation:pulse 1.2s infinite}
+.pill[data-s="done"] .dot{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.pill[data-s="error"] .dot,.pill[data-s="blocked"] .dot{background:var(--err);box-shadow:0 0 8px var(--err)}
+@keyframes pulse{50%{opacity:.25}}
+
+.wrap{max-width:1420px;margin:0 auto;padding:22px 22px 60px;display:grid;
+  grid-template-columns:minmax(380px,430px) 1fr;gap:20px;align-items:start}
+@media(max-width:1060px){.wrap{grid-template-columns:1fr;padding:16px 14px 44px}}
+
+/* ===== パネル（サブウィンドウ風） ===== */
+.panel{background:linear-gradient(180deg,var(--hull),var(--hull2));border:1px solid var(--line);
+  border-radius:var(--r);box-shadow:var(--sh);padding:0;overflow:hidden}
+.panel>*{padding-left:18px;padding-right:18px}
+.panel>:first-child{padding-top:0}
+.panel+.panel{margin-top:16px}
+.rail{position:sticky;top:70px}
+@media(max-width:1060px){.rail{position:static}}
+/* パネル見出しをタイトルバー化 */
+.panel h2{margin:0;font-size:13px;font-weight:700;letter-spacing:.02em;
+  padding:11px 18px;background:rgba(255,255,255,.03);border-bottom:1px solid var(--line);
+  display:flex;align-items:center;gap:8px}
+.panel h2::before{content:"";width:9px;height:9px;border-radius:3px;flex:none;
+  background:linear-gradient(145deg,var(--gold-lit),var(--gold));box-shadow:0 0 8px rgba(201,162,39,.5)}
+.hint{margin:12px 0 10px;color:var(--muted);font-size:12px;line-height:1.5}
+.note{color:var(--muted);font-size:12px}
+/* loghead をツールバー行に */
+.loghead{display:flex;align-items:center;gap:8px;padding:9px 12px 9px 18px;
+  background:rgba(255,255,255,.03);border-bottom:1px solid var(--line)}
+.loghead h2{margin:0;margin-right:auto;padding:0;background:none;border:0}
+.loghead h2::before{content:"";width:9px;height:9px;border-radius:3px;
+  background:linear-gradient(145deg,var(--gold-lit),var(--gold));box-shadow:0 0 8px rgba(201,162,39,.5)}
+.loghead select{width:auto}
+
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:9px;padding-bottom:16px;padding-top:4px}
+.modegroup{grid-column:1/-1;font-size:11px;color:var(--gold-lit);font-weight:700;letter-spacing:.06em;
+  margin:14px 0 2px;padding-bottom:4px;border-bottom:1px solid var(--line);text-transform:uppercase}
+.modes>.modegroup:first-child{margin-top:0}
+.mode{position:relative;text-align:left;cursor:pointer;padding:12px 13px;border-radius:10px;
+  border:1px solid var(--line);background:rgba(0,0,0,.22);transition:border-color .15s,background .15s,transform .05s}
+.mode:hover{border-color:var(--rim-hot)}
+.mode:active{transform:translateY(1px)}
+.mode strong{display:block;font-size:13px;font-weight:700;margin-bottom:3px}
+.mode small{display:block;color:var(--muted);font-size:11px;line-height:1.4}
+.mode.on{border-color:var(--gold);background:linear-gradient(160deg,rgba(201,162,39,.18),rgba(0,0,0,.3));
+  box-shadow:inset 0 0 0 1px rgba(201,162,39,.25),0 4px 14px rgba(201,162,39,.12)}
+.mode.on strong{color:var(--gold-lit)}
+.mode.on::after{content:"●";position:absolute;top:10px;right:11px;font-size:9px;color:var(--gold-lit)}
+
+label.f{display:block;font-size:12px;color:var(--muted);margin:13px 0 6px}
+textarea,input[type=text],input[type=date],input[type=number],select{width:100%;padding:9px 11px;border-radius:9px;
+  background:rgba(0,0,0,.35);border:1px solid var(--line);font-variant-numeric:tabular-nums;transition:border-color .12s}
+textarea{min-height:150px;resize:vertical;line-height:1.55;font-size:13px}
+textarea::placeholder{color:#4e5e77}
+input:focus,textarea:focus,select:focus{border-color:var(--rim-hot);background:rgba(0,0,0,.45)}
+.drop{margin-top:10px;padding:15px;border-radius:10px;text-align:center;border:1px dashed rgba(201,162,39,.35);
+  background:rgba(0,0,0,.2);color:var(--muted);font-size:12px;cursor:pointer;transition:.12s}
+.drop.hot{border-color:var(--gold-lit);background:rgba(201,162,39,.12);color:var(--gold-lit)}
+.rowflex{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.count{font-variant-numeric:tabular-nums;font-size:12.5px;color:var(--muted);margin-right:auto}
+.count b{color:var(--gold-lit);font-size:16px;font-weight:700}
+
+/* ===== ボタン（アプリ風ベベル） ===== */
+.btn{padding:8px 13px;border-radius:9px;cursor:pointer;border:1px solid var(--line);
+  background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.02));
+  font-size:12.5px;font-weight:600;transition:border-color .12s,background .12s,transform .05s;
+  box-shadow:0 1px 0 rgba(255,255,255,.05) inset}
+.btn:hover{border-color:var(--rim-hot);background:linear-gradient(180deg,rgba(201,162,39,.16),rgba(201,162,39,.05))}
+.btn:active{transform:translateY(1px)}
+.btn:disabled{opacity:.32;cursor:not-allowed;transform:none}
+.btn.gold{border:none;font-weight:700;color:#1a1305;background:linear-gradient(135deg,var(--gold-lit),var(--gold));
+  box-shadow:0 6px 20px rgba(201,162,39,.3),0 1px 0 rgba(255,255,255,.3) inset}
+.btn.gold:hover{filter:brightness(1.07)}
+.btn.danger{border-color:rgba(255,107,107,.45);color:#ffb3b3;background:linear-gradient(180deg,rgba(255,107,107,.12),rgba(255,107,107,.03))}
+.btn.wide{width:100%;padding:12px;font-size:14px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.chip{padding:4px 11px;border-radius:999px;font-size:12px;cursor:pointer;
+  border:1px solid var(--line);background:rgba(255,255,255,.04)}
+.chip:hover{border-color:var(--rim-hot);color:var(--gold-lit)}
+details.adv{margin:14px 0 2px;border-top:1px solid var(--line);padding-top:12px}
+details.adv summary{cursor:pointer;font-size:12.5px;color:var(--muted);list-style:none}
+details.adv summary::-webkit-details-marker{display:none}
+details.adv summary::before{content:"＋ ";color:var(--gold)}
+details.adv[open] summary::before{content:"− "}
+
+/* ===== トグルスイッチ ===== */
+.switch{display:flex;align-items:center;gap:10px;margin-top:11px;font-size:12.5px;color:var(--muted);cursor:pointer}
+.switch input[type=checkbox]{appearance:none;-webkit-appearance:none;width:38px;height:22px;border-radius:999px;flex:none;
+  background:rgba(255,255,255,.12);border:1px solid var(--line);position:relative;cursor:pointer;transition:background .15s}
+.switch input[type=checkbox]::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;
+  background:#cfd8e6;transition:transform .15s;box-shadow:0 1px 2px rgba(0,0,0,.4)}
+.switch input[type=checkbox]:checked{background:linear-gradient(135deg,var(--gold),var(--gold-lit));border-color:transparent}
+.switch input[type=checkbox]:checked::after{transform:translateX(16px);background:#141d31}
+.switch:hover{color:var(--text)}
+.floor{margin-top:8px;font-size:11.5px;color:var(--muted)}
+.floor b{color:var(--gold-lit)}
+
+/* ===== ヒーロー（進捗ディスプレイ） ===== */
+.hero{display:flex;align-items:flex-end;gap:24px;flex-wrap:wrap;padding-top:16px;padding-bottom:16px;
+  border-bottom:1px solid var(--line)}
+.bignum{font-variant-numeric:tabular-nums;font-size:54px;line-height:.95;font-weight:700;
+  letter-spacing:-.02em;color:var(--gold-lit);text-shadow:0 0 24px rgba(201,162,39,.25)}
+.bignum em{font-style:normal;font-size:22px;color:var(--muted);font-weight:400}
+.heroLabel{font-size:12px;color:var(--muted);margin-top:6px}
+.stats{display:flex;gap:22px;margin-left:auto;flex-wrap:wrap}
+.stat span{display:block;font-size:11.5px;color:var(--muted)}
+.stat b{font-size:18px;font-variant-numeric:tabular-nums;font-weight:600}
+.bar{height:8px;border-radius:99px;margin:14px 0 6px;overflow:hidden;background:rgba(0,0,0,.4);
+  box-shadow:0 1px 2px rgba(0,0,0,.4) inset}
+.bar i{display:block;height:100%;width:0;border-radius:99px;transition:width .4s ease;
+  background:linear-gradient(90deg,var(--gold),var(--gold-lit));box-shadow:0 0 12px rgba(201,162,39,.5)}
+.nowline{font-size:12.5px;color:var(--muted);min-height:20px}
+.nowline b{color:var(--text);font-variant-numeric:tabular-nums}
+.actions{display:flex;gap:10px;margin-top:16px;margin-bottom:16px;flex-wrap:wrap}
+.actions .btn{flex:1;min-width:140px;padding:11px}
+
+.runbar{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 10px}
+.runbar .btn{flex:1 1 auto}
+.scanopts{margin:4px 0 2px 10px;padding:8px 12px;border-left:2px solid var(--rim);
+  background:rgba(0,0,0,.2);border-radius:0 8px 8px 0;font-size:12.5px;display:none}
+.scanopts.show{display:block}
+.scanrow{display:flex;gap:8px;align-items:center;margin:4px 0;flex-wrap:wrap}
+.scanrow input[type=number],.scanrow input[type=text]{font:inherit}
+.batchpick{margin:0 0 10px;font-size:12.5px}
+.batchpick summary{cursor:pointer;opacity:.85}
+.batchchildren{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:3px 12px;margin-top:6px}
+.batchchildren label{display:flex;gap:6px;align-items:center;white-space:nowrap;font-size:12.5px}
+
+/* ===== ログ（ターミナル風） ===== */
+.log{height:320px;overflow:auto;margin:0 0 18px;border-radius:9px;padding:12px 14px;
+  background:#05090f;border:1px solid var(--line);font-family:var(--mono);font-size:12px;line-height:1.7;
+  box-shadow:0 2px 10px rgba(0,0,0,.4) inset}
+.log div{display:flex;gap:10px}
+.log time{color:#4e5e77;font-variant-numeric:tabular-nums;flex:none}
+.log .m{word-break:break-word}
+.log .info .m{color:#b8c6dc}
+.log .success .m{color:var(--ok)}
+.log .warn .m{color:var(--warn)}
+.log .error .m{color:var(--err)}
+.empty{color:#4e5e77}
+
+.banner{display:none;align-items:center;gap:14px;flex-wrap:wrap;padding:14px 18px;margin-bottom:16px;
+  border-radius:12px;border:1px solid var(--rim-hot);font-size:13px;box-shadow:var(--sh);
+  background:linear-gradient(120deg,rgba(201,162,39,.16),rgba(18,30,52,.6))}
+.banner.show{display:flex}
+.banner p{margin:0;margin-right:auto}
+.banner b{color:var(--gold-lit)}
+.result{display:none;margin:0 0 16px;padding:15px 16px;border-radius:11px;
+  border:1px solid rgba(52,211,153,.35);background:rgba(52,211,153,.08)}
+.result.show{display:block}
+.result.bad{border-color:rgba(255,107,107,.4);background:rgba(255,107,107,.08)}
+.result p{margin:0 0 12px;font-size:13px}
+.result .rowflex{margin-top:0}
+.toast{position:fixed;left:50%;bottom:52px;transform:translateX(-50%);padding:11px 20px;border-radius:999px;
+  font-size:13px;z-index:99;background:rgba(18,30,52,.96);border:1px solid var(--rim-hot);box-shadow:var(--sh);
+  opacity:0;pointer-events:none;transition:opacity .22s}
+.toast.show{opacity:1}
+table.mini{width:100%;margin:0 0 16px;border-collapse:collapse;font-size:12px}
+table.mini th,table.mini td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+table.mini th{color:var(--muted);font-weight:500}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;margin-top:14px}
+.kpi{padding:12px;border-radius:10px;background:rgba(0,0,0,.25);border:1px solid var(--line)}
+.kpi span{display:block;font-size:11.5px;color:var(--muted)}
+.kpi b{font-size:18px;font-variant-numeric:tabular-nums}
+.qres{max-height:190px;overflow:auto;margin-top:8px;border-radius:9px;display:none;
+  border:1px solid var(--line);background:rgba(0,0,0,.35)}
+.qres.show{display:block}
+.qres button{display:flex;gap:10px;width:100%;text-align:left;padding:7px 11px;font-size:12.5px;
+  border:0;background:none;cursor:pointer;border-bottom:1px solid var(--line2)}
+.qres button:hover{background:rgba(201,162,39,.12)}
+.qres b{color:var(--gold-lit);font-variant-numeric:tabular-nums;flex:none;width:52px}
+.qres span{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ===== ステータスバー（画面下固定） ===== */
+.statusbar{position:fixed;left:0;right:0;bottom:0;z-index:50;display:flex;align-items:center;gap:14px;
+  padding:7px 16px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+  background:var(--bar);border-top:1px solid rgba(201,162,39,.25);
+  font-family:var(--mono);font-size:11px;color:var(--muted);box-shadow:0 -4px 16px rgba(0,0,0,.3)}
+.statusbar .led{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 7px var(--ok);flex:none}
+.statusbar[data-s="running"] .led{background:var(--gold-lit);box-shadow:0 0 7px var(--gold-lit);animation:pulse 1.2s infinite}
+.statusbar[data-s="error"] .led,.statusbar[data-s="blocked"] .led{background:var(--err);box-shadow:0 0 7px var(--err)}
+.statusbar .sp{margin-left:auto}
+.statusbar b{color:var(--text);font-weight:600}
+
+/* ===== ライトモード（白モード）。既定はダーク、data-theme="light" で切替 ===== */
+:root[data-theme="light"]{
+  color-scheme:light;
+  --ink:#eceae3; --app:#f4f2ea; --hull:#ffffff; --hull2:#f7f5ef;
+  --rim:rgba(201,162,39,.38); --rim-hot:rgba(201,162,39,.7);
+  --line:rgba(20,25,40,.12); --line2:rgba(20,25,40,.07); --off:rgba(20,25,40,.04);
+  --text:#1b2130; --muted:#5d6678;
+  --bar:linear-gradient(#fbf9f3,#efece3);
+  --sh:0 1px 0 rgba(255,255,255,.7) inset,0 8px 24px rgba(20,25,40,.10);
+}
+:root[data-theme="light"] body{
+  background:
+    radial-gradient(1100px 620px at 80% -10%,rgba(201,162,39,.12),transparent 60%),
+    radial-gradient(900px 700px at 0% 110%,rgba(38,74,130,.08),transparent 58%),
+    var(--ink);
+}
+:root[data-theme="light"] .topbar{box-shadow:0 1px 0 rgba(255,255,255,.6) inset,0 4px 16px rgba(20,25,40,.08)}
+:root[data-theme="light"] .mark::after{color:#fff}
+:root[data-theme="light"] .pill{background:#ffffff}
+:root[data-theme="light"] .navlink:hover{background:rgba(20,25,40,.06)}
+:root[data-theme="light"] .panel h2,
+:root[data-theme="light"] .loghead{background:#f2efe7}
+:root[data-theme="light"] .btn{background:linear-gradient(180deg,#ffffff,#f1eee7)}
+:root[data-theme="light"] .btn:hover{background:linear-gradient(180deg,rgba(201,162,39,.18),rgba(201,162,39,.06))}
+:root[data-theme="light"] .btn.danger{background:linear-gradient(180deg,rgba(192,57,43,.1),rgba(192,57,43,.03));color:#b4342a}
+:root[data-theme="light"] textarea,
+:root[data-theme="light"] input[type=text],
+:root[data-theme="light"] input[type=date],
+:root[data-theme="light"] input[type=number],
+:root[data-theme="light"] select{background:#ffffff}
+:root[data-theme="light"] input:focus,
+:root[data-theme="light"] textarea:focus,
+:root[data-theme="light"] select:focus{background:#fffdf7}
+:root[data-theme="light"] textarea::placeholder{color:#9aa6bb}
+:root[data-theme="light"] .mode{background:#faf8f2}
+:root[data-theme="light"] .mode.on{background:linear-gradient(160deg,rgba(201,162,39,.22),#ffffff)}
+:root[data-theme="light"] .mode.on strong{color:#9a7b16}
+:root[data-theme="light"] .mode.on::after{color:#9a7b16}
+:root[data-theme="light"] .modegroup,
+:root[data-theme="light"] .count b,
+:root[data-theme="light"] .floor b,
+:root[data-theme="light"] .bignum,
+:root[data-theme="light"] .qres b,
+:root[data-theme="light"] .banner b{color:#9a7b16}
+:root[data-theme="light"] .bignum{text-shadow:none}
+:root[data-theme="light"] .drop{background:#f7f5ee}
+:root[data-theme="light"] .kpi{background:#f7f5ee}
+:root[data-theme="light"] .qres{background:#ffffff}
+:root[data-theme="light"] .chip{background:#f2efe7}
+:root[data-theme="light"] .bar{background:rgba(20,25,40,.1)}
+:root[data-theme="light"] .scanopts{background:#f7f5ee}
+:root[data-theme="light"] .switch input[type=checkbox]{background:rgba(20,25,40,.18)}
+:root[data-theme="light"] .banner{background:linear-gradient(120deg,rgba(201,162,39,.18),rgba(255,255,255,.85))}
+:root[data-theme="light"] .empty,
+:root[data-theme="light"] .log time{color:#9aa6bb}
+/* ログはライトでもターミナル調（暗）のまま。読みやすさ優先 */
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+  <span class="mark"></span>
+  <div class="brand"><b>抽出ロイド君1号</b><span>株式データ収集基盤</span></div>
+  <a class="navlink" href="/sources">データソース一覧</a>
+  <a class="navlink" href="/catalog">日付指定DL</a>
+  <a class="navlink" href="/convert">PDF変換</a>
+  <a class="navlink" href="/assoc">3色連想</a>
+  <a class="navlink" href="/viz">自動グラフ</a>
+  <a class="navlink" href="/ml">AutoML</a>
+  <a class="navlink" href="/combine">シート結合</a>
+  <button class="navlink" id="themeToggle" type="button" aria-label="テーマ切替">◐ ライト</button>
+  <span class="pill" id="pill" data-s="idle"><span class="dot"></span><span id="pillText">待機中</span></span>
+</header>
+
+<div class="wrap">
+  <!-- ============ 左：設定 ============ -->
+  <div class="rail">
+    <section class="panel">
+      <h2>取得モード</h2>
+      <p class="hint">用途に合わせて1つ選びます。</p>
+      <div id="modes"></div>
+    </section>
+
+    <section class="panel" id="itemPickPanel" hidden>
+      <h2>取得する項目を選ぶ</h2>
+      <p class="hint">このモードで取得する項目をチェックで絞り込めます（既定は全部）。欲しいものだけ選んで取得できます。</p>
+      <div class="rowflex" style="margin-top:0">
+        <span class="count" id="itemCount">全 0 項目</span>
+        <button class="btn" id="itemAll" type="button">全部選択</button>
+        <button class="btn" id="itemNone" type="button">全部解除</button>
+      </div>
+      <div id="itemPickBox" class="batchchildren" style="margin-top:10px"></div>
+    </section>
+
+    <section class="panel" id="tickerPanel">
+      <h2>証券コード</h2>
+      <p class="hint">改行・カンマ・スペース区切りで貼り付け。日本株の4桁コードには自動で .T を付けます。</p>
+      <textarea id="tickers" placeholder="7203&#10;6758&#10;130A&#10;9432.T"></textarea>
+      <div class="drop" id="drop">
+        CSV / Excel をここにドロップ、またはクリックして選択
+        <input type="file" id="file" accept=".csv,.tsv,.txt,.xlsx,.xlsm,.xls" hidden>
+      </div>
+      <div class="rowflex">
+        <span class="count"><b id="cnt">0</b> 件</span>
+        <button class="btn" id="tidy">重複を削除</button>
+        <button class="btn" id="clear">全て消す</button>
+      </div>
+
+      <label class="f" for="q">銘柄マスターから探して追加</label>
+      <input type="text" id="q" placeholder="トヨタ / 7203 / ソフトバンク" autocomplete="off">
+      <div id="qres" class="qres"></div>
+      <label class="f">絞り込んで一括投入</label>
+      <div class="two">
+        <select id="fMarket"><option value="">市場：すべて</option></select>
+        <select id="fScale"><option value="">規模：すべて</option></select>
+      </div>
+      <div class="two" style="margin-top:10px">
+        <select id="fS33"><option value="">33業種：すべて</option></select>
+        <select id="fS17"><option value="">17業種：すべて</option></select>
+      </div>
+      <label class="switch"><input type="checkbox" id="fDom" checked>内国株式のみ（ETF・REIT・PRO Marketを除く）</label>
+      <div class="rowflex">
+        <span class="count">該当 <b id="fnum">0</b> 銘柄</span>
+        <button class="btn gold" id="setFiltered">この条件を入れる</button>
+      </div>
+      <div class="rowflex">
+        <span class="count" id="mcount">マスター 0 銘柄</span>
+        <button class="btn" id="mImport">マスターを取込</button>
+        <input type="file" id="mFile" accept=".csv,.xlsx,.xlsm,.xls" hidden>
+      </div>
+    </section>
+
+    <section class="panel" id="asofPanel" hidden>
+      <h2>マスターの基準日</h2>
+      <p class="hint">空欄なら銘柄ごとの最新値。日付を入れるとその日以前の最新値でスナップショットを作ります。</p>
+      <div class="two">
+        <div><label class="f" for="asof">基準日</label><input type="date" id="asof"></div>
+        <div><label class="f" for="fetchedon">一括DL原本の日</label><input type="date" id="fetchedon"></div>
+      </div>
+    </section>
+
+    <section class="panel" id="periodPanel" hidden>
+      <h2>取得期間</h2>
+      <p class="hint">この範囲を外れたページに達すると自動で打ち切ります。空欄なら取得済みの続きから遡ります。</p>
+      <div class="two">
+        <div><label class="f" for="from">開始日</label><input type="date" id="from"></div>
+        <div><label class="f" for="to">終了日</label><input type="date" id="to"></div>
+      </div>
+      <div class="chips">
+        <button class="chip" data-months="3">直近3か月</button>
+        <button class="chip" data-months="6">直近6か月</button>
+        <button class="chip" data-months="12">直近1年</button>
+        <button class="chip" data-months="36">直近3年</button>
+      </div>
+      <label class="switch" style="margin-top:12px"><input type="checkbox" id="fullHistory">全期間（全ページ）を取得する — 差分・期間を無視し、各銘柄のある分を全ページ取得してから次へ</label>
+    </section>
+
+    <section class="panel">
+      <h2>実行</h2>
+      <p class="hint" id="planHint">対象0件。</p>
+      <label class="switch"><input type="checkbox" id="skipFetched">本日すでに取得したデータは再取得しない（重複スキップ）</label>
+      <p class="hint">実行ボタンは「実行ログ」の見出しに移動しました。</p>
+
+      <details class="adv">
+        <summary>アクセス間隔・出力の詳細設定</summary>
+        <div class="two">
+          <div><label class="f" for="smin">待機の下限（秒）</label><input type="number" id="smin" step="0.5"></div>
+          <div><label class="f" for="smax">待機の上限（秒）</label><input type="number" id="smax" step="0.5"></div>
+        </div>
+        <p class="floor">相手サーバー保護のため <b id="floorTxt"></b> 秒より短くはできません。</p>
+        <div class="two">
+          <div><label class="f" for="bevery">休憩を挟む間隔（銘柄）</label><input type="number" id="bevery" min="0"></div>
+          <div><label class="f" for="bsleep">休憩の長さ（秒）</label><input type="number" id="bsleep" min="0"></div>
+        </div>
+        <div class="two">
+          <div><label class="f" for="waf">制限検知時の再試行</label><input type="number" id="waf" min="0" max="3"></div>
+          <div><label class="f" for="fmt">出力形式</label>
+            <select id="fmt"><option value="xlsx">Excel</option><option value="csv">CSV</option><option value="parquet">Parquet</option></select></div>
+        </div>
+        <div class="two">
+          <div><label class="f" for="gsave">保存先 Google送信</label>
+            <select id="gsave"><option value="">ローカルのみ（送らない）</option><option value="1">Googleへ送る（抽出_グループの同名タブ）</option></select></div>
+          <div><label class="f" for="gmode">Google書込</label>
+            <select id="gmode"><option value="append">追記（履歴を積む・AI向き）</option><option value="replace">置換</option></select></div>
+        </div>
+        <label class="switch"><input type="checkbox" id="incremental">取得済みの日付はスキップする（差分取得）</label>
+        <label class="switch"><input type="checkbox" id="headless">ブラウザを画面に表示しない</label>
+        <label class="switch"><input type="checkbox" id="autodl">完了したら自動で保存する</label>
+        <label class="switch"><input type="checkbox" id="notify">完了時にデスクトップ通知を出す</label>
+        <label class="switch"><input type="checkbox" id="jpxOptional">JPX一括DLの任意項目も取得（信用現在高の一般制度別/週次。既定オフ）</label>
+        <label class="switch"><input type="checkbox" id="jaxEnabled">JapanAlternativeX(PTS)を有効化（実証前・既定オフ。ボタンが現れます）</label>
+        <label class="switch"><input type="checkbox" id="jindexEnabled">JPX指数値を有効化（TOPIX等の準リアルタイム値。1回のみ取得・既定オフ）</label>
+        <label class="switch"><input type="checkbox" id="odxEnabled">ODX日報を有効化（大阪デジタルエクスチェンジPTSの公式日報・既定オフ）</label>
+        <label class="switch"><input type="checkbox" id="jfutEnabled">JPX先物を有効化（日経225/TOPIX等の先物・日中/ナイト・既定オフ）</label>
+        <label class="switch"><input type="checkbox" id="jptsEnabled">Japannext詳細を有効化（公式CSV/JSON/信用残高xlsxを網羅・既定オフ）</label>
+        <label class="switch"><input type="checkbox" id="regionalEnabled">地方取引所を有効化（福証・札証・名証の日報/空売り/相場表・既定オフ）</label>
+        <label class="switch"><input type="checkbox" id="pricerangeEnabled">値幅制限を有効化（東証公式ルールで制限値幅・ストップ高安を計算・ネット不要・既定オフ）</label>
+        <label class="switch"><input type="checkbox" id="exstatsEnabled">取引所HTML統計を有効化（東京・名古屋・大阪・札幌・福岡の公式ページから表を総取り・既定オフ）</label>
+        <label class="switch"><input type="checkbox" id="featuresEnabled">特徴量生成を有効化（DBの株価から調整後終値・リターン・ボラ等を計算しAutoML用に出力・既定オフ）</label>
+        <label class="switch"><input type="checkbox" id="yahooEnabled">Yahoo系を有効化（最新データ/株価時系列/信用残高履歴。SPA化で不安定・既定オフ）</label>
+        <label class="switch"><input type="checkbox" id="jpxnewsEnabled">JPXニュースを有効化（JPX公式のお知らせJSONを月別に取得・既定オフ）</label>
+        <label class="switch"><input type="checkbox" id="offexchEnabled">立会外取引を有効化（JSDAの月間報告を全時間帯スイープで取得・既定オフ）</label>
+        <label class="switch"><input type="checkbox" id="sitescanEnabled">サイト調査を有効化（取引所サイトを巡回し配布ファイルを自動発見・既定オフ）</label>
+        <label class="switch"><input type="checkbox" id="ychartEnabled">Yahoo日足(軽量)を有効化（チャートAPI直JSON・Playwright不要・要コード・既定オフ）</label>
+        <label class="switch"><input type="checkbox" id="jquantsEnabled">J-Quants(JPX公式API)を有効化（日足OHLC・要コード＋認証キー・既定オフ）</label>
+        <div id="jqOpts" class="scanopts">
+          <label class="f">J-Quants 認証（どちらか：リフレッシュトークン推奨／またはメール＋パスワード）</label>
+          <input type="text" id="jqRefresh" placeholder="リフレッシュトークン" autocomplete="off" style="width:100%">
+          <div class="two" style="margin-top:6px">
+            <input type="text" id="jqMail" placeholder="メールアドレス（任意）" autocomplete="off">
+            <input type="password" id="jqPass" placeholder="パスワード（任意）" autocomplete="new-password">
+          </div>
+          <div style="margin-top:6px"><label class="f" for="ychartRange">Yahoo日足の期間</label>
+            <select id="ychartRange"><option value="1y">1年</option><option value="2y">2年</option><option value="5y">5年</option><option value="6mo">6ヶ月</option><option value="max">最大</option></select></div>
+          <div style="font-size:11.5px;color:var(--muted);margin-top:6px">キーはこのブラウザ(localStorage)に保存され、取得時にローカルのツール経由でJ-Quants公式へのみ送信されます。</div>
+        </div>
+        <div id="scanOpts" class="scanopts">
+          <label class="f">サイト調査の設定</label>
+          <div class="scanrow">
+            <span>基点URL</span>
+            <input type="text" id="scanBase" value="https://www.fse.or.jp" placeholder="https://..." style="flex:1 1 220px">
+          </div>
+          <div class="scanrow">
+            <span style="opacity:.7">かんたん選択</span>
+            <button class="btn" type="button" data-scan="https://www.fse.or.jp">福証</button>
+            <button class="btn" type="button" data-scan="https://www.sse.or.jp">札証</button>
+            <button class="btn" type="button" data-scan="https://www.nse.or.jp">名証</button>
+            <button class="btn" type="button" data-scan="https://www.jpx.co.jp">JPX</button>
+          </div>
+          <div class="scanrow">
+            <label><input type="checkbox" id="scanJs">JS描画＋API/JSONも収集（重い）</label>
+          </div>
+          <div class="scanrow">
+            <span>ページ上限</span><input type="number" id="scanMaxPages" value="80" min="1" max="500" style="width:80px">
+            <span>深さ</span><input type="number" id="scanDepth" value="2" min="1" max="4" style="width:60px">
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <section class="panel">
+      <h2>自動トリガー</h2>
+      <p class="hint">決めた時刻に自動で実行します。このアプリ（python app.py）を起動したままにしてください。</p>
+      <label class="switch"><input type="checkbox" id="trigEnabled">自動トリガーを有効にする</label>
+      <div class="two">
+        <div><label class="f" for="trigMode">実行する内容</label><select id="trigMode"></select></div>
+        <div><label class="f" for="trigTimes">時刻（24時間・カンマ区切り）</label><input id="trigTimes" placeholder="08:45, 15:30"></div>
+      </div>
+      <label class="switch"><input type="checkbox" id="trigHoliday">土日・休業日(下の一覧)はスキップする</label>
+      <div><label class="f" for="trigHolidays">休業日（YYYY-MM-DD・カンマ区切り）</label><input id="trigHolidays" placeholder="2026-01-01, 2026-01-02"></div>
+      <button class="btn wide" id="trigSave" style="margin-top:10px">自動トリガーを保存</button>
+      <p class="hint" id="trigStatus"></p>
+    </section>
+
+    <section class="panel">
+      <h2>アラート通知（Slack等）</h2>
+      <p class="hint">取得結果が規制・売買停止などに該当したら Webhook に通知します。既定オフ＝URLを入れて有効化したときだけ外部送信します（それ以外は一切送信しません）。</p>
+      <label class="switch"><input type="checkbox" id="alertEnabled">アラート通知を有効にする</label>
+      <div><label class="f" for="alertWebhook">Slack Incoming Webhook URL</label><input id="alertWebhook" placeholder="https://hooks.slack.com/services/..."></div>
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <button class="btn" id="alertSave">保存</button>
+        <button class="btn" id="alertTest" style="background:var(--off);color:var(--ink);border:1px solid var(--rim)">テスト送信</button>
+      </div>
+      <p class="hint" id="alertStatus"></p>
+    </section>
+  </div>
+
+  <!-- ============ 右：コンソール ============ -->
+  <div>
+    <div class="banner" id="resume">
+      <p>前回の処理が <b id="resumeN">0</b> 件を残して終了しています。続きから再開できます。</p>
+      <button class="btn" id="resumeGo">続きを取得</button>
+      <button class="btn" id="resumeNo">破棄</button>
+    </div>
+
+    <section class="panel">
+      <div class="hero">
+        <div>
+          <div class="bignum"><span id="hDone">0</span><em> / <span id="hTotal">0</span></em></div>
+          <div class="heroLabel">処理済み銘柄</div>
+        </div>
+        <div class="stats">
+          <div class="stat"><span>取得行数</span><b id="sRows">0</b></div>
+          <div class="stat"><span>スキップ</span><b id="sSkip">0</b></div>
+          <div class="stat"><span>失敗</span><b id="sFail">0</b></div>
+          <div class="stat"><span>経過</span><b id="sElapsed">0:00</b></div>
+          <div class="stat"><span>残り目安</span><b id="sEta">—</b></div>
+        </div>
+      </div>
+      <div class="bar"><i id="barFill"></i></div>
+      <div class="nowline" id="now">開始するとここに進捗が出ます。</div>
+      <div class="actions">
+        <button class="btn danger" id="stop" disabled>停止して保存</button>
+        <button class="btn" id="download" disabled>ファイルを保存</button>
+        <button class="btn" id="retry" disabled>失敗分だけ再取得</button>
+      </div>
+      <div class="result" id="result">
+        <p id="resultMsg"></p>
+        <div class="rowflex">
+          <button class="btn gold" id="resultDl">ファイルを保存</button>
+          <button class="btn" id="resultRetry">失敗分だけ再取得</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="loghead">
+        <h2>実行ログ</h2>
+        <button class="btn" id="copyLog">コピー</button>
+        <button class="btn" id="clearLog">消去</button>
+      </div>
+      <div class="runbar">
+        <button class="btn gold" id="start">取得を開始</button>
+        <button class="btn" id="startBatchJpx">JPX系＋日証金 一括</button>
+        <button class="btn" id="startBatchPts">PTS系 一括</button>
+      </div>
+      <details class="batchpick" id="batchPick">
+        <summary>一括で取得する項目を選ぶ（既定：全部）</summary>
+        <div class="note" style="margin:4px 0">チェックした項目だけを一括で取得します。全部チェックのままなら従来どおり全項目。</div>
+        <div id="batchChildren" class="batchchildren"></div>
+        <div style="margin-top:6px">
+          <button class="btn" id="batchAll" type="button">全部選択</button>
+          <button class="btn" id="batchNone" type="button">全部解除</button>
+        </div>
+      </details>
+      <div class="log" id="log"><div class="empty">まだログはありません。</div></div>
+      <div id="errUrlBox" style="display:none;margin-top:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <strong style="font-size:13px;color:#ff6b6b">● 失敗したURL（クリックで開いて調査）<span id="errUrlCount"></span></strong>
+          <span style="display:flex;gap:6px">
+            <button class="btn" type="button" id="errUrlReload" style="padding:3px 10px;font-size:11px">再読込</button>
+            <button class="btn" type="button" id="errUrlClear" style="padding:3px 10px;font-size:11px">消去</button></span>
+        </div>
+        <div id="errUrlList" style="margin-top:6px;max-height:220px;overflow:auto;display:flex;flex-direction:column;gap:5px"></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="loghead">
+        <h2>蓄積データ</h2>
+        <select id="dbWhat" style="width:auto"><option value="prices">株価</option><option value="margins">信用残高</option><option value="indicators">指標</option></select>
+        <button class="btn" id="dbExport">DBから書き出す</button>
+        <button class="btn" id="dbRefresh">更新</button>
+      </div>
+      <div class="kpis" id="kpis"></div>
+      <div class="rowflex" style="margin-top:14px">
+        <span class="count">手持ちデータを注入して、次回からの取得量を減らす</span>
+        <select id="impPolicy" style="width:auto">
+          <option value="skip">既存の日付を守る</option>
+          <option value="overwrite">手持ちで上書き</option>
+        </select>
+        <button class="btn gold" id="impBtn">データを注入</button>
+        <input type="file" id="impFile" accept=".csv,.xlsx,.xlsm,.xls,.db" multiple hidden>
+      </div>
+      <div class="nowline" id="impResult"></div>
+    </section>
+
+    <section class="panel">
+      <div class="loghead"><h2>実行履歴</h2><button class="btn" id="jobsRefresh">更新</button></div>
+      <table class="mini"><thead><tr><th>日時</th><th>モード</th><th>状態</th><th>行数</th><th>出力</th></tr></thead>
+      <tbody id="jobsBody"><tr><td colspan="5" class="empty">履歴はありません。</td></tr></tbody></table>
+    </section>
+  </div>
+</div>
+
+<div class="statusbar" id="statusbar" data-s="idle">
+  <span class="led" aria-hidden="true"></span>
+  <span id="sbText">待機中</span>
+  <span>MODE: <b id="sbMode">daily</b></span>
+  <span class="sp">LOCAL ONLY · 127.0.0.1:5000 · 外部送信なし</span>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- バックエンドの値はここ（JSON）に入れる。JS本体が純粋なJSになり、エディタの誤検知の赤線が出なくなる。 -->
+<script id="bootData" type="application/json">{{ {"modes": modes, "sleep_floor": sleep_floor, "settings": settings, "mode_items": mode_items} | tojson }}</script>
+
+<script>
+(() => {
+"use strict";
+const BOOT = JSON.parse(document.getElementById("bootData").textContent);
+const MODES = BOOT.modes;
+const SLEEP_FLOOR = BOOT.sleep_floor;
+const SAVED = BOOT.settings;
+const $ = id => document.getElementById(id);
+const LS_CFG = "qs.cfg.v2", LS_RESUME = "qs.resume.v2";
+
+let mode = "daily", jobId = null, timer = null, localLog = [], lastFailed = [];
+
+const MODE_ITEMS = BOOT.mode_items || {};
+const itemState = {};                 // mode -> {項目名: checked}
+const needsTickers = m => !!(MODES[m] && MODES[m].tickers);
+const needsPeriod  = m => !!(MODES[m] && MODES[m].period);
+
+/* ---------- helpers ---------- */
+function toast(msg){
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2400);
+}
+function mmss(s){
+  if(s == null || isNaN(s)) return "—";
+  const m = Math.floor(s/60), r = Math.floor(s%60);
+  return m >= 60 ? `${Math.floor(m/60)}:${String(m%60).padStart(2,"0")}:${String(r).padStart(2,"0")}`
+                 : `${m}:${String(r).padStart(2,"0")}`;
+}
+function esc(s){ return String(s).replace(/[<>&]/g, c => ({"<":"&lt;",">":"&gt;","&":"&amp;"}[c])); }
+function normalize(raw){
+  const s = String(raw).trim().toUpperCase().replace(/[　\s]/g,"");
+  if(!s) return null;
+  if(s.includes(".")) return s;
+  return /^(?:\d{3}[0-9A-Z]|\d{5})$/.test(s) ? s + ".T" : s;   /* 7203 も 130A も通す */
+}
+const readTickers = () => $("tickers").value.split(/[\s,、;]+/).map(normalize).filter(Boolean);
+const uniq = a => [...new Set(a)];
+
+/* ---------- モードボタンをバックエンド定義から生成 ---------- */
+function gateOn(v){
+  // ゲート付きモードは、対応する設定チェックがオンの時だけ表示する
+  if(!v.gate) return true;
+  const id = v.gate.replace(/_enabled$/,"Enabled");   // jax_enabled → jaxEnabled
+  const el = $(id);
+  return el ? el.checked : !!SAVED[v.gate];
+}
+const MODE_GROUPS = [
+  ["一括", ["batch", "batch_jpx", "batch_pts"]],
+  ["公式取得（JPX・日証金）", ["jlist", "jquote", "jpx", "jindex", "jfut", "taisyaku", "regional"]],
+  ["PTS・代替市場", ["pts", "odx", "jax", "jpts"]],
+  ["Yahoo（要・証券コード）", ["daily", "price_history", "margin_history", "ychart"]],
+  ["公式API日足（要・証券コード）", ["jquants"]],
+  ["まとめ・加工", ["merge", "merge_ts", "merge_margin", "merge_pts"]],
+];
+function _modeBtn(k, v){
+  return `<button class="mode${k===mode?" on":""}" data-mode="${k}">
+       <strong>${esc(v.label)}</strong><small>${esc(v.desc)}</small></button>`;
+}
+function buildModes(){
+  const seen = new Set();
+  let html = "";
+  for(const [title, keys] of MODE_GROUPS){
+    const items = keys.filter(k => MODES[k] && gateOn(MODES[k]));
+    if(!items.length) continue;
+    html += `<div class="modegroup">${esc(title)}</div><div class="modes">`
+          + items.map(k => { seen.add(k); return _modeBtn(k, MODES[k]); }).join("") + `</div>`;
+  }
+  // catalog は専用ページ(/catalog)で操作するため、メインのモード一覧には出さない
+  const rest = Object.entries(MODES).filter(([k,v]) => !seen.has(k) && gateOn(v) && k!=="catalog");
+  if(rest.length){
+    html += `<div class="modegroup">その他</div><div class="modes">`
+          + rest.map(([k,v]) => _modeBtn(k, v)).join("") + `</div>`;
+  }
+  $("modes").innerHTML = html;
+}
+$("modes").addEventListener("click", e => {
+  const b = e.target.closest(".mode"); if(!b) return;
+  mode = b.dataset.mode;
+  $("modes").querySelectorAll(".mode").forEach(x => x.classList.toggle("on", x === b));
+  applyMode(); saveCfg();
+});
+function applyMode(){
+  $("periodPanel").hidden = !needsPeriod(mode);
+  $("asofPanel").hidden = mode !== "merge";
+  $("tickerPanel").hidden = !needsTickers(mode);
+  renderItemPick();
+  refresh();
+}
+
+function renderItemPick(){
+  const panel = $("itemPickPanel"), box = $("itemPickBox");
+  const items = MODE_ITEMS[mode];
+  if(!items || !items.length){ panel.hidden = true; return; }
+  panel.hidden = false;
+  const st = itemState[mode] || (itemState[mode] = Object.fromEntries(items.map(n => [n, true])));
+  box.innerHTML = items.map(n =>
+    `<label><input type="checkbox" data-item="${esc(n)}" ${st[n] !== false ? "checked" : ""}>${esc(n)}</label>`
+  ).join("");
+  updateItemCount();
+}
+function updateItemCount(){
+  const boxes = [...$("itemPickBox").querySelectorAll("input[type=checkbox]")];
+  const on = boxes.filter(b => b.checked).length;
+  $("itemCount").textContent = `${on} / ${boxes.length} 項目を選択`;
+}
+$("itemPickBox").addEventListener("change", e => {
+  const b = e.target.closest("input[type=checkbox]"); if(!b) return;
+  (itemState[mode] || (itemState[mode] = {}))[b.dataset.item] = b.checked;
+  updateItemCount();
+});
+$("itemAll").onclick = () => setAllItems(true);
+$("itemNone").onclick = () => setAllItems(false);
+function setAllItems(v){
+  const st = itemState[mode] || (itemState[mode] = {});
+  $("itemPickBox").querySelectorAll("input[type=checkbox]").forEach(b => {
+    b.checked = v; st[b.dataset.item] = v;
+  });
+  updateItemCount();
+}
+
+/* ---------- 件数と所要目安 ---------- */
+function refresh(){
+  const list = readTickers();
+  $("cnt").textContent = list.length;
+  if(!needsTickers(mode)){
+    $("planHint").textContent = "銘柄指定は不要です。公式の配布データを直接取得します。";
+    $("start").disabled = false;
+    return;
+  }
+  const per = (MODES[mode] && MODES[mode].sec_per_item) || 6;
+  const every = +$("bevery").value || 0, rest = every > 0 ? Math.floor(list.length/every) * (+$("bsleep").value||0) : 0;
+  const mins = Math.ceil((list.length * per + rest) / 60);
+  $("planHint").textContent = `対象${list.length}件。所要時間の目安は約${mins}分です。`;
+  $("start").disabled = list.length === 0;
+}
+
+/* ---------- 入力 ---------- */
+$("tickers").addEventListener("input", refresh);
+$("tidy").onclick = () => { const u = uniq(readTickers()); $("tickers").value = u.join("\n"); refresh(); toast(`重複を削除しました（${u.length}件）`); };
+$("clear").onclick = () => { $("tickers").value = ""; refresh(); };
+
+const drop = $("drop");
+drop.onclick = () => $("file").click();
+["dragenter","dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("hot"); }));
+["dragleave","drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("hot"); }));
+drop.addEventListener("drop", e => { if(e.dataTransfer.files[0]) upload(e.dataTransfer.files[0]); });
+$("file").onchange = e => { if(e.target.files[0]) upload(e.target.files[0]); };
+
+async function upload(file){
+  const fd = new FormData(); fd.append("file", file);
+  const label = drop.firstChild;
+  drop.firstChild.textContent = " 読み込み中… ";
+  try{
+    const d = await (await fetch("/api/parse-file", {method:"POST", body:fd})).json();
+    if(d.error) throw new Error(d.error);
+    $("tickers").value = uniq(readTickers().concat(d.tickers)).join("\n");
+    refresh(); toast(`${d.count} 件を読み込みました`);
+  }catch(err){ toast("読み込めませんでした: " + err.message); }
+  label.textContent = " CSV / Excel をここにドロップ、またはクリックして選択 ";
+}
+
+document.querySelectorAll(".chip").forEach(c => c.onclick = () => {
+  const to = new Date(), from = new Date();
+  from.setMonth(from.getMonth() - (+c.dataset.months));
+  $("to").value = to.toISOString().slice(0,10);
+  $("from").value = from.toISOString().slice(0,10);
+  saveCfg();
+});
+
+/* ---------- 設定の保持 ---------- */
+const NUM_IDS = ["smin","smax","bevery","bsleep","waf"];
+const CHK_IDS = ["incremental","headless","autodl","notify","jpxOptional","jaxEnabled","jindexEnabled","odxEnabled","jfutEnabled","jptsEnabled","regionalEnabled","pricerangeEnabled","exstatsEnabled","featuresEnabled","yahooEnabled","jpxnewsEnabled","offexchEnabled","sitescanEnabled","ychartEnabled","jquantsEnabled","skipFetched"];
+const TXT_IDS = ["jqRefresh","jqMail","jqPass","ychartRange"];   // APIキー等（localStorageに保持）
+function saveCfg(){
+  const o = {mode, tickers:$("tickers").value, from:$("from").value, to:$("to").value, fmt:$("fmt").value};
+  NUM_IDS.forEach(i => o[i] = $(i).value);
+  CHK_IDS.forEach(i => o[i] = $(i).checked);
+  TXT_IDS.forEach(i => { if($(i)) o[i] = $(i).value; });
+  localStorage.setItem(LS_CFG, JSON.stringify(o));
+}
+function loadCfg(){
+  $("smin").value = SAVED.sleep_min; $("smax").value = SAVED.sleep_max;
+  $("bevery").value = SAVED.bulk_every; $("bsleep").value = SAVED.bulk_sleep;
+  $("waf").value = SAVED.waf_retry; $("fmt").value = SAVED.export_format || "xlsx";
+  $("incremental").checked = !!SAVED.incremental; $("headless").checked = !!SAVED.headless;
+  $("autodl").checked = true; $("notify").checked = false;
+  let o; try{ o = JSON.parse(localStorage.getItem(LS_CFG) || "{}"); }catch{ o = {}; }
+  NUM_IDS.forEach(i => { if(o[i] != null && o[i] !== "") $(i).value = o[i]; });
+  CHK_IDS.forEach(i => { if(o[i] != null) $(i).checked = o[i]; });
+  TXT_IDS.forEach(i => { if($(i) && o[i] != null) $(i).value = o[i]; });
+  if(o.fmt) $("fmt").value = o.fmt;
+  if(o.from) $("from").value = o.from;
+  if(o.to) $("to").value = o.to;
+  if(o.tickers) $("tickers").value = o.tickers;
+  if(o.mode && MODES[o.mode]) mode = o.mode;
+  $("smin").min = SLEEP_FLOOR; $("smax").min = SLEEP_FLOOR;
+  $("floorTxt").textContent = SLEEP_FLOOR;
+}
+[...NUM_IDS, "from", "to", "tickers", "fmt"].forEach(i => $(i).addEventListener("change", () => { saveCfg(); refresh(); }));
+CHK_IDS.forEach(i => $(i).addEventListener("change", saveCfg));
+$("jaxEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("jindexEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("odxEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("jptsEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("ychartEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("jquantsEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("regionalEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("pricerangeEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("exstatsEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("featuresEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("yahooEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("jpxnewsEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("offexchEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("sitescanEnabled").addEventListener("change", () => { buildModes(); applyMode(); syncScanOpts(); });
+function syncScanOpts(){ $("scanOpts").classList.toggle("show", $("sitescanEnabled").checked); }
+document.querySelectorAll("[data-scan]").forEach(b =>
+  b.addEventListener("click", () => { $("scanBase").value = b.dataset.scan; }));
+syncScanOpts();
+$("jfutEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("smin").addEventListener("change", () => {
+  if(+$("smin").value < SLEEP_FLOOR){ $("smin").value = SLEEP_FLOOR; toast(`待機は${SLEEP_FLOOR}秒より短くできません`); }
+});
+
+/* ---------- 自動トリガー ---------- */
+function splitList(s){ return (s||"").split(/[\s,、;]+/).map(x=>x.trim()).filter(Boolean); }
+function initTrigger(){
+  const sel = $("trigMode");
+  sel.innerHTML = Object.entries(MODES)
+    .filter(([k,v]) => !v.tickers && k !== "catalog")   // 銘柄入力要/専用ページ型は自動実行に非対応
+    .map(([k,v]) => `<option value="${k}">${v.label}</option>`).join("");
+  sel.value = (SAVED.trigger_mode && MODES[SAVED.trigger_mode]) ? SAVED.trigger_mode : "batch";
+  $("trigEnabled").checked = !!SAVED.trigger_enabled;
+  $("trigHoliday").checked = SAVED.trigger_holiday_skip !== false;
+  $("trigTimes").value = (SAVED.trigger_times || []).join(", ");
+  $("trigHolidays").value = (SAVED.holidays || []).join(", ");
+}
+$("trigSave").onclick = async () => {
+  const times = splitList($("trigTimes").value).filter(t => /^\d{1,2}:\d{2}$/.test(t));
+  const body = {
+    trigger_enabled: $("trigEnabled").checked,
+    trigger_mode: $("trigMode").value,
+    trigger_times: times,
+    trigger_holiday_skip: $("trigHoliday").checked,
+    holidays: splitList($("trigHolidays").value),
+  };
+  try{
+    const r = await fetch("/api/settings", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify(body)});
+    const j = await r.json();
+    Object.assign(SAVED, j.settings || {});
+    $("trigStatus").textContent = body.trigger_enabled
+      ? `保存しました。「${MODES[body.trigger_mode].label}」を ${times.join(" / ") || "(時刻未設定)"} に自動実行します。`
+      : "保存しました（自動トリガーはオフ）。";
+    toast("自動トリガーを保存しました");
+  }catch(e){ $("trigStatus").textContent = "保存できませんでした: " + e; }
+};
+
+/* ---------- アラート通知 ---------- */
+function initAlert(){
+  $("alertEnabled").checked = !!SAVED.alert_enabled;
+  $("alertWebhook").value = SAVED.alert_webhook || "";
+}
+$("alertSave").onclick = async () => {
+  const body = { alert_enabled: $("alertEnabled").checked, alert_webhook: $("alertWebhook").value.trim() };
+  try{
+    const r = await fetch("/api/settings", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify(body)});
+    const j = await r.json(); Object.assign(SAVED, j.settings || {});
+    $("alertStatus").textContent = body.alert_enabled
+      ? "保存しました。該当時に通知します。" : "保存しました（通知はオフ＝送信しません）。";
+    toast("アラート設定を保存しました");
+  }catch(e){ $("alertStatus").textContent = "保存できませんでした: " + e; }
+};
+$("alertTest").onclick = async () => {
+  $("alertStatus").textContent = "テスト送信中…";
+  try{
+    const r = await fetch("/api/alert/test", {method:"POST"});
+    const j = await r.json();
+    $("alertStatus").textContent = r.ok ? "テスト通知を送信しました。Slackを確認してください。" : "⚠ " + (j.error || r.status);
+  }catch(e){ $("alertStatus").textContent = "通信エラー: " + e; }
+};
+
+/* ---------- 再開バナー ---------- */
+function showResume(){
+  let r; try{ r = JSON.parse(localStorage.getItem(LS_RESUME) || "null"); }catch{ r = null; }
+  if(!(r && r.tickers && r.tickers.length)) return;
+  $("resumeN").textContent = r.tickers.length;
+  $("resume").classList.add("show");
+  $("resumeGo").onclick = () => {
+    if(MODES[r.mode]){ mode = r.mode; buildModes(); applyMode(); }
+    $("tickers").value = r.tickers.join("\n");
+    $("resume").classList.remove("show");
+    localStorage.removeItem(LS_RESUME); refresh(); toast("未処理の銘柄を読み込みました");
+  };
+  $("resumeNo").onclick = () => { localStorage.removeItem(LS_RESUME); $("resume").classList.remove("show"); };
+}
+
+/* ---------- ログ ---------- */
+function paintLog(entries){
+  const box = $("log");
+  if(!entries.length){ box.innerHTML = '<div class="empty">まだログはありません。</div>'; return; }
+  const near = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+  box.innerHTML = entries.map(e => `<div class="${e.level}"><time>${e.t}</time><span class="m">${esc(e.msg)}</span></div>`).join("");
+  if(near) box.scrollTop = box.scrollHeight;
+}
+/* 失敗した実URLの一覧（クリックで新タブに開いて調べる） */
+function renderErrUrls(list){
+  const box = $("errUrlBox"), wrap = $("errUrlList");
+  if(!box) return;
+  if(!list || !list.length){ box.style.display="none"; wrap.innerHTML=""; $("errUrlCount").textContent=""; return; }
+  box.style.display=""; $("errUrlCount").textContent=" "+list.length+"件";
+  wrap.innerHTML = list.map(e=>{
+    const why=[e.source||e.src||"", e.reason||e.why||""].filter(Boolean).join(" ／ ");
+    return `<div style="padding:6px 9px;border-radius:8px;background:rgba(255,107,107,.08);border:1px solid rgba(255,107,107,.28)">`
+      + `<a href="${esc(e.url)}" target="_blank" rel="noopener" title="${esc(e.url)}" style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:#ff9b9b;word-break:break-all;text-decoration:none">${esc(e.url)}</a>`
+      + `<div style="font-size:10.5px;color:#9aa4b2">${esc(why)}</div></div>`;
+  }).join("");
+}
+async function loadErrUrls(){
+  try{ const q = (typeof jobId!=="undefined" && jobId) ? ("?job="+encodeURIComponent(jobId)) : "";
+    const j = await (await fetch("/api/errors/urls"+q)).json(); renderErrUrls(j.errors||[]); }catch(e){}
+}
+if($("errUrlReload")) $("errUrlReload").onclick = loadErrUrls;
+if($("errUrlClear")) $("errUrlClear").onclick = async () => {
+  const q = (typeof jobId!=="undefined" && jobId) ? ("?job="+encodeURIComponent(jobId)) : "";
+  try{ await fetch("/api/errors/clear"+q,{method:"POST"}); }catch(e){} renderErrUrls([]);
+};
+loadErrUrls();   // 前回までに失敗したURLがあれば開いた時点で表示
+
+$("clearLog").onclick = () => { localLog = []; paintLog([]); };
+$("copyLog").onclick = () => navigator.clipboard
+  .writeText(localLog.map(e => `${e.t} [${e.level}] ${e.msg}`).join("\n"))
+  .then(() => toast("ログをコピーしました"), () => toast("コピーできませんでした"));
+
+/* ---------- 状態表示 ---------- */
+const PILL = {idle:"待機中", queued:"準備中", running:"取得中", stopping:"停止処理中",
+              done:"完了", error:"エラー", blocked:"アクセス制限"};
+const setPill = s => { $("pill").dataset.s = s; $("pillText").textContent = PILL[s] || s; };
+
+/* ---------- 一括で取得する項目の選択 ---------- */
+// 各一括(batch_*)の構成(batch_modes)の和集合を、元の並び順で1つのチェック一覧にする。
+const BATCH_CHILDREN = (() => {
+  const seen = new Set(), out = [];
+  for (const m of Object.values(MODES))
+    for (const k of (m.batch_modes || []))
+      if (!seen.has(k)) { seen.add(k); out.push(k); }
+  return out;
+})();
+(function renderBatchChildren(){
+  const box = $("batchChildren");
+  if (!box) return;
+  box.innerHTML = BATCH_CHILDREN.map(k =>
+    `<label><input type="checkbox" class="bchk" value="${k}" checked>`
+    + `${(MODES[k] && MODES[k].label) || k}</label>`).join("");
+})();
+$("batchAll") && ($("batchAll").onclick = () =>
+  document.querySelectorAll(".bchk").forEach(c => c.checked = true));
+$("batchNone") && ($("batchNone").onclick = () =>
+  document.querySelectorAll(".bchk").forEach(c => c.checked = false));
+
+/* ---------- 開始・停止・再取得 ---------- */
+$("start").onclick = start;
+$("startBatchJpx").onclick = () => { mode = "batch_jpx"; buildModes(); applyMode(); start(); };
+$("startBatchPts").onclick = () => { mode = "batch_pts"; buildModes(); applyMode(); start(); };
+$("stop").onclick = async () => { if(jobId){ $("stop").disabled = true; await fetch(`/api/stop/${jobId}`, {method:"POST"}); } };
+$("retry").onclick = $("resultRetry").onclick = retryFailed;
+document.addEventListener("keydown", e => {
+  if((e.ctrlKey || e.metaKey) && e.key === "Enter" && !$("start").disabled) start();
+});
+
+function collectOptions(){
+  const o = {
+    sleep_min: Math.max(+$("smin").value, SLEEP_FLOOR),
+    sleep_max: +$("smax").value,
+    bulk_every: +$("bevery").value, bulk_sleep: +$("bsleep").value,
+    waf_retry: +$("waf").value,
+    headless: $("headless").checked, incremental: $("incremental").checked,
+    export_format: $("fmt").value,
+    start_date: $("from").value, end_date: $("to").value,
+    as_of: $("asof").value, fetched_on: $("fetchedon").value,
+    gsave: ($("gsave") && $("gsave").value === "1") ? true : false,
+    gmode: $("gmode") ? $("gmode").value : "append",
+    jpx_optional: $("jpxOptional").checked,
+    jax_enabled: $("jaxEnabled").checked,
+    jindex_enabled: $("jindexEnabled").checked,
+    odx_enabled: $("odxEnabled").checked,
+    jfut_enabled: $("jfutEnabled").checked,
+    jpts_enabled: $("jptsEnabled").checked,
+    regional_enabled: $("regionalEnabled").checked,
+    pricerange_enabled: $("pricerangeEnabled").checked,
+    exstats_enabled: $("exstatsEnabled").checked,
+    features_enabled: $("featuresEnabled").checked,
+    yahoo_enabled: $("yahooEnabled").checked,
+    jpxnews_enabled: $("jpxnewsEnabled").checked,
+    offexch_enabled: $("offexchEnabled").checked,
+    sitescan_enabled: $("sitescanEnabled").checked,
+    ychart_enabled: $("ychartEnabled").checked,
+    jquants_enabled: $("jquantsEnabled").checked,
+    ychart_range: $("ychartRange") ? $("ychartRange").value : "1y",
+    jquants_refresh_token: $("jqRefresh") ? $("jqRefresh").value.trim() : "",
+    jquants_mailaddress: $("jqMail") ? $("jqMail").value.trim() : "",
+    jquants_password: $("jqPass") ? $("jqPass").value : "",
+    scan_base: $("scanBase").value.trim() || undefined,
+    scan_js: $("scanJs").checked,
+    scan_max_pages: +$("scanMaxPages").value || 80,
+    scan_depth: +$("scanDepth").value || 2,
+    skip_fetched: $("skipFetched").checked,
+    full_history: $("fullHistory") ? $("fullHistory").checked : false
+  };
+  const panel = $("itemPickPanel");           // 項目選択（全選択なら送らない＝全取得）
+  if(panel && !panel.hidden){
+    const boxes = [...$("itemPickBox").querySelectorAll("input[type=checkbox]")];
+    const checked = boxes.filter(b => b.checked).map(b => b.dataset.item);
+    if(checked.length && checked.length < boxes.length) o.include = checked;
+  }
+  return o;
+}
+
+async function start(){
+  const tickers = uniq(readTickers());
+  if(needsTickers(mode) && !tickers.length){ toast("証券コードを入力してください"); return; }
+  saveCfg();
+  $("result").classList.remove("show","bad");
+  $("download").disabled = $("retry").disabled = true;
+  $("start").disabled = true; $("stop").disabled = false;
+  localLog = []; paintLog([]); lastFailed = []; setPill("queued");
+  const opts = collectOptions();
+  if (mode.startsWith("batch")) {                         // 一括：選択した項目だけ送る
+    const all = document.querySelectorAll(".bchk").length;
+    const inc = [...document.querySelectorAll(".bchk:checked")].map(c => c.value);
+    if (inc.length && inc.length < all) opts.batch_include = inc;   // 全選択なら送らない＝全実行
+    if (!inc.length) { toast("一括で取得する項目を1つ以上選んでください");
+      $("start").disabled = false; $("stop").disabled = true; return; }
+  }
+  try{
+    const r = await fetch("/api/start", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({mode, tickers, options: opts})});
+    const d = await r.json();
+    if(d.error) throw new Error(d.error);
+    jobId = d.job_id;
+    timer = setInterval(poll, 900); poll();
+  }catch(err){
+    setPill("error"); $("start").disabled = false; $("stop").disabled = true;
+    toast("開始できませんでした: " + err.message);
+  }
+}
+
+async function retryFailed(){
+  if(!jobId) return;
+  try{
+    const d = await (await fetch(`/api/retry-failed/${jobId}`, {method:"POST"})).json();
+    if(d.error) throw new Error(d.error);
+    jobId = d.job_id;
+    $("result").classList.remove("show","bad");
+    $("start").disabled = true; $("stop").disabled = false;
+    $("retry").disabled = true;
+    localLog = []; paintLog([]);
+    timer = setInterval(poll, 900); poll();
+    toast(`${d.count} 件を再取得します`);
+  }catch(err){ toast("再取得できません: " + err.message); }
+}
+
+/* ---------- ポーリング ---------- */
+async function poll(){
+  if(!jobId) return;
+  let s;
+  try{ s = await (await fetch(`/api/status/${jobId}`)).json(); }catch{ return; }
+  if(s.error) return;
+
+  localLog = s.logs || []; paintLog(localLog); setPill(s.state);
+  renderErrUrls(s.error_urls || []);
+  $("hDone").textContent = s.done; $("hTotal").textContent = s.total;
+  $("sRows").textContent = (s.rows || 0).toLocaleString();
+  $("sSkip").textContent = s.skipped || 0;
+  $("sFail").textContent = s.failed_n || 0;
+  $("sElapsed").textContent = mmss(s.elapsed);
+  $("sEta").textContent = s.state === "running" ? mmss(s.eta) : "—";
+  const pct = s.total ? Math.round(s.done / s.total * 100) : 0;
+  $("barFill").style.width = pct + "%";
+  const bpfx = s.batch ? `<span style="opacity:.75">[一括 ${s.batch.step}/${s.batch.steps}] </span>` : "";
+  $("now").innerHTML = s.current
+    ? `${bpfx}取得中 <b>${esc(s.current)}</b> — <b>${pct}%</b>（${s.done}/${s.total}・残り <b>${s.total - s.done}</b>）`
+    : (s.state === "running" ? "接続しています…" : "&nbsp;");
+
+  if(!["done","error","blocked"].includes(s.state)) return;
+
+  clearInterval(timer); timer = null;
+  $("start").disabled = false; $("stop").disabled = true;
+  refresh(); loadDb(); loadJobs();
+
+  lastFailed = s.failed || [];
+  const canRetry = (lastFailed.length + (s.remaining_n || 0)) > 0;
+  $("retry").disabled = $("resultRetry").disabled = !canRetry;
+  $("resultRetry").style.display = canRetry ? "" : "none";
+
+  if(s.remaining && s.remaining.length && s.state !== "done"){
+    localStorage.setItem(LS_RESUME, JSON.stringify({mode:s.mode, tickers:s.remaining}));
+    showResume();
+  }else{
+    localStorage.removeItem(LS_RESUME);
+  }
+
+  const res = $("result"), msg = $("resultMsg");
+  res.classList.add("show"); res.classList.toggle("bad", s.state !== "done");
+  if(s.state === "blocked"){
+    msg.textContent = `アクセス制限を検知したため停止しました。${(s.rows||0).toLocaleString()}行は保存済みです。時間をおいて残りを取得してください。`;
+  }else if(s.state === "error"){
+    msg.textContent = "処理が中断しました。ログを確認してください。" + (s.note ? `（${s.note}）` : "");
+  }else{
+    msg.textContent = `${(s.rows||0).toLocaleString()}行を取得しました。`
+      + (s.skipped ? ` ${s.skipped}銘柄は取得済みのためスキップ。` : "")
+      + (s.failed_n ? ` ${s.failed_n}銘柄が失敗しています。` : "");
+  }
+
+  if(s.file){
+    $("download").disabled = false;
+    $("resultDl").style.display = "";
+    const url = `/api/download/${jobId}`;
+    $("download").onclick = $("resultDl").onclick = () => location.href = url;
+    if($("autodl").checked && s.state !== "error") location.href = url;
+  }else{
+    $("resultDl").style.display = "none";
+  }
+  notifyDone(s);
+}
+
+function notifyDone(s){
+  if(!$("notify").checked || !("Notification" in window)) return;
+  const fire = () => new Notification("Quant Sniper", {body: `${PILL[s.state]} / ${s.rows} 行`});
+  if(Notification.permission === "granted") fire();
+  else if(Notification.permission !== "denied") Notification.requestPermission().then(p => p === "granted" && fire());
+}
+
+/* ---------- 銘柄マスター ---------- */
+let qTimer = null;
+$("q").addEventListener("input", () => {
+  clearTimeout(qTimer);
+  const v = $("q").value.trim();
+  if(v.length < 1){ $("qres").classList.remove("show"); return; }
+  qTimer = setTimeout(async () => {
+    try{
+      const d = await (await fetch("/api/stocks/search?q=" + encodeURIComponent(v))).json();
+      const rs = d.results || [];
+      $("qres").innerHTML = rs.length
+        ? rs.map(r => `<button data-code="${esc(r.code)}"><b>${esc(r.code)}</b><span>${esc(r.name||"")}${r.sector33 && r.sector33!=="-" ? " ・" + esc(r.sector33) : ""}</span></button>`).join("")
+        : '<button disabled><span>該当なし</span></button>';
+      $("qres").classList.add("show");
+    }catch{}
+  }, 200);
+});
+$("qres").addEventListener("click", e => {
+  const b = e.target.closest("button[data-code]"); if(!b) return;
+  const cur = readTickers();
+  const code = normalize(b.dataset.code);
+  if(cur.includes(code)){ toast("すでに入っています"); return; }
+  $("tickers").value = (cur.concat(code)).join("\n");
+  $("q").value = ""; $("qres").classList.remove("show");
+  refresh(); saveCfg(); toast(code + " を追加しました");
+});
+document.addEventListener("click", e => {
+  if(!e.target.closest("#q") && !e.target.closest("#qres")) $("qres").classList.remove("show");
+});
+
+function filterQuery(){
+  const p = new URLSearchParams();
+  [["market","fMarket"],["scale","fScale"],["sector33","fS33"],["sector17","fS17"]]
+    .forEach(([k,id]) => { if($(id).value) p.append(k, $(id).value); });
+  if($("fDom").checked) p.append("domestic","1");
+  return p.toString();
+}
+let fTimer = null, filtered = [];
+function updateFilterCount(){
+  clearTimeout(fTimer);
+  fTimer = setTimeout(async () => {
+    try{
+      const d = await (await fetch("/api/stocks/all?" + filterQuery())).json();
+      filtered = d.tickers || [];
+      $("fnum").textContent = (d.count||0).toLocaleString();
+      $("setFiltered").disabled = !d.count;
+    }catch{}
+  }, 150);
+}
+["fMarket","fScale","fS33","fS17","fDom"].forEach(i => $(i).addEventListener("change", updateFilterCount));
+$("setFiltered").onclick = () => {
+  if(!filtered.length){ toast("該当する銘柄がありません"); return; }
+  if(filtered.length > 500 && !confirm(`${filtered.length.toLocaleString()} 銘柄を対象にします。よろしいですか？`)) return;
+  $("tickers").value = filtered.join("\n");
+  refresh(); saveCfg(); toast(`${filtered.length.toLocaleString()} 銘柄を入れました`);
+};
+$("mImport").onclick = () => $("mFile").click();
+$("mFile").onchange = async e => {
+  const f = e.target.files[0]; if(!f) return;
+  const fd = new FormData(); fd.append("file", f);
+  try{
+    const d = await (await fetch("/api/stocks/import", {method:"POST", body:fd})).json();
+    if(d.error) throw new Error(d.error);
+    toast(`${d.kind}: ${d.total.toLocaleString()} 銘柄（新規${d.added}件 / 更新${d.imported - d.added}件）`);
+    loadMaster(); loadDb();
+  }catch(err){ toast("取り込めません: " + err.message); }
+  e.target.value = "";
+};
+async function loadMaster(){
+  try{
+    const f = await (await fetch("/api/stocks/facets")).json();
+    const on = f.listed_on ? String(f.listed_on).replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3") : "";
+    $("mcount").textContent = `マスター ${(f.total||0).toLocaleString()} 銘柄` + (on ? `（${on} 時点）` : "");
+    const fill = (id, label, list) => {
+      const cur = $(id).value;
+      $(id).innerHTML = `<option value="">${label}：すべて</option>` +
+        (list||[]).map(o => `<option value="${esc(o.value)}">${esc(o.value)}（${o.count}）</option>`).join("");
+      if(cur) $(id).value = cur;
+    };
+    fill("fMarket","市場", f.market); fill("fScale","規模", f.scale);
+    fill("fS33","33業種", f.sector33); fill("fS17","17業種", f.sector17);
+    updateFilterCount();
+  }catch{}
+}
+
+/* ---------- 蓄積データ・履歴 ---------- */
+async function loadDb(){
+  try{
+    const d = await (await fetch("/api/db/summary")).json();
+    $("kpis").innerHTML = [
+      ["銘柄マスター", (d.stocks||0).toLocaleString()],
+      ["株価 行数", (d.prices_rows||0).toLocaleString()], ["株価 銘柄数", d.prices_codes||0],
+      ["株価 最新日", d.prices_latest||"-"], ["信用 行数", (d.margins_rows||0).toLocaleString()],
+      ["信用 最新日", d.margins_latest||"-"], ["指標 銘柄数", d.indicator_codes||0],
+      ["一括DL 最終", d.bulk_latest||"-"], ["DBサイズ", (d.db_mb||0) + " MB"],
+    ].map(([k,v]) => `<div class="kpi"><span>${k}</span><b>${esc(v)}</b></div>`).join("");
+  }catch{}
+}
+$("dbRefresh").onclick = loadDb;
+$("dbExport").onclick = async () => {
+  try{
+    const d = await (await fetch("/api/db/export", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({what:$("dbWhat").value, format:$("fmt").value})})).json();
+    if(d.error) throw new Error(d.error);
+    toast("書き出しました: " + d.name);
+  }catch(err){ toast("書き出せません: " + err.message); }
+};
+
+$("impBtn").onclick = () => $("impFile").click();
+$("impFile").onchange = async e => {
+  const files = [...e.target.files]; if(!files.length) return;
+  const lines = [];
+  for(const f of files){
+    const fd = new FormData(); fd.append("file", f); fd.append("policy", $("impPolicy").value);
+    $("impResult").textContent = `${f.name} を注入中…`;
+    try{
+      const d = await (await fetch("/api/db/import", {method:"POST", body:fd})).json();
+      if(d.error) throw new Error(d.error);
+      if(d.db){
+        lines.push(`${esc(f.name)}: ` + Object.entries(d.db).map(([k,v]) => `${k} +${v}`).join(" / "));
+      }else{
+        const _lbl = {prices:"株価", margins:"信用", margin_detail:"信用内訳"};
+        const rg = Object.entries(d.range||{}).map(([k,v]) => `${_lbl[k]||k} ${v.from}〜${v.to}`).join("、");
+        const md = d.margin_detail ? ` / 信用内訳 +${d.margin_detail} 行` : "";
+        lines.push(`${esc(f.name)}: 株価 +${d.prices} 行 / 信用 +${d.margins} 行${md} / ${d.codes} 銘柄`
+          + (rg ? `（${rg}）` : "") + (d.invalid_rows ? ` / 不正 ${d.invalid_rows} 行を除外` : ""));
+      }
+    }catch(err){ lines.push(`${esc(f.name)}: ${esc(err.message)}`); }
+  }
+  $("impResult").innerHTML = lines.join("<br>");
+  e.target.value = ""; loadDb(); toast("注入が完了しました");
+};
+
+async function loadJobs(){
+  try{
+    const d = await (await fetch("/api/jobs")).json();
+    const rows = (d.jobs||[]).map(j => `<tr>
+        <td>${esc((j.started_at||"").replace("T"," ").slice(5,16))}</td>
+        <td>${esc((MODES[j.mode]||{}).label || j.mode)}</td>
+        <td>${esc(PILL[j.state] || j.state)}</td>
+        <td>${(j.rows||0).toLocaleString()}</td>
+        <td>${esc(j.file ? j.file.split(/[\\/]/).pop() : "-")}</td></tr>`).join("");
+    $("jobsBody").innerHTML = rows || '<tr><td colspan="5" class="empty">履歴はありません。</td></tr>';
+  }catch{}
+}
+$("jobsRefresh").onclick = loadJobs;
+
+/* ---------- init ---------- */
+loadCfg(); buildModes(); applyMode(); initTrigger(); initAlert(); showResume(); loadDb(); loadJobs(); loadMaster();
+})();
+</script>
+<script>
+(function(){
+  var pill=document.getElementById("pill"),ptxt=document.getElementById("pillText");
+  var sb=document.getElementById("statusbar"),stx=document.getElementById("sbText"),smode=document.getElementById("sbMode");
+  if(!pill||!sb)return;
+  function sync(){
+    sb.setAttribute("data-s",pill.getAttribute("data-s")||"idle");
+    if(stx&&ptxt)stx.textContent=ptxt.textContent;
+    try{var m=document.querySelector(".mode.on strong");if(smode&&m)smode.textContent=m.textContent;}catch(e){}
+  }
+  new MutationObserver(sync).observe(pill,{attributes:true,childList:true,subtree:true});
+  document.addEventListener("click",function(e){if(e.target.closest&&e.target.closest(".mode"))setTimeout(sync,0);});
+  sync();
+})();
+</script>
+<script>
+(function(){
+  var r=document.documentElement,b=document.getElementById("themeToggle");
+  if(!b)return;
+  function lab(){var l=r.getAttribute("data-theme")==="light";b.textContent=l?"☾ ダーク":"◐ ライト";}
+  b.addEventListener("click",function(){
+    var next=r.getAttribute("data-theme")==="light"?"dark":"light";
+    r.setAttribute("data-theme",next);
+    try{localStorage.setItem("qs.theme",next);}catch(e){}
+    lab();
+  });
+  lab();
+})();
+</script>
+</body>
+</html>

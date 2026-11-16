@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>データ目録 - QUANTUM VIP EDITION</title>
+<link rel="stylesheet" href="/static/anim.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Noto+Sans+JP:wght@400;500;700;900&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet">
+<style>
+  :root { --gold:#f59e0b; --cyan:#06b6d4; --emerald:#10b981; --red:#ff6b6b; --ink:#f8fafc; --dim:#94a3b8; --line:rgba(255,255,255,.08); }
+  body { font-family:'Noto Sans JP',sans-serif; background-color:#030712; color:var(--ink); overflow-x:hidden; margin:0; }
+  .mono { font-family:'JetBrains Mono',monospace; }
+  .heading { font-family:'Orbitron','Noto Sans JP',sans-serif; }
+  @keyframes spin-gradient { 0%{transform:rotate(0)} 100%{transform:rotate(360deg)} }
+  html, body { overflow-x:clip; }
+  .glow-card { position:relative; border-radius:1rem; padding:1.5px; overflow:hidden; }
+  .glow-card::before { content:''; position:absolute; inset:-2px; border-radius:1rem;
+    background:conic-gradient(from 0deg, transparent 60%, var(--cyan) 85%, #fff 95%, var(--cyan) 100%);
+    animation:spin-gradient 6s linear infinite; z-index:0; opacity:.35; }
+  .glow-inner { position:relative; z-index:1; background:rgba(11,19,34,.9); backdrop-filter:blur(16px);
+    border-radius:calc(1rem - 1.5px); border:1px solid var(--line); padding:1.1rem 1.25rem; }
+  .hologram-grid{background-image:linear-gradient(rgba(6,182,212,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(6,182,212,.04) 1px,transparent 1px);background-size:32px 32px}
+  ::-webkit-scrollbar{width:6px;height:6px} ::-webkit-scrollbar-track{background:#030712}
+  ::-webkit-scrollbar-thumb{background:#1e293b;border-radius:4px} ::-webkit-scrollbar-thumb:hover{background:var(--cyan)}
+  .wrap { max-width:1200px; margin:0 auto; padding:1.5rem max(16px, env(safe-area-inset-right, 0px)) 3rem max(16px, env(safe-area-inset-left, 0px)); display:flex; flex-direction:column; gap:1.1rem; }
+  header.top { position:sticky; top:0; z-index:40; background:rgba(2,6,23,.82); backdrop-filter:blur(14px); border-bottom:1px solid var(--line); }
+  header.top .in { max-width:1200px; margin:0 auto; height:56px; display:flex; align-items:center; justify-content:space-between; padding:0 16px; }
+  .brand { display:flex; align-items:center; gap:.6rem; font-weight:800; letter-spacing:.06em; }
+  .brand .ic { width:30px; height:30px; border-radius:8px; display:grid; place-items:center; background:linear-gradient(135deg,var(--cyan),#38bdf8); color:#030712; font-size:13px; font-weight:900; }
+  .tag { font-size:10px; padding:2px 8px; border-radius:6px; background:rgba(6,182,212,.12); border:1px solid rgba(6,182,212,.4); color:#67e8f9; font-family:'JetBrains Mono',monospace; }
+  a.back { color:var(--dim); font-size:12px; text-decoration:none; } a.back:hover { color:#67e8f9; }
+  h1 { font-size:clamp(1.4rem,3.5vw,2.1rem); margin:.2rem 0 .3rem; text-align:center; text-wrap:balance; }
+  .lead { color:var(--dim); font-size:.82rem; text-align:center; max-width:60rem; margin:0 auto; line-height:1.7; }
+  .lead b { color:#67e8f9; }
+  h2 { font-size:.95rem; margin:0 0 .5rem; color:#67e8f9; }
+  .row { display:flex; flex-wrap:wrap; gap:.6rem; align-items:center; }
+  .lab { font-size:12px; color:#fcd34d; font-family:'JetBrains Mono',monospace; }
+  .inp { background:rgba(2,6,23,.9); border:1px solid #334155; border-radius:.5rem; padding:.45rem .65rem; font-size:.8rem; color:#e2e8f0; min-width:0; }
+  .inp:focus { outline:none; border-color:var(--cyan); box-shadow:0 0 0 1px var(--cyan); }
+  input[type=date].inp { color-scheme:dark; }
+  .radio { display:inline-flex; align-items:center; gap:.35rem; font-size:.82rem; padding:.35rem .7rem; border:1px solid #334155; border-radius:9999px; cursor:pointer; }
+  .radio:has(input:checked) { border-color:var(--cyan); background:rgba(6,182,212,.12); color:#a5f3fc; }
+  .btn { padding:.55rem 1.2rem; border-radius:.6rem; font-weight:800; font-size:.8rem; cursor:pointer; border:0; }
+  .btn:disabled { opacity:.4; cursor:not-allowed; }
+  .btn-pri { background:linear-gradient(90deg,var(--cyan),#38bdf8); color:#030712; }
+  .btn-ghost { background:transparent; color:#cbd5e1; border:1px solid #334155; padding:.35rem .7rem; font-size:.72rem; font-weight:700; }
+  .btn-ghost:hover { border-color:var(--cyan); color:#a5f3fc; }
+  .dl { display:inline-flex; align-items:center; gap:6px; padding:.5rem 1.1rem; border-radius:.6rem; background:var(--gold); color:#030712; font-weight:800; font-size:.78rem; text-decoration:none; }
+  .pill { display:inline-block; margin:3px 5px 3px 0; padding:3px 10px; border-radius:9999px; font-size:12px; background:rgba(6,182,212,.1); color:#a5f3fc; border:1px solid rgba(6,182,212,.3); }
+  .pill b { color:#fff; }
+  .note { font-size:.75rem; color:var(--dim); line-height:1.6; }
+  .warn { color:#fcd34d; }
+  .err { color:var(--red); }
+  /* 3つの一覧 */
+  .cols { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:.9rem; }
+  @media (max-width: 960px) { .cols { grid-template-columns:1fr; } }
+  .panel { display:flex; flex-direction:column; gap:.5rem; min-width:0; }
+  .panel .hd { display:flex; justify-content:space-between; align-items:baseline; gap:.5rem; }
+  .panel .hd .cnt { font-size:11px; color:var(--dim); font-family:'JetBrains Mono',monospace; }
+  .list { height:420px; overflow:auto; border:1px solid var(--line); border-radius:.6rem; background:rgba(2,6,23,.55); }
+  .it { display:flex; gap:.5rem; align-items:flex-start; padding:.4rem .6rem; border-bottom:1px solid rgba(255,255,255,.04); cursor:pointer; font-size:.78rem; }
+  .it:hover { background:rgba(6,182,212,.07); }
+  .it.on { background:rgba(6,182,212,.14); }
+  .it input { margin-top:3px; accent-color:var(--cyan); flex:none; }
+  .it .nm { color:#e2e8f0; word-break:break-all; }
+  .it .sub { color:#64748b; font-size:.7rem; font-family:'JetBrains Mono',monospace; margin-top:1px; }
+  .badge { display:inline-block; font-size:10px; padding:0 6px; border-radius:4px; margin-left:4px; font-family:'JetBrains Mono',monospace; vertical-align:1px; }
+  .b-src { background:rgba(148,163,184,.12); color:#cbd5e1; }
+  .b-db { background:rgba(16,185,129,.15); color:#6ee7b7; }
+  .b-miss { background:rgba(255,107,107,.15); color:#fca5a5; }
+  .b-pdf { background:rgba(245,158,11,.15); color:#fcd34d; }
+  .b-wait { background:rgba(56,189,248,.15); color:#7dd3fc; }
+  .chips { display:flex; flex-wrap:wrap; gap:4px; max-height:96px; overflow:auto; }
+  .chip { font-size:11px; padding:2px 8px; border-radius:9999px; background:rgba(6,182,212,.14); color:#a5f3fc; border:1px solid rgba(6,182,212,.35); cursor:pointer; }
+  .chip:hover { border-color:var(--red); color:#fca5a5; }
+  /* 結果 */
+  .tblw { overflow:auto; max-height:360px; border:1px solid var(--line); border-radius:.5rem; }
+  table { width:100%; border-collapse:collapse; font-size:.76rem; }
+  th, td { text-align:left; padding:.35rem .55rem; border-bottom:1px solid rgba(255,255,255,.06); white-space:nowrap; }
+  th { color:#fcd34d; font-family:'JetBrains Mono',monospace; font-size:.7rem; position:sticky; top:0; background:#0b1322; z-index:1; }
+  td.n { text-align:right; font-family:'JetBrains Mono',monospace; }
+  details.ds { border:1px solid var(--line); border-radius:.6rem; background:rgba(2,6,23,.5); }
+  details.ds > summary { cursor:pointer; padding:.6rem .8rem; font-size:.82rem; list-style:none; display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; }
+  details.ds > summary::-webkit-details-marker { display:none; }
+  details.ds > summary::before { content:'▸'; color:var(--cyan); }
+  details.ds[open] > summary::before { content:'▾'; }
+  details.ds .body { padding:0 .8rem .8rem; display:flex; flex-direction:column; gap:.4rem; }
+  .spin { display:inline-block; width:12px; height:12px; border:2px solid rgba(6,182,212,.3); border-top-color:var(--cyan); border-radius:50%; animation:spin-gradient .8s linear infinite; vertical-align:-2px; }
+</style>
+</head>
+<body class="hologram-grid">
+<canvas id="meshCanvas" style="position:fixed;inset:0;pointer-events:none;z-index:-2;filter:blur(50px);opacity:.7"></canvas>
+
+<header class="top"><div class="in">
+  <div class="brand"><div class="ic">目</div><span class="heading">QUANTUM<span style="color:#67e8f9">INDEX</span></span><span class="tag">DATA CATALOG</span></div>
+  <a href="/" class="back" target="_top">← ポータル</a>
+</div></header>
+
+<main class="wrap">
+  <section>
+    <h1 class="heading">データ目録</h1>
+    <p class="lead">取得した<b>全ファイル名・シートタブ名・ヘッダー項目</b>を一覧にします。選んだものだけをDB・保存済みの原本から抽出します（選択どうしは「かつ」。何も選んでいない一覧は条件なし）。ネット通信はしません。元のデータは変えず、結果は新しいxlsxで output に保存します。</p>
+  </section>
+
+  <!-- 期間 -->
+  <div class="glow-card"><div class="glow-inner">
+    <h2>期間</h2>
+    <div class="row">
+      <label class="radio"><input type="radio" name="pmode" value="all" checked> 全ての期間</label>
+      <label class="radio"><input type="radio" name="pmode" value="range"> 期間指定</label>
+      <span id="p_range" class="row" style="display:none">
+        <input type="date" id="p_from" class="inp"> <span class="note">〜</span> <input type="date" id="p_to" class="inp">
+      </span>
+      <label class="radio"><input type="radio" name="pmode" value="day"> 単日</label>
+      <span id="p_day_w" style="display:none"><input type="date" id="p_day" class="inp"></span>
+    </div>
+    <p class="note" style="margin:.5rem 0 0">一括DLの原本は<b>取得日</b>、DB（quantsniper.db）の表は<b>日付の列</b>で絞ります。期間指定は片方だけでも可（開始だけ＝その日以降）。</p>
+  </div></div>
+
+  <!-- 一覧 -->
+  <div class="glow-card"><div class="glow-inner" style="display:flex;flex-direction:column;gap:.8rem">
+    <div class="row" style="justify-content:space-between">
+      <div id="cat_info" class="note mono"><span class="spin"></span> 一覧を読み込み中…</div>
+      <div class="row">
+        <label class="radio" style="font-size:.75rem"><input type="checkbox" id="narrow" checked> 選んだファイル・シートで右の一覧を絞る</label>
+        <button type="button" class="btn-ghost btn" id="reload">再読み込み</button>
+      </div>
+    </div>
+    <div class="cols">
+      <div class="panel">
+        <div class="hd"><h2 style="margin:0">ファイル名</h2><span class="cnt" id="f_cnt"></span></div>
+        <input class="inp" id="f_q" placeholder="ファイル名・取得元で絞り込み">
+        <div class="row"><button type="button" class="btn btn-ghost" data-all="f">表示中を全選択</button><button type="button" class="btn btn-ghost" data-none="f">解除</button></div>
+        <div class="list" id="f_list"></div>
+      </div>
+      <div class="panel">
+        <div class="hd"><h2 style="margin:0">シートタブ名</h2><span class="cnt" id="s_cnt"></span></div>
+        <input class="inp" id="s_q" placeholder="シート名で絞り込み">
+        <div class="row"><button type="button" class="btn btn-ghost" data-all="s">表示中を全選択</button><button type="button" class="btn btn-ghost" data-none="s">解除</button></div>
+        <div class="list" id="s_list"></div>
+      </div>
+      <div class="panel">
+        <div class="hd"><h2 style="margin:0">ヘッダー項目</h2><span class="cnt" id="h_cnt"></span></div>
+        <input class="inp" id="h_q" placeholder="項目名で絞り込み（例 終値・貸株）">
+        <div class="row">
+          <label class="radio" style="font-size:.72rem;padding:.25rem .6rem"><input type="checkbox" id="merge" checked> 同じ意味の項目をまとめる</label>
+          <button type="button" class="btn btn-ghost" id="alias_open">まとめ方を編集</button>
+        </div>
+        <div id="alias_box" style="display:none;flex-direction:column;gap:.4rem">
+          <div class="note">1行に1組「正式名 = 別名, 別名」。全角半角・空白の違いは自動で同じ扱い。空にして保存すると既定に戻ります。</div>
+          <textarea id="alias_text" class="inp mono" rows="6" style="resize:vertical"></textarea>
+          <div class="row"><button type="button" class="btn btn-pri" id="alias_save" style="padding:.4rem .9rem">保存して一覧を作り直す</button><span id="alias_info" class="note"></span></div>
+        </div>
+        <div class="row"><button type="button" class="btn btn-ghost" data-all="h">表示中を全選択</button><button type="button" class="btn btn-ghost" data-none="h">解除</button></div>
+        <div class="list" id="h_list"></div>
+      </div>
+    </div>
+    <div>
+      <div class="lab" style="margin-bottom:4px">選択中（クリックで外す）</div>
+      <div class="chips" id="sel_chips"><span class="note">まだ何も選んでいません</span></div>
+    </div>
+    <div class="row">
+      <button type="button" class="btn btn-pri" id="go" disabled>選んだデータを抽出</button>
+      <label class="radio" style="font-size:.75rem"><input type="checkbox" id="wide" checked> 銘柄×日付で横に並べた1つの表も作る</label>
+      <span id="basis_w" class="row" style="gap:.4rem">
+        <span class="lab">横並びの日付</span>
+        <label class="radio" style="font-size:.75rem"><input type="radio" name="basis" value="trade" checked> 取引日</label>
+        <label class="radio" style="font-size:.75rem"><input type="radio" name="basis" value="fetch"> 取得日</label>
+      </span>
+      <span id="go_info" class="note mono"></span>
+    </div>
+  </div></div>
+
+  <!-- 結果 -->
+  <div id="res_card" class="glow-card" style="display:none"><div class="glow-inner" style="display:flex;flex-direction:column;gap:.7rem">
+    <h2>抽出結果</h2>
+    <div id="res_sum"></div>
+    <div id="res_dl"></div>
+    <div id="res_skip"></div>
+    <div id="res_wide"></div>
+    <div id="res_list" style="display:flex;flex-direction:column;gap:.5rem"></div>
+  </div></div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const num = n => (n==null||n==="")?"":Number(n).toLocaleString();
+const SRC_LABEL = {jpx:"JPX", taisyaku:"日証金", pts:"PTS", jsda:"JSDA", jax:"JAX", odx:"ODX", ychart:"Yahoo", db:"DB"};
+
+let CAT = {files:[], sheets:[], headers:[]};
+const SEL = {f:new Set(), s:new Set(), h:new Set()};
+let SHEET_BY_ID = {};
+
+/* 期間 */
+document.querySelectorAll('input[name=pmode]').forEach(r => r.addEventListener("change", () => {
+  const m = document.querySelector('input[name=pmode]:checked').value;
+  $("p_range").style.display = m==="range" ? "" : "none";
+  $("p_day_w").style.display = m==="day" ? "" : "none";
+}));
+function period(){
+  const m = document.querySelector('input[name=pmode]:checked').value;
+  return {mode:m, from:$("p_from").value, to:$("p_to").value, day:$("p_day").value};
+}
+
+/* 一覧の読み込み（見出しが読み終わっていなければ続きを自動で取りに行く） */
+async function loadCatalog(){
+  $("cat_info").innerHTML = '<span class="spin"></span> 一覧を読み込み中…';
+  try{
+    for(let round=0; round<40; round++){
+      const r = await fetch("/api/explore/catalog?budget=12"); const j = await r.json();
+      if(j.error) throw new Error(j.error);
+      CAT = j; SHEET_BY_ID = Object.fromEntries(j.sheets.map(s=>[s.id,s]));
+      renderAll();
+      if(!$("alias_text").dataset.touched) $("alias_text").value = j.aliases || "";
+      const base = `ファイル ${j.files.length} ／ シート ${j.sheets.length} ／ ヘッダー項目 ${j.headers.length}（まとめると ${(j.header_groups||[]).length}）`;
+      if(!j.pending){ $("cat_info").textContent = base; break; }
+      $("cat_info").innerHTML = `<span class="spin"></span> ${base} ／ 見出しを読み込み中（残り ${j.pending} シート）`;
+    }
+  }catch(e){ $("cat_info").innerHTML = `<span class="err">一覧を読めません：${esc(e.message)}</span>`; }
+}
+
+/* 絞り込み：選んだファイル→シート、選んだシート（無ければ表示中のシート）→ヘッダー */
+function visibleSheets(){
+  let ss = CAT.sheets;
+  if($("narrow").checked && SEL.f.size) ss = ss.filter(s => SEL.f.has(s.file_id));
+  return ss;
+}
+function headerItems(){ return $("merge").checked ? (CAT.header_groups||CAT.headers) : CAT.headers; }
+function visibleHeaders(){
+  if(!$("narrow").checked || (!SEL.f.size && !SEL.s.size)) return headerItems();
+  const ids = new Set((SEL.s.size ? [...SEL.s] : visibleSheets().map(s=>s.id)));
+  return headerItems().filter(h => h.sheets.some(id => ids.has(id)));
+}
+function prune(){
+  if(!$("narrow").checked) return;
+  const okS = new Set(visibleSheets().map(s=>s.id));
+  [...SEL.s].forEach(id => { if(!okS.has(id)) SEL.s.delete(id); });
+  const okH = new Set(visibleHeaders().map(h=>h.name));
+  [...SEL.h].forEach(n => { if(!okH.has(n)) SEL.h.delete(n); });
+}
+function stateBadge(st){
+  if(st==="missing") return '<span class="badge b-miss">原本なし</span>';
+  if(st==="notable") return '<span class="badge b-pdf">表なし</span>';
+  if(st==="pending") return '<span class="badge b-wait">読込中</span>';
+  if(st==="empty") return '<span class="badge b-miss">空</span>';
+  return "";
+}
+function dates(x){
+  if(!x.first) return "";
+  const span = x.first===x.last ? x.first : `${x.first}〜${x.last}`;
+  return x.n_dates ? `${span}（${x.n_dates}日分）` : span;
+}
+const Q = k => ($(k+"_q").value||"").trim().toLowerCase();
+function shown(k){
+  const q = Q(k);
+  if(k==="f") return CAT.files.filter(f => !q || (f.name+" "+(SRC_LABEL[f.source]||f.source)).toLowerCase().includes(q));
+  if(k==="s") return visibleSheets().filter(s => !q || (s.name+" "+s.file).toLowerCase().includes(q));
+  return visibleHeaders().filter(h => !q || [h.name].concat(h.members||[]).join(" ").toLowerCase().includes(q));
+}
+function renderList(k){
+  const items = shown(k), box = $(k+"_list");
+  const id = x => k==="h" ? x.name : x.id;
+  const html = items.map(x => {
+    const on = SEL[k].has(id(x));
+    let main, sub;
+    if(k==="f"){
+      main = `${esc(x.name)}<span class="badge ${x.kind==="db"?"b-db":"b-src"}">${esc(SRC_LABEL[x.source]||x.source)}</span>${stateBadge(x.state)}`;
+      sub = `${dates(x)}${x.sheets.length>1?` ／ ${x.sheets.length}シート`:""}`;
+    }else if(k==="s"){
+      main = `${esc(x.name)}<span class="badge ${x.kind==="db"?"b-db":"b-src"}">${esc(SRC_LABEL[x.source]||x.source)}</span>${stateBadge(x.state)}`;
+      sub = `${esc(x.file)} ／ 項目 ${x.headers.length} ／ ${dates(x)}`;
+    }else{
+      main = esc(x.name) + ((x.members||[]).length>1 ? `<span class="badge b-db">${x.members.length}つをまとめ</span>` : "");
+      sub = ((x.members||[]).length>1 ? `まとめた名前：${x.members.map(esc).join("・")} ／ ` : "") + `${x.sheets.length} シート` + (x.sheets.length<=3 ? "：" + x.sheets.map(id=>esc((SHEET_BY_ID[id]||{}).name||id)).join("・") : "");
+    }
+    return `<label class="it${on?" on":""}" data-k="${k}" data-id="${esc(id(x))}"><input type="checkbox"${on?" checked":""}><div><div class="nm">${main}</div><div class="sub">${sub}</div></div></label>`;
+  }).join("");
+  box.innerHTML = html || '<div class="note" style="padding:.7rem">該当なし</div>';
+  const total = k==="f"?CAT.files.length:(k==="s"?CAT.sheets.length:headerItems().length);
+  $(k+"_cnt").textContent = `表示 ${items.length} / 全 ${total} ／ 選択 ${SEL[k].size}`;
+}
+function renderChips(){
+  const parts = [];
+  SEL.f.forEach(id => { const f = CAT.files.find(x=>x.id===id); parts.push(["f",id,"📄 "+(f?f.name:id)]); });
+  SEL.s.forEach(id => { const s = SHEET_BY_ID[id]; parts.push(["s",id,"🗂 "+(s?s.name:id)]); });
+  SEL.h.forEach(n => parts.push(["h",n,"🏷 "+n]));
+  $("sel_chips").innerHTML = parts.length ? parts.map(([k,id,t]) => `<span class="chip" data-k="${k}" data-id="${esc(id)}" title="クリックで外す">${esc(t)} ✕</span>`).join("")
+                                          : '<span class="note">まだ何も選んでいません</span>';
+  $("go").disabled = !parts.length;
+}
+function renderAll(){ prune(); ["f","s","h"].forEach(renderList); renderChips(); }
+
+document.addEventListener("click", e => {
+  const it = e.target.closest(".it");
+  if(it){
+    e.preventDefault();
+    const k = it.dataset.k, id = it.dataset.id;
+    SEL[k].has(id) ? SEL[k].delete(id) : SEL[k].add(id);
+    renderAll(); return;
+  }
+  const ch = e.target.closest(".chip");
+  if(ch){ SEL[ch.dataset.k].delete(ch.dataset.id); renderAll(); return; }
+  const a = e.target.closest("[data-all]");
+  if(a){ const k = a.dataset.all; shown(k).forEach(x => SEL[k].add(k==="h"?x.name:x.id)); renderAll(); return; }
+  const n = e.target.closest("[data-none]");
+  if(n){ SEL[n.dataset.none].clear(); renderAll(); }
+});
+["f","s","h"].forEach(k => $(k+"_q").addEventListener("input", () => renderList(k)));
+$("narrow").addEventListener("change", renderAll);
+$("wide").addEventListener("change", () => { $("basis_w").style.display = $("wide").checked ? "" : "none"; });
+$("merge").addEventListener("change", () => { SEL.h.clear(); renderAll(); });
+$("alias_open").addEventListener("click", () => { const b = $("alias_box"); b.style.display = b.style.display==="none" ? "flex" : "none"; });
+$("alias_text").addEventListener("input", () => { $("alias_text").dataset.touched = "1"; });
+$("alias_save").addEventListener("click", async () => {
+  $("alias_info").textContent = "保存中…";
+  try{
+    const r = await fetch("/api/explore/aliases", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({text: $("alias_text").value})});
+    const j = await r.json(); if(!r.ok || j.error) throw new Error(j.error || r.statusText);
+    $("alias_text").value = j.aliases; delete $("alias_text").dataset.touched;
+    $("alias_info").textContent = `保存しました（${j.groups}組）`; SEL.h.clear(); loadCatalog();
+  }catch(e){ $("alias_info").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+});
+$("reload").addEventListener("click", loadCatalog);
+
+/* 抽出 */
+$("go").addEventListener("click", async () => {
+  $("go").disabled = true;
+  $("go_info").innerHTML = '<span class="spin"></span> 抽出中…（原本を初めて読むときは時間がかかります）';
+  try{
+    const r = await fetch("/api/explore/extract", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({files:[...SEL.f], sheets:[...SEL.s], headers:[...SEL.h], period:period(), preview:100,
+                            merge_alias: $("merge").checked, wide: $("wide").checked,
+                            date_basis: document.querySelector('input[name=basis]:checked').value})});
+    const j = await r.json();
+    if(!r.ok || j.error) throw new Error(j.error || r.statusText);
+    renderResult(j);
+    $("go_info").textContent = `完了（${j.elapsed}秒）`;
+  }catch(e){
+    $("go_info").innerHTML = `<span class="err">${esc(e.message)}</span>`;
+  }finally{ $("go").disabled = false; }
+});
+function cell(v){
+  if(v==null) return "<td></td>";
+  if(typeof v==="number") return `<td class="n">${v.toLocaleString()}</td>`;
+  return `<td>${esc(v)}</td>`;
+}
+function basisNote(d){
+  const b = d.trade_basis || {}, ks = Object.keys(b);
+  if(!ks.length) return "";
+  const warn = b["取得日で代用"] ? ' warn' : '';
+  return `<div class="note${warn}">取引日の根拠：${ks.map(k=>`${esc(k)} ${num(b[k])}行`).join("／")}</div>`;
+}
+function renderResult(j){
+  $("res_card").style.display = "";
+  $("res_sum").innerHTML = `<span class="pill">期間 <b>${esc(j.period)}</b></span><span class="pill">シート <b>${j.datasets.length}</b></span><span class="pill">行数 <b>${num(j.total_rows)}</b></span>`;
+  $("res_dl").innerHTML = j.file ? `<a class="dl" href="/api/out/${encodeURIComponent(j.file)}">⬇ 抽出結果xlsx（${esc(j.file)}）</a> <span class="note">先頭の「目次」シートに一覧、以降は1シート＝1データ。全行入っています。</span>`
+                                 : '<span class="note warn">抽出できたデータがありません。</span>';
+  $("res_skip").innerHTML = j.skipped.length ? `<div class="note warn">対象から外したもの（${j.skipped.length}件）：</div><ul class="note" style="margin:.2rem 0 0 1rem;padding:0">${j.skipped.map(s=>`<li>${esc(s.target)} … ${esc(s.reason)}</li>`).join("")}</ul>` : "";
+  const w = j.wide;
+  if(!w){ $("res_wide").innerHTML = ""; }
+  else if(!w.rows){ $("res_wide").innerHTML = `<div class="note warn">横並びの表：${esc(w.note||"作れませんでした")}</div>`; }
+  else{
+    const head = "<tr>"+w.columns.map(c=>`<th>${esc(c)}</th>`).join("")+"</tr>";
+    const body = w.preview.map(row => "<tr>"+w.columns.map(c=>cell(row[c])).join("")+"</tr>").join("");
+    $("res_wide").innerHTML = `<details class="ds" open><summary><b>横並び（銘柄×${w.basis==="fetch"?"取得日":"取引日"}）</b><span class="badge b-db">${w.sheets.length}シートを結合</span>
+      <span class="note mono">${num(w.rows)}行 × ${w.columns.length}列</span></summary><div class="body">
+      <div class="note">${esc(w.note)}${w.skipped.length?` ／ 証券コードの列が無いため入れなかったシート：${w.skipped.map(esc).join("・")}`:""}</div>
+      ${w.rows>w.preview.length?`<div class="note">画面は先頭 ${w.preview.length} 行。全行はxlsxの「横並び（銘柄×日付）」シートに入っています。</div>`:""}
+      <div class="tblw"><table><thead>${head}</thead><tbody>${body}</tbody></table></div></div></details>`;
+  }
+  $("res_list").innerHTML = j.datasets.map((d,i) => {
+    const head = "<tr>"+d.columns.map(c=>`<th>${esc(c)}</th>`).join("")+"</tr>";
+    const body = d.preview.map(row => "<tr>"+d.columns.map(c=>cell(row[c])).join("")+"</tr>").join("");
+    const more = d.rows > d.preview.length ? `<div class="note">画面には先頭 ${d.preview.length} 行だけ表示。全 ${num(d.rows)} 行はxlsxに入っています。</div>` : "";
+    const span = d.dates.length ? `${d.dates[0]===d.dates[1]?d.dates[0]:d.dates[0]+"〜"+d.dates[1]}（${d.n_dates}日）` : "";
+    return `<details class="ds"${i<3?" open":""}><summary><b>${esc(d.sheet)}</b><span class="badge ${d.kind==="db"?"b-db":"b-src"}">${esc(SRC_LABEL[d.source]||d.source)}</span>
+      <span class="note mono">${esc(d.file)} ／ ${num(d.rows)}行 × ${d.columns.length}列 ／ ${esc(span)}</span></summary>
+      <div class="body">${basisNote(d)}${more}<div class="tblw"><table><thead>${head}</thead><tbody>${body}</tbody></table></div></div></details>`;
+  }).join("");
+  $("res_card").scrollIntoView({behavior:"smooth", block:"start"});
+}
+
+/* 背景：メッシュ */
+(function(){const c=$("meshCanvas");if(!c)return;const x=c.getContext("2d");let w=c.width=innerWidth,h=c.height=innerHeight;
+ addEventListener("resize",()=>{w=c.width=innerWidth;h=c.height=innerHeight;});
+ const orbs=[{x:w*.2,y:h*.2,vx:.4,vy:.3,r:w*.4,col:"rgba(6,182,212,.14)"},{x:w*.8,y:h*.3,vx:-.3,vy:.4,r:w*.38,col:"rgba(56,189,248,.12)"},{x:w*.5,y:h*.8,vx:.3,vy:-.4,r:w*.45,col:"rgba(245,158,11,.08)"}];
+ let t=0;(function render(){t+=.005;x.fillStyle="#030712";x.fillRect(0,0,w,h);x.save();x.globalCompositeOperation="screen";
+  orbs.forEach((o,i)=>{o.x+=o.vx+Math.sin(t+i)*.3;o.y+=o.vy+Math.cos(t*.8+i)*.3;if(o.x<-o.r*.2)o.vx=Math.abs(o.vx);if(o.x>w+o.r*.2)o.vx=-Math.abs(o.vx);if(o.y<-o.r*.2)o.vy=Math.abs(o.vy);if(o.y>h+o.r*.2)o.vy=-Math.abs(o.vy);
+   const g=x.createRadialGradient(o.x,o.y,0,o.x,o.y,o.r);g.addColorStop(0,o.col);g.addColorStop(1,"transparent");x.fillStyle=g;x.beginPath();x.arc(o.x,o.y,o.r,0,Math.PI*2);x.fill();});
+  x.restore();requestAnimationFrame(render);})();})();
+
+loadCatalog();
+</script>
+</body>
+</html>

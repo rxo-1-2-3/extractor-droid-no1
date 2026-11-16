@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3色アソシエーション - QUANTUM VIP EDITION</title>
+<link rel="stylesheet" href="/static/anim.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Noto+Sans+JP:wght@400;500;700;900&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet">
+<style>
+  :root { --neon-cyan:#06b6d4; --neon-gold:#f59e0b; --neon-emerald:#10b981; --neon-purple:#8b5cf6; }
+  body { font-family:'Noto Sans JP',sans-serif; background-color:#030712; color:#f8fafc; overflow-x:hidden; }
+  .font-mono-tech { font-family:'JetBrains Mono',monospace; }
+  .font-heading { font-family:'Orbitron','Noto Sans JP',sans-serif; }
+  @keyframes spin-gradient { 0%{transform:rotate(0)} 100%{transform:rotate(360deg)} }
+  .glow-card { position:relative; border-radius:1rem; padding:1.5px; background:transparent; transition:all .3s ease; }
+  .glow-card::before { content:''; position:absolute; inset:-2px; border-radius:1rem;
+    background:conic-gradient(from 0deg, transparent 60%, var(--neon-emerald) 85%, #fff 95%, var(--neon-emerald) 100%);
+    animation:spin-gradient 5s linear infinite; z-index:0; opacity:.45; transition:opacity .3s ease; }
+  .glow-card:hover::before { opacity:.85; filter:drop-shadow(0 0 12px rgba(16,185,129,.5)); }
+  .glow-inner { position:relative; z-index:1; background:rgba(11,19,34,.88); backdrop-filter:blur(16px);
+    border-radius:calc(1rem - 1.5px); border:1px solid rgba(255,255,255,.08); }
+  .corner-tl{position:absolute;top:0;left:0;width:10px;height:10px;border-top:2px solid var(--neon-emerald);border-left:2px solid var(--neon-emerald);border-top-left-radius:4px;pointer-events:none;z-index:2}
+  .corner-tr{position:absolute;top:0;right:0;width:10px;height:10px;border-top:2px solid var(--neon-emerald);border-right:2px solid var(--neon-emerald);border-top-right-radius:4px;pointer-events:none;z-index:2}
+  .corner-bl{position:absolute;bottom:0;left:0;width:10px;height:10px;border-bottom:2px solid var(--neon-emerald);border-left:2px solid var(--neon-emerald);border-bottom-left-radius:4px;pointer-events:none;z-index:2}
+  .corner-br{position:absolute;bottom:0;right:0;width:10px;height:10px;border-bottom:2px solid var(--neon-emerald);border-right:2px solid var(--neon-emerald);border-bottom-right-radius:4px;pointer-events:none;z-index:2}
+  .hologram-grid{background-image:linear-gradient(rgba(16,185,129,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(16,185,129,.04) 1px,transparent 1px);background-size:32px 32px}
+  ::-webkit-scrollbar{width:6px;height:6px}
+  ::-webkit-scrollbar-track{background:#030712}
+  ::-webkit-scrollbar-thumb{background:#1e293b;border-radius:4px}
+  ::-webkit-scrollbar-thumb:hover{background:#10b981}
+  .btn-sec{background:rgba(255,255,255,.06);color:#cbd5e1;border:1px solid rgba(255,255,255,.15);border-radius:.6rem;padding:.55rem 1.1rem;font-weight:700;font-size:.78rem;cursor:pointer;transition:all .2s ease}
+  .btn-sec:hover{border-color:var(--neon-emerald);color:#fff}
+  .badge{font-size:11px;padding:3px 10px;border-radius:9999px;font-weight:700;border:1px solid;margin-right:5px;display:inline-block}
+  .b-green{background:rgba(16,185,129,.16);color:#6ee7b7;border-color:rgba(16,185,129,.45)}
+  .b-white{background:rgba(255,255,255,.06);color:#e2e8f0;border-color:rgba(255,255,255,.2)}
+  .b-grey{background:rgba(120,130,140,.12);color:#94a3b8;border-color:rgba(120,130,140,.3)}
+  .assoc-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin-top:4px}
+  .vlist{max-height:330px;overflow:auto;padding-right:4px}
+  .colttl{font-weight:800;color:#fff;margin-bottom:8px;border-bottom:1px solid rgba(255,255,255,.1);padding-bottom:6px;font-size:14px}
+  .v-item{display:flex;justify-content:space-between;gap:6px;padding:6px 10px;border-radius:8px;cursor:pointer;font-size:13px;margin-bottom:3px;transition:all .15s;border:1px solid transparent}
+  .v-item:hover{outline:1px solid var(--neon-cyan)}
+  .v-item.green{background:rgba(16,185,129,.22);color:#6ee7b7;font-weight:700;border-color:rgba(16,185,129,.45);box-shadow:0 0 10px rgba(16,185,129,.2)}
+  .v-item.white{background:rgba(255,255,255,.03);color:#e2e8f0;border-color:rgba(255,255,255,.12)}
+  .v-item.grey{background:rgba(120,130,140,.1);color:#64748b;opacity:.6}
+  .cnt{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--neon-cyan);white-space:nowrap;text-align:right}
+  .gcode{display:inline-block;background:rgba(255,255,255,.04);color:#94a3b8;border:1px solid rgba(255,255,255,.12);border-radius:6px;padding:2px 8px;margin:2px;font-size:12px;font-family:'JetBrains Mono',monospace}
+</style>
+</head>
+<body class="min-h-screen relative overflow-x-hidden hologram-grid">
+<canvas id="meshCanvas" class="fixed inset-0 pointer-events-none -z-20 filter blur-[50px] opacity-75"></canvas>
+<canvas id="circuitCanvas" class="fixed inset-0 pointer-events-none -z-10 opacity-60"></canvas>
+
+<header class="sticky top-0 z-40 bg-slate-950/80 backdrop-blur-xl border-b border-white/10">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-tr from-emerald-500 via-cyan-500 to-slate-400 p-[1.5px] shadow-[0_0_15px_rgba(16,185,129,0.5)]">
+        <div class="w-full h-full bg-slate-950 rounded-[6px] flex items-center justify-center font-bold text-xs text-emerald-400">AS</div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="text-base font-extrabold font-heading tracking-wider text-white">QUANTUM<span class="text-emerald-400">ASSOC</span></span>
+        <span class="text-[10px] px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-mono-tech uppercase">3-COLOR LINK</span>
+      </div>
+    </div>
+    <nav class="flex items-center gap-3 text-xs font-medium">
+      <a href="/" class="text-slate-400 hover:text-emerald-400 transition-colors">← ポータル</a>
+      <button id="soundBtn" onclick="toggleSound()" class="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-900/80 text-slate-300 text-[11px] font-mono-tech hover:border-emerald-500/50">🔊 AUDIO: ON</button>
+    </nav>
+  </div>
+</header>
+
+<main class="max-w-6xl mx-auto px-4 py-8 space-y-5">
+  <section class="text-center space-y-2 py-2">
+    <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold tracking-wider font-mono-tech"><span>●</span> ASSOCIATION EXPLORER</div>
+    <h1 class="text-2xl sm:text-4xl font-extrabold font-heading text-white tracking-tight">3色アソシエーション</h1>
+    <p class="text-xs sm:text-sm text-slate-400 max-w-2xl mx-auto leading-relaxed">条件をクリックすると、銘柄マスター全体が<b class="text-emerald-300">緑＝選択条件</b>／白＝関連あり／グレー＝非関連に連動します。</p>
+  </section>
+
+  <div class="glow-card"><div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+    <div class="glow-inner p-5 flex items-center justify-between flex-wrap gap-3">
+      <div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <b id="assoc_sel" class="font-mono-tech text-xl text-white">—</b>
+          <span class="text-xs text-slate-400" id="assoc_greyinfo"></span>
+        </div>
+        <div class="mt-1.5 text-xs">
+          <span class="badge b-green">緑 ＝ 選択条件</span>
+          <span class="badge b-white">白 ＝ 関連あり</span>
+          <span class="badge b-grey">グレー ＝ 非関連（見えないデータ）</span>
+        </div>
+      </div>
+      <button type="button" class="btn-sec" id="assoc_clear">選択をクリア ↺</button>
+    </div>
+  </div>
+
+  <div class="assoc-cols" id="assoc_cols"></div>
+
+  <div class="glow-card" id="assoc_greybox" style="display:none"><div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+    <div class="glow-inner p-5 space-y-2">
+      <h2 class="text-sm font-bold font-heading text-white">選択とつながらない銘柄（グレー） <span id="assoc_greyn" class="text-xs text-slate-400 font-normal"></span></h2>
+      <div id="assoc_greylist"></div>
+    </div>
+  </div>
+
+  <section class="glow-card mt-2"><div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+    <div class="glow-inner p-5 sm:p-6 space-y-3">
+      <h2 class="text-base font-bold font-heading text-emerald-300">はじめての方へ：これは何？</h2>
+      <p class="text-sm text-slate-300 leading-relaxed">銘柄の条件（市場区分・業種など）をクリックすると、<b class="text-emerald-200">全銘柄が3色に光って、条件のつながりが一目で分かる</b>機能です。難しい検索式は不要で、押すだけで連動します。</p>
+      <h3 class="text-sm font-bold text-emerald-300 mt-1">3色の意味</h3>
+      <ul class="text-sm text-slate-300 leading-relaxed list-disc pl-5 space-y-1">
+        <li><b class="text-emerald-300">緑</b>＝あなたが選んだ条件そのもの。</li>
+        <li><b class="text-slate-100">白</b>＝選んだ条件と<b>関連がある</b>（同時に成り立つ）項目。</li>
+        <li><b class="text-slate-500">グレー</b>＝選んだ条件と<b>つながらない</b>（該当しない）項目。</li>
+      </ul>
+      <h3 class="text-sm font-bold text-emerald-300 mt-1">何ができる？ / 使い方</h3>
+      <ol class="text-sm text-slate-300 leading-relaxed list-decimal pl-5 space-y-1">
+        <li>条件を<b>クリックして選ぶ</b>（複数選択OK。例：プライム × 特定の業種）。</li>
+        <li>全体が<b>3色に連動</b>し、上部に「選択◯◯ / 全◯◯銘柄」が出ます。</li>
+        <li>下に<b>つながらない（グレー）銘柄の一覧</b>。<b>選択をクリア ↺</b>で元に戻ります。</li>
+      </ol>
+      <p class="text-xs text-slate-400 leading-relaxed">使いどころ：絞り込みの感覚や母集団の広がりを視覚で掴むのに。※画面が空のときは<b>銘柄マスターが未取込</b>です。先に「JPX 上場銘柄一覧」などで銘柄を取り込んでください。</p>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s==null?"":s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+
+/* 効果音 */
+class SoundSystem{constructor(){this.ctx=null;this.enabled=true}init(){if(!this.ctx){const AC=window.AudioContext||window.webkitAudioContext;if(AC)this.ctx=new AC()}if(this.ctx&&this.ctx.state==='suspended')this.ctx.resume().catch(()=>{})}
+ beep(f1,f2,dur,type){if(!this.enabled)return;try{this.init();if(!this.ctx)return;const o=this.ctx.createOscillator(),g=this.ctx.createGain();o.type=type;o.frequency.setValueAtTime(f1,this.ctx.currentTime);o.frequency.exponentialRampToValueAtTime(f2,this.ctx.currentTime+dur);g.gain.setValueAtTime(.07,this.ctx.currentTime);g.gain.exponentialRampToValueAtTime(.001,this.ctx.currentTime+dur);o.connect(g);g.connect(this.ctx.destination);o.start();o.stop(this.ctx.currentTime+dur+.01)}catch(e){}}
+ playClick(){this.beep(140,40,.04,'triangle')} playTick(){this.beep(680,920,.05,'sine')}}
+const sound=new SoundSystem();
+function toggleSound(){sound.enabled=!sound.enabled;$("soundBtn").textContent=sound.enabled?"🔊 AUDIO: ON":"🔇 AUDIO: OFF";if(sound.enabled)sound.playClick();}
+
+/* 3色アソシエーション（ポータルのAssocと同一ロジック） */
+let assocFields=[], assocSel={};
+async function initAssoc(){
+  try{
+    const d=await (await fetch("/api/assoc/dims")).json();
+    assocFields=d.fields||[];
+    if(!assocFields.length){
+      $("assoc_cols").innerHTML=`<div class="glow-card" style="grid-column:1/-1"><div class="glow-inner p-5 text-slate-300">銘柄マスターが空です（メイン画面で銘柄一覧を取り込んでください）</div></div>`;
+      return;
+    }
+    renderAssoc(null); evaluateAssoc();
+  }catch(e){ $("assoc_cols").innerHTML=`<div class="glow-card" style="grid-column:1/-1"><div class="glow-inner p-5 text-slate-300">読み込みに失敗しました：${esc(e)}</div></div>`; }
+}
+function renderAssoc(states){
+  $("assoc_cols").innerHTML=assocFields.map((f,idx)=>{
+    const st=states?(states.find(s=>s.field===f.field)||{}).values:null;
+    const vals=st||f.values.map(v=>({value:String(v.value),state:"white",total:v.count,selected:v.count}));
+    const rows=vals.map(v=>{
+      const on=assocSel[f.field]&&assocSel[f.field].includes(v.value);
+      const cls=on?"green":(v.state||"white");
+      const cnt=v.selected!=null&&v.state==="white"?`${v.selected}/${v.total}`:`${v.total}`;
+      return `<div class="v-item ${cls}" data-f="${esc(f.field)}" data-v="${esc(v.value)}"><span>${esc(v.value)}</span><span class="cnt">${cnt}</span></div>`;
+    }).join("");
+    return `<div class="glow-card"><div class="glow-inner" style="padding:14px"><div class="colttl">${esc(f.label)}</div><div class="vlist">${rows}</div></div></div>`;
+  }).join("");
+  document.querySelectorAll(".v-item").forEach(el=>{
+    el.onclick=()=>{
+      const f=el.dataset.f, v=el.dataset.v;
+      assocSel[f]=assocSel[f]||[];
+      const i=assocSel[f].indexOf(v);
+      if(i>=0)assocSel[f].splice(i,1); else assocSel[f].push(v);
+      if(!assocSel[f].length)delete assocSel[f];
+      sound.playTick();
+      evaluateAssoc();
+    };
+  });
+}
+async function evaluateAssoc(){
+  try{
+    const r=await (await fetch("/api/assoc/eval",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({selections:assocSel})})).json();
+    $("assoc_sel").textContent=`選択 ${(r.selected||0).toLocaleString()} / 全 ${(r.total||0).toLocaleString()} 銘柄`;
+    $("assoc_greyinfo").textContent=Object.keys(assocSel).length?`（非関連 ${(r.grey_total||0).toLocaleString()} 銘柄）`:"（条件をクリックすると3色に連動します）";
+    renderAssoc(r.fields);
+    if(r.grey_stocks&&r.grey_stocks.length&&Object.keys(assocSel).length){
+      $("assoc_greybox").style.display="block";
+      $("assoc_greyn").textContent=`先頭${r.grey_stocks.length}件 / 計${r.grey_total.toLocaleString()}件`;
+      $("assoc_greylist").innerHTML=r.grey_stocks.map(s=>`<span class="gcode">${esc(s.code)} ${esc(s.name)}</span>`).join("");
+    }else{
+      $("assoc_greybox").style.display="none";
+    }
+  }catch(e){}
+}
+$("assoc_clear").onclick=()=>{ sound.playClick(); assocSel={}; evaluateAssoc(); };
+
+/* 背景1: メッシュ */
+(function(){const c=$("meshCanvas");if(!c)return;const x=c.getContext("2d");let w=c.width=innerWidth,h=c.height=innerHeight;
+ addEventListener("resize",()=>{w=c.width=innerWidth;h=c.height=innerHeight;});
+ const orbs=[{x:w*.2,y:h*.2,vx:.4,vy:.3,r:w*.4,col:"rgba(16,185,129,.16)"},{x:w*.8,y:h*.3,vx:-.3,vy:.4,r:w*.38,col:"rgba(6,182,212,.16)"},{x:w*.5,y:h*.8,vx:.3,vy:-.4,r:w*.45,col:"rgba(52,211,153,.12)"},{x:w*.85,y:h*.85,vx:-.2,vy:-.3,r:w*.35,col:"rgba(139,92,246,.1)"}];
+ let t=0;(function render(){t+=.005;x.fillStyle="#030712";x.fillRect(0,0,w,h);x.save();x.globalCompositeOperation="screen";
+  orbs.forEach((o,i)=>{o.x+=o.vx+Math.sin(t+i)*.3;o.y+=o.vy+Math.cos(t*.8+i)*.3;if(o.x<-o.r*.2)o.vx=Math.abs(o.vx);if(o.x>w+o.r*.2)o.vx=-Math.abs(o.vx);if(o.y<-o.r*.2)o.vy=Math.abs(o.vy);if(o.y>h+o.r*.2)o.vy=-Math.abs(o.vy);
+   const g=x.createRadialGradient(o.x,o.y,0,o.x,o.y,o.r);g.addColorStop(0,o.col);g.addColorStop(.5,o.col.replace(/[\d.]+\)$/,'0.04)'));g.addColorStop(1,"transparent");x.fillStyle=g;x.beginPath();x.arc(o.x,o.y,o.r,0,Math.PI*2);x.fill();});
+  x.restore();requestAnimationFrame(render);})();})();
+
+/* 背景2: 回路パルス */
+(function(){const c=$("circuitCanvas");if(!c)return;const x=c.getContext("2d");let w=c.width=innerWidth,h=c.height=innerHeight,tracks=[],pulses=[];
+ function gen(){tracks=[];pulses=[];const n=Math.floor(Math.min(w,h)/90)+8;for(let i=0;i<n;i++){let cx=Math.random()*w,cy=Math.random()*h;const pts=[{x:cx,y:cy}];const segs=3+Math.floor(Math.random()*4);let total=0,L=[];for(let s=0;s<segs;s++){const d=Math.floor(Math.random()*4),len=60+Math.random()*160;if(d===0)cx+=len;else if(d===1)cy+=len;else if(d===2)cx-=len;else cy-=len;cx=Math.max(20,Math.min(w-20,cx));cy=Math.max(20,Math.min(h-20,cy));const p1=pts[pts.length-1],dd=Math.hypot(cx-p1.x,cy-p1.y);L.push(dd);total+=dd;pts.push({x:cx,y:cy});}if(total>80)tracks.push({pts,L,total});}
+  const cols=["#10b981","#06b6d4","#34d399","#38bdf8"];for(let p=0;p<tracks.length*2;p++)pulses.push({ti:Math.floor(Math.random()*tracks.length),pr:Math.random(),sp:.002+Math.random()*.004,col:cols[Math.floor(Math.random()*cols.length)],sz:2+Math.random()*2});}
+ gen();addEventListener("resize",()=>{w=c.width=innerWidth;h=c.height=innerHeight;gen();});
+ function pt(tr,pr){const tgt=pr*tr.total;let acc=0;for(let i=0;i<tr.L.length;i++){const l=tr.L[i];if(acc+l>=tgt){const sp=(tgt-acc)/(l||1),a=tr.pts[i],b=tr.pts[i+1];return{x:a.x+(b.x-a.x)*sp,y:a.y+(b.y-a.y)*sp};}acc+=l;}return tr.pts[tr.pts.length-1];}
+ (function render(){x.clearRect(0,0,w,h);x.lineWidth=1;x.strokeStyle="rgba(16,185,129,.12)";tracks.forEach(tr=>{x.beginPath();x.moveTo(tr.pts[0].x,tr.pts[0].y);for(let i=1;i<tr.pts.length;i++)x.lineTo(tr.pts[i].x,tr.pts[i].y);x.stroke();tr.pts.forEach(p=>{x.fillStyle="rgba(16,185,129,.22)";x.fillRect(p.x-1.5,p.y-1.5,3,3);});});
+  x.save();x.globalCompositeOperation="lighter";pulses.forEach(p=>{p.pr+=p.sp;if(p.pr>1){p.pr=0;p.ti=Math.floor(Math.random()*tracks.length);}const tr=tracks[p.ti];if(!tr)return;const q=pt(tr,p.pr);x.beginPath();x.arc(q.x,q.y,p.sz,0,Math.PI*2);x.fillStyle=p.col;x.shadowColor=p.col;x.shadowBlur=10;x.fill();});x.restore();requestAnimationFrame(render);})();})();
+
+initAssoc();
+</script>
+</body>
+</html>

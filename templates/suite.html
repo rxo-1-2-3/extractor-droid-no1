@@ -1,0 +1,1456 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>抽出ロイド君1号｜QUANTUM SUITE (全7機能統合ポータル)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Orbitron:wght@500;600;700;800;900&display=swap">
+<style>
+html { scroll-behavior: smooth; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #050505; font-family: 'Noto Sans JP', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+button, input, select, textarea { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--a1); outline-offset: 2px; border-radius: 6px; }
+
+/* ---------- THEMES (見本準拠の5テーマ) ---------- */
+.root, .t-gold {
+  --bg: #0a0907; --ink: #f3efe6; --muted: #b6ad9b; --faint: #948b7b; --hi: #f6dfa3;
+  --a1: #e8c26a; --a1-rgb: 232, 194, 106; --a2: #c9893a; --a2-rgb: 201, 137, 58;
+  --m1: 232, 194, 106; --m2: 168, 104, 36; --m3: 255, 232, 184; --m4: 110, 72, 26; --m5: 214, 170, 90; --m6: 140, 90, 34; --mesh-op: 0.7;
+  --line: 232, 194, 106; --card: 14, 12, 9;
+  --dt1: #241f16;
+  --tt1: #3a3020; --tt2: #2c2418; --tb1: #241d13; --tb2: #1b160e; --digit: #fbf3df;
+  --btn1: #f6dfa3; --btn2: #e8c26a; --btn3: #fff3d1; --btn-ink: #1a1205;
+  --lq1: #a77a1f; --lq2: #4a3209; --lqw2: #f6dfa3; --lqbg1: #1c1710; --lqbg2: #0b0906;
+  --ok: #34d399; --warn: #f59e0b; --stop: #ff4d5e;
+}
+.root.t-emerald {
+  --bg: #050a08; --ink: #e9f5ef; --muted: #a3b8ad; --faint: #82978b; --hi: #a7f3d0;
+  --a1: #34d399; --a1-rgb: 52, 211, 153; --a2: #e8c26a; --a2-rgb: 232, 194, 106;
+  --m1: 52, 211, 153; --m2: 20, 184, 166; --m3: 232, 194, 106; --m4: 6, 95, 70; --m5: 16, 185, 129; --m6: 4, 120, 87; --mesh-op: 0.75;
+  --line: 110, 231, 183; --card: 8, 14, 11;
+  --dt1: #14231d;
+  --tt1: #1d362c; --tt2: #172b23; --tb1: #12221b; --tb2: #0d1914; --digit: #ecfdf5;
+  --btn1: #a7f3d0; --btn2: #34d399; --btn3: #d1fae5; --btn-ink: #03140d;
+  --lq1: #059669; --lq2: #064e3b; --lqw2: #e8c26a; --lqbg1: #0d1f19; --lqbg2: #050b09;
+}
+.root.t-crimson {
+  --bg: #0b0607; --ink: #f7ecea; --muted: #c2aaa6; --faint: #9c8884; --hi: #ffc2c7;
+  --a1: #ff4d5e; --a1-rgb: 255, 77, 94; --a2: #ff9f43; --a2-rgb: 255, 159, 67;
+  --m1: 255, 77, 94; --m2: 255, 159, 67; --m3: 190, 24, 93; --m4: 127, 29, 29; --m5: 239, 68, 68; --m6: 154, 52, 18; --mesh-op: 0.7;
+  --line: 255, 150, 150; --card: 15, 8, 9;
+  --dt1: #261416;
+  --tt1: #3a1d21; --tt2: #2d171a; --tb1: #231114; --tb2: #1a0d10; --digit: #fff1f2;
+  --btn1: #ffc2c7; --btn2: #ff6b78; --btn3: #ffe1e4; --btn-ink: #1a0507;
+  --lq1: #c81e3a; --lq2: #5c0a17; --lqw2: #ff9f43; --lqbg1: #1f0e11; --lqbg2: #0b0607;
+}
+.root.t-navy {
+  --bg: #050913; --ink: #eef2fb; --muted: #a9b5cc; --faint: #8692ab; --hi: #fde8b0;
+  --a1: #f0c35e; --a1-rgb: 240, 195, 94; --a2: #4f8cff; --a2-rgb: 79, 140, 255;
+  --m1: 37, 99, 235; --m2: 30, 58, 138; --m3: 240, 195, 94; --m4: 59, 130, 246; --m5: 23, 37, 84; --m6: 99, 102, 241; --mesh-op: 0.8;
+  --line: 147, 180, 255; --card: 9, 13, 26;
+  --dt1: #18213a;
+  --tt1: #22304f; --tt2: #1b2641; --tb1: #141c33; --tb2: #0f1528; --digit: #fdf6e3;
+  --btn1: #fde8b0; --btn2: #f0c35e; --btn3: #fff4d6; --btn-ink: #141005;
+  --lq1: #1d4ed8; --lq2: #172554; --lqw2: #f0c35e; --lqbg1: #0e1a33; --lqbg2: #050913;
+}
+.root.t-cyber {
+  --bg: #05070d; --ink: #e8eefc; --muted: #a9b8d3; --faint: #8a98b3; --hi: #a5f3fc;
+  --a1: #38dcf3; --a1-rgb: 56, 220, 243; --a2: #e879f9; --a2-rgb: 232, 121, 249;
+  --m1: 34, 211, 238; --m2: 139, 92, 246; --m3: 232, 121, 249; --m4: 37, 99, 235; --m5: 20, 184, 166; --m6: 139, 92, 246; --mesh-op: 1;
+  --line: 125, 211, 252; --card: 8, 12, 22;
+  --dt1: #1a2440;
+  --tt1: #22304f; --tt2: #1b2641; --tb1: #141c33; --tb2: #0f1528; --digit: #e9fbff;
+  --btn1: #a5f3fc; --btn2: #67e8f9; --btn3: #e0fbff; --btn-ink: #031018;
+  --lq1: #0891b2; --lq2: #1e3a8a; --lqw2: #a855f7; --lqbg1: #0d1b33; --lqbg2: #060b16;
+}
+
+.root { position: relative; min-height: 100vh; overflow-x: hidden; background: var(--bg); color: var(--ink); padding-bottom: 80px; transition: background 0.35s, color 0.35s; }
+.wrap { position: relative; z-index: 2; max-width: var(--wrap-max, 1220px); margin: 0 auto; padding: 0 20px; transition: max-width 0.05s linear; }
+/* 中央枠の幅をドラッグで変える取っ手（右端に沿って表示） */
+#widthGrip { position: fixed; top: 50%; z-index: 60; width: 14px; height: 76px; margin-top: -38px;
+  left: calc(50% + var(--wrap-max, 1220px) / 2 - 7px); cursor: ew-resize; display: flex; align-items: center;
+  justify-content: center; border-radius: 8px; background: rgba(var(--card), 0.9);
+  border: 1px solid rgba(var(--line), 0.35); box-shadow: 0 2px 10px rgba(0,0,0,0.4); user-select: none; touch-action: none; }
+#widthGrip::before { content: "⋮⋮"; letter-spacing: -2px; font-size: 13px; color: var(--a1); writing-mode: vertical-rl; }
+#widthGrip:hover { border-color: var(--a1); box-shadow: 0 0 12px rgba(var(--a1-rgb), 0.5); }
+#widthGrip .tip { position: absolute; top: -26px; right: 0; white-space: nowrap; font-size: 10px; font-weight: 700;
+  padding: 2px 7px; border-radius: 6px; background: rgba(var(--card), 0.95); border: 1px solid rgba(var(--line), 0.3);
+  color: var(--hi); opacity: 0; transition: opacity 0.15s; pointer-events: none; }
+#widthGrip:hover .tip, #widthGrip.drag .tip { opacity: 1; }
+@media (max-width: 760px) { #widthGrip { display: none; } }   /* スマホは幅可変にしない */
+.orb { font-family: 'Orbitron', 'Noto Sans JP', sans-serif; font-variant-numeric: tabular-nums; }
+.serif { font-family: 'Times New Roman', serif; }
+
+/* ---------- MESH GRADIENT ---------- */
+.mesh { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; opacity: var(--mesh-op); }
+.blob { position: absolute; width: 70vw; height: 70vw; min-width: 500px; min-height: 500px; max-width: 960px; max-height: 960px; border-radius: 50%; will-change: transform; }
+.b1 { top: -6%; left: -18%; background: radial-gradient(circle, rgba(var(--m1), 0.42) 0%, rgba(var(--m1), 0) 62%); animation: m1 19s ease-in-out infinite alternate; }
+.b2 { top: 0%; right: -22%; background: radial-gradient(circle, rgba(var(--m2), 0.45) 0%, rgba(var(--m2), 0) 62%); animation: m2 23s ease-in-out infinite alternate; }
+.b3 { top: 24%; left: 26%; background: radial-gradient(circle, rgba(var(--m3), 0.26) 0%, rgba(var(--m3), 0) 60%); animation: m3 27s ease-in-out infinite alternate; }
+.b4 { top: 46%; left: -24%; background: radial-gradient(circle, rgba(var(--m4), 0.4) 0%, rgba(var(--m4), 0) 62%); animation: m2 25s ease-in-out infinite alternate-reverse; }
+.b5 { top: 64%; right: -20%; background: radial-gradient(circle, rgba(var(--m5), 0.32) 0%, rgba(var(--m5), 0) 62%); animation: m1 21s ease-in-out infinite alternate-reverse; }
+.b6 { top: 82%; left: 18%; background: radial-gradient(circle, rgba(var(--m6), 0.34) 0%, rgba(var(--m6), 0) 62%); animation: m3 24s ease-in-out infinite alternate; }
+@keyframes m1 { 0% { transform: translate(0, 0) scale(1); } 50% { transform: translate(180px, 120px) scale(1.18); } 100% { transform: translate(-60px, 240px) scale(0.92); } }
+@keyframes m2 { 0% { transform: translate(0, 0) scale(1.05); } 50% { transform: translate(-200px, 160px) scale(0.9); } 100% { transform: translate(-40px, -120px) scale(1.15); } }
+@keyframes m3 { 0% { transform: translate(0, 0) scale(0.95); } 50% { transform: translate(140px, -140px) scale(1.2); } 100% { transform: translate(-180px, 60px) scale(1); } }
+.grid-ov { position: absolute; inset: 0; background-image: linear-gradient(rgba(var(--line), 0.05) 1px, rgba(var(--line), 0) 1px), linear-gradient(90deg, rgba(var(--line), 0.05) 1px, rgba(var(--line), 0) 1px); background-size: 56px 56px; }
+
+/* ---------- CIRCUIT ANIMATION ---------- */
+.circuit { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; opacity: 0.75; -webkit-mask-image: linear-gradient(90deg, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.25) 38%, rgba(0,0,0,0.25) 58%, rgba(0,0,0,0.95) 100%); mask-image: linear-gradient(90deg, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.25) 38%, rgba(0,0,0,0.25) 58%, rgba(0,0,0,0.95) 100%); }
+.ct-base { fill: none; stroke: rgba(var(--line), 0.18); stroke-width: 1.5; }
+.ct-p { fill: none; stroke: var(--a1); stroke-width: 2.4; stroke-linecap: round; stroke-dasharray: 60 1940; stroke-dashoffset: 60; animation: ct 5s linear infinite; filter: drop-shadow(0 0 5px var(--a1)); }
+.ct-p.m { stroke: var(--a2); filter: drop-shadow(0 0 5px var(--a2)); }
+@keyframes ct { 0% { stroke-dashoffset: 60; } 75% { stroke-dashoffset: -1000; } 100% { stroke-dashoffset: -1000; } }
+.ct-n { fill: var(--bg); stroke: var(--a1); stroke-width: 1.5; animation: np 2.6s ease-in-out infinite; }
+@keyframes np { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+.ct-chip { fill: rgba(var(--card), 0.9); stroke: rgba(var(--line), 0.4); stroke-width: 1; }
+.ct-pin { fill: none; stroke: rgba(var(--line), 0.4); stroke-width: 1; }
+
+/* ---------- GLOWING BORDER (.gb) ---------- */
+.gb { position: relative; display: block; border-radius: 20px; padding: 1.5px; overflow: hidden; isolation: isolate; background: rgba(var(--line), 0.14); box-shadow: 0 0 36px -10px rgba(var(--a1-rgb), 0.45); }
+.gb::before { content: ""; position: absolute; left: 50%; top: 50%; width: 300%; aspect-ratio: 1 / 1; transform: translate(-50%, -50%) rotate(0deg); background: conic-gradient(from 0deg, rgba(var(--a1-rgb), 0) 0deg, rgba(var(--a1-rgb), 0) 200deg, var(--a1) 260deg, var(--a2) 305deg, rgba(var(--a2-rgb), 0) 345deg, rgba(var(--a2-rgb), 0) 360deg); animation: gbspin 5s linear infinite; z-index: -1; }
+.gb-in { position: relative; display: block; height: 100%; border-radius: 18.5px; background: rgba(var(--card), 0.94); padding: 20px 22px; }
+.d1::before { animation-delay: -1.2s; }
+.d2::before { animation-delay: -2.6s; animation-duration: 6s; }
+.d3::before { animation-delay: -3.9s; animation-duration: 4.4s; animation-direction: reverse; }
+.gb.pill { border-radius: 999px; }
+.gb.pill .gb-in { border-radius: 999px; padding: 8px 18px; }
+.gb.round { border-radius: 50%; }
+@keyframes gbspin { to { transform: translate(-50%, -50%) rotate(360deg); } }
+
+/* ---------- HEADER & SUITE TABS ---------- */
+.top-nav { position: sticky; top: 0; z-index: 50; background: rgba(var(--card), 0.88); backdrop-filter: blur(16px); border-bottom: 1px solid rgba(var(--line), 0.22); padding: 12px 0; }
+.top-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.brand-link { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); font-weight: 900; font-size: 17px; letter-spacing: 0.04em; }
+.ico { fill: none; stroke: var(--a1); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.live { width: 8px; height: 8px; border-radius: 50%; background: var(--a1); display: inline-block; animation: live 1.8s ease-out infinite; }
+@keyframes live { 0% { box-shadow: 0 0 0 0 rgba(var(--a1-rgb), 0.7); } 100% { box-shadow: 0 0 0 10px rgba(var(--a1-rgb), 0); } }
+
+.theme-sw { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; background: rgba(0,0,0,0.45); border: 1px solid rgba(var(--line), 0.25); }
+.t-dot { width: 15px; height: 15px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,0.35); cursor: pointer; padding: 0; transition: transform 0.15s; }
+.t-dot.on, .t-dot:hover { transform: scale(1.25); border-color: #fff; box-shadow: 0 0 10px currentColor; }
+
+.tabs-bar { display: flex; gap: 8px; overflow-x: auto; padding-top: 12px; margin-top: 10px; border-top: 1px solid rgba(var(--line), 0.12); }
+.tab-btn {
+  display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: 999px;
+  border: 1px solid rgba(var(--line), 0.2); background: rgba(0,0,0,0.35); color: var(--muted);
+  font-size: 13px; font-weight: 700; white-space: nowrap; cursor: pointer; transition: all 0.2s;
+}
+.tab-btn:hover { color: var(--ink); border-color: rgba(var(--line), 0.5); }
+.tab-btn.active {
+  color: var(--btn-ink); background: linear-gradient(90deg, var(--btn2) 0%, var(--btn1) 100%);
+  border-color: transparent; font-weight: 900; box-shadow: 0 0 22px rgba(var(--a1-rgb), 0.45);
+}
+.tab-btn .t-num { font-family: 'Orbitron', sans-serif; font-size: 11px; opacity: 0.75; }
+
+/* ---------- HERO BANNER (Flip Clock + 3D Hologram Card) ---------- */
+.hero-sec { padding: 28px 0 16px; }
+.hero-grid { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 28px; }
+.hero-left { flex: 1 1 520px; min-width: 0; }
+.kicker { display: inline-flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 700; letter-spacing: 0.2em; color: var(--a1); text-transform: uppercase; }
+.kicker::before { content: ""; width: 24px; height: 1px; background: var(--a1); box-shadow: 0 0 8px var(--a1); }
+.h1 { margin: 8px 0 0; font-size: clamp(24px, 3.6vw, 40px); line-height: 1.25; font-weight: 900; }
+.h1 em { font-style: normal; color: var(--a1); text-shadow: 0 0 24px rgba(var(--a1-rgb), 0.5); }
+.lead { margin: 8px 0 0; font-size: 14px; line-height: 1.75; color: var(--muted); }
+
+/* 3D FLIP CLOCK */
+.clock-wrap { display: inline-flex; align-items: center; gap: 18px; flex-wrap: wrap; margin-top: 16px; padding: 12px 18px; border-radius: 16px; background: rgba(var(--card), 0.85); border: 1px solid rgba(var(--line), 0.22); }
+.clock { --h: 44px; display: flex; align-items: flex-start; gap: 5px; }
+.fpair { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.fdigits { display: flex; gap: 3px; }
+.fd { position: relative; width: calc(var(--h) * 0.78); height: var(--h); perspective: calc(var(--h) * 5); font-family: 'Orbitron', sans-serif; font-weight: 700; font-size: calc(var(--h) * 0.6); line-height: 1; color: var(--digit); border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.55); }
+.fd-h { position: absolute; left: 0; right: 0; height: 50%; overflow: hidden; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.fd-t { top: 0; border-radius: 6px 6px 0 0; background: linear-gradient(180deg, var(--tt1) 0%, var(--tt2) 100%); transform-origin: 50% 100%; }
+.fd-b { bottom: 0; border-radius: 0 0 6px 6px; background: linear-gradient(180deg, var(--tb1) 0%, var(--tb2) 100%); transform-origin: 50% 0%; }
+.fd-h span { position: absolute; left: 0; right: 0; height: var(--h); line-height: var(--h); text-align: center; text-shadow: 0 0 10px rgba(var(--a1-rgb), 0.35); }
+.fd-t span { top: 0; }
+.fd-b span { top: calc(var(--h) * -0.5); }
+.fd::after { content: ""; position: absolute; left: 0; right: 0; top: calc(50% - 1px); height: 2px; background: rgba(0,0,0,0.7); z-index: 3; }
+.fd-lt { z-index: 2; animation-duration: 0.3s; animation-timing-function: ease-in; animation-fill-mode: both; }
+.fd-lb { z-index: 2; animation-duration: 0.3s; animation-delay: 0.28s; animation-timing-function: ease-out; animation-fill-mode: both; }
+@keyframes ftopA { from { transform: rotateX(0deg); } to { transform: rotateX(-90deg); } }
+@keyframes ftopB { from { transform: rotateX(0deg); } to { transform: rotateX(-90deg); } }
+@keyframes fbotA { from { transform: rotateX(90deg); } to { transform: rotateX(0deg); } }
+@keyframes fbotB { from { transform: rotateX(90deg); } to { transform: rotateX(0deg); } }
+.flabel { font-size: 10px; color: var(--muted); }
+.fcolon { display: flex; flex-direction: column; justify-content: center; gap: 8px; height: var(--h); }
+.fcolon span { width: 4px; height: 4px; border-radius: 50%; background: var(--a1); box-shadow: 0 0 8px var(--a1); animation: blink 1s steps(2, start) infinite; }
+@keyframes blink { to { opacity: 0.3; } }
+
+/* 3D HOLOGRAM CARD (コンパクトステータスカード) */
+.holo-wrap { position: relative; width: 260px; perspective: 1100px; animation: float 6s ease-in-out infinite; flex: 0 0 auto; }
+@keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+.holo { width: 100%; height: 156px; border-radius: 20px; will-change: transform; }
+.holo .gb-in { position: absolute; inset: 1.5px; height: auto; border-radius: 18.5px; overflow: hidden; background: var(--bg); padding: 0; }
+.holo-img { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: radial-gradient(circle at 28% 18%, rgba(var(--a1-rgb), 0.28), transparent 55%), radial-gradient(circle at 80% 85%, rgba(var(--a2-rgb), 0.24), transparent 55%), linear-gradient(160deg, var(--dt1) 0%, var(--bg) 100%); }
+.holo-foil { position: absolute; inset: 0; pointer-events: none; mix-blend-mode: color-dodge; background-image: repeating-linear-gradient(115deg, rgba(255,60,172,0) 0%, rgba(255,60,172,0.5) 7%, rgba(249,248,113,0.45) 13%, rgba(60,240,255,0.5) 19%, rgba(180,107,255,0.5) 25%, rgba(255,60,172,0) 32%); background-size: 240% 240%; transition: opacity 0.4s; }
+.holo-sweep { position: absolute; inset: -30%; pointer-events: none; mix-blend-mode: overlay; background: linear-gradient(105deg, rgba(255,255,255,0) 42%, rgba(255,255,255,0.24) 50%, rgba(255,255,255,0) 58%); animation: sweep 4.8s ease-in-out infinite; }
+@keyframes sweep { 0% { transform: translateX(-60%); } 60%, 100% { transform: translateX(60%); } }
+.holo-glare { position: absolute; inset: 0; pointer-events: none; mix-blend-mode: overlay; }
+.holo-top { position: absolute; top: 12px; left: 14px; right: 14px; display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; color: var(--hi); pointer-events: none; }
+.holo-mid { font-family: 'Orbitron', sans-serif; font-size: 22px; font-weight: 900; color: var(--digit); text-shadow: 0 0 20px rgba(var(--a1-rgb), 0.6); letter-spacing: 0.06em; pointer-events: none; }
+.holo-bot { position: absolute; left: 12px; right: 12px; bottom: 10px; display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; border-radius: 10px; background: rgba(var(--card), 0.65); border: 1px solid rgba(var(--line), 0.25); backdrop-filter: blur(6px); font-size: 11px; font-weight: 700; pointer-events: none; }
+
+/* ---------- LIQUID GAUGE (.lq) ---------- */
+.lq { width: 124px; height: 124px; flex: 0 0 auto; position: relative; }
+.lq .gb-in { position: absolute; inset: 2px; height: auto; border-radius: 50%; overflow: hidden; background: radial-gradient(circle at 50% 30%, var(--lqbg1) 0%, var(--lqbg2) 70%); padding: 0; }
+.lq-body { position: absolute; left: 0; right: 0; bottom: 0; height: 8%; transition: height 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.lq-solid { position: absolute; inset: 0; overflow: hidden; background: linear-gradient(180deg, var(--lq1) 0%, var(--lq2) 100%); }
+.lq-wave { position: absolute; left: 0; top: -18px; width: 200%; height: 20px; animation: wave 3.4s linear infinite; }
+.lq-wave.back { top: -22px; opacity: 0.5; animation-duration: 5.6s; animation-direction: reverse; }
+.lq-w1 { fill: var(--lq1); }
+.lq-w2 { fill: var(--lqw2); }
+@keyframes wave { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.bub { position: absolute; bottom: -10px; width: 5px; height: 5px; border-radius: 50%; background: rgba(255,255,255,0.45); animation: rise 3.8s ease-in infinite; }
+@keyframes rise { 0% { transform: translateY(0); opacity: 0; } 15% { opacity: 1; } 100% { transform: translateY(-130px); opacity: 0; } }
+.lq-text { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; text-shadow: 0 2px 12px rgba(0,0,0,0.75); }
+.lq-text b { font-family: 'Orbitron', sans-serif; font-size: 24px; font-weight: 800; }
+.lq-text small { font-size: 9px; letter-spacing: 0.1em; color: var(--hi); }
+
+/* ---------- SHARED JOB MONITOR PANEL ---------- */
+#jobMonitor { position: sticky; top: 96px; z-index: 35; margin: 14px 0 20px; display: none; }
+#jobMonitor.on { display: block; }
+.mon-flex { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+.mon-main { flex: 1 1 400px; min-width: 0; }
+.log-box { position: relative; border-radius: 12px; overflow: hidden; border: 1px solid rgba(var(--line), 0.25); background: #05070c; margin-top: 10px; }
+.scan { position: absolute; left: 0; right: 0; top: -100px; height: 100px; background: linear-gradient(180deg, rgba(var(--a1-rgb), 0) 0%, rgba(var(--a1-rgb), 0.12) 50%, rgba(var(--a1-rgb), 0) 100%); animation: scan 4.2s linear infinite; pointer-events: none; }
+@keyframes scan { from { transform: translateY(0); } to { transform: translateY(360px); } }
+#monLog { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; color: var(--ink); padding: 10px 12px; max-height: 150px; overflow: auto; white-space: pre-wrap; margin: 0; }
+
+/* ---------- COMMON UI ELEMENTS ---------- */
+.sec-card { margin: 18px 0; }
+h2.sec-ttl { font-size: 17px; font-weight: 900; margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid rgba(var(--line), 0.22); color: var(--hi); display: flex; align-items: center; gap: 10px; }
+h2.sec-ttl::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--a1); box-shadow: 0 0 10px var(--a1); }
+label.fld { display: block; font-size: 12px; color: var(--muted); margin: 0 0 5px; font-weight: 700; }
+.grid-row { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; }
+.grid-row > div { flex: 1 1 160px; min-width: 140px; }
+input[type=text], input[type=date], input[type=url], select, textarea {
+  width: 100%; padding: 9px 12px; border: 1px solid rgba(var(--line), 0.25);
+  border-radius: 10px; background: rgba(0,0,0,0.45); color: var(--ink); transition: border-color 0.2s, box-shadow 0.2s;
+}
+input:focus, select:focus, textarea:focus { border-color: var(--a1); box-shadow: 0 0 14px rgba(var(--a1-rgb), 0.25); outline: none; }
+select[multiple] { min-height: 130px; padding: 6px; }
+
+.btn-pri {
+  cursor: pointer; border: 0; border-radius: 999px; padding: 10px 22px;
+  background: linear-gradient(90deg, var(--btn2) 0%, var(--btn1) 100%);
+  color: var(--btn-ink); font-weight: 800; font-size: 14px;
+  box-shadow: 0 6px 22px rgba(var(--a1-rgb), 0.35); transition: all 0.2s;
+}
+.btn-pri:hover:not(:disabled) { background: linear-gradient(90deg, var(--btn1) 0%, var(--btn3) 100%); box-shadow: 0 8px 28px rgba(var(--a1-rgb), 0.55); transform: translateY(-1px); }
+.btn-sec {
+  cursor: pointer; border: 1px solid rgba(var(--line), 0.28); border-radius: 999px; padding: 7px 14px;
+  background: rgba(255,255,255,0.04); color: var(--ink); font-weight: 600; font-size: 12.5px; transition: all 0.15s;
+}
+.btn-sec:hover:not(:disabled) { border-color: var(--a1); color: var(--hi); background: rgba(var(--a1-rgb), 0.12); }
+button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+a.dl-btn {
+  display: inline-flex; align-items: center; gap: 6px; text-decoration: none;
+  background: linear-gradient(90deg, var(--ok), #10b981); color: #03140d;
+  padding: 8px 16px; border-radius: 999px; font-weight: 800; font-size: 13px;
+  box-shadow: 0 0 20px rgba(52, 211, 153, 0.4);
+}
+.pill-tag { display: inline-block; background: rgba(var(--a1-rgb), 0.1); border: 1px solid rgba(var(--line), 0.3); border-radius: 999px; padding: 3px 11px; margin: 3px 5px 0 0; font-size: 12px; color: var(--hi); }
+.note-txt { font-size: 12.5px; color: var(--muted); }
+
+/* ドロップゾーン */
+.drop-zone {
+  border: 2px dashed rgba(var(--line), 0.4); border-radius: 16px; padding: 30px 18px;
+  text-align: center; color: var(--muted); cursor: pointer; background: rgba(var(--a1-rgb), 0.03);
+  transition: all 0.2s;
+}
+.drop-zone:hover, .drop-zone.hover { border-color: var(--a1); background: rgba(var(--a1-rgb), 0.12); color: var(--hi); box-shadow: 0 0 24px rgba(var(--a1-rgb), 0.2); }
+
+/* テーブル・チェックリスト */
+.chklist { max-height: 320px; overflow: auto; border: 1px solid rgba(var(--line), 0.2); border-radius: 12px; padding: 4px; margin-top: 8px; background: rgba(0,0,0,0.35); }
+.chk { display: flex; gap: 10px; align-items: flex-start; padding: 8px 12px; border-bottom: 1px solid rgba(var(--line), 0.1); cursor: pointer; }
+.chk:last-child { border-bottom: 0; }
+.chk:hover { background: rgba(var(--a1-rgb), 0.08); }
+.chk input { width: auto; margin-top: 4px; accent-color: var(--a1); }
+.chk .cmain { flex: 1 1 auto; min-width: 0; }
+.chk .cname { font-weight: 700; color: var(--ink); }
+.chk .cmeta { font-size: 12px; color: var(--muted); }
+.cnt { font-family: 'Orbitron', sans-serif; font-size: 12px; color: var(--a1); white-space: nowrap; text-align: right; }
+.pill-link { font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 999px; cursor: pointer;
+  background: rgba(var(--card), 0.9); border: 1px solid rgba(var(--line), 0.3); color: var(--muted); }
+.pill-link:hover { border-color: var(--a1); color: var(--ink); }
+.err-item { display: flex; flex-direction: column; gap: 1px; padding: 6px 9px; border-radius: 8px;
+  background: rgba(255, 107, 107, 0.08); border: 1px solid rgba(255, 107, 107, 0.25); }
+.err-item a { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; color: #ff9b9b;
+  word-break: break-all; text-decoration: none; }
+.err-item a:hover { text-decoration: underline; color: #ffc2c2; }
+.err-item .err-why { font-size: 10.5px; color: var(--muted); }
+
+.tblwrap { overflow: auto; max-height: 360px; border: 1px solid rgba(var(--line), 0.22); border-radius: 12px; margin-top: 10px; background: rgba(0,0,0,0.4); }
+table { border-collapse: collapse; font-size: 12.5px; width: 100%; }
+th, td { border: 1px solid rgba(var(--line), 0.14); padding: 6px 10px; white-space: nowrap; text-align: left; }
+th { position: sticky; top: 0; background: rgba(var(--card), 0.98); color: var(--a1); font-weight: 700; z-index: 2; }
+tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
+
+/* Sources バッジ・カード */
+.src-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); gap: 16px; }
+@media (max-width: 600px) { .src-grid { grid-template-columns: 1fr; } }
+.badge { font-size: 11px; padding: 2px 9px; border-radius: 999px; font-weight: 700; display: inline-block; margin-right: 5px; }
+.b-official { background: rgba(52, 211, 153, 0.15); color: var(--ok); border: 1px solid rgba(52, 211, 153, 0.4); }
+.b-third { background: rgba(245, 158, 11, 0.16); color: var(--warn); border: 1px solid rgba(245, 158, 11, 0.4); }
+.b-license { background: rgba(255, 77, 94, 0.16); color: var(--stop); border: 1px solid rgba(255, 77, 94, 0.4); }
+.b-off { background: rgba(255,255,255,0.06); color: var(--muted); border: 1px solid rgba(var(--line), 0.2); }
+
+/* Convert / Combine 行リスト */
+.q-row { display: flex; gap: 10px; align-items: center; padding: 9px 12px; border-bottom: 1px solid rgba(var(--line), 0.12); }
+.q-row:last-child { border-bottom: 0; }
+.q-row .nm { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.q-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: 0 0 auto; }
+.q-dot.ok { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+.q-dot.err { background: var(--stop); box-shadow: 0 0 8px var(--stop); }
+.q-dot.run { background: var(--a1); box-shadow: 0 0 8px var(--a1); animation: live 1.2s infinite; }
+
+/* Assoc 3色アソシエーション */
+.assoc-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin-top: 14px; }
+.vlist { max-height: 310px; overflow: auto; padding-right: 4px; }
+.v-item { display: flex; justify-content: space-between; gap: 6px; padding: 6px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; margin-bottom: 3px; transition: all 0.15s; }
+.v-item:hover { outline: 1px solid var(--a1); }
+.v-item.green { background: rgba(52, 211, 153, 0.22); color: var(--ok); font-weight: 700; border: 1px solid rgba(52, 211, 153, 0.45); }
+.v-item.white { background: rgba(255, 255, 255, 0.03); color: var(--ink); border: 1px solid rgba(var(--line), 0.14); }
+.v-item.grey { background: rgba(120, 130, 140, 0.1); color: var(--faint); opacity: 0.65; }
+.gcode { display: inline-block; background: rgba(255,255,255,0.04); color: var(--muted); border: 1px solid rgba(var(--line), 0.15); border-radius: 6px; padding: 2px 8px; margin: 2px; font-size: 12px; }
+
+/* AutoML 重要度バー */
+.imp-bar { height: 12px; background: rgba(255,255,255,0.06); border-radius: 999px; overflow: hidden; }
+.imp-bar > i { display: block; height: 100%; background: linear-gradient(90deg, var(--a2), var(--a1)); box-shadow: 0 0 12px var(--a1); transition: width 0.8s cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .blob, .gb::before, .ct-p, .holo-wrap, .scan, .holo-sweep, .bub, .lq-wave { animation: none !important; }
+}
+</style>
+</head>
+<body>
+<div id="root" class="root t-gold">
+
+  <!-- 1. MESH GRADIENT (6つのBlobオーブ + グリッド) -->
+  <div class="mesh" aria-hidden="true">
+    <div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
+    <div class="blob b4"></div><div class="blob b5"></div><div class="blob b6"></div>
+    <div class="grid-ov"></div>
+  </div>
+
+  <!-- 2. CIRCUIT ANIMATION (SVG電子回路パルス) -->
+  <svg class="circuit" viewBox="0 0 1440 760" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <path class="ct-base" d="M0 110 H210 L250 150 H430"></path>
+    <path class="ct-base" d="M0 330 H130 L170 290 H350 L390 330 H520"></path>
+    <path class="ct-base" d="M0 590 H250 L290 630 H470"></path>
+    <path class="ct-base" d="M1440 90 H1190 L1150 130 H990"></path>
+    <path class="ct-base" d="M1440 260 H1310 L1270 300 H1090 L1050 260 H930"></path>
+    <path class="ct-base" d="M1440 480 H1230 L1190 440 H1020"></path>
+    <path class="ct-base" d="M1440 660 H1270 L1230 700 H1070"></path>
+    <path class="ct-p" pathLength="1000" style="animation-duration: 5.2s; animation-delay: -0.4s" d="M0 110 H210 L250 150 H430"></path>
+    <path class="ct-p m" pathLength="1000" style="animation-duration: 6.4s; animation-delay: -2.1s" d="M0 330 H130 L170 290 H350 L390 330 H520"></path>
+    <path class="ct-p" pathLength="1000" style="animation-duration: 4.6s; animation-delay: -3.3s" d="M0 590 H250 L290 630 H470"></path>
+    <path class="ct-p m" pathLength="1000" style="animation-duration: 5.8s; animation-delay: -1.2s" d="M1440 90 H1190 L1150 130 H990"></path>
+    <path class="ct-p" pathLength="1000" style="animation-duration: 6.9s; animation-delay: -4.4s" d="M1440 260 H1310 L1270 300 H1090 L1050 260 H930"></path>
+    <path class="ct-p" pathLength="1000" style="animation-duration: 4.9s; animation-delay: -0.9s" d="M1440 480 H1230 L1190 440 H1020"></path>
+    <path class="ct-p m" pathLength="1000" style="animation-duration: 5.5s; animation-delay: -2.8s" d="M1440 660 H1270 L1230 700 H1070"></path>
+    <rect class="ct-chip" x="1096" y="548" width="76" height="52" rx="5"></rect>
+    <path class="ct-pin" d="M1108 548 V538 M1122 548 V538 M1136 548 V538 M1150 548 V538 M1164 548 V538"></path>
+    <circle class="ct-n" cx="430" cy="150" r="4.5"></circle>
+    <circle class="ct-n" cx="520" cy="330" r="4.5" style="animation-delay: -0.6s"></circle>
+    <circle class="ct-n" cx="990" cy="130" r="4.5" style="animation-delay: -1.8s"></circle>
+    <circle class="ct-n" cx="930" cy="260" r="4.5" style="animation-delay: -0.3s"></circle>
+  </svg>
+
+  <!-- 3. TOP NAVIGATION & 7-IN-1 TABS -->
+  <header class="top-nav">
+    <div class="wrap">
+      <div class="top-row">
+        <div style="display:flex;align-items:center;gap:14px">
+          <a href="/" class="brand-link">
+            <svg class="ico" width="26" height="26" viewBox="0 0 24 24"><path d="M12 2 L21 7 V17 L12 22 L3 17 V7 Z"></path><path d="M7 15 L10 11 L13 13 L17 8"></path></svg>
+            <span class="serif">抽出ロイド君1号</span>
+          </a>
+          <a href="/" class="btn-sec" style="text-decoration:none">← メイン画面へ</a>
+        </div>
+
+        <!-- 5テーマ切替 -->
+        <div style="display:flex;align-items:center;gap:12px">
+          <div class="theme-sw" role="group" aria-label="テーマ切替">
+            <button type="button" class="t-dot on" data-t="gold" title="Gold" style="background:#e8c26a;color:#e8c26a"></button>
+            <button type="button" class="t-dot" data-t="emerald" title="Emerald" style="background:#34d399;color:#34d399"></button>
+            <button type="button" class="t-dot" data-t="crimson" title="Crimson" style="background:#ff4d5e;color:#ff4d5e"></button>
+            <button type="button" class="t-dot" data-t="navy" title="Navy" style="background:#4f8cff;color:#4f8cff"></button>
+            <button type="button" class="t-dot" data-t="cyber" title="Cyber" style="background:#38dcf3;color:#38dcf3"></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 7つの統合ツールタブ -->
+      <nav class="tabs-bar" aria-label="ツール切り替え">
+        <button type="button" class="tab-btn active" data-tab="extract"><span class="t-num">00</span>一括抽出</button>
+        <button type="button" class="tab-btn" data-tab="catalog"><span class="t-num">01</span>日付指定DL</button>
+        <button type="button" class="tab-btn" data-tab="sources"><span class="t-num">02</span>データソース一覧</button>
+        <button type="button" class="tab-btn" data-tab="convert"><span class="t-num">03</span>PDF解析変換</button>
+        <button type="button" class="tab-btn" data-tab="combine"><span class="t-num">04</span>シート結合</button>
+        <button type="button" class="tab-btn" data-tab="assoc"><span class="t-num">05</span>3色連想</button>
+        <button type="button" class="tab-btn" data-tab="viz"><span class="t-num">06</span>自動グラフ</button>
+        <button type="button" class="tab-btn" data-tab="ml"><span class="t-num">07</span>AutoML</button>
+        <button type="button" class="tab-btn" data-tab="ledger"><span class="t-num">08</span>予想台帳</button>
+        <button type="button" class="tab-btn" data-tab="explore"><span class="t-num">09</span>データ目録</button>
+        <button type="button" class="tab-btn" data-tab="stock"><span class="t-num">10</span>銘柄ステータス</button>
+        <button type="button" class="tab-btn" data-tab="market"><span class="t-num">11</span>市場データ225</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+
+    <!-- 4. HERO SECTION (タイトル + 3D Flip Clock + 3D Hologram Card) -->
+    <section class="hero-sec">
+      <div class="hero-grid">
+        <div class="hero-left">
+          <div class="kicker" id="heroKicker">MODULE 01 // JPX DIRECT CATALOG</div>
+          <h1 class="h1"><span id="heroTitle">日付指定ダウンロード</span> <em class="serif" id="heroSub">ダイレクト抽出</em></h1>
+          <p class="lead" id="heroDesc">JPXが配布するファイルの目録から、ほしい日付・期間とデータの種類を選んで、実在するファイルだけを直接ダウンロードします（取得間隔1.5秒厳守・取得済みスキップ）。</p>
+
+          <!-- 3D Flip Clock (JST 現在時刻) -->
+          <div class="clock-wrap">
+            <div style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:var(--hi)">
+              <span class="live"></span>
+              <span>JST SYSTEM TIME</span>
+            </div>
+            <div class="clock" id="clock" aria-label="現在時刻"></div>
+          </div>
+        </div>
+
+        <!-- 3D Hologram Card -->
+        <div class="holo-wrap" id="holoWrap">
+          <div class="gb d3 holo" id="holoCard">
+            <div class="gb-in">
+              <div class="holo-img">
+                <div class="holo-mid" id="holoBadge">CATALOG</div>
+                <div style="font-size:11px;color:var(--muted);margin-top:4px" id="holoStat">READY TO SCAN</div>
+              </div>
+              <div class="holo-foil" id="holoFoil"></div>
+              <div class="holo-sweep" id="holoSweep"></div>
+              <div class="holo-glare" id="holoGlare"></div>
+              <div class="holo-top"><span>QUANTUM SUITE</span><span class="live"></span></div>
+              <div class="holo-bot">
+                <span id="holoFoot">JPX OFFICIAL</span>
+                <span style="color:var(--a1)" class="orb">ACTIVE</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. 共通ライブ実行モニター (Catalog / Sources 等のバックグラウンドジョブ進捗 + Liquid Gauge) -->
+    <div id="jobMonitor" class="gb d1">
+      <div class="gb-in">
+        <div class="mon-flex">
+          <!-- Liquid Gauge -->
+          <div class="gb round d2 lq">
+            <div class="gb-in">
+              <div class="lq-body" id="monLqBody">
+                <svg class="lq-wave back" viewBox="0 0 400 22" preserveAspectRatio="none"><path class="lq-w2" d="M0 11 Q50 0 100 11 T200 11 T300 11 T400 11 V22 H0 Z"></path></svg>
+                <svg class="lq-wave" viewBox="0 0 400 22" preserveAspectRatio="none"><path class="lq-w1" d="M0 11 Q50 22 100 11 T200 11 T300 11 T400 11 V22 H0 Z"></path></svg>
+                <div class="lq-solid">
+                  <span class="bub" style="left:22%;animation-delay:0s"></span>
+                  <span class="bub" style="left:52%;animation-delay:-1.4s"></span>
+                  <span class="bub" style="left:74%;animation-delay:-2.5s"></span>
+                </div>
+              </div>
+              <div class="lq-text"><b id="monPct">0%</b><small id="monStateTag">RUNNING</small></div>
+            </div>
+          </div>
+
+          <div class="mon-main">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+              <b id="monTitle" style="font-size:16px;color:var(--hi)">ジョブ実行中</b>
+              <button type="button" class="btn-sec" onclick="document.getElementById('jobMonitor').classList.remove('on')">閉じる ×</button>
+            </div>
+            <div id="monState" class="note-txt" style="margin-top:4px">準備中…</div>
+            <div id="monActions" style="margin-top:10px;display:flex;gap:10px;flex-wrap:wrap"></div>
+            <div id="monTable" class="tblwrap" style="display:none;max-height:240px"></div>
+            <div class="log-box">
+              <div class="scan"></div>
+              <pre id="monLog"></pre>
+            </div>
+            <div id="errBox" style="display:none;margin-top:10px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+                <strong style="font-size:13px;color:var(--red)">● 失敗したURL（クリックで開いて調査）<span id="errCount" class="cnt"></span></strong>
+                <span style="display:flex;gap:8px"><button type="button" class="pill-link" id="errReload">再読込</button><button type="button" class="pill-link" id="errClear">消去</button></span>
+              </div>
+              <div id="errList" style="margin-top:6px;max-height:220px;overflow:auto;display:flex;flex-direction:column;gap:5px"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================================
+         TAB 1: 日付指定ダウンロード (Catalog.html)
+         ========================================================================= -->
+    <!-- TAB 0: 一括抽出（フル抽出UI /extract を埋め込み。いつものモード選択＋項目チェック＋実行） -->
+    <section id="sec-extract" class="tab-pane">
+      <div class="gb d1 sec-card">
+        <div class="gb-in" style="padding:6px;overflow:hidden">
+          <iframe id="extractFrame" title="一括抽出" loading="lazy"
+                  style="width:100%;height:84vh;border:0;border-radius:16px;background:var(--bg)"></iframe>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-catalog" class="tab-pane" hidden>
+      <!-- 日付指定DLは動的アニメーション版（独立ページ /catalog-dl）を埋め込み -->
+      <div class="gb d1 sec-card">
+        <div class="gb-in" style="padding:6px;overflow:hidden">
+          <iframe id="catalogFrame" title="日付指定ダウンロード" loading="lazy"
+                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================================
+         TAB 2: データソース一覧 (Sources.html)
+         ========================================================================= -->
+    <section id="sec-sources" class="tab-pane" hidden>
+      <!-- データソース一覧は動的アニメーション版（独立ページ /sources-dl）を埋め込み -->
+      <div class="gb d1 sec-card">
+        <div class="gb-in" style="padding:6px;overflow:hidden">
+          <iframe id="sourcesFrame" title="データソース一覧" loading="lazy"
+                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================================
+         TAB 3: PDF解析投入 (Convert.html)
+         ========================================================================= -->
+    <section id="sec-convert" class="tab-pane" hidden>
+      <!-- PDF解析投入は動的アニメーション版（独立ページ /convert-dl）を埋め込み -->
+      <div class="gb d1 sec-card">
+        <div class="gb-in" style="padding:6px;overflow:hidden">
+          <iframe id="convertFrame" title="PDF解析投入" loading="lazy"
+                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================================
+         TAB 4: シート結合 (Combine.html)
+         ========================================================================= -->
+    <section id="sec-combine" class="tab-pane" hidden>
+      <!-- シート結合は動的アニメーション版（独立ページ /combine-dl）を埋め込み -->
+      <div class="gb d2 sec-card">
+        <div class="gb-in" style="padding:6px;overflow:hidden">
+          <iframe id="combineFrame" title="シート結合" loading="lazy"
+                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================================
+         TAB 5: 3色アソシエーション (Assoc.html)
+         ========================================================================= -->
+    <section id="sec-assoc" class="tab-pane" hidden>
+      <!-- 3色アソシエーションは動的アニメーション版（独立ページ /assoc-dl）を埋め込み -->
+      <div class="gb d1 sec-card">
+        <div class="gb-in" style="padding:6px;overflow:hidden">
+          <iframe id="assocFrame" title="3色アソシエーション" loading="lazy"
+                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================================
+         TAB 6: 自動グラフ (Viz.html)
+         ========================================================================= -->
+    <section id="sec-viz" class="tab-pane" hidden>
+      <!-- 自動グラフは動的アニメーション版（独立ページ /viz-dl）を埋め込み -->
+      <div class="gb d2 sec-card">
+        <div class="gb-in" style="padding:6px;overflow:hidden">
+          <iframe id="vizFrame" title="自動グラフ" loading="lazy"
+                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================================
+         TAB 7: ホワイトボックスAutoML (Ml.html)
+         ========================================================================= -->
+    <section id="sec-ml" class="tab-pane" hidden>
+      <!-- ホワイトボックスAutoMLは動的アニメーション版（独立ページ /ml-dl）を埋め込み -->
+      <div class="gb d1 sec-card">
+        <div class="gb-in" style="padding:6px;overflow:hidden">
+          <iframe id="mlFrame" title="ホワイトボックスAutoML" loading="lazy"
+                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================================
+         TAB 8: 予想台帳 (ledger_dl.html)
+         ========================================================================= -->
+    <section id="sec-ledger" class="tab-pane" hidden>
+      <!-- 予想台帳は動的アニメーション版（独立ページ /ledger-dl）を埋め込み -->
+      <div class="gb d1 sec-card">
+        <div class="gb-in" style="padding:6px;overflow:hidden">
+          <iframe id="ledgerFrame" title="予想台帳" loading="lazy"
+                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================================
+         TAB 9: データ目録 (explore_dl.html)
+         ========================================================================= -->
+    <section id="sec-explore" class="tab-pane" hidden>
+      <div class="gb d1 sec-card">
+        <div class="gb-in" style="padding:6px;overflow:hidden">
+          <iframe id="exploreFrame" title="データ目録" loading="lazy"
+                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================================
+         TAB 10: 銘柄ステータス (stock_dl.html)
+         ========================================================================= -->
+    <section id="sec-stock" class="tab-pane" hidden>
+      <div class="gb d1 sec-card">
+        <div class="gb-in" style="padding:6px;overflow:hidden">
+          <iframe id="stockFrame" title="銘柄ステータス" loading="lazy"
+                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================================
+         TAB 11: 市場データ225 (market_dl.html)
+         ========================================================================= -->
+    <section id="sec-market" class="tab-pane" hidden>
+      <div class="gb d1 sec-card">
+        <div class="gb-in" style="padding:6px;overflow:hidden">
+          <iframe id="marketFrame" title="市場データ225" loading="lazy"
+                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
+        </div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<script>
+(() => {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? "" : s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+
+  /* =========================================================================
+     1. テーマ切替 (Gold / Emerald / Crimson / Navy / Cyber)
+     ========================================================================= */
+  const THEMES = ["gold", "emerald", "crimson", "navy", "cyber"];
+  function setTheme(t) {
+    const valid = THEMES.includes(t) ? t : "gold";
+    $("root").className = "root t-" + valid;
+    document.querySelectorAll(".t-dot").forEach(b => b.classList.toggle("on", b.dataset.t === valid));
+    try { localStorage.setItem("qs.color.theme", valid); } catch(e) {}
+  }
+  document.querySelectorAll(".t-dot").forEach(b => b.addEventListener("click", () => setTheme(b.dataset.t)));
+  try {
+    const saved = localStorage.getItem("qs.color.theme");
+    if (saved) setTheme(saved);
+  } catch(e) {}
+
+  /* =========================================================================
+     2. 3D フリップ時計 & 3D ホログラムカード
+     ========================================================================= */
+  const clockEl = $("clock"), digits = [];
+  ["時", "分", "秒"].forEach((jp, gi) => {
+    if (gi) {
+      const c = document.createElement("div");
+      c.className = "fcolon";
+      c.innerHTML = "<span></span><span></span>";
+      clockEl.appendChild(c);
+    }
+    const pair = document.createElement("div");
+    pair.className = "fpair";
+    const row = document.createElement("div");
+    row.className = "fdigits";
+    for (let j = 0; j < 2; j++) {
+      const fd = document.createElement("div");
+      fd.className = "fd";
+      const spans = ["fd-h fd-t", "fd-h fd-b", "fd-h fd-t fd-lt", "fd-h fd-b fd-lb"].map(cls => {
+        const h = document.createElement("div");
+        h.className = cls;
+        const s = document.createElement("span");
+        s.textContent = "0";
+        h.appendChild(s);
+        fd.appendChild(h);
+        return s;
+      });
+      row.appendChild(fd);
+      digits.push({ st: spans[0], sb: spans[1], lt: spans[2], lb: spans[3], cur: "0", n: 0 });
+    }
+    const lb = document.createElement("div");
+    lb.className = "flabel";
+    lb.textContent = jp;
+    pair.append(row, lb);
+    clockEl.appendChild(pair);
+  });
+  function setDigit(d, c) {
+    if (d.cur === c) return;
+    const prev = d.cur;
+    d.cur = c; d.n += 1;
+    d.st.textContent = c; d.sb.textContent = prev;
+    d.lt.textContent = prev; d.lb.textContent = c;
+    const k = d.n % 2 ? "A" : "B";
+    d.lt.parentNode.style.animationName = "ftop" + k;
+    d.lb.parentNode.style.animationName = "fbot" + k;
+  }
+  function tickClock() {
+    const now = new Date();
+    const s = String(now.getHours()).padStart(2, "0") + String(now.getMinutes()).padStart(2, "0") + String(now.getSeconds()).padStart(2, "0");
+    for (let i = 0; i < 6; i++) setDigit(digits[i], s[i]);
+  }
+  tickClock();
+  setInterval(tickClock, 1000);
+
+  // 3D ホログラムチルト
+  const holoWrap = $("holoWrap"), holoCard = $("holoCard"), holoFoil = $("holoFoil"), holoGlare = $("holoGlare");
+  let hx = 0.5, hy = 0.5, hOn = false, holoRaf = 0;
+  function paintHolo() {
+    holoRaf = 0;
+    const rx = (0.5 - hy) * 20, ry = (hx - 0.5) * 24;
+    const pos = (hx * 100).toFixed(1) + "% " + (hy * 100).toFixed(1) + "%";
+    holoCard.style.transition = hOn ? "transform 0.08s linear" : "transform 0.7s cubic-bezier(0.2,0.8,0.2,1)";
+    holoCard.style.transform = hOn ? `rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) scale(1.03)` : "rotateX(0deg) rotateY(0deg) scale(1)";
+    holoFoil.style.backgroundPosition = pos;
+    holoFoil.style.opacity = hOn ? 0.65 : 0.25;
+    holoGlare.style.background = `radial-gradient(circle at ${pos}, rgba(255,255,255,0.5) 0%, transparent 55%)`;
+    holoGlare.style.opacity = hOn ? 0.85 : 0.2;
+  }
+  holoWrap.addEventListener("pointermove", e => {
+    const r = holoWrap.getBoundingClientRect();
+    hx = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+    hy = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+    hOn = true;
+    if (!holoRaf) holoRaf = requestAnimationFrame(paintHolo);
+  });
+  holoWrap.addEventListener("pointerleave", () => {
+    hx = 0.5; hy = 0.5; hOn = false;
+    if (!holoRaf) holoRaf = requestAnimationFrame(paintHolo);
+  });
+
+  /* =========================================================================
+     3. 7つのタブ切り替え & URLルーティング自動同期
+     ========================================================================= */
+  const TAB_META = {
+    extract: { kicker: "MODULE 00 // BULK EXTRACTOR", title: "一括抽出", sub: "モード選択・実行", badge: "EXTRACT", foot: "CORE ENGINE", desc: "いつもの一括抽出。モードを選び、項目を細かくチェックして公式データを取得します（フル機能）。" },
+    catalog: { kicker: "MODULE 01 // JPX DIRECT CATALOG", title: "日付指定ダウンロード", sub: "ダイレクト抽出", badge: "CATALOG", foot: "JPX OFFICIAL", desc: "JPXが配布するファイルの目録から、ほしい日付・期間とデータの種類を選んで、実在するファイルだけを直接ダウンロードします。" },
+    sources: { kicker: "MODULE 02 // DATA SOURCES", title: "データソース一覧", sub: "ワンクリック取得", badge: "SOURCES", foot: "MULTI FEED", desc: "取引所・日証金・PTS・Yahoo・任意URLの表をその場で取り込めます（1クリック＝1リクエスト）。" },
+    convert: { kicker: "MODULE 03 // PDF TO EXCEL", title: "PDF解析投入", sub: "自動テーブル変換", badge: "PDF CONV", foot: "LOCAL PARSER", desc: "PDFを入れると中身を見て取り出しロジックを自動構築し、複数ページ・複数表をExcelへ一括変換します。" },
+    combine: { kicker: "MODULE 04 // SHEET COMBINER", title: "シート結合", sub: "マルチブック統合", badge: "COMBINE", foot: "EXCEL MERGE", desc: "複数のスプレッドシートやCSVを1つのExcelブックにまとめ、各ファイルを別シートタブとして統合します。" },
+    assoc:   { kicker: "MODULE 05 // 3-COLOR ASSOCIATION", title: "3色アソシエーション", sub: "連想フィルタリング", badge: "3-COLOR", foot: "MEMORY ENGINE", desc: "全上場銘柄をメモリに保持したまま、緑＝選択・白＝関連・グレー＝非関連（見えないデータ）を可視化します。" },
+    viz:     { kicker: "MODULE 06 // AUTO DASHBOARD", title: "自動グラフ", sub: "ダッシュボード生成", badge: "AUTO VIZ", foot: "CHART ENGINE", desc: "表ファイルを選ぶと、列の型とカーディナリティから最適なグラフを自動割り当てし、1枚のダッシュボードにします。" },
+    ml:      { kicker: "MODULE 07 // WHITEBOX AUTOML", title: "ホワイトボックスAutoML", sub: "要因・重要度探索", badge: "AUTOML", foot: "EXPLAINABLE AI", desc: "複数モデル（線形/RF/勾配ブースティング）を自動探索し、最良モデルの指標と特徴量重要度を算出します。" },
+    ledger:  { kicker: "MODULE 08 // PREDICTION LEDGER", title: "予想台帳", sub: "的中率・損益・根拠", badge: "LEDGER", foot: "PREDICTION LOG", desc: "ストップ高／ストップ安の予想台帳を読み込み、的中率・損益・予想した理由・使った関数／シートをまとめて見返します。" },
+    explore: { kicker: "MODULE 09 // DATA CATALOG", title: "データ目録", sub: "ファイル・シート・項目", badge: "INDEX", foot: "LOCAL DB", desc: "取得した全ファイル名・シートタブ名・ヘッダー項目を一覧にし、選んだものだけを期間指定でDB・原本から抽出します。" },
+    stock:   { kicker: "MODULE 10 // STOCK STATUS", title: "銘柄ステータス", sub: "1銘柄の全情報", badge: "STATUS", foot: "LOCAL DB", desc: "銘柄を検索すると、DBの株価・信用残高・指標と、一括DLの原本にあるその銘柄の行をまとめて表示します。" },
+    market:  { kicker: "MODULE 11 // MARKET 225", title: "市場データ225", sub: "日経225・米国株（独立ソース）", badge: "MARKET", foot: "nikkei225jp", desc: "nikkei225jp.com の日本・米国市場データ（別枠）。点検JSONの取り込み、サイトからの直接取得、取り込んだレコードの閲覧を行います。既存の株価DBとは別テーブルです。" }
+  };
+
+  function switchTab(tabKey, pushUrl = true) {
+    if (!TAB_META[tabKey]) tabKey = "catalog";
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tabKey));
+    { const ab = document.querySelector(".tab-btn.active"), bar = ab && ab.parentElement;   // タブが横にはみ出しても選んだタブを見える位置へ
+      if (ab && bar) bar.scrollLeft = Math.max(0, ab.offsetLeft - bar.offsetLeft - 24); }
+    document.querySelectorAll(".tab-pane").forEach(p => { p.hidden = (p.id !== "sec-" + tabKey); });
+    const m = TAB_META[tabKey];
+    $("heroKicker").textContent = m.kicker;
+    $("heroTitle").textContent = m.title;
+    $("heroSub").textContent = m.sub;
+    $("heroDesc").textContent = m.desc;
+    $("holoBadge").textContent = m.badge;
+    $("holoFoot").textContent = m.foot;
+    document.title = `${m.title}｜抽出ロイド君1号`;
+
+    if (tabKey === "extract") {                 // フル抽出UIは初回表示時に遅延ロード
+      const f = $("extractFrame");
+      if (f && !f.src) f.src = "/extract";
+    }
+    if (tabKey === "catalog") {                 // 日付指定DL（動的アニメ版）を遅延ロード
+      const f = $("catalogFrame");
+      if (f && !f.src) f.src = "/catalog-dl";
+    }
+    if (tabKey === "sources") {                 // データソース一覧（動的アニメ版）を遅延ロード
+      const f = $("sourcesFrame");
+      if (f && !f.src) f.src = "/sources-dl";
+    }
+    if (tabKey === "convert") {                 // PDF解析投入（動的アニメ版）を遅延ロード
+      const f = $("convertFrame");
+      if (f && !f.src) f.src = "/convert-dl";
+    }
+    if (tabKey === "combine") {                 // シート結合（動的アニメ版）を遅延ロード
+      const f = $("combineFrame");
+      if (f && !f.src) f.src = "/combine-dl";
+    }
+    if (tabKey === "viz") {                      // 自動グラフ（動的アニメ版）を遅延ロード
+      const f = $("vizFrame");
+      if (f && !f.src) f.src = "/viz-dl";
+    }
+    if (tabKey === "ml") {                        // ホワイトボックスAutoML（動的アニメ版）を遅延ロード
+      const f = $("mlFrame");
+      if (f && !f.src) f.src = "/ml-dl";
+    }
+    if (tabKey === "assoc") {                      // 3色アソシエーション（動的アニメ版）を遅延ロード
+      const f = $("assocFrame");
+      if (f && !f.src) f.src = "/assoc-dl";
+    }
+    if (tabKey === "ledger") {                     // 予想台帳（動的アニメ版）を遅延ロード
+      const f = $("ledgerFrame");
+      if (f && !f.src) f.src = "/ledger-dl";
+    }
+    if (tabKey === "explore") {                    // データ目録を遅延ロード
+      const f = $("exploreFrame");
+      if (f && !f.src) f.src = "/explore-dl";
+    }
+    if (tabKey === "stock") {                      // 銘柄ステータスを遅延ロード
+      const f = $("stockFrame");
+      if (f && !f.src) f.src = "/stock-dl";
+    }
+    if (tabKey === "market") {                     // 市場データ225（別枠）を遅延ロード
+      const f = $("marketFrame");
+      if (f && !f.src) f.src = "/market-dl";
+    }
+
+    if (pushUrl && history.replaceState) {
+      try { history.replaceState(null, "", "#" + tabKey); } catch(e) {}
+    }
+  }
+
+  /* === 中央枠の幅をカーソルで可変（ドラッグ） === */
+  (function () {
+    const MIN = 900, root = document.documentElement;
+    let saved = 0;
+    try { saved = parseInt(localStorage.getItem("wrapMax") || "0", 10) || 0; } catch (e) {}
+    const maxAllowed = () => Math.max(MIN, window.innerWidth - 28);
+    function apply(px, persist) {
+      px = Math.round(Math.min(maxAllowed(), Math.max(MIN, px)));
+      root.style.setProperty("--wrap-max", px + "px");
+      const t = grip.querySelector(".tip"); if (t) t.textContent = px + "px";
+      if (persist) { try { localStorage.setItem("wrapMax", String(px)); } catch (e) {} }
+    }
+    const grip = document.createElement("div");
+    grip.id = "widthGrip";
+    grip.title = "ドラッグで中央枠の幅を変更（ダブルクリックで既定に戻す）";
+    grip.innerHTML = '<span class="tip">1220px</span>';
+    document.body.appendChild(grip);
+    if (saved) apply(saved, false);
+    let dragging = false;
+    grip.addEventListener("pointerdown", e => {
+      dragging = true; grip.classList.add("drag"); grip.setPointerCapture(e.pointerId); e.preventDefault();
+    });
+    grip.addEventListener("pointermove", e => {
+      if (!dragging) return;
+      apply(2 * (e.clientX - window.innerWidth / 2), false);   // 右へ引くほど広がる（中央寄せのため2倍）
+    });
+    function end() { if (dragging) { dragging = false; grip.classList.remove("drag");
+      apply(parseInt(getComputedStyle(root).getPropertyValue("--wrap-max")) || 1220, true); } }
+    grip.addEventListener("pointerup", end);
+    grip.addEventListener("pointercancel", end);
+    grip.addEventListener("dblclick", () => { root.style.removeProperty("--wrap-max");
+      try { localStorage.removeItem("wrapMax"); } catch (e) {} const t = grip.querySelector(".tip"); if (t) t.textContent = "1220px"; });
+    window.addEventListener("resize", () => {
+      const cur = parseInt(getComputedStyle(root).getPropertyValue("--wrap-max")) || 0;
+      if (cur) apply(cur, false);
+    });
+  })();
+
+  document.querySelectorAll(".tab-btn").forEach(b => {
+    b.addEventListener("click", () => switchTab(b.dataset.tab, true));
+  });
+
+  // 初期タブ判定（パス `/catalog` 等 または ハッシュ `#catalog` 等）
+  (function detectInitialTab() {
+    const path = location.pathname.replace(/^\/+|\/+$/g, "").toLowerCase();
+    const hash = location.hash.replace(/^#/, "").toLowerCase();
+    if (TAB_META[hash]) switchTab(hash, false);
+    else if (TAB_META[path]) switchTab(path, false);
+    else switchTab("extract", false);           // 既定は「一括抽出」（いつもの抽出先）
+  })();
+
+  /* =========================================================================
+     4. 共通ジョブモニター（リキッドゲージ + ポーリング）
+     ========================================================================= */
+  let jobBusy = false;
+  function openMonitor(title) {
+    $("jobMonitor").classList.add("on");
+    $("monTitle").textContent = title;
+    $("monState").textContent = "開始中…";
+    $("monActions").innerHTML = "";
+    $("monTable").style.display = "none";
+    $("monTable").innerHTML = "";
+    $("monLog").textContent = "";
+    setMonitorGauge(6, "RUNNING");
+  }
+  function setMonitorGauge(pct, tag) {
+    const c = Math.max(4, Math.min(100, pct || 0));
+    $("monLqBody").style.height = c + "%";
+    $("monPct").textContent = Math.round(pct || 0) + "%";
+    if (tag) $("monStateTag").textContent = tag;
+  }
+  /* 失敗した実URLの一覧（クリックで新タブに開いて調べる） */
+  let lastJobId = null;
+  function renderErrUrls(list) {
+    const box = $("errBox"), wrap = $("errList");
+    if (!list || !list.length) { box.style.display = "none"; wrap.innerHTML = ""; $("errCount").textContent = ""; return; }
+    box.style.display = "";
+    $("errCount").textContent = " " + list.length + "件";
+    wrap.innerHTML = list.map(e => {
+      const u = e.url, why = e.reason || e.why || "", src = e.source || e.src || "";
+      return `<div class="err-item"><a href="${esc(u)}" target="_blank" rel="noopener" title="${esc(u)}">${esc(u)}</a>`
+        + `<span class="err-why">${esc([src, why].filter(Boolean).join(" ／ "))}</span></div>`;
+    }).join("");
+  }
+  async function loadErrUrls() {
+    try {
+      const q = lastJobId ? ("?job=" + encodeURIComponent(lastJobId)) : "";
+      const j = await (await fetch("/api/errors/urls" + q)).json();
+      renderErrUrls(j.errors || []);
+    } catch (e) {}
+  }
+  { const r = $("errReload"), c = $("errClear");
+    if (r) r.addEventListener("click", loadErrUrls);
+    if (c) c.addEventListener("click", async () => {
+      const q = lastJobId ? ("?job=" + encodeURIComponent(lastJobId)) : "";
+      try { await fetch("/api/errors/clear" + q, { method: "POST" }); } catch (e) {}
+      renderErrUrls([]);
+    });
+  }
+  loadErrUrls();   // 前回までに失敗した実URLがあれば、開いた時点で表示（ジョブ終了後でも見られる）
+
+  function pollJob(id, onFinish) {
+    fetch("/api/status/" + id).then(r => r.json()).then(j => {
+      const done = j.done || 0, total = j.total || 0;
+      const pct = total ? Math.round((done / total) * 100) : (j.state === "done" ? 100 : 15);
+      setMonitorGauge(pct, (j.state || "RUN").toUpperCase());
+      $("monState").textContent = `状態：${j.state} 進捗：${done}/${total} 保存行数：${(j.rows || 0).toLocaleString()}`
+        + (j.current ? ` いま：${j.current}` : "");
+      $("monLog").textContent = (j.logs || []).slice(-14).map(e => `[${e.t}] ${e.msg}`).join("\n");
+      $("monLog").scrollTop = $("monLog").scrollHeight;
+      lastJobId = id;
+      renderErrUrls(j.error_urls || []);
+      if (["done", "blocked", "error"].includes(j.state)) {
+        if (j.file) {
+          $("monActions").innerHTML = `<a class="dl-btn" href="/api/download/${id}">📥 ダウンロード：${esc(j.file)}</a>`;
+        }
+        jobBusy = false;
+        if (onFinish) onFinish();
+      } else {
+        setTimeout(() => pollJob(id, onFinish), 1000);
+      }
+    }).catch(e => {
+      $("monState").textContent = "通信エラー：" + e;
+      jobBusy = false;
+      if (onFinish) onFinish();
+    });
+  }
+
+  /* =========================================================================
+     5. MODULE 01: 日付指定ダウンロード (Catalog)
+     ========================================================================= */
+  let CATS = [];
+  const iso = d => d.toISOString().slice(0, 10);
+  window.catPreset = days => {
+    const end = new Date(), start = new Date();
+    start.setDate(start.getDate() - days);
+    $("cat_from").value = iso(start);
+    $("cat_to").value = iso(end);
+  };
+  window.catClearDates = () => { $("cat_from").value = ""; $("cat_to").value = ""; };
+  window.catAllCats = on => { document.querySelectorAll(".catck").forEach(c => c.checked = on); };
+  function pickedCats() { return [...document.querySelectorAll(".catck:checked")].map(c => c.value); }
+  function catParams() {
+    const p = new URLSearchParams();
+    if ($("cat_from").value) p.set("from", $("cat_from").value);
+    if ($("cat_to").value)   p.set("to", $("cat_to").value);
+    if ($("cat_q").value.trim()) p.set("q", $("cat_q").value.trim());
+    const cats = pickedCats();
+    if (cats.length) p.set("cats", cats.join(","));
+    if ($("cat_construct").checked) p.set("construct", "1");
+    return p;
+  }
+  async function loadCats() {
+    if (!$("cat_list")) return;                 // カタログはiframe版に移行（インラインUIなし）のとき何もしない
+    try {
+      const r = await fetch("/api/catalog/categories");
+      const j = await r.json();
+      CATS = j.categories || [];
+      $("cat_list").innerHTML = CATS.map(c => {
+        const span = c.dmin ? `${c.dmin} 〜 ${c.dmax}` : "日付なし";
+        const ex = c.exts && c.exts.length ? `<span class="badge b-off">${esc(c.exts.join(" "))}</span>` : "";
+        return `<label class="chk">
+          <input type="checkbox" class="catck" value="${esc(c.category)}">
+          <span class="cmain">
+            <span class="cname">${esc(c.category)}</span>
+            <span class="cmeta"> ${ex} ${span}</span>
+          </span>
+          <span class="cnt">${c.count}件<br><small style="color:var(--muted)">(${c.dated}日)</small></span>
+        </label>`;
+      }).join("");
+      const totalFiles = CATS.reduce((a, c) => a + c.count, 0);
+      $("cat_count").textContent = `全 ${CATS.length} 分類 / ${totalFiles.toLocaleString()} ファイル`;
+      $("holoStat").textContent = `${totalFiles.toLocaleString()} FILES`;
+    } catch(e) {
+      $("cat_list").textContent = "分類の読み込みに失敗：" + e;
+    }
+  }
+  window.catSurvey = async () => {
+    if (jobBusy) return;
+    $("cat_survey").innerHTML = "調べています…";
+    $("cat_table").style.display = "none";
+    try {
+      const r = await fetch("/api/catalog/search?" + catParams().toString());
+      const j = await r.json();
+      let h = `目録に実在：<b class="orb" style="color:var(--a1);font-size:18px">${(j.total || 0).toLocaleString()}</b> 件`;
+      if (j.construct_count != null) h += ` ＋ 試行で組み立て：<b class="orb" style="color:var(--hi)">${j.construct_count.toLocaleString()}</b> 件`;
+      if (j.by_category && j.by_category.length) {
+        h += `<div style="margin-top:8px">` + j.by_category.map(([c, n]) => `<span class="pill-tag">${esc(c)} <b>${n}</b></span>`).join("") + `</div>`;
+      }
+      $("cat_survey").innerHTML = h;
+      const rows = (j.preview || []).concat(j.construct_preview || []);
+      if (rows.length) {
+        let t = `<table><thead><tr><th>日付</th><th>分類</th><th>ファイル</th><th>種別</th><th>方式</th></tr></thead><tbody>`;
+        t += rows.slice(0, 300).map(x => `<tr><td>${esc(x.date)}</td><td>${esc(x.category)}</td><td>${esc(x.name)}</td><td>${esc(x.ext || x.ftype || "")}</td><td>${esc(x.mode)}</td></tr>`).join("");
+        t += `</tbody></table>`;
+        $("cat_table").innerHTML = t;
+        $("cat_table").style.display = "block";
+      }
+    } catch(e) { $("cat_survey").textContent = "エラー：" + e; }
+  };
+  window.catDownload = async () => {
+    if (jobBusy) return;
+    const options = {
+      catalog_from: $("cat_from").value || "",
+      catalog_to: $("cat_to").value || "",
+      catalog_query: $("cat_q").value.trim(),
+      catalog_categories: pickedCats(),
+      catalog_construct: $("cat_construct").checked,
+    };
+    openMonitor("日付指定ダウンロード");
+    jobBusy = true; $("cat_dlbtn").disabled = true;
+    try {
+      const r = await fetch("/api/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "catalog", options }) });
+      const j = await r.json();
+      if (!r.ok) { $("monState").textContent = "エラー：" + (j.error || r.status); jobBusy = false; $("cat_dlbtn").disabled = false; return; }
+      pollJob(j.job_id, () => { $("cat_dlbtn").disabled = false; });
+    } catch(e) { $("monState").textContent = "通信エラー：" + e; jobBusy = false; $("cat_dlbtn").disabled = false; }
+  };
+  loadCats();
+
+  /* =========================================================================
+     6. MODULE 02: データソース一覧 (Sources)
+     ========================================================================= */
+  const BULK = [
+    {mode:"taisyaku", name:"日本証券金融（日証金）", host:"taisyaku.jp", badge:"official", info:"貸借残高（銘柄別残高一覧）・品貸料率・貸借取引対象銘柄・制限措置", timing:"毎営業日"},
+    {mode:"jpx", name:"日本取引所グループ（JPX）＋JSDA", host:"jpx.co.jp / jsda.or.jp", badge:"official", info:"個別銘柄信用取引残高表・空売り規制・日々公表/信用規制銘柄・委託保証金率・売買停止・市況・相場表PDF・月報・JSDA債券参考値・制限値幅(該当銘柄CSV/ルール表)・ToSTNeT超大口約定・制度信用貸借の選定/選定取消/猶予期間", timing:"日次／週次"},
+    {mode:"jquote", name:"JPX クオートAPI", host:"quote.jpx.co.jp", badge:"official", info:"全上場銘柄の当日スナップ：現値・前日比・PER・PBR・ROE ほか", timing:"日次"},
+    {mode:"pts", name:"Japannext PTS（ジャパンネクスト）", host:"japannext.co.jp", badge:"official", info:"PTS全銘柄の四本値・出来高・始値比＋値上がり/値下がり/出来高TOP50", timing:"場中リアルタイム"},
+    {mode:"jindex", name:"JPX 指数値", host:"jpx.co.jp", badge:"official", gate:"jindex_enabled", info:"TOPIX系・JPX日経400等の指数値（始値/高安/現在値/前日比）", timing:"準リアルタイム"},
+    {mode:"jfut", name:"JPX 先物", host:"port.jpx.co.jp", badge:"official", gate:"jfut_enabled", info:"日経225/mini/micro/VI・TOPIX・JPX日経400・JGB・通貨など先物を限月別に（日中/ナイト）", timing:"日中/ナイト"},
+    {mode:"jax", name:"JapanAlternativeX（PTS）", host:"japanalternativex.co.jp", badge:"third", gate:"jax_enabled", info:"昼/夜の売買停止・空売り規制トリガー、PTS信用禁止、信用残高日々公表", timing:"日次"},
+    {mode:"jpts", name:"Japannext 詳細（PTS）", host:"japannext.co.jp", badge:"official", gate:"jpts_enabled", info:"銘柄マスターJSON・売買代金/シェア/ランキング・歩み値・空売り規制・FSA日報/四本値・信用残高xlsx", timing:"日次"},
+    {mode:"regional", name:"地方取引所（福証・札証）", host:"fse.or.jp / sse.or.jp", badge:"official", gate:"regional_enabled", info:"福証：日報PDF・空売り規制CSV・月次相場表xlsx／札証：日報PDF・前場気配PDF", timing:"日次／月次"},
+    {mode:"odx", name:"ODX 大阪デジタルエクスチェンジ（PTS）", host:"odx.co.jp / api.odx.co.jp", badge:"official", gate:"odx_enabled", info:"日報（最新Excel）＋信用残高/日々公表/信用現在高＋品貸料率", timing:"日次"},
+  ];
+  const YAHOO = [
+    {mode:"daily", name:"最新データ", host:"finance.yahoo.co.jp", badge:"third", info:"当日株価（四本値・出来高）＋指標（PER/PBR/配当利回り/信用倍率/時価総額/ROE等）", timing:"当日"},
+    {mode:"price_history", name:"株価時系列", host:"finance.yahoo.co.jp", badge:"third", info:"四本値・出来高・調整後終値の履歴", timing:"履歴"},
+    {mode:"margin_history", name:"信用残高履歴", host:"finance.yahoo.co.jp", badge:"third", info:"週次の信用売残・買残・前週比・信用倍率の履歴", timing:"週次履歴"},
+  ];
+  const URLS = [
+    {name:"ストックウェザー スクリーニング", host:"finance.stockweather.co.jp", badge:"third", info:"全銘柄スクリーニング表（PER/PBR/ROE/RSI/信用倍率 等のHTML表）", url:"https://finance.stockweather.co.jp/contents/screeningdetailTbody.aspx?mkt=0&mkt=1&mkt=2&mkt=3&mkt=12&mkt=13&mkt=5&mkt=6&cat=0000&auto=1&page=0"},
+    {name:"任意URL（自由入力）", host:"—", badge:"third", info:"JSON / CSV / HTMLの表を返すURLなら何でも。1回GETして表に整形", url:""},
+  ];
+  const REF = [
+    {name:"日経 日経平均プロフィル", host:"indexes.nikkei.co.jp/nkave", badge:"license", info:"日経225等の日経固有指数。知的財産権・ライセンス保護のため取得対象外（JPX日経400は jindex で公式取得可）"},
+  ];
+  const BADGE_MAP = { official:["b-official","公式配布"], third:["b-third","第三者サイト"], license:["b-license","ライセンス必須"] };
+  function badgeHTML(b, extra) {
+    let h = `<span class="badge ${BADGE_MAP[b][0]}">${BADGE_MAP[b][1]}</span>`;
+    if (extra) h += `<span class="badge b-off">${esc(extra)}</span>`;
+    return h;
+  }
+  // Sources は動的アニメ版（/sources-dl）を iframe 埋め込みに移行済み。
+  // 以下の描画は旧インラインUI用。要素が無い場合（＝iframe化後）は安全にスキップする。
+  if ($("src_bulk")) {
+  $("src_bulk").innerHTML = BULK.map(s => `<div class="gb d1"><div class="gb-in" style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start">
+    <div>
+      <div style="font-weight:800;font-size:15px;color:var(--hi)">${esc(s.name)}</div>
+      <div class="orb" style="font-size:11px;color:var(--a1)">${esc(s.host)}</div>
+      <div style="font-size:13px;margin-top:6px;color:var(--ink)">${esc(s.info)}</div>
+      <div style="margin-top:8px">${badgeHTML(s.badge, s.gate ? "既定オフ・自動解放" : s.timing)}</div>
+    </div>
+    <button type="button" class="btn-pri" onclick="srcRunBulk('${s.mode}', ${s.gate ? `'${s.gate}'` : 'null'})">取得</button>
+  </div></div>`).join("");
+
+  $("src_yahoo").innerHTML = YAHOO.map(s => `<div class="gb d2"><div class="gb-in" style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start">
+    <div>
+      <div style="font-weight:800;font-size:15px;color:var(--hi)">${esc(s.name)}</div>
+      <div style="font-size:13px;margin-top:6px">${esc(s.info)}</div>
+      <div style="margin-top:8px">${badgeHTML(s.badge, "Playwright")}</div>
+    </div>
+    <button type="button" class="btn-pri" onclick="srcRunYahoo('${s.mode}')">取得</button>
+  </div></div>`).join("");
+
+  $("src_url").innerHTML = URLS.map((s, i) => `<div class="gb d3"><div class="gb-in">
+    <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start">
+      <div>
+        <div style="font-weight:800;font-size:15px;color:var(--hi)">${esc(s.name)}</div>
+        <div style="font-size:13px;margin-top:4px">${esc(s.info)}</div>
+      </div>
+      <button type="button" class="btn-pri" onclick="srcRunURL(${i})">取得</button>
+    </div>
+    <div style="margin-top:10px"><input type="text" id="src_u${i}" value="${esc(s.url)}" placeholder="https://..."></div>
+  </div></div>`).join("");
+
+  $("src_ref").innerHTML = REF.map(s => `<div style="padding:10px;border:1px dashed rgba(var(--line),0.3);border-radius:12px">
+    <b>${esc(s.name)}</b> <span class="note-txt">(${esc(s.host)})</span>
+    <div class="note-txt" style="margin-top:4px">${esc(s.info)}</div>
+    <div style="margin-top:6px">${badgeHTML(s.badge)}</div>
+  </div>`).join("");
+  }
+
+  window.srcRunBulk = async (mode, gate) => {
+    if (jobBusy) return;
+    const label = (BULK.find(x => x.mode === mode) || {}).name || mode;
+    openMonitor("取得：" + label); jobBusy = true;
+    const options = {};
+    if (gate) options[gate] = true;
+    try {
+      const r = await fetch("/api/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode, options }) });
+      const j = await r.json();
+      if (!r.ok) { $("monState").textContent = "エラー：" + (j.error || r.status); jobBusy = false; return; }
+      pollJob(j.job_id);
+    } catch(e) { $("monState").textContent = "通信エラー：" + e; jobBusy = false; }
+  };
+  window.srcRunYahoo = async (mode) => {
+    if (jobBusy) return;
+    const codes = ($("src_codes").value || "").split(/[\s,、;]+/).filter(Boolean);
+    if (!codes.length) { alert("証券コードを入力してください"); return; }
+    openMonitor(`Yahoo取得：${mode}（${codes.length}銘柄）`); jobBusy = true;
+    try {
+      const r = await fetch("/api/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode, tickers: codes }) });
+      const j = await r.json();
+      if (!r.ok) { $("monState").textContent = "エラー：" + (j.error || r.status); jobBusy = false; return; }
+      pollJob(j.job_id);
+    } catch(e) { $("monState").textContent = "通信エラー：" + e; jobBusy = false; }
+  };
+  window.srcRunURL = async (i) => {
+    if (jobBusy) return;
+    const url = ($("src_u" + i).value || "").trim();
+    if (!url) { alert("URLを入力してください"); return; }
+    openMonitor("URL取得：" + url); jobBusy = true;
+    try {
+      const r = await fetch("/api/fetch-url", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
+      const j = await r.json();
+      jobBusy = false;
+      if (!r.ok) { $("monState").textContent = "エラー：" + (j.error || r.status); setMonitorGauge(0, "ERROR"); return; }
+      setMonitorGauge(100, "DONE");
+      $("monState").textContent = `形式：${j.kind} 行数：${j.total} 列数：${j.columns.length}`;
+      $("monActions").innerHTML = `<a class="dl-btn" href="/api/out/${encodeURIComponent(j.name)}">📥 ダウンロード：${esc(j.name)}</a>`;
+      let h = "<table><thead><tr>" + j.columns.map(c => `<th>${esc(c)}</th>`).join("") + "</tr></thead><tbody>";
+      h += (j.preview || []).map(row => "<tr>" + row.map(v => `<td>${esc(v)}</td>`).join("") + "</tr>").join("") + "</tbody></table>";
+      $("monTable").innerHTML = h; $("monTable").style.display = "block";
+      $("monLog").textContent = `先頭100行をプレビュー表示（全${j.total}行は保存済み）`;
+    } catch(e) { $("monState").textContent = "通信エラー：" + e; jobBusy = false; }
+  };
+
+  /* =========================================================================
+     7. MODULE 03: PDF解析投入 (Convert)
+     ========================================================================= */
+  // Convert は動的アニメ版（/convert-dl）を iframe 埋め込みに移行済み。
+  // 要素が無い場合（＝iframe化後）は安全にスキップする。
+  if ($("conv_drop")) {
+  let convQueue = [], convBusy = false;
+  const convDrop = $("conv_drop"), convFile = $("conv_file");
+  convDrop.onclick = () => convFile.click();
+  convDrop.ondragover = e => { e.preventDefault(); convDrop.classList.add("hover"); };
+  convDrop.ondragleave = () => convDrop.classList.remove("hover");
+  convDrop.ondrop = e => { e.preventDefault(); convDrop.classList.remove("hover"); convAddFiles(e.dataTransfer.files); };
+  convFile.onchange = () => convAddFiles(convFile.files);
+
+  function convAddFiles(fl) {
+    let added = 0;
+    for (const f of fl) {
+      if (!/\.pdf$/i.test(f.name)) continue;
+      if (convQueue.some(q => q.file.name === f.name && q.file.size === f.size)) continue;
+      convQueue.push({ file: f, status: "待機", name: null, sheets: null, log: null });
+      added++;
+    }
+    if (added) convRender();
+  }
+  function convRender() {
+    $("conv_list").innerHTML = convQueue.map(q => {
+      const cls = q.status === "完了" ? "ok" : q.status === "失敗" ? "err" : q.status === "変換中" ? "run" : "";
+      const dl = q.name ? `<a class="dl-btn" href="/api/out/${encodeURIComponent(q.name)}">Excel</a>` : "";
+      const sh = q.sheets ? `<div class="note-txt">${q.sheets.map(s => esc(s.name) + ` ${s.rows}×${s.cols}`).join(" / ")}</div>` : "";
+      const lg = q.log ? `<div style="font-size:11.5px;color:var(--warn)">${esc(q.log)}</div>` : "";
+      return `<div class="q-row">
+        <span class="q-dot ${cls}"></span>
+        <span class="nm">${esc(q.file.name)} <span class="note-txt">・${Math.round(q.file.size / 1024)}KB</span>${sh}${lg}</span>
+        <span class="orb" style="font-size:12px;color:var(--hi)">${esc(q.status)}</span>
+        ${dl}
+      </div>`;
+    }).join("");
+    const done = convQueue.filter(q => q.status === "完了").length;
+    const fail = convQueue.filter(q => q.status === "失敗").length;
+    $("conv_count").textContent = `全${convQueue.length}件` + (done ? ` ／ 完了${done}` : "") + (fail ? ` ／ 失敗${fail}` : "");
+    $("conv_go").disabled = convBusy || !convQueue.some(q => q.status === "待機");
+    $("conv_clear").disabled = convBusy || !convQueue.length;
+    const names = convQueue.filter(q => q.name).map(q => q.name);
+    $("conv_zip").style.display = (!convBusy && names.length >= 2) ? "inline-flex" : "none";
+  }
+  $("conv_clear").onclick = () => { if (convBusy) return; convQueue = []; $("conv_zip").style.display = "none"; convRender(); };
+  $("conv_go").onclick = async () => {
+    if (convBusy) return;
+    convBusy = true; convRender();
+    const todo = convQueue.filter(q => q.status === "待機");
+    for (const q of todo) {
+      q.status = "変換中"; convRender();
+      try {
+        const fd = new FormData(); fd.append("file", q.file);
+        const r = await fetch("/api/convert-pdf", { method: "POST", body: fd });
+        const j = await r.json();
+        if (!r.ok) { q.status = "失敗"; q.log = "⚠ " + (j.error || r.status); }
+        else { q.status = "完了"; q.name = j.name; q.sheets = j.sheets; q.log = (j.log || []).join(" / "); }
+      } catch(e) { q.status = "失敗"; q.log = "通信エラー：" + e; }
+      convRender();
+    }
+    convBusy = false;
+    const names = convQueue.filter(q => q.name).map(q => q.name);
+    if (names.length >= 2) {
+      $("conv_zip").onclick = async ev => {
+        ev.preventDefault();
+        const resp = await fetch("/api/out-zip", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ names }) });
+        if (!resp.ok) { alert("ZIP作成に失敗しました"); return; }
+        const blob = await resp.blob();
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob); a.download = "pdf_excel.zip"; a.click();
+        URL.revokeObjectURL(a.href);
+      };
+    }
+    convRender();
+  };
+  }  // end if ($("conv_drop"))
+
+  /* =========================================================================
+     8. 出力ファイル一覧共通ローダー (Combine / Viz / AutoML 共用)
+     ========================================================================= */
+  async function refreshOutputsList() {
+    try {
+      const r = await fetch("/api/outputs");
+      const j = await r.json();
+      const files = (j.files || []).filter(f => /\.(xlsx|csv|parquet)$/i.test(f.name));
+      // comb_outs は Combine を /combine-dl に iframe 化したため suite 側には無い（あればのみ更新）
+      if ($("comb_outs")) $("comb_outs").innerHTML = files.map(f => `<option value="${esc(f.name)}">${esc(f.name)}</option>`).join("");
+      const opts = '<option value="">（選択してください）</option>' + files.map(f => `<option value="${esc(f.name)}">${esc(f.name)}</option>`).join("");
+      // viz_name は Viz を /viz-dl に iframe 化したため suite 側には無い（あればのみ更新）
+      if ($("viz_name") && !$("viz_name").value) $("viz_name").innerHTML = opts;
+      if ($("ml_name")  && !$("ml_name").value)  $("ml_name").innerHTML = opts;
+    } catch(e) {}
+  }
+
+  /* =========================================================================
+     9. MODULE 04: シート結合 (Combine)
+     ========================================================================= */
+  // Combine は動的アニメ版（/combine-dl）を iframe 埋め込みに移行済み。要素が無ければスキップ。
+  if ($("comb_drop")) {
+  let combPicked = [];
+  const combDrop = $("comb_drop"), combFile = $("comb_file");
+  combDrop.onclick = () => combFile.click();
+  combDrop.ondragover = e => { e.preventDefault(); combDrop.classList.add("hover"); };
+  combDrop.ondragleave = () => combDrop.classList.remove("hover");
+  combDrop.ondrop = e => { e.preventDefault(); combDrop.classList.remove("hover"); combAdd(e.dataTransfer.files); };
+  combFile.onchange = () => combAdd(combFile.files);
+
+  function combAdd(fl) {
+    for (const f of fl) {
+      if (!combPicked.some(p => p.name === f.name && p.size === f.size)) combPicked.push(f);
+    }
+    combRender();
+  }
+  function combRender() {
+    $("comb_picked").innerHTML = combPicked.map((f, i) => `<div class="q-row">
+      <span class="nm">${esc(f.name)}</span>
+      <span class="note-txt">${Math.round(f.size / 1024)}KB</span>
+      <button type="button" class="btn-sec" onclick="combRm(${i})">×</button>
+    </div>`).join("");
+  }
+  window.combRm = i => { combPicked.splice(i, 1); combRender(); };
+  $("comb_clear").onclick = () => {
+    combPicked = []; combRender();
+    [...$("comb_outs").options].forEach(o => o.selected = false);
+    $("comb_result").innerHTML = ""; $("comb_state").textContent = "";
+  };
+  $("comb_go").onclick = async () => {
+    const outs = [...$("comb_outs").selectedOptions].map(o => o.value);
+    if (!combPicked.length && !outs.length) { alert("ファイルを選んでください"); return; }
+    $("comb_go").disabled = true; $("comb_state").textContent = "結合中…"; $("comb_result").innerHTML = "";
+    const fd = new FormData();
+    combPicked.forEach(f => fd.append("files", f));
+    outs.forEach(n => fd.append("names", n));
+    try {
+      const r = await fetch("/api/combine-sheets", { method: "POST", body: fd });
+      const j = await r.json();
+      if (!r.ok) { $("comb_state").textContent = "⚠ " + (j.error || r.status); $("comb_go").disabled = false; return; }
+      $("comb_state").textContent = `${j.files}ファイル → ${j.sheets}タブ`;
+      $("comb_result").innerHTML = `<a class="dl-btn" href="/api/out/${encodeURIComponent(j.name)}">📘 結合ブックをダウンロード：${esc(j.name)}</a>`
+        + `<div style="margin-top:10px">` + (j.tabs || []).map(t => `<span class="pill-tag">${esc(t)}</span>`).join("") + `</div>`;
+    } catch(e) { $("comb_state").textContent = "通信エラー：" + e; }
+    $("comb_go").disabled = false;
+  };
+  }  // end if ($("comb_drop"))
+
+  /* =========================================================================
+     10. MODULE 05: 3色アソシエーション (Assoc)
+     ========================================================================= */
+  // Assoc は動的アニメ版（/assoc-dl）を iframe 埋め込みに移行済み。要素が無ければスキップ。
+  if ($("assoc_cols")) {
+  let assocFields = [], assocSel = {}, assocLoaded = false;
+  async function initAssoc() {
+    try {
+      const d = await (await fetch("/api/assoc/dims")).json();
+      assocFields = d.fields || [];
+      assocLoaded = true;
+      if (!assocFields.length) {
+        $("assoc_cols").innerHTML = `<div class="gb d1" style="grid-column:1/-1"><div class="gb-in">銘柄マスターが空です（メイン画面で銘柄一覧を取り込んでください）</div></div>`;
+        return;
+      }
+      renderAssoc(null); evaluateAssoc();
+    } catch(e) {}
+  }
+  function renderAssoc(states) {
+    $("assoc_cols").innerHTML = assocFields.map((f, idx) => {
+      const st = states ? (states.find(s => s.field === f.field) || {}).values : null;
+      const vals = st || f.values.map(v => ({ value: String(v.value), state: "white", total: v.count, selected: v.count }));
+      const rows = vals.map(v => {
+        const on = assocSel[f.field] && assocSel[f.field].includes(v.value);
+        const cls = on ? "green" : (v.state || "white");
+        const cnt = v.selected != null && v.state === "white" ? `${v.selected}/${v.total}` : `${v.total}`;
+        return `<div class="v-item ${cls}" data-f="${esc(f.field)}" data-v="${esc(v.value)}"><span>${esc(v.value)}</span><span class="cnt">${cnt}</span></div>`;
+      }).join("");
+      return `<div class="gb d${(idx % 3) + 1}"><div class="gb-in" style="padding:14px"><div style="font-weight:800;color:var(--hi);margin-bottom:8px;border-bottom:1px solid rgba(var(--line),0.2);padding-bottom:6px">${esc(f.label)}</div><div class="vlist">${rows}</div></div></div>`;
+    }).join("");
+    document.querySelectorAll(".v-item").forEach(el => {
+      el.onclick = () => {
+        const f = el.dataset.f, v = el.dataset.v;
+        assocSel[f] = assocSel[f] || [];
+        const i = assocSel[f].indexOf(v);
+        if (i >= 0) assocSel[f].splice(i, 1); else assocSel[f].push(v);
+        if (!assocSel[f].length) delete assocSel[f];
+        evaluateAssoc();
+      };
+    });
+  }
+  async function evaluateAssoc() {
+    try {
+      const r = await (await fetch("/api/assoc/eval", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ selections: assocSel }) })).json();
+      $("assoc_sel").textContent = `選択 ${(r.selected || 0).toLocaleString()} / 全 ${(r.total || 0).toLocaleString()} 銘柄`;
+      $("assoc_greyinfo").textContent = Object.keys(assocSel).length ? `（非関連 ${(r.grey_total || 0).toLocaleString()} 銘柄）` : "（条件をクリックすると3色に連動します）";
+      renderAssoc(r.fields);
+      if (r.grey_stocks && r.grey_stocks.length && Object.keys(assocSel).length) {
+        $("assoc_greybox").style.display = "block";
+        $("assoc_greyn").textContent = `先頭${r.grey_stocks.length}件 / 計${r.grey_total.toLocaleString()}件`;
+        $("assoc_greylist").innerHTML = r.grey_stocks.map(s => `<span class="gcode">${esc(s.code)} ${esc(s.name)}</span>`).join("");
+      } else {
+        $("assoc_greybox").style.display = "none";
+      }
+    } catch(e) {}
+  }
+  $("assoc_clear").onclick = () => { assocSel = {}; evaluateAssoc(); };
+  }  // end if ($("assoc_cols"))
+
+  /* =========================================================================
+     11. MODULE 06: 自動グラフ (Viz)
+     ========================================================================= */
+  // Viz は動的アニメ版（/viz-dl）を iframe 埋め込みに移行済み。要素が無ければスキップ。
+  if ($("viz_go")) {
+  $("viz_go").onclick = async () => {
+    const fd = new FormData();
+    const f = $("viz_file").files[0];
+    if (f) fd.append("file", f);
+    else if ($("viz_name").value) fd.append("name", $("viz_name").value);
+    else { alert("ファイルを選んでください"); return; }
+    $("viz_go").disabled = true; $("viz_state").textContent = "生成中…";
+    $("viz_frame").style.display = "none"; $("viz_dl").style.display = "none";
+    try {
+      const r = await fetch("/api/viz", { method: "POST", body: fd });
+      const j = await r.json();
+      if (!r.ok) { $("viz_state").textContent = "⚠ " + (j.error || r.status); $("viz_go").disabled = false; return; }
+      $("viz_state").textContent = `${(j.rows || 0).toLocaleString()}行 × ${j.cols}列 → ダッシュボード生成完了`;
+      $("viz_frame").srcdoc = j.html; $("viz_frame").style.display = "block";
+      $("viz_dl").href = "/api/out/" + encodeURIComponent(j.name); $("viz_dl").style.display = "inline-flex";
+    } catch(e) { $("viz_state").textContent = "通信エラー：" + e; }
+    $("viz_go").disabled = false;
+  };
+  }  // end if ($("viz_go"))
+
+  /* =========================================================================
+     12. MODULE 07: ホワイトボックスAutoML (Ml)
+     ========================================================================= */
+  // ML は動的アニメ版（/ml-dl）を iframe 埋め込みに移行済み。要素が無ければスキップ。
+  if ($("ml_name")) {
+  $("ml_name").onchange = async () => {
+    const n = $("ml_name").value; if (!n) return;
+    try {
+      const j = await (await fetch("/api/columns?name=" + encodeURIComponent(n))).json();
+      if (j.columns) {
+        $("ml_target").innerHTML = j.columns.map(c => `<option>${esc(c)}</option>`).join("");
+        $("ml_info").textContent = `${(j.rows || 0).toLocaleString()}行 ・ ${j.columns.length}列`;
+      }
+    } catch(e) {}
+  };
+  $("ml_go").onclick = async () => {
+    const name = $("ml_name").value, target = $("ml_target").value;
+    if (!name || !target) { alert("ファイルと目的変数を選んでください"); return; }
+    $("ml_go").disabled = true; $("ml_spin").style.display = "block"; $("ml_result").style.display = "none";
+    try {
+      const r = await fetch("/api/ml/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, target, task: $("ml_task").value }) });
+      const j = await r.json();
+      $("ml_spin").style.display = "none"; $("ml_go").disabled = false;
+      if (!r.ok) { $("ml_info").textContent = "⚠ " + (j.error || r.status); return; }
+      $("ml_result").style.display = "block";
+      const m = j.metrics || {};
+      const mk = Object.entries(m).map(([k, v]) => `<span class="pill-tag">${esc(k)}: <b class="orb">${v}</b></span>`).join("");
+      $("ml_kpis").innerHTML = `<span class="pill-tag">タスク: <b>${esc(j.task)}</b></span>`
+        + `<span class="pill-tag">最良モデル: <b style="color:var(--a1)">${esc(j.best_model)}</b></span>`
+        + `<span class="pill-tag">CV(${esc(j.scoring)}): <b class="orb">${j.cv_score}</b></span>`
+        + `<span class="pill-tag">学習行数: <b class="orb">${(j.n_rows || 0).toLocaleString()}</b></span><div style="margin-top:6px">${mk}</div>`;
+      let dl = "";
+      if (j.model_file) dl += `<a class="dl-btn" href="/api/out/${encodeURIComponent(j.model_file)}">📦 モデル(.pkl)</a>`;
+      if (j.importance_file) dl += `<a class="dl-btn" href="/api/out/${encodeURIComponent(j.importance_file)}">📊 重要度CSV</a>`;
+      $("ml_downloads").innerHTML = dl;
+      const mx = Math.max(...(j.importances || []).map(i => i.ratio), 0.0001);
+      $("ml_imp").innerHTML = (j.importances || []).map(i => `<div style="display:flex;gap:10px;align-items:center;margin:6px 0">
+        <div style="flex:0 0 38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px">${esc(i.feature)}</div>
+        <div style="flex:1 1 auto" class="imp-bar"><i style="width:${(i.ratio / mx * 100).toFixed(0)}%"></i></div>
+        <div style="flex:0 0 60px;text-align:right" class="orb note-txt">${(i.ratio * 100).toFixed(1)}%</div>
+      </div>`).join("");
+      $("ml_lb").innerHTML = "<table><thead><tr><th>モデル</th><th>CVスコア</th></tr></thead><tbody>"
+        + (j.leaderboard || []).map(l => `<tr><td>${esc(l.model)}</td><td class="orb">${l.cv_score != null ? l.cv_score : ("—（" + esc(l.error || "") + "）")}</td></tr>`).join("") + "</tbody></table>";
+    } catch(e) {
+      $("ml_spin").style.display = "none"; $("ml_go").disabled = false;
+      $("ml_info").textContent = "通信エラー：" + e;
+    }
+  };
+  }  // end if ($("ml_name"))
+})();
+</script>
+</body>
+</html>

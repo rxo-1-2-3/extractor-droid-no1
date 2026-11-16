@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDF解析投入 - QUANTUM VIP EDITION</title>
+<link rel="stylesheet" href="/static/anim.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Noto+Sans+JP:wght@400;500;700;900&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+<style>
+  :root { --neon-cyan:#06b6d4; --neon-gold:#f59e0b; --neon-emerald:#10b981; --neon-purple:#8b5cf6; }
+  body { font-family:'Noto Sans JP',sans-serif; background-color:#030712; color:#f8fafc; overflow-x:hidden; }
+  .font-mono-tech { font-family:'JetBrains Mono',monospace; }
+  .font-heading { font-family:'Orbitron','Noto Sans JP',sans-serif; }
+  @keyframes spin-gradient { 0%{transform:rotate(0)} 100%{transform:rotate(360deg)} }
+  .glow-card { position:relative; border-radius:1rem; padding:1.5px; background:transparent; transition:all .3s ease; }
+  .glow-card::before { content:''; position:absolute; inset:-2px; border-radius:1rem;
+    background:conic-gradient(from 0deg, transparent 60%, var(--neon-cyan) 85%, #fff 95%, var(--neon-cyan) 100%);
+    animation:spin-gradient 5s linear infinite; z-index:0; opacity:.55; transition:opacity .3s ease; }
+  .glow-card:hover::before { opacity:.95; filter:drop-shadow(0 0 12px rgba(6,182,212,.6)); }
+  .glow-inner { position:relative; z-index:1; background:rgba(11,19,34,.88); backdrop-filter:blur(16px);
+    border-radius:calc(1rem - 1.5px); border:1px solid rgba(255,255,255,.08); }
+  .corner-tl{position:absolute;top:0;left:0;width:10px;height:10px;border-top:2px solid var(--neon-cyan);border-left:2px solid var(--neon-cyan);border-top-left-radius:4px;pointer-events:none;z-index:2}
+  .corner-tr{position:absolute;top:0;right:0;width:10px;height:10px;border-top:2px solid var(--neon-cyan);border-right:2px solid var(--neon-cyan);border-top-right-radius:4px;pointer-events:none;z-index:2}
+  .corner-bl{position:absolute;bottom:0;left:0;width:10px;height:10px;border-bottom:2px solid var(--neon-cyan);border-left:2px solid var(--neon-cyan);border-bottom-left-radius:4px;pointer-events:none;z-index:2}
+  .corner-br{position:absolute;bottom:0;right:0;width:10px;height:10px;border-bottom:2px solid var(--neon-cyan);border-right:2px solid var(--neon-cyan);border-bottom-right-radius:4px;pointer-events:none;z-index:2}
+  .hologram-grid{background-image:linear-gradient(rgba(6,182,212,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(6,182,212,.04) 1px,transparent 1px);background-size:32px 32px}
+  ::-webkit-scrollbar{width:6px;height:6px}
+  ::-webkit-scrollbar-track{background:#030712}
+  ::-webkit-scrollbar-thumb{background:#1e293b;border-radius:4px}
+  ::-webkit-scrollbar-thumb:hover{background:#06b6d4}
+  .drop{border:2px dashed rgba(6,182,212,.4);border-radius:1rem;padding:2.2rem 1rem;text-align:center;cursor:pointer;transition:all .25s ease;background:rgba(2,6,23,.4)}
+  .drop:hover,.drop.hover{border-color:var(--neon-cyan);background:rgba(6,182,212,.08);box-shadow:inset 0 0 30px rgba(6,182,212,.1)}
+  .qrow{display:flex;align-items:center;gap:10px;padding:.65rem .8rem;border:1px solid rgba(255,255,255,.08);border-radius:.6rem;background:rgba(2,6,23,.5);margin-top:8px}
+  .qdot{width:9px;height:9px;border-radius:50%;flex:none;background:#475569}
+  .qdot.run{background:var(--neon-cyan);box-shadow:0 0 8px var(--neon-cyan);animation:pulse 1s infinite}
+  .qdot.ok{background:var(--neon-emerald);box-shadow:0 0 8px var(--neon-emerald)}
+  .qdot.err{background:#ff4d5e;box-shadow:0 0 8px #ff4d5e}
+  @keyframes pulse{50%{opacity:.4}}
+  .btn{padding:.6rem 1.3rem;border-radius:.6rem;font-weight:800;font-size:.8rem;cursor:pointer;border:0;transition:all .2s ease}
+  .btn:disabled{opacity:.4;cursor:not-allowed}
+  .btn-pri{background:linear-gradient(90deg,var(--neon-cyan),#38bdf8);color:#030712}
+  .btn-pri:not(:disabled):hover{filter:brightness(1.1)}
+  .btn-sec{background:rgba(255,255,255,.06);color:#cbd5e1;border:1px solid rgba(255,255,255,.15)}
+  .dl{display:inline-flex;align-items:center;gap:5px;padding:.4rem .9rem;border-radius:.5rem;background:var(--neon-emerald);color:#030712;font-weight:800;font-size:.75rem;text-decoration:none}
+</style>
+</head>
+<body class="min-h-screen relative overflow-x-hidden hologram-grid">
+<canvas id="meshCanvas" class="fixed inset-0 pointer-events-none -z-20 filter blur-[50px] opacity-75"></canvas>
+<canvas id="circuitCanvas" class="fixed inset-0 pointer-events-none -z-10 opacity-60"></canvas>
+
+<header class="sticky top-0 z-40 bg-slate-950/80 backdrop-blur-xl border-b border-white/10">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-tr from-cyan-500 via-indigo-500 to-amber-400 p-[1.5px] shadow-[0_0_15px_rgba(6,182,212,0.5)]">
+        <div class="w-full h-full bg-slate-950 rounded-[6px] flex items-center justify-center font-bold text-xs text-cyan-400">PX</div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="text-base font-extrabold font-heading tracking-wider text-white">QUANTUM<span class="text-cyan-400">PARSE</span></span>
+        <span class="text-[10px] px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 font-mono-tech uppercase">PDF → XLSX</span>
+      </div>
+    </div>
+    <nav class="flex items-center gap-3 text-xs font-medium">
+      <a href="/" class="text-slate-400 hover:text-cyan-400 transition-colors">← ポータル</a>
+      <button id="soundBtn" onclick="toggleSound()" class="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-900/80 text-slate-300 text-[11px] font-mono-tech hover:border-cyan-500/50">🔊 AUDIO: ON</button>
+    </nav>
+  </div>
+</header>
+
+<main class="max-w-4xl mx-auto px-4 py-8 space-y-6">
+  <section class="text-center space-y-2 py-2">
+    <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 text-xs font-semibold tracking-wider font-mono-tech"><span>●</span> TABLE EXTRACTION ENGINE</div>
+    <h1 class="text-2xl sm:text-4xl font-extrabold font-heading text-white tracking-tight">PDF解析投入</h1>
+    <p class="text-xs sm:text-sm text-slate-400 max-w-2xl mx-auto leading-relaxed">PDFをまとめて投入 → 表を自動抽出し<b class="text-cyan-300">各PDF＝1つのExcel</b>に変換。複数ページ・複数表はページごとにシート分け。</p>
+  </section>
+
+  <div class="glow-card"><div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+    <div class="glow-inner p-5 sm:p-6 space-y-4">
+      <div id="conv_drop" class="drop">
+        <div class="text-4xl mb-2">📄📄 → 📊</div>
+        <div class="text-sm"><b class="text-cyan-200">PDFをまとめてここにドラッグ</b>、またはクリックして複数選択</div>
+        <div class="text-xs text-slate-500 mt-1">複数ページ・複数表はページごとにシート分け。各PDF＝1つのExcel</div>
+      </div>
+      <input type="file" id="conv_file" accept="application/pdf,.pdf" multiple hidden>
+      <div class="flex gap-2.5 items-center flex-wrap">
+        <button type="button" class="btn btn-pri" id="conv_go" disabled>まとめて変換する</button>
+        <button type="button" class="btn btn-sec" id="conv_clear" disabled>一覧をクリア</button>
+        <span class="text-xs font-mono-tech text-cyan-400" id="conv_count"></span>
+        <a id="conv_zip" class="dl" style="display:none;cursor:pointer">📦 ZIPでまとめてDL</a>
+      </div>
+      <div id="conv_list"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s==null?"":s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+
+/* 効果音 */
+class SoundSystem{constructor(){this.ctx=null;this.enabled=true}init(){if(!this.ctx){const AC=window.AudioContext||window.webkitAudioContext;if(AC)this.ctx=new AC()}if(this.ctx&&this.ctx.state==='suspended')this.ctx.resume().catch(()=>{})}
+ beep(f1,f2,dur,type){if(!this.enabled)return;try{this.init();if(!this.ctx)return;const o=this.ctx.createOscillator(),g=this.ctx.createGain();o.type=type;o.frequency.setValueAtTime(f1,this.ctx.currentTime);o.frequency.exponentialRampToValueAtTime(f2,this.ctx.currentTime+dur);g.gain.setValueAtTime(.08,this.ctx.currentTime);g.gain.exponentialRampToValueAtTime(.001,this.ctx.currentTime+dur);o.connect(g);g.connect(this.ctx.destination);o.start();o.stop(this.ctx.currentTime+dur+.01)}catch(e){}}
+ playClick(){this.beep(140,40,.04,'triangle')} playTick(){this.beep(680,900,.05,'sine')} playSuccess(){this.beep(523.25,1046.5,.28,'sine')} playError(){this.beep(220,110,.3,'sawtooth')}}
+const sound=new SoundSystem();
+function toggleSound(){sound.enabled=!sound.enabled;$("soundBtn").textContent=sound.enabled?"🔊 AUDIO: ON":"🔇 AUDIO: OFF";if(sound.enabled)sound.playClick();}
+
+/* 変換キュー（ポータルのConvertと同一ロジック） */
+let convQueue=[], convBusy=false;
+const convDrop=$("conv_drop"), convFile=$("conv_file");
+convDrop.onclick=()=>convFile.click();
+convDrop.ondragover=e=>{e.preventDefault();convDrop.classList.add("hover");};
+convDrop.ondragleave=()=>convDrop.classList.remove("hover");
+convDrop.ondrop=e=>{e.preventDefault();convDrop.classList.remove("hover");convAddFiles(e.dataTransfer.files);};
+convFile.onchange=()=>convAddFiles(convFile.files);
+
+function convAddFiles(fl){
+  let added=0;
+  for(const f of fl){
+    if(!/\.pdf$/i.test(f.name))continue;
+    if(convQueue.some(q=>q.file.name===f.name&&q.file.size===f.size))continue;
+    convQueue.push({file:f,status:"待機",name:null,sheets:null,log:null});
+    added++;
+  }
+  if(added){sound.playClick();convRender();}
+}
+function convRender(){
+  $("conv_list").innerHTML=convQueue.map(q=>{
+    const cls=q.status==="完了"?"ok":q.status==="失敗"?"err":q.status==="変換中"?"run":"";
+    const dl=q.name?`<a class="dl" href="/api/out/${encodeURIComponent(q.name)}">📥 Excel</a>`:"";
+    const sh=q.sheets?`<div class="text-[11px] text-slate-400 mt-0.5">${q.sheets.map(s=>esc(s.name)+` ${s.rows}×${s.cols}`).join(" / ")}</div>`:"";
+    const lg=q.log?`<div class="text-[11px] text-amber-400 mt-0.5">${esc(q.log)}</div>`:"";
+    return `<div class="qrow"><span class="qdot ${cls}"></span>
+      <span class="flex-1 min-w-0 text-sm text-slate-200">${esc(q.file.name)} <span class="text-xs text-slate-500">・${Math.round(q.file.size/1024)}KB</span>${sh}${lg}</span>
+      <span class="text-xs font-mono-tech text-cyan-300">${esc(q.status)}</span>${dl}</div>`;
+  }).join("");
+  const done=convQueue.filter(q=>q.status==="完了").length;
+  const fail=convQueue.filter(q=>q.status==="失敗").length;
+  $("conv_count").textContent=`全${convQueue.length}件`+(done?` ／ 完了${done}`:"")+(fail?` ／ 失敗${fail}`:"");
+  $("conv_go").disabled=convBusy||!convQueue.some(q=>q.status==="待機");
+  $("conv_clear").disabled=convBusy||!convQueue.length;
+  const names=convQueue.filter(q=>q.name).map(q=>q.name);
+  $("conv_zip").style.display=(!convBusy&&names.length>=2)?"inline-flex":"none";
+}
+$("conv_clear").onclick=()=>{if(convBusy)return;convQueue=[];$("conv_zip").style.display="none";convRender();};
+$("conv_go").onclick=async()=>{
+  if(convBusy)return;
+  sound.playClick(); convBusy=true; convRender();
+  const todo=convQueue.filter(q=>q.status==="待機");
+  for(const q of todo){
+    q.status="変換中"; convRender(); sound.playTick();
+    try{
+      const fd=new FormData(); fd.append("file",q.file);
+      const r=await fetch("/api/convert-pdf",{method:"POST",body:fd});
+      const j=await r.json();
+      if(!r.ok){q.status="失敗";q.log="⚠ "+(j.error||r.status);sound.playError();}
+      else{q.status="完了";q.name=j.name;q.sheets=j.sheets;q.log=(j.log||[]).join(" / ");sound.playTick();}
+    }catch(e){q.status="失敗";q.log="通信エラー："+e;sound.playError();}
+    convRender();
+  }
+  convBusy=false;
+  const names=convQueue.filter(q=>q.name).map(q=>q.name);
+  if(names.length){sound.playSuccess();if(window.confetti)confetti({particleCount:90,spread:65,origin:{y:.6},colors:['#06b6d4','#f59e0b','#10b981']});}
+  if(names.length>=2){
+    $("conv_zip").onclick=async ev=>{
+      ev.preventDefault();
+      const resp=await fetch("/api/out-zip",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({names})});
+      if(!resp.ok){alert("ZIP作成に失敗しました");return;}
+      const blob=await resp.blob();
+      const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="pdf_excel.zip"; a.click(); URL.revokeObjectURL(a.href);
+    };
+  }
+  convRender();
+};
+
+/* 背景1: メッシュ */
+(function(){const c=$("meshCanvas");if(!c)return;const x=c.getContext("2d");let w=c.width=innerWidth,h=c.height=innerHeight;
+ addEventListener("resize",()=>{w=c.width=innerWidth;h=c.height=innerHeight;});
+ const orbs=[{x:w*.2,y:h*.2,vx:.4,vy:.3,r:w*.4,col:"rgba(6,182,212,.16)"},{x:w*.8,y:h*.3,vx:-.3,vy:.4,r:w*.38,col:"rgba(139,92,246,.18)"},{x:w*.5,y:h*.8,vx:.3,vy:-.4,r:w*.45,col:"rgba(16,185,129,.13)"},{x:w*.85,y:h*.85,vx:-.2,vy:-.3,r:w*.35,col:"rgba(245,158,11,.12)"}];
+ let t=0;(function render(){t+=.005;x.fillStyle="#030712";x.fillRect(0,0,w,h);x.save();x.globalCompositeOperation="screen";
+  orbs.forEach((o,i)=>{o.x+=o.vx+Math.sin(t+i)*.3;o.y+=o.vy+Math.cos(t*.8+i)*.3;if(o.x<-o.r*.2)o.vx=Math.abs(o.vx);if(o.x>w+o.r*.2)o.vx=-Math.abs(o.vx);if(o.y<-o.r*.2)o.vy=Math.abs(o.vy);if(o.y>h+o.r*.2)o.vy=-Math.abs(o.vy);
+   const g=x.createRadialGradient(o.x,o.y,0,o.x,o.y,o.r);g.addColorStop(0,o.col);g.addColorStop(.5,o.col.replace(/[\d.]+\)$/,'0.04)'));g.addColorStop(1,"transparent");x.fillStyle=g;x.beginPath();x.arc(o.x,o.y,o.r,0,Math.PI*2);x.fill();});
+  x.restore();requestAnimationFrame(render);})();})();
+
+/* 背景2: 回路パルス */
+(function(){const c=$("circuitCanvas");if(!c)return;const x=c.getContext("2d");let w=c.width=innerWidth,h=c.height=innerHeight,tracks=[],pulses=[];
+ function gen(){tracks=[];pulses=[];const n=Math.floor(Math.min(w,h)/90)+8;for(let i=0;i<n;i++){let cx=Math.random()*w,cy=Math.random()*h;const pts=[{x:cx,y:cy}];const segs=3+Math.floor(Math.random()*4);let total=0,L=[];for(let s=0;s<segs;s++){const d=Math.floor(Math.random()*4),len=60+Math.random()*160;if(d===0)cx+=len;else if(d===1)cy+=len;else if(d===2)cx-=len;else cy-=len;cx=Math.max(20,Math.min(w-20,cx));cy=Math.max(20,Math.min(h-20,cy));const p1=pts[pts.length-1],dd=Math.hypot(cx-p1.x,cy-p1.y);L.push(dd);total+=dd;pts.push({x:cx,y:cy});}if(total>80)tracks.push({pts,L,total});}
+  const cols=["#06b6d4","#38bdf8","#10b981","#fbbf24"];for(let p=0;p<tracks.length*2;p++)pulses.push({ti:Math.floor(Math.random()*tracks.length),pr:Math.random(),sp:.002+Math.random()*.004,col:cols[Math.floor(Math.random()*cols.length)],sz:2+Math.random()*2});}
+ gen();addEventListener("resize",()=>{w=c.width=innerWidth;h=c.height=innerHeight;gen();});
+ function pt(tr,pr){const tgt=pr*tr.total;let acc=0;for(let i=0;i<tr.L.length;i++){const l=tr.L[i];if(acc+l>=tgt){const sp=(tgt-acc)/(l||1),a=tr.pts[i],b=tr.pts[i+1];return{x:a.x+(b.x-a.x)*sp,y:a.y+(b.y-a.y)*sp};}acc+=l;}return tr.pts[tr.pts.length-1];}
+ (function render(){x.clearRect(0,0,w,h);x.lineWidth=1;x.strokeStyle="rgba(6,182,212,.12)";tracks.forEach(tr=>{x.beginPath();x.moveTo(tr.pts[0].x,tr.pts[0].y);for(let i=1;i<tr.pts.length;i++)x.lineTo(tr.pts[i].x,tr.pts[i].y);x.stroke();tr.pts.forEach(p=>{x.fillStyle="rgba(6,182,212,.25)";x.fillRect(p.x-1.5,p.y-1.5,3,3);});});
+  x.save();x.globalCompositeOperation="lighter";pulses.forEach(p=>{p.pr+=p.sp;if(p.pr>1){p.pr=0;p.ti=Math.floor(Math.random()*tracks.length);}const tr=tracks[p.ti];if(!tr)return;const q=pt(tr,p.pr);x.beginPath();x.arc(q.x,q.y,p.sz,0,Math.PI*2);x.fillStyle=p.col;x.shadowColor=p.col;x.shadowBlur=10;x.fill();});x.restore();requestAnimationFrame(render);})();})();
+
+convRender();
+</script>
+</body>
+</html>

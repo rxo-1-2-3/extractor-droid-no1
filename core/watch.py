@@ -1,0 +1,231 @@
+# -*- coding: utf-8 -*-
+"""JPXの更新を見張って、更新された項目だけを自動で取り直す（規格書2.7）。
+
+監視元（既定）: https://www.jpx.co.jp/site-updates/index.html （サイト更新情報）
+  このページは静的HTMLで、日付・分類・タイトル・リンクがそのまま入っている。
+  （トップページのお知らせ欄はJavaScriptで後から読み込むため静的HTMLには無い＝使えない）
+  RSSのXMLを指定した場合も同じ関数で読める（item/entry を見る）。
+
+理念1: 1回の見張りで1リクエストだけ。間隔の下限は WATCH_MIN_INTERVAL 分。429/403で停止。
+理念3: 見つけた更新は watch テーブルに即記録し、同じ更新で二度実行しない。
+理念5: 外部送信はしない。読むだけ。
+"""
+
+import hashlib
+import re
+import urllib.error
+import urllib.request
+from datetime import datetime
+from html.parser import HTMLParser
+
+from .settings import UA
+
+WATCH_URL = "https://www.jpx.co.jp/site-updates/index.html"
+WATCH_MIN_INTERVAL = 10          # 分。これより短い間隔にはしない（相手に負荷をかけない）
+_HEADERS = {"User-Agent": UA, "Accept": "text/html,application/xml,*/*"}
+_MAX_BYTES = 8 * 1024 * 1024
+
+
+# 更新タイトル → 取り直すモード。上から順に見て、最初に当たったものを使う。
+# mode が None の項目は「実行はせず知らせるだけ」（人の作業が必要なもの）。
+RULES = [
+    # 制限値幅ページは「本日拡大要件に該当した銘柄」の日次CSVと公式ルール表の両方を載せている。
+    #  取得自体は jpx で自動化したが、ルール表そのものが変わっていた場合は人が
+    #  core/pricerange.py を直す必要があるため、取得と同時に注意書きも出す。
+    {"match": "制限値幅", "mode": "jpx", "label": "制限値幅（該当銘柄CSV・ルール表）",
+     # 「呼値の制限値幅」はデリバティブの別ページ。内国株の制限値幅と混ざらないよう外す。
+     "exclude": ("先物", "オプション", "呼値", "ＴＯＰＩＸ", "日経", "ゴールド", "白金", "ゴム"),
+     "note": "ルール表そのものが変わった場合は core/pricerange.py の見直しが必要です。"
+             "取り込んだ「制限値幅_ルール表」と突き合わせて確認してください"},
+    {"match": "超大口約定", "mode": "jpx", "label": "ToSTNeT超大口約定（50億円以上）"},
+    # 先物・オプション（SQが株価を動かすので取り直す。作者の指定）
+    {"match": "最終清算数値", "mode": "jpx", "label": "最終清算数値・最終決済価格（SQ値）"},
+    {"match": "取引最終日", "mode": "jpx", "label": "取引最終日・受渡決済期日（SQ日の一覧）"},
+    {"match": "オプション理論価格", "mode": "jpx", "label": "オプション理論価格等情報"},
+    # 発行日決済取引は掲載が無い間は表が無く、取得対象に入れていない（jpxsources.py の注記参照）。
+    {"match": "発行日決済取引", "mode": None, "label": "発行日決済取引の実施銘柄",
+     "note": "掲載が始まった可能性があります。表が出ているなら core/jpxsources.py の "
+             "JPX_HTML_TARGETS に when-issued/index.html を1行足してください"},
+    {"match": "信用取引に関する規制等", "mode": "jpx", "label": "空売り規制・信用規制"},
+    {"match": "信用取引に関する日々公表", "mode": "jpx", "label": "日々公表銘柄"},
+    {"match": "銘柄別信用取引残高", "mode": "jpx", "label": "個別銘柄の信用取引残高"},
+    {"match": "信用取引残高等－品貸料", "mode": "jpx", "label": "品貸料"},
+    {"match": "信用取引現在高", "mode": "jpx", "label": "信用取引現在高"},
+    # 制度信用・貸借銘柄一覧は日証金(taisyaku)を実行する（作者の指定。2026-11-01）。
+    #  JPXの公式マスター(YYYYMMDD_list.xlsx)と3ページの表も jpxsources.py に登録済みだが、
+    #  実務で使っているのは日証金の貸借取引対象銘柄一覧なので、ここは日証金を取り直す。
+    {"match": "制度信用・貸借銘柄一覧", "mode": "taisyaku", "label": "貸借銘柄一覧（空売りできる銘柄）"},
+    {"match": "貸借選定取消", "mode": "jpx", "label": "貸借選定取消（空売り不可になる銘柄）"},
+    {"match": "猶予期間", "mode": "jpx", "label": "貸借選定取消の猶予期間入り銘柄"},
+    {"match": "権利処理に関する情報", "mode": "jpx", "label": "権利落ち・価格調整"},
+    {"match": "立会外分売", "mode": "jpx", "label": "立会外分売"},
+    {"match": "自己株式立会外買付", "mode": "jpx", "label": "自己株式立会外買付"},
+    {"match": "売買停止", "mode": "jpx", "label": "売買停止"},
+    {"match": "上場廃止銘柄一覧", "mode": "jlist", "label": "上場廃止（銘柄マスター更新）"},
+    {"match": "新規上場", "mode": "jlist", "label": "新規上場（銘柄マスター更新）"},
+    {"match": "市場区分の変更", "mode": "jlist", "label": "市場区分の変更（銘柄マスター更新）"},
+    # 上の内国株ルールが exclude で外した制限値幅の話（先物・オプション等）を、
+    #  実行はせず記録だけする。取りこぼしを無言で捨てないため（理念3）。
+    {"match": "制限値幅", "mode": None, "label": "制限値幅（先物・オプション等。内国株ではない）",
+     "note": "デリバティブの値幅の話なので内国株の取得は動かしていません。"
+             "内容が内国株に関わるなら手で確認してください"},
+]
+
+
+class _UpdatesParser(HTMLParser):
+    """サイト更新情報のHTMLから 日付／分類／タイトル／リンク を取り出す。
+
+    形： <li><a href="..."><span class="news-list-date">2026/10/30</span>
+          <span class="news-list-category">マーケット情報</span>
+          <span class="news-list-title">…を更新しました</span></a></li>
+    """
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.rows, self._cur, self._field = [], None, None
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "a" and a.get("href"):
+            self._cur = {"url": a["href"], "date": "", "category": "", "title": ""}
+        elif tag == "span" and self._cur is not None:
+            cls = a.get("class") or ""
+            for key, name in (("news-list-date", "date"), ("news-list-category", "category"),
+                              ("news-list-title", "title")):
+                if key in cls:
+                    self._field = name
+                    break
+
+    def handle_data(self, data):
+        if self._cur is not None and self._field:
+            self._cur[self._field] = (self._cur[self._field] + " " + data.strip()).strip()
+
+    def handle_endtag(self, tag):
+        if tag == "span":
+            self._field = None
+        elif tag == "a" and self._cur is not None:
+            if self._cur["title"] and self._cur["date"]:
+                self.rows.append(self._cur)
+            self._cur = None
+
+
+def _iso(d):
+    """'2026/10/30' や RSS の日付 → 'YYYY-MM-DD'。読めなければそのまま。"""
+    s = (d or "").strip()
+    m = re.search(r"(20\d{2})[/-](\d{1,2})[/-](\d{1,2})", s)
+    if m:
+        return f"{int(m.group(1)):04d}-{int(m.group(2)):02d}-{int(m.group(3)):02d}"
+    m = re.search(r"(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\w*\s+(20\d{2})", s)
+    if m:
+        mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+               "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].index(m.group(2)) + 1
+        return f"{int(m.group(3)):04d}-{mon:02d}-{int(m.group(1)):02d}"
+    return s
+
+
+def _abs_url(u):
+    u = (u or "").strip()
+    if u.startswith("//"):
+        return "https:" + u
+    if u.startswith("/"):
+        return "https://www.jpx.co.jp" + u
+    return u
+
+
+def _parse_rss(text):
+    """RSS/AtomのXMLから item/entry を取り出す（タグ名だけ見る簡易版）。"""
+    rows = []
+    for blk in re.findall(r"<(?:item|entry)\b.*?</(?:item|entry)>", text, re.S | re.I):
+        def pick(*names):
+            for n in names:
+                m = re.search(rf"<{n}\b[^>]*>(.*?)</{n}>", blk, re.S | re.I)
+                if m:
+                    return re.sub(r"<[^>]+>", "", m.group(1)).strip()
+            return ""
+        link = pick("link")
+        if not link:                                   # Atom は <link href="...">
+            m = re.search(r"<link\b[^>]*href=[\"']([^\"']+)", blk, re.I)
+            link = m.group(1) if m else ""
+        title = pick("title")
+        date = pick("pubDate", "updated", "published", "dc:date")
+        if title:
+            rows.append({"url": _abs_url(link), "date": _iso(date),
+                         "category": pick("category"), "title": title})
+    return rows
+
+
+def parse_updates(raw):
+    """監視元の中身（bytes）→ [{date, category, title, url}]。XMLでもHTMLでも読む。"""
+    text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)
+    head = text[:400].lstrip().lower()
+    if "<rss" in head or "<feed" in head or ("<?xml" in head and "<html" not in head):
+        rows = _parse_rss(text)
+        if rows:
+            return rows
+    p = _UpdatesParser()
+    try:
+        p.feed(text)
+    except Exception:
+        pass
+    out, seen = [], set()
+    for r in p.rows:
+        r["date"] = _iso(r["date"])
+        r["url"] = _abs_url(r["url"])
+        k = (r["date"], r["title"], r["url"])
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append(r)
+    return out
+
+
+def entry_key(e):
+    """同じ更新を二度実行しないための鍵（日付＋タイトル＋リンク）。"""
+    s = f"{e.get('date','')}|{e.get('title','')}|{e.get('url','')}"
+    return hashlib.sha256(s.encode("utf-8")).hexdigest()[:32]
+
+
+def match_rule(title, rules=None):
+    """更新タイトルに当たる最初のルールを返す。
+    exclude に挙げた語がタイトルに入っていたらそのルールは当たらない（次のルールへ）。
+    例：「金先物取引等の制限値幅拡大について」は先物の話で内国株の取得先ではないため、
+    内国株の制限値幅ルールは exclude で外し、後ろの通知のみルールが拾う。"""
+    t = title or ""
+    for r in (rules or RULES):
+        if not r["match"] or r["match"] not in t:
+            continue
+        if any(x in t for x in (r.get("exclude") or ())):
+            continue
+        return r
+    return None
+
+
+def fetch(url=None, timeout=30):
+    """監視元を1回だけ取る。429/403はその場で止める（理念1）。"""
+    u = (url or "").strip() or WATCH_URL
+    req = urllib.request.Request(u, headers=_HEADERS)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.read(_MAX_BYTES + 1), u
+    except urllib.error.HTTPError as e:
+        if e.code in (429, 403):
+            raise RuntimeError(f"アクセス制限({e.code})を検知。見張りを止めます")
+        raise
+
+
+def check(url=None, rules=None, raw=None):
+    """監視元を読み、ルールに当たった更新を新しい順で返す（DBは見ない・判定だけ）。
+    raw を渡すと通信せずそれを解析する（テスト・手元ファイル用）。"""
+    used = url or WATCH_URL
+    if raw is None:
+        raw, used = fetch(url)
+    entries = parse_updates(raw)
+    hits = []
+    for e in entries:
+        r = match_rule(e["title"], rules)
+        if not r:
+            continue
+        hits.append({**e, "key": entry_key(e), "mode": r["mode"],
+                     "rule": r["match"], "label": r["label"], "note": r.get("note", "")})
+    return {"url": used, "total": len(entries), "hits": hits,
+            "checked_at": datetime.now().isoformat(timespec="seconds")}

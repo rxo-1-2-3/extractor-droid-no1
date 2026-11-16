@@ -1,0 +1,156 @@
+# -*- coding: utf-8 -*-
+"""出力。Excel（複数シート）/ CSV / Parquet。"""
+
+import os
+import zipfile
+from datetime import datetime
+
+import pandas as pd
+
+from .settings import OUT_DIR, OUTPUT_PREFIX
+from .utils import safe_sheet_name
+
+
+XL_MAX_ROWS, XL_MAX_COLS = 1048576, 16384          # Excel(.xlsx)の上限
+
+
+def _autofit(ws):
+    if ws.max_column > 512:                        # 極端に広いシートは幅調整を省略（重い・不要）
+        return
+    for column in ws.columns:
+        cells = column[:2000]                      # 全行走査は重いので先頭だけ標本化
+        w = max((len(str(c.value)) for c in cells if c.value is not None), default=6)
+        ws.column_dimensions[column[0].column_letter].width = min(max(w + 2, 8), 40)
+
+
+def _fit_excel(df):
+    """Excelの行・列上限に収め、重複列名も解消する（上限超過で落ちないための防御）。"""
+    if df.columns.duplicated().any():
+        df = df.loc[:, ~df.columns.duplicated()]   # 同名列は最初だけ残す
+    r, c = df.shape
+    if c > XL_MAX_COLS:
+        df = df.iloc[:, :XL_MAX_COLS - 1].copy()
+        df["_切詰"] = f"列が{c}列あり{XL_MAX_COLS - 1}列に切り詰めました"
+    if len(df) > XL_MAX_ROWS - 1:
+        df = df.iloc[:XL_MAX_ROWS - 1]
+    return df
+
+
+def shrink_dtypes(df):
+    """メモリ・ファイルサイズ削減（規格書3.3）。繰り返しの多い文字列列を Categorical 化する。
+    表示値は変えない。Parquet 書き出しとインメモリ処理で効く。"""
+    if df is None or getattr(df, "empty", True):
+        return df
+    out = df.copy()
+    n = len(out)
+    for c in out.columns:
+        s = out[c]
+        # pandas 2系は object、3系は str(StringDtype)。どちらの文字列列も対象にする
+        is_text = s.dtype == object or str(s.dtype) in ("string", "str") \
+            or isinstance(s.dtype, pd.StringDtype)
+        if is_text and n > 0:
+            try:
+                nun = s.nunique(dropna=True)
+            except TypeError:
+                continue
+            if 0 < nun <= max(1, n * 0.5):             # ユニーク率50%以下＝繰り返しが多い
+                out[c] = s.astype("category")
+    return out
+
+
+def _frames(payload):
+    """payload は {シート名: DataFrame|list[dict]} か list[dict]。"""
+    if isinstance(payload, dict):
+        out = {}
+        for k, v in payload.items():
+            df = v if isinstance(v, pd.DataFrame) else pd.DataFrame(v or [])
+            out[k] = df if not df.empty else pd.DataFrame([{"結果": "データなし"}])
+        if not out:                       # 空dict＝全スキップ等。シート0枚だとExcelが落ちる
+            out["結果"] = pd.DataFrame([{"結果": "出力対象がありません（すべてスキップ/取得なし）"}])
+        return out
+    df = payload if isinstance(payload, pd.DataFrame) else pd.DataFrame(payload or [])
+    return {"全データ": df if not df.empty else pd.DataFrame([{"結果": "データなし"}])}
+
+
+_DATE_COLS = ("日付", "date", "Date", "約定成立日", "申込日", "基準日", "年月日", "約定成立日付")
+
+
+def _split_by_period(df, years=1, threshold=100000):
+    """日付列を持つ長い表を年単位のシートに割る（Excelの行上限・容量対策）。
+    既定は1年ごと（years=2以上でまとめ可）。日付列が無い・短い表はそのまま。"""
+    col = next((c for c in _DATE_COLS if c in df.columns), None)
+    if col is None or len(df) <= threshold:
+        return None
+    yrs = pd.to_numeric(df[col].astype(str).str.slice(0, 4), errors="coerce")
+    if yrs.notna().sum() < len(df) * 0.5:              # 日付らしくない＝分割しない
+        return None
+    if years <= 1:
+        bucket = yrs.astype("Int64")
+        name = lambda b: f"{int(b)}年"
+    else:
+        bucket = (yrs // years * years).astype("Int64")
+        name = lambda b: f"{int(b)}年-{int(b) + years - 1}年"
+    out = {}
+    for b in sorted(bucket.dropna().unique()):
+        out[name(b)] = df[bucket == b]
+    return out or None
+
+
+def export(mode, payload, fmt="xlsx"):
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    frames = _frames(payload)
+    base = os.path.join(OUT_DIR, f"{OUTPUT_PREFIX}_{mode}_{ts}")
+
+    if fmt == "csv":
+        if len(frames) == 1:
+            path = base + ".csv"
+            next(iter(frames.values())).to_csv(path, index=False, encoding="utf-8-sig")
+            return path
+        path = base + ".zip"
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+            for name, df in frames.items():
+                z.writestr(f"{safe_sheet_name(name)}.csv",
+                           df.to_csv(index=False, encoding="utf-8-sig"))
+        return path
+
+    if fmt == "parquet":
+        # 規格書2章：Parquet(PyArrow)＋zstd圧縮、型最適化（Categorical）でメモリ60%級の削減
+        if len(frames) == 1:
+            path = base + ".parquet"
+            shrink_dtypes(next(iter(frames.values()))).to_parquet(
+                path, index=False, compression="zstd")
+            return path
+        d = base
+        os.makedirs(d, exist_ok=True)
+        for name, df in frames.items():
+            shrink_dtypes(df).to_parquet(
+                os.path.join(d, f"{safe_sheet_name(name)}.parquet"),
+                index=False, compression="zstd")
+        return d
+
+    path = base + ".xlsx"
+    used = set()
+    wrote = 0
+    with pd.ExcelWriter(path, engine="openpyxl") as xw:
+        for name, df in frames.items():
+            try:
+                split = _split_by_period(df)
+                items = list(split.items()) if split else [(name, df)]
+                for sname, sdf in items:
+                    _fit_excel(sdf).to_excel(
+                        xw, sheet_name=safe_sheet_name(sname, used), index=False)
+                    wrote += 1
+            except Exception as e:                 # 1シートの失敗で全体を落とさない
+                try:
+                    pd.DataFrame([{"シート": str(name), "書き出しエラー": str(e)[:300]}]).to_excel(
+                        xw, sheet_name=safe_sheet_name(f"{name}_err", used), index=False)
+                    wrote += 1
+                except Exception:
+                    pass
+        if wrote == 0:                             # 1枚も書けないと「At least one sheet must be visible」で落ちる
+            pd.DataFrame([{"結果": "出力できる表がありませんでした"}]).to_excel(
+                xw, sheet_name="結果", index=False)
+        for ws in xw.book.worksheets:
+            ws.freeze_panes = "A2"
+            _autofit(ws)
+    return path

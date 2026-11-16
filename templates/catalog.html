@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>日付指定ダウンロード</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#fff; --ink:#1c2430; --sub:#5b6673; --line:#e3e7ec;
+    --accent:#1366d6; --accent-ink:#fff; --ok:#0a7d3f; --warn:#b26a00; --stop:#b02a37;
+    --off:#eef1f5; --code:#0b1220;
+  }
+  @media (prefers-color-scheme:dark){ :root:not([data-theme="light"]){
+    --bg:#0f141a; --card:#161d26; --ink:#e7edf4; --sub:#9aa7b4; --line:#273140;
+    --accent:#4a93ff; --off:#1c2530; --code:#0a0f16;
+  }}
+  :root[data-theme="dark"]{
+    --bg:#0f141a; --card:#161d26; --ink:#e7edf4; --sub:#9aa7b4; --line:#273140;
+    --accent:#4a93ff; --off:#1c2530; --code:#0a0f16;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,"Segoe UI","Hiragino Kaku Gothic ProN",Meiryo,sans-serif;
+    font-size:15px;line-height:1.6}
+  .wrap{max-width:1040px;margin:0 auto;padding:20px 16px 80px}
+  h1{font-size:22px;margin:4px 0 2px}
+  .lead{color:var(--sub);margin:0 0 16px}
+  h2{font-size:15px;margin:22px 0 8px;padding-bottom:6px;border-bottom:2px solid var(--line)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:10px 0}
+  label.fld{display:block;font-size:12.5px;color:var(--sub);margin:0 0 3px}
+  .grid{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end}
+  .grid > div{flex:1 1 150px;min-width:130px}
+  input,textarea{font:inherit;width:100%;padding:8px 10px;border:1px solid var(--line);
+    border-radius:8px;background:var(--bg);color:var(--ink)}
+  button{font:inherit;cursor:pointer;border:0;border-radius:9px;padding:9px 16px;
+    background:var(--accent);color:var(--accent-ink);font-weight:600}
+  button.sec{background:var(--off);color:var(--ink);border:1px solid var(--line);padding:6px 12px;font-weight:500}
+  button:disabled{opacity:.5;cursor:default}
+  .presets{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+  .note{font-size:12.5px;color:var(--sub)}
+  .chklist{max-height:320px;overflow:auto;border:1px solid var(--line);border-radius:8px;
+    padding:4px 2px;margin-top:8px}
+  .chk{display:flex;gap:9px;align-items:flex-start;padding:6px 10px;border-bottom:1px solid var(--line)}
+  .chk:last-child{border-bottom:0}
+  .chk:hover{background:var(--off)}
+  .chk input{width:auto;margin-top:4px}
+  .chk .cmain{flex:1 1 auto;min-width:0}
+  .chk .cname{font-weight:600}
+  .chk .cmeta{font-size:12px;color:var(--sub)}
+  .cnt{flex:0 0 auto;font-size:12px;color:var(--sub);white-space:nowrap}
+  .ext{font-size:11px;color:var(--sub)}
+  .toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+  .check-switch{display:flex;gap:8px;align-items:center;margin-top:10px}
+  .check-switch input{width:auto}
+  /* result panel */
+  #panel{position:sticky;top:0;z-index:5;background:var(--card);border:1px solid var(--line);
+    border-radius:12px;padding:12px 14px;margin:0 0 10px;display:none}
+  #panel.on{display:block}
+  #pbar{height:6px;border-radius:4px;background:var(--off);overflow:hidden;margin:8px 0}
+  #pbar>i{display:block;height:100%;width:30%;background:var(--accent);animation:ind 1.1s ease-in-out infinite}
+  @keyframes ind{0%{margin-left:-30%}100%{margin-left:100%}}
+  #ptitle{font-weight:700}
+  #pstate{font-size:13px;color:var(--sub)}
+  #plog{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;background:var(--code);
+    color:#cfe3ff;border-radius:8px;padding:8px 10px;max-height:150px;overflow:auto;white-space:pre-wrap;margin-top:8px}
+  .tblwrap{overflow:auto;max-height:360px;border:1px solid var(--line);border-radius:8px;margin-top:8px}
+  table{border-collapse:collapse;font-size:12.5px;width:100%}
+  th,td{border:1px solid var(--line);padding:3px 7px;white-space:nowrap;text-align:left}
+  th{position:sticky;top:0;background:var(--off)}
+  a.dl{display:inline-block;text-decoration:none;background:var(--ok);color:#fff;
+    padding:7px 12px;border-radius:9px;font-weight:600;font-size:14px}
+  .toplinks{font-size:13px;margin-bottom:6px}
+  .toplinks a{color:var(--accent)}
+  .summary{font-size:13px;margin-top:8px}
+  .pill{display:inline-block;background:var(--off);border:1px solid var(--line);border-radius:999px;
+    padding:2px 9px;margin:2px 4px 0 0;font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="toplinks"><a href="/">← メイン画面へ</a>　<a href="/sources">データソース一覧</a>　<a href="/convert">PDF変換</a></div>
+  <h1>日付指定ダウンロード</h1>
+  <p class="lead">JPXが配布するファイルの目録から、ほしい<b>日付・期間</b>と<b>データの種類</b>を選んで、実在するファイルだけを直接ダウンロードします（公式 jpx.co.jp のみ・取得間隔1.5秒厳守・取得済みはスキップ）。</p>
+
+  <div id="panel">
+    <div id="ptitle"></div>
+    <div id="pstate"></div>
+    <div id="pbar"><i></i></div>
+    <div class="row-actions" id="pactions" style="margin-top:8px"></div>
+    <div id="plog"></div>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:2px">1. 期間・絞り込み</h2>
+    <div class="grid">
+      <div><label class="fld">開始日</label><input type="date" id="from"></div>
+      <div><label class="fld">終了日</label><input type="date" id="to"></div>
+      <div style="flex:2 1 240px"><label class="fld">語で絞る（任意・内容説明/ファイル名）</label>
+        <input id="q" placeholder="例：信用, 空売り, mtdaily, REIT"></div>
+    </div>
+    <div class="presets">
+      <button class="sec" onclick="preset(7)">直近7日</button>
+      <button class="sec" onclick="preset(30)">直近30日</button>
+      <button class="sec" onclick="preset(90)">直近90日</button>
+      <button class="sec" onclick="preset(0)">今日</button>
+      <button class="sec" onclick="clearDates()">期間なし(全期間)</button>
+    </div>
+    <div class="check-switch">
+      <input type="checkbox" id="construct">
+      <label for="construct" style="margin:0">目録に無い日付も<b>試行</b>する（フォルダが一定の種類のみ・外れる場合あり。期間指定が必要）</label>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:2px">2. データの種類（必要なものだけチェック）</h2>
+    <p class="note">チェックした分類のみ取得します。<b>1つもチェックしなければ全分類</b>が対象です。</p>
+    <div class="toolbar">
+      <button class="sec" onclick="allCats(true)">全選択</button>
+      <button class="sec" onclick="allCats(false)">全解除</button>
+      <span class="note" id="catcount"></span>
+    </div>
+    <div class="chklist" id="cats">読み込み中…</div>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:2px">3. 調べる → ダウンロード</h2>
+    <div class="toolbar">
+      <button onclick="survey()">① 調べる（下見・通信なし）</button>
+      <button onclick="download()" id="dlbtn">② ダウンロード</button>
+    </div>
+    <div class="summary" id="survey"></div>
+    <div class="tblwrap" id="stable" style="display:none"></div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s==null?"":s).replace(/[&<>]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+let CATS = [], busy = false;
+
+// ── 期間プリセット ─────────────────────────────────────────
+function iso(d){ return d.toISOString().slice(0,10); }
+function preset(days){
+  const end = new Date();
+  const start = new Date(); start.setDate(start.getDate() - days);
+  $("from").value = iso(start); $("to").value = iso(end);
+}
+function clearDates(){ $("from").value = ""; $("to").value = ""; }
+
+// ── 分類チェックリスト ─────────────────────────────────────
+async function loadCats(){
+  try{
+    const r = await fetch("/api/catalog/categories"); const j = await r.json();
+    CATS = j.categories || [];
+    $("cats").innerHTML = CATS.map((c,i)=>{
+      const span = (c.dmin? `${c.dmin} 〜 ${c.dmax}` : "日付なし");
+      const ex = c.exts && c.exts.length ? `<span class="ext">${esc(c.exts.join(" "))}</span>` : "";
+      return `<label class="chk">
+        <input type="checkbox" class="catck" value="${esc(c.category)}">
+        <span class="cmain">
+          <span class="cname">${esc(c.category)}</span>
+          <span class="cmeta"> ${ex}　${span}</span>
+        </span>
+        <span class="cnt">${c.count}件<br>(${c.dated}日付)</span>
+      </label>`;
+    }).join("");
+    $("catcount").textContent = `全 ${CATS.length} 分類 / ${CATS.reduce((a,c)=>a+c.count,0)} ファイル`;
+  }catch(e){ $("cats").textContent = "分類の読み込みに失敗：" + e; }
+}
+function allCats(on){ document.querySelectorAll(".catck").forEach(c=>c.checked=on); }
+function pickedCats(){ return [...document.querySelectorAll(".catck:checked")].map(c=>c.value); }
+function params(){
+  const p = new URLSearchParams();
+  if($("from").value) p.set("from", $("from").value);
+  if($("to").value)   p.set("to", $("to").value);
+  if($("q").value.trim()) p.set("q", $("q").value.trim());
+  const cats = pickedCats(); if(cats.length) p.set("cats", cats.join(","));
+  if($("construct").checked) p.set("construct", "1");
+  return p;
+}
+
+// ── ① 調べる（下見） ───────────────────────────────────────
+async function survey(){
+  if(busy) return;
+  $("survey").innerHTML = "調べています…"; $("stable").style.display="none";
+  try{
+    const r = await fetch("/api/catalog/search?" + params().toString());
+    const j = await r.json();
+    let h = `目録に実在：<b>${j.total}</b> 件`;
+    if(j.construct_count!=null) h += `　＋ 試行で組み立て：<b>${j.construct_count}</b> 件（外れる場合あり）`;
+    if(j.by_category && j.by_category.length){
+      h += `<div style="margin-top:6px">` +
+        j.by_category.map(([c,n])=>`<span class="pill">${esc(c)} ${n}</span>`).join("") + `</div>`;
+    }
+    $("survey").innerHTML = h;
+    const rows = (j.preview||[]).concat(j.construct_preview||[]);
+    if(rows.length){
+      let t = `<table><thead><tr><th>日付</th><th>分類</th><th>ファイル</th><th>種別</th><th>方式</th></tr></thead><tbody>`;
+      t += rows.slice(0,300).map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(x.category)}</td>`
+        + `<td>${esc(x.name)}</td><td>${esc(x.ext||x.ftype||"")}</td><td>${esc(x.mode)}</td></tr>`).join("");
+      t += `</tbody></table>`;
+      $("stable").innerHTML = t; $("stable").style.display = "block";
+      if(rows.length > 300) $("survey").innerHTML += `<div class="note">※ 先頭300件のみ表示（取得は全件）</div>`;
+    }
+  }catch(e){ $("survey").textContent = "エラー：" + e; }
+}
+
+// ── ② ダウンロード（/api/start, catalog モード） ───────────
+async function download(){
+  if(busy) return;
+  const cats = pickedCats();
+  const options = {
+    catalog_from: $("from").value || "",
+    catalog_to: $("to").value || "",
+    catalog_query: $("q").value.trim(),
+    catalog_categories: cats,
+    catalog_construct: $("construct").checked,
+  };
+  panel("ダウンロード中"); setBusy(true);
+  try{
+    const r = await fetch("/api/start", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({mode:"catalog", options})});
+    const j = await r.json();
+    if(!r.ok){ $("pstate").textContent = "エラー：" + (j.error||r.status); setBusy(false); $("pbar").style.display="none"; return; }
+    poll(j.job_id);
+  }catch(e){ $("pstate").textContent = "通信エラー：" + e; setBusy(false); $("pbar").style.display="none"; }
+}
+function panel(title){
+  $("panel").classList.add("on");
+  $("ptitle").textContent = title; $("pstate").textContent = "開始中…";
+  $("pbar").style.display = "block"; $("pactions").innerHTML = ""; $("plog").textContent = "";
+}
+function setBusy(b){ busy=b; $("dlbtn").disabled=b; }
+function poll(id){
+  fetch("/api/status/" + id).then(r=>r.json()).then(j=>{
+    $("pstate").textContent = `状態：${j.state}　進捗：${j.done||0}/${j.total||0}　保存：${j.rows||0}`
+      + (j.current?`　いま：${j.current}`:"");
+    $("plog").textContent = (j.logs||[]).slice(-14).map(e=>`[${e.t}] ${e.msg}`).join("\n");
+    $("plog").scrollTop = $("plog").scrollHeight;
+    if(["done","blocked","error"].includes(j.state)){
+      $("pbar").style.display = "none";
+      if(j.file) $("pactions").innerHTML = `<a class="dl" href="/api/download/${id}">取得サマリーをダウンロード：${esc(j.file)}</a>`;
+      setBusy(false);
+    }else{ setTimeout(()=>poll(id), 1000); }
+  }).catch(e=>{ $("pstate").textContent = "通信エラー：" + e; setBusy(false); });
+}
+loadCats();
+</script>
+</body>
+</html>
