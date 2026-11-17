@@ -82,8 +82,11 @@ else {
 if ($needCreate) {
   if (Test-Path $Venv) { Say "古い .venv を削除中…"; Remove-Item -Recurse -Force $Venv }
   Say ".venv を作成中…"
-  $rest = if ($BasePy.Count -gt 1) { $BasePy[1..($BasePy.Count - 1)] } else { @() }
-  & $BasePy[0] @rest -m venv $Venv
+  if ($BasePy.Count -gt 1) {
+    & $BasePy[0] $BasePy[1] -m venv $Venv
+  } else {
+    & $BasePy[0] -m venv $Venv
+  }
   if ($LASTEXITCODE -ne 0 -or -not (Test-Path $VenvPy)) { Fail ".venv を作れませんでした。" }
 }
 
