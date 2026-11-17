@@ -64,7 +64,7 @@ src = open("app.py", encoding="utf-8").read()
 api_code = {(m.group(1).upper(), m.group(2)) for m in re.finditer(r'@app\.(get|post)\("([^"]+)"\)', src)}
 ck("API", "仕様書のAPI＝コードのAPI", api_doc == api_code,
    f"仕様のみ{sorted(api_doc-api_code)} コードのみ{sorted(api_code-api_doc)}")
-ck("API", "全70本", len(api_code) == 70, f"実際 {len(api_code)}")
+ck("API", "全71本", len(api_code) == 71, f"実際 {len(api_code)}")
 # 第10章の見出しに書いた本数が実数と合っているか（見出しだけ古くなる事故を防ぐ）
 _m = re.search(r"## 第10章 API一覧（`app\.py`、全(\d+)本）", DOC)
 ck("API", "見出しの本数が実数と一致", bool(_m) and int(_m.group(1)) == len(api_code),

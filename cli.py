@@ -264,7 +264,16 @@ def cmd_market(args):
         results = mk.fetch_live(names, logger=lambda lv, m: print(f"  [{lv}] {m}"), store=store)
         print(f"完了: {sum(1 for r in results if r.get('rows'))}ソース取得")
         return 0
-    print("使い方: cli.py market --list / --ingest <点検JSON|フォルダ> / --fetch [ソース名,...]")
+    if args.export:
+        from core import exporter
+        sources = {sid: store.market_records(sid, latest_only=not args.all)
+                   for sid in store.market_record_sources()}
+        if not sources:
+            print("取り込み済みの市場データがありません。先に --ingest か --fetch をしてください。"); return 1
+        path = exporter.export_market(store.market_datasets(), sources)
+        print(f"書き出しました: {path}（{len(sources)}ソース）")
+        return 0
+    print("使い方: cli.py market --list / --ingest <点検JSON|フォルダ> / --fetch [ソース名,...] / --export")
     return 1
 
 
@@ -343,6 +352,8 @@ def main():
     mk.add_argument("--list", action="store_true", help="登録ソースと取り込み状況を一覧")
     mk.add_argument("--ingest", help="保存済み原本を取り込む（点検JSON か、<ソース名>.js/.json を入れたフォルダ）")
     mk.add_argument("--fetch", nargs="?", const="", help="ライブ取得（直列1.5秒・403/429で全停止）。カンマ区切りでソース指定可。省略で確定URL全部")
+    mk.add_argument("--export", action="store_true", help="取り込み済みの市場データを xlsx で書き出す（ソース別シート）")
+    mk.add_argument("--all", action="store_true", help="--export で全取得ぶんを対象にする（既定は最新ぶんのみ）")
     mk.set_defaults(func=cmd_market)
 
     bs = sub.add_parser("bysite", help="取得先（サイト）別のDBへ追記（既定）／--rebuildで今の姿を作り直す。本番DBは読み取りのみ")

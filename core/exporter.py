@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """出力。Excel（複数シート）/ CSV / Parquet。"""
 
+import json
 import os
 import zipfile
 from datetime import datetime
@@ -150,6 +151,49 @@ def export(mode, payload, fmt="xlsx"):
         if wrote == 0:                             # 1枚も書けないと「At least one sheet must be visible」で落ちる
             pd.DataFrame([{"結果": "出力できる表がありませんでした"}]).to_excel(
                 xw, sheet_name="結果", index=False)
+        for ws in xw.book.worksheets:
+            ws.freeze_panes = "A2"
+            _autofit(ws)
+    return path
+
+
+def _market_rows(records):
+    """market_record の行リストを、payload(JSON)を列展開した表(list[dict])にする。"""
+    out = []
+    for r in records:
+        row = {k: r.get(k) for k in ("code", "trade_date", "session", "idx", "fetch_id", "recorded_at")
+               if r.get(k) not in (None, "")}
+        pl = r.get("payload")
+        if isinstance(pl, dict):
+            for k, v in pl.items():
+                row[k] = v if not isinstance(v, (dict, list)) else json.dumps(v, ensure_ascii=False)
+        elif pl not in (None, "", {}):
+            row["payload"] = pl if not isinstance(pl, (dict, list)) else json.dumps(pl, ensure_ascii=False)
+        out.append(row)
+    return out
+
+
+def export_market(summary, sources):
+    """市場データ(nikkei225jp.com)を xlsx で書き出す。
+    summary: market_datasets() の行（メタ情報）, sources: {source_id: [market_record...]}。
+    先頭に _sources サマリーシート、以降ソースごとに1シート（payloadは列に展開）。"""
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    path = os.path.join(OUT_DIR, f"{OUTPUT_PREFIX}_market_{ts}.xlsx")
+    used = set()
+    with pd.ExcelWriter(path, engine="openpyxl") as xw:
+        meta_cols = ["source_id", "region", "url_status", "enabled", "fetches",
+                     "last_rows", "last_fetch", "note"]
+        meta = pd.DataFrame(summary or [{"結果": "メタ情報なし"}])
+        meta = meta[[c for c in meta_cols if c in meta.columns]] if summary else meta
+        _fit_excel(meta).to_excel(xw, sheet_name=safe_sheet_name("_sources", used), index=False)
+        for sid, recs in sources.items():
+            try:
+                rows = _market_rows(recs)
+                df = pd.DataFrame(rows) if rows else pd.DataFrame([{"(レコードなし)": ""}])
+                _fit_excel(df).to_excel(xw, sheet_name=safe_sheet_name(sid, used), index=False)
+            except Exception as e:                 # 1シートの失敗で全体を落とさない
+                pd.DataFrame([{"ソース": sid, "書き出しエラー": str(e)[:300]}]).to_excel(
+                    xw, sheet_name=safe_sheet_name(f"{sid}_err", used), index=False)
         for ws in xw.book.worksheets:
             ws.freeze_panes = "A2"
             _autofit(ws)

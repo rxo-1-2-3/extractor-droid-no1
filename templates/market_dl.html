@@ -99,7 +99,10 @@
   <div class="glow-card"><div class="glow-inner">
     <div class="row" style="justify-content:space-between">
       <h2>② 取り込み済みソース（クリックで中身を表示）</h2>
-      <button type="button" class="btn btn-ghost" id="reload">再読み込み</button>
+      <div class="row">
+        <button type="button" class="btn btn-pri" id="dlxlsx">Excelでダウンロード</button>
+        <button type="button" class="btn btn-ghost" id="reload">再読み込み</button>
+      </div>
     </div>
     <div id="src_info" class="note mono"><span class="spin"></span> 読み込み中…</div>
     <div class="seg" id="srcs"></div>
@@ -213,6 +216,21 @@ async function loadErrs(){
 }
 $("errclear").addEventListener("click", async ()=>{ try{ await fetch("/api/errors/clear",{method:"POST"}); }catch(e){} loadErrs(); });
 $("reload").addEventListener("click", ()=>{ loadStatus(); loadErrs(); });
+$("dlxlsx").addEventListener("click", async ()=>{
+  const btn=$("dlxlsx"); btn.disabled=true;
+  const all = ($("allfetch") && $("allfetch").checked) ? "?all=1" : "";
+  try{
+    const r = await fetch("/api/market/export"+all);
+    if(!r.ok){ const j=await r.json().catch(()=>({})); alert(j.error||("書き出しに失敗しました ("+r.status+")")); return; }
+    const blob = await r.blob();
+    const cd = r.headers.get("Content-Disposition")||"";
+    const m = cd.match(/filename\*?=(?:UTF-8''|")?([^";]+)/i);
+    const name = m ? decodeURIComponent(m[1]) : "market.xlsx";
+    const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+  }catch(e){ alert("書き出しに失敗しました: "+e); }
+  finally{ btn.disabled=false; }
+});
 loadStatus(); loadErrs();
 </script>
 </body>
