@@ -343,7 +343,7 @@ DEFAULT_SETTINGS = {
     # JPXの更新見張り（規格書2.7）。サイト更新情報を定期的に読み、更新された項目だけ取り直す
     "watch_enabled": False,              # 既定オフ。オンにするとアプリ起動中だけ動く
     "watch_interval_min": 20,            # 見に行く間隔（分）。10分より短くはならない
-    "watch_url": "",                     # 空なら core/watch.py の既定（サイト更新情報）。RSSのXMLも可
+    "watch_url": "",                     # 空なら core/watch.py の既定（JPXサイト更新情報RSS）。別URL/HTMLページも可
     "watch_autorun": True,               # 当たった更新のモードを自動実行する（オフなら記録だけ）
 }
 
