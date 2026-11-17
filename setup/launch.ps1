@@ -104,13 +104,13 @@ if (-not $have) {
   Say "ライブラリは導入済み（前回と同じ）。" "Green"
 }
 
-# 5) ブラウザ取得用の Chromium（日足取得などで使う。未導入のときだけ）
-$chk = & $VenvPy -c "import os;from pathlib import Path;p=Path(os.environ.get('LOCALAPPDATA',''))/'ms-playwright';print('yes' if p.exists() and any(p.glob('chromium*')) else 'no')" 2>$null
-if (-not ($chk -contains "yes")) {
-  Say "ブラウザ部品(Chromium)を用意します（初回のみ・数分）…" "Yellow"
-  & $VenvPy -m playwright install chromium
-  if ($LASTEXITCODE -ne 0) { Say "Chromium の取得に失敗しましたが、本体は起動します（ブラウザ取得モードだけ使えません）。" "Yellow" }
-}
+# 5) ブラウザ部品(Chromium + headless shell)。playwright install 自身に確認させる。
+#    （フォルダ有無だけの判定だと、headless shell 欠けや Playwright 更新による
+#     ビルド不一致を見逃し、実行時に chrome-headless-shell.exe が無くて落ちるため）
+#    導入済みで最新なら数秒で確認だけしてスキップ、欠け/不一致のときだけ取得する。
+Say "ブラウザ部品(Chromium)を確認します（未導入・不一致のときだけ取得。初回は数分）…" "Yellow"
+& $VenvPy -m playwright install chromium
+if ($LASTEXITCODE -ne 0) { Say "Chromium の取得に失敗しましたが、本体は起動します（ブラウザ取得モードだけ使えません）。" "Yellow" }
 
 # 6) 起動。ポート5000が開いたらブラウザを開く（サーバはこのウィンドウで動き続ける）
 $Url = "http://127.0.0.1:5000"

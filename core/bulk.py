@@ -962,8 +962,14 @@ def _fetch_jpx_js(job, payload, targets=None):
     wait = max(float(job.opts.get("sleep_min", 2.0) or 2.0), SLEEP_FLOOR)
     tmo = int(job.opts.get("wait_timeout_ms", 8000) or 8000)
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=bool(job.opts.get("headless", True)),
-                                    args=["--disable-blink-features=AutomationControlled"])
+        try:
+            browser = p.chromium.launch(headless=bool(job.opts.get("headless", True)),
+                                        args=["--disable-blink-features=AutomationControlled"])
+        except Exception as e:                           # ブラウザ本体未導入/不一致はスキップして続行
+            job.log("warn", "ブラウザ(Chromium)が未導入のためJS描画ページはスキップします"
+                            "（取得するには `python -m playwright install chromium`）："
+                            f"{_short_err(e)}")
+            return
         ctx = browser.new_context(locale="ja-JP", user_agent=UA)
         page = ctx.new_page()
         try:
