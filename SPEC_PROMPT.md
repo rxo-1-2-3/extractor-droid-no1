@@ -126,6 +126,7 @@ quant_sniper/
 ├── app.py                 Flask本体。画面とAPIの入口。業務処理は書かない
 ├── cli.py                 コマンドで操作する入口。自動実行もここ
 ├── 起動.bat               ダブルクリックで起動（Python探し→.venv用意→ライブラリ導入→ブラウザ起動まで一括。setup/launch.ps1 を呼ぶだけ）
+├── launch.ps1             setup/launch.ps1 の複製（ルート）。起動.bat は setup/ 版を呼ぶため未使用の重複＝整理推奨
 ├── requirements.txt       必要なライブラリ一覧（任意のPDF-OCR等も含む全部）
 ├── requirements-core.txt  起動に最低限のライブラリ（起動.bat が使う。新しすぎる版での事故を避けるため上限付き）
 ├── README.md              使い方の要約
