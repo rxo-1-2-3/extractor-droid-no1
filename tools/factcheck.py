@@ -39,10 +39,11 @@ for line in tree.splitlines():
     if not name.endswith("/"): listed.add("/".join(stack))
 actual = set()
 for root, dirs, files in os.walk("."):
-    dirs[:] = [d for d in dirs if d != "__pycache__"]
+    dirs[:] = [d for d in dirs if d not in ("__pycache__", ".git", ".venv", "venv")]
     for f in files:
         rel = os.path.relpath(os.path.join(root, f), ".").replace("\\", "/")
-        if rel.startswith("data/quantsniper.db") or rel == "settings.json" or \
+        if rel == ".gitignore" or rel.startswith(".git/") or \
+           rel.startswith("data/quantsniper.db") or rel == "settings.json" or \
            rel.startswith("data/by_source/") or rel == "data/explore_aliases.json" or \
            (rel.startswith("output/") and rel != "output/.gitkeep"):
             continue                      # 4-2「自動でできるもの」
@@ -63,7 +64,7 @@ src = open("app.py", encoding="utf-8").read()
 api_code = {(m.group(1).upper(), m.group(2)) for m in re.finditer(r'@app\.(get|post)\("([^"]+)"\)', src)}
 ck("API", "仕様書のAPI＝コードのAPI", api_doc == api_code,
    f"仕様のみ{sorted(api_doc-api_code)} コードのみ{sorted(api_code-api_doc)}")
-ck("API", "全70本", len(api_code) == 70, f"実際 {len(api_code)}")
+ck("API", "全71本", len(api_code) == 71, f"実際 {len(api_code)}")
 # 第10章の見出しに書いた本数が実数と合っているか（見出しだけ古くなる事故を防ぐ）
 _m = re.search(r"## 第10章 API一覧（`app\.py`、全(\d+)本）", DOC)
 ck("API", "見出しの本数が実数と一致", bool(_m) and int(_m.group(1)) == len(api_code),

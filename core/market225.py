@@ -16,8 +16,8 @@
 import json
 import re
 
-# ── ソース登録（実データで200・件数を確認済みの15本＋URL要検証の当初8本）──────────
-#   url_status: ok=実添付でHTTP200かつURL確定 / verify=過去200だがURL末尾・ホスト要再確認
+# ── ソース登録（当初ok15本のうち2026-11-17にUS系4本＋data_updが404→verify降格。現状ok10本）──────────
+#   url_status: ok=実添付でHTTP200かつURL確定 / verify=現在404、またはURL末尾・ホスト要再確認（既定オフ）
 #   enabled   : ライブ取得(fetch_live)の既定対象。verify のものは既定で取りに行かない。
 #   parser    : 下の _PARSERS のキー。
 SOURCES = {
@@ -42,8 +42,9 @@ SOURCES = {
     "ajax_NDY_min": dict(region="jp", url="https://nikkei225jp.com/_data/_nfsDATA/ajaxindex/ajax_NDY_min.js",
                          parser="ndy", url_status="ok", enabled=True, note="NDY 111/211/511 のV(値)・Z(変化額)"),
     "data_upd": dict(region="jp", url="https://nikkei225jp.com/_data/_nfsDATA/data/data_upd.json",
-                     parser="var_object", var="DATA_UPD", url_status="ok", enabled=True,
-                     note="15カテゴリの基準日(asof)と更新日時(at)。本体値は含まない"),
+                     parser="var_object", var="DATA_UPD", url_status="verify", enabled=False,
+                     note="15カテゴリの基準日(asof)と更新日時(at)。本体値は含まない。"
+                          "2026-11-17 HTTP404で取得不可。parserがvar_objectのため拡張子.js(data_upd.js)の可能性→サイトで要確認"),
     # 米国8本（実添付HTTP200）
     "country_ny": dict(region="us", url="https://nikkei225jp.com/_data/_nfsDATA/data/country_ny.js",
                        parser="ny_stocks", var="stockData", session="reg", url_status="ok", enabled=True,
@@ -53,17 +54,17 @@ SOURCES = {
     "country_ny_after": dict(region="us", url="https://nikkei225jp.com/_data/_nfsDATA/data/country_ny_after.js",
                              parser="ny_stocks", var="stockData_after", session="after", url_status="ok", enabled=True),
     "country_ny_gyo": dict(region="us", url="https://nikkei225jp.com/_data/_nfsDATA/data/country_ny_gyo.js",
-                           parser="gyo", url_status="ok", enabled=True,
+                           parser="gyo", url_status="verify", enabled=False,
                            fields=["code", "value", "change", "change_pct", "date_text"],
-                           note="米国業種指数 GYO1/GYO2"),
+                           note="米国業種指数 GYO1/GYO2。2026-11-17 HTTP404で取得不可→サイトで要確認"),
     "country_ny_ranking": dict(region="us", url="https://nikkei225jp.com/_data/_nfsDATA/data/country_ny_ranking.js",
-                               parser="ranking", url_status="ok", enabled=True, note="上昇/下落/bi 各20"),
+                               parser="ranking", url_status="verify", enabled=False, note="上昇/下落/bi 各20。2026-11-17 HTTP404で取得不可→サイトで要確認"),
     "ajax_us_stock_quotes": dict(region="us", url="https://nikkei225jp.com/_data/_nfsDATA/json_us/ajax_us_stock_quotes.json",
-                                 parser="us_quotes", url_status="ok", enabled=True, note="米国個別株速報633＋11業種"),
+                                 parser="us_quotes", url_status="verify", enabled=False, note="米国個別株速報633＋11業種。2026-11-17 HTTP404で取得不可→サイトで要確認"),
     "_us_stock_master": dict(region="us", url="https://nikkei225jp.com/_data/_nfsDATA/json_us_DAY/_us_stock_master.json",
                              parser="us_master", url_status="ok", enabled=True, note="米国個別株マスター633"),
     "_us_stock_min_hm": dict(region="us", url="https://nikkei225jp.com/_data/_nfsDATA/json_us/_us_stock_min_hm.json",
-                             parser="us_intraday", url_status="ok", enabled=True, note="122銘柄・f=1差分圧縮の短期系列"),
+                             parser="us_intraday", url_status="verify", enabled=False, note="122銘柄・f=1差分圧縮の短期系列。2026-11-17 HTTP404で取得不可→サイトで要確認"),
     # 当初8本（Console実行で200だがURL末尾・ホスト要再確認＝既定では取りに行かない）
     "R111": dict(region="jp", url="https://nikkei225jp.com/_data/_nfsDATA/json_DAY/R111.json",
                  parser="var_array", var="R111", url_status="verify", enabled=False,

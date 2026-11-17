@@ -1439,6 +1439,22 @@ def api_market_records():
                     "records": rows[:2000]})
 
 
+@app.get("/api/market/export")
+def api_market_export():
+    """取り込み済みの市場データを xlsx で書き出してダウンロード（ソース別に1シート＋_sources サマリー）。
+    どう取得できているか中身を確認する用。既定は各ソースの最新取得ぶん、`?all=1` で全取得ぶん。"""
+    from core import store, exporter, market225 as mk
+    store.market_register_sources(mk.SOURCES)
+    latest_only = not request.args.get("all")
+    sources = {}
+    for sid in store.market_record_sources():
+        sources[sid] = store.market_records(sid, latest_only=latest_only)
+    if not sources:
+        return jsonify({"error": "取り込み済みの市場データがありません。先に『取り込み』か『取得』をしてください。"}), 400
+    path = exporter.export_market(store.market_datasets(), sources)
+    return send_file(path, as_attachment=True, download_name=os.path.basename(path))
+
+
 # ── 抽出中にエラー（赤文字）になった実URLの一覧（クリックして調査できる） ───────────
 @app.get("/api/errors/urls")
 def api_errors_urls():

@@ -761,6 +761,13 @@ def market_records(source_id, latest_only=True):
     return rows
 
 
+def market_record_sources():
+    """market_record にレコードを持つソースIDの一覧（書き出し対象の特定用）。"""
+    with _LOCK, _conn() as c:
+        return [r[0] for r in c.execute(
+            "SELECT DISTINCT source_id FROM market_record ORDER BY source_id")]
+
+
 def summary():
     with _LOCK, _conn() as c:
         g = lambda q: c.execute(q).fetchone()[0]

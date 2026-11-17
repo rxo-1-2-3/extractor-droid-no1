@@ -126,6 +126,7 @@ quant_sniper/
 ├── app.py                 Flask本体。画面とAPIの入口。業務処理は書かない
 ├── cli.py                 コマンドで操作する入口。自動実行もここ
 ├── 起動.bat               ダブルクリックで起動（Python探し→.venv用意→ライブラリ導入→ブラウザ起動まで一括。setup/launch.ps1 を呼ぶだけ）
+├── launch.ps1             setup/launch.ps1 の複製（ルート）。起動.bat は setup/ 版を呼ぶため未使用の重複＝整理推奨
 ├── requirements.txt       必要なライブラリ一覧（任意のPDF-OCR等も含む全部）
 ├── requirements-core.txt  起動に最低限のライブラリ（起動.bat が使う。新しすぎる版での事故を避けるため上限付き）
 ├── README.md              使い方の要約
@@ -171,7 +172,7 @@ quant_sniper/
 │   ├── importer.py        手持ちデータの取り込み
 │   ├── explore.py         データ目録と銘柄別ステータス（読み取りのみ。bulk_filesの原本＋DB4表を「ファイル×シート」に並べ、見出しは原本の先頭25行から判定。選択（AND）と期間で抽出しoutputへxlsx。見出し・本文はoutput/.explore_cacheにキャッシュ）
 │   ├── bysite.py          取得先（サイト）別のDBを作る（本番quantsniper.dbは読み取りのみ。data/by_source/<取得先>.dbを新規作成。prices/indicatorsはsource列で振り分け＝不明はunknownへ、margins等は分けられずその旨を明記）
-│   ├── market225.py       nikkei225jp.com（日本・米国市場＝独立ソース）の取得・解析・保存。5形式のJS文字列をevalせず括弧深度走査で読む＋f=1差分圧縮の復元。確定URL15本＋URL要検証8本を登録。既存のprices/margins/indicatorsには一切書かず market_* テーブルへ。意味未確定の列は c00.. / payload(JSON) で保持
+│   ├── market225.py       nikkei225jp.com（日本・米国市場＝独立ソース）の取得・解析・保存。5形式のJS文字列をevalせず括弧深度走査で読む＋f=1差分圧縮の復元。確定URL10本＋URL要検証（2026-11時点、404分を含む）を登録。既存のprices/margins/indicatorsには一切書かず market_* テーブルへ。意味未確定の列は c00.. / payload(JSON) で保持
 │   └── data/
 │       └── jpx_catalog.csv  JPX配布ファイルの目録（日付指定DLの索引。公式URL・更新日時・内容説明）
 ├── templates/
@@ -707,7 +708,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 
 ---
 
-## 第10章 API一覧（`app.py`、全70本）
+## 第10章 API一覧（`app.py`、全71本）
 
 | パス | 方法 | 送るもの | 返るもの |
 |---|---|---|---|
@@ -781,6 +782,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 | `/api/market/ingest` | POST | `file`（点検JSON） | アップロードした点検JSONを取り込む（ingest_inspection_bundle）。ローカル完結・ネットに出ない。既存DBには書かない |
 | `/api/market/fetch` | POST | `{sources?}` | 確定URLのソースをサイトから直接取得（fetch_live。直列1.5秒・403/429で全停止）。ローカルから実行 |
 | `/api/market/records` | GET | `?source=<ソース名>&all=` | そのソースの取り込み済みレコード（既定は最新取得ぶん。payloadはJSONで展開）。未知ソースは400。読み取りのみ |
+| `/api/market/export` | GET | `?all=` | 取り込み済み市場データを xlsx で書き出してダウンロード（exporter.export_market。先頭に _sources サマリー＋ソース別シート、payloadは列展開）。既定は最新取得ぶん、`all=`で全取得ぶん。データが無ければ400。読み取りのみ |
 
 データ目録・銘柄別ステータス（`core/explore.py`）：本番DB・原本ともに**読み取りのみ**でネット通信なし。キャッシュ（`output/.explore_cache/`。見出し＝headers.json、本文＝*.pkl）は原本の更新時刻・サイズが変われば自動で読み直し、消しても次回作り直すだけ。目安（300シート×2000行で実測）：一覧の初回6.5秒→2回目以降0.01秒、銘柄ステータスの初回24秒（2回に分けて進捗表示）→2回目以降1秒。
 
@@ -801,13 +803,13 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 | `stocks` | `--file`、`--sectors` |
 | `import` | ファイル（複数可）、`--policy`（skip/overwrite） |
 | `refill` | `--days`（既定3）、`--range`（省略時は抜けている日数から自動）、`--include-missing`、`--dry-run` |
-| `market` | `--list`、`--ingest` <点検JSON｜フォルダ>、`--fetch` [ソース名,...] |
+| `market` | `--list`、`--ingest` <点検JSON｜フォルダ>、`--fetch` [ソース名,...]、`--export`、`--all` |
 | `bysite` | `--rebuild`（追記ではなく今の姿を作り直す）、`--sources`（`--rebuild`時のみ。カンマ区切り） |
 | `schedule` | `--at`、`--modes` |
 
 `refill`：株価が止まっている銘柄（最新日が「今あるはずの最新日」より`--days`日以上古い銘柄。銘柄マスター基準）を探し、Yahoo日足(ychart)で取り直す。取得期間は抜けている日数から1銘柄1リクエストで済む最小の期間（1mo/3mo/6mo/1y）を自動で選ぶ。`--dry-run`で対象・止まっている日・見込み時間だけ表示。ychartの設定がオフでも、このコマンドではオンにして実行する。
 
-`market`：nikkei225jp.com の市場データ（第三者サイト＝独立ソース）を扱う。`--list`で登録ソース（確定URL15本＋URL要検証8本）と取り込み状況、`--ingest`で保存済み原本（Console点検JSON か `<ソース名>.js/.json` のフォルダ）を取り込み、`--fetch`でライブ取得（`core.bulk._throttle`で直列1.5秒・403/429/401で全停止・原本を先に保存）。解析は原本JSをevalせず括弧深度走査で配列/オブジェクトを切り出す。保存先は `market_source/market_fetch/market_raw/market_record` だけで、**既存の prices/margins/indicators には書かない**。同一内容（source×SHA-256）は再保存しない（理念4）。意味未確定の列は c00.. / payload(JSON) で持ち、安易に命名しない。
+`market`：nikkei225jp.com の市場データ（第三者サイト＝独立ソース）を扱う。`--list`で登録ソース（確定URL10本＋URL要検証。2026-11-17にUS系4本＋data_updが404となりverify降格）と取り込み状況、`--ingest`で保存済み原本（Console点検JSON か `<ソース名>.js/.json` のフォルダ）を取り込み、`--fetch`でライブ取得（`core.bulk._throttle`で直列1.5秒・403/429/401で全停止・原本を先に保存）、`--export`で取り込み済み市場データを xlsx 書き出し（ソース別シート。`--all`で全取得ぶん）。解析は原本JSをevalせず括弧深度走査で配列/オブジェクトを切り出す。保存先は `market_source/market_fetch/market_raw/market_record` だけで、**既存の prices/margins/indicators には書かない**。同一内容（source×SHA-256）は再保存しない（理念4）。意味未確定の列は c00.. / payload(JSON) で持ち、安易に命名しない。
 
 `bysite`：取得先（サイト）別のDB（`core/bysite.py`）。本番の`quantsniper.db`は**読み取りのみ**。①既定は**追記型**：前回以降に増えた／更新された行を`data/by_source/<取得先>.db`に足す（`prices`/`indicators`はsource列でJ=jpx・Y=yahoo、空や未対応は`unknown`へ。`bulk_files`は登録のsourceで`bulk_files_log`へ）。古い版は消さない（同じ銘柄・日付の値が後で変わっても、変わる前の版が`updated_at`違いの行として残る。`UNIQUE(code,date,updated_at)`で二重登録もしない）。前回の続きは`data/by_source/_mark.json`。**取得が終わるたび`runner.run_job`が自動で呼ぶ**（一括の子ジョブは親の終了時。失敗しても取得は止めずログに残すだけ）。②`--rebuild`は今の姿を`data/by_source/snapshot/`に毎回作り直すスナップショット（履歴ではない。CSV/Excel原本はテーブル化、PDF等や消えたファイルは`_raw_files`にパスのみ）。`margins`/`margin_detail`はsource列を持たず、どちらも取得先別には分けられない（推測で割り振らず`_meta`に明記）。
 
