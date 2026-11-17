@@ -1,4 +1,4 @@
-﻿# 抽出ロイド君1号 ワンクリック起動（Windows / PowerShell）
+# 抽出ロイド君1号 ワンクリック起動（Windows / PowerShell）
 # やること: 使えるPythonを探す（無ければ入れる）→ .venv を用意（壊れていたら作り直す）
 #           → 必要なライブラリを入れる（前回成功なら省略）→ ブラウザ用意 → app.py 起動 → ブラウザを開く
 # 本体のコードやDB・設定は一切変更しない。ネットに出るのは「ライブラリの取得」だけ。
@@ -82,8 +82,11 @@ else {
 if ($needCreate) {
   if (Test-Path $Venv) { Say "古い .venv を削除中…"; Remove-Item -Recurse -Force $Venv }
   Say ".venv を作成中…"
-  $rest = if ($BasePy.Count -gt 1) { $BasePy[1..($BasePy.Count - 1)] } else { @() }
-  & $BasePy[0] @rest -m venv $Venv
+  if ($BasePy.Count -gt 1) {
+    & $BasePy[0] $BasePy[1] -m venv $Venv
+  } else {
+    & $BasePy[0] -m venv $Venv
+  }
   if ($LASTEXITCODE -ne 0 -or -not (Test-Path $VenvPy)) { Fail ".venv を作れませんでした。" }
 }
 
