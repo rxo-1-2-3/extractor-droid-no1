@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 """JPXの更新を見張って、更新された項目だけを自動で取り直す（規格書2.7）。
 
-監視元（既定）: https://www.jpx.co.jp/site-updates/index.html （サイト更新情報）
-  このページは静的HTMLで、日付・分類・タイトル・リンクがそのまま入っている。
+監視元（既定）: https://www.jpx.co.jp/rss/site-updates.xml （JPXサイト更新情報のRSS。2026-11-17に取得・解析を確認）
+  RSSのXMLは item（title/link/pubDate）を持つ。これを1リクエスト読むだけ。
+  watch_url にHTML https://www.jpx.co.jp/site-updates/index.html を入れても
+  同じ関数で読める（日付・分類・タイトル・リンク入りの静的HTML。item/entry でもHTML表でも解析可）。
   （トップページのお知らせ欄はJavaScriptで後から読み込むため静的HTMLには無い＝使えない）
-  RSSのXMLを指定した場合も同じ関数で読める（item/entry を見る）。
 
 理念1: 1回の見張りで1リクエストだけ。間隔の下限は WATCH_MIN_INTERVAL 分。429/403で停止。
 理念3: 見つけた更新は watch テーブルに即記録し、同じ更新で二度実行しない。
@@ -20,7 +21,7 @@ from html.parser import HTMLParser
 
 from .settings import UA
 
-WATCH_URL = "https://www.jpx.co.jp/site-updates/index.html"
+WATCH_URL = "https://www.jpx.co.jp/rss/site-updates.xml"
 WATCH_MIN_INTERVAL = 10          # 分。これより短い間隔にはしない（相手に負荷をかけない）
 _HEADERS = {"User-Agent": UA, "Accept": "text/html,application/xml,*/*"}
 _MAX_BYTES = 8 * 1024 * 1024

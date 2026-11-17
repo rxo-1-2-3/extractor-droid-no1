@@ -665,9 +665,9 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 
 ### 9-6 JPXの更新見張り（`core/watch.py`）
 
-監視元（既定）は**サイト更新情報**`https://www.jpx.co.jp/site-updates/index.html`。静的HTMLで、日付・分類・タイトル・リンクがそのまま入っている【実物確認：2026/10/30 のHTMLで50件すべて解析できた】。
+監視元（既定）は**JPXサイト更新情報のRSS** `https://www.jpx.co.jp/rss/site-updates.xml`【実物確認：2026-11-17 のRSSで52件すべて解析、ルール当たり30件（`jpx`/`taisyaku`/`jlist`）】。`watch_url` にHTMLの `https://www.jpx.co.jp/site-updates/index.html`（静的HTML・日付/分類/タイトル/リンク入り【実物確認：2026/10/30 のHTMLで50件解析】）を入れても同じ関数で読める。
 トップページのお知らせ欄はJavaScriptで後から読み込むため静的HTMLに無く、**使えない**。
-**【未確認】RSSのフィードURL**。`/rss/index.html` へのリンクはあるが、この環境からは取得が許可されておらず実URLを確認できていない。推測のURLは埋め込んでいない。`watch_url` に入れればXML（RSS/Atom）も同じ関数で読める作りにしてある。
+**RSSのフィードURL（確認済み）**：`https://www.jpx.co.jp/rss/site-updates.xml`。2026-11-17 に取得・解析を確認し、`WATCH_URL` の既定に採用した（`watch_url` 空のときこれを読む）。XML（RSS/Atom）もHTMLも同じ関数で解析できる。
 
 やること：1回の見張りで監視元を**1リクエストだけ**読み、更新タイトルにルールが当たったものについて、その**モードだけ**取り直す。
 
