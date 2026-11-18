@@ -140,19 +140,38 @@ def scan_fields(data):
 
 
 def _summary_df(data):
-    """概要（指数名・ID・最新値・前日比など）を1枚に。"""
-    flat = _flatten(data)
-    want = {
-        "indexName": "指数名", "indexId": "指数ID", "indexCode": "指数コード",
-        "indexReturnTypeDescription": "リターン種別", "currency": "通貨",
-        "publishedValue": "公表指数値", "indexDailyChange": "日次変動",
-        "percentageChange": "変動率", "formattedDateForWidget": "更新日",
-    }
-    rows = []
-    for key, jp in want.items():
-        hit = next((v for k, v in flat.items() if k.split(".")[-1] == key and v not in (None, "")), None)
-        if hit is not None:
-            rows.append({"項目": jp, "値": hit})
+    """概要（指数名・ID・最新値・前日比など）を1枚に。
+    値は indexDetailHolder.indexDetail を最優先で拾う。全体をフラット化して拾うと、
+    別のリターン種別(NTR等)の子指数や別日付を誤って拾うことがあるため
+    （実データで indexName/indexId/indexCode/更新日 がNTR側に化けるのを確認）。
+    indexDetail→indexDetailHolder直下→全体 の順でフォールバックする。"""
+    holder = data.get("indexDetailHolder") or {}
+    holder = holder if isinstance(holder, dict) else {}
+    detail = holder.get("indexDetail") or {}
+    detail = detail if isinstance(detail, dict) else {}
+    whole = _flatten(data)
+
+    def pick(keys):
+        for key in keys:
+            if key in detail and detail[key] not in (None, ""):
+                return detail[key]
+        for key in keys:
+            if key in holder and holder[key] not in (None, ""):
+                return holder[key]
+        for key in keys:
+            hit = next((v for k, v in whole.items()
+                        if k.split(".")[-1] == key and v not in (None, "")), None)
+            if hit is not None:
+                return hit
+        return None
+
+    want = [
+        ("指数名", ["indexName"]), ("指数ID", ["indexId"]), ("指数コード", ["indexCode"]),
+        ("リターン種別", ["indexReturnTypeDescription"]), ("通貨", ["currencyCode", "currency"]),
+        ("公表指数値", ["publishedValue"]), ("日次変動", ["indexDailyChange"]),
+        ("変動率", ["percentageChange"]), ("更新日", ["formattedDateForWidget"]),
+    ]
+    rows = [{"項目": jp, "値": v} for jp, keys in want if (v := pick(keys)) is not None]
     return pd.DataFrame(rows or [{"項目": "(概要項目なし)", "値": ""}])
 
 
