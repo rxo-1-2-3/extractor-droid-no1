@@ -50,6 +50,109 @@ HOLDER_SHEETS = {
     "idsIndexAdvancedRiskMetricsHolder": "リスク指標",
 }
 
+# 列名・項目名の日本語訳（英語は消さず隣に併記するための対応表）
+FIELD_JP = {
+    # 日付・時刻
+    "effectiveDate": "基準日", "effectiveDateInEst": "基準日(米東部時間)",
+    "formattedEffectiveDate": "基準日(整形)", "fetchedDate": "取得日時",
+    "formattedFetchedDate": "取得日時(整形)", "formattedDateForWidget": "更新日",
+    "formattedDateForCharsWidget": "更新日(特性)", "formattedFetchedDateForChars": "取得日時(特性)",
+    "inceptionDate": "設定日", "formattedInceptionDate": "算出開始日",
+    "launchDate": "算出開始日", "formattedLaunchDate": "算出開始日",
+    "firstValueDate": "基準初日", "formattedFirstValueDate": "基準初日(整形)",
+    "publishedTime": "公表時刻", "updateDate": "更新日", "indexUpdateTime": "指数更新時刻",
+    "LastUpdatedTime": "最終更新", "updatedCharacteriscticsDate": "特性更新日",
+    # 指数の基本情報
+    "indexId": "指数ID", "indexName": "指数名", "indexCode": "指数コード", "indexKey": "指数キー",
+    "parentIndexId": "親指数ID", "parentIndexName": "親指数名",
+    "indexReturnType": "リターン種別コード", "indexReturnTypeDescription": "リターン種別",
+    "indexReturnTypeDescriptionForUI": "リターン種別(表示)",
+    "indexReturnTypeDescriptionJapanese": "リターン種別(日本語)",
+    "currencyCode": "通貨", "compositionCurrencyCode": "構成通貨", "calcCurrency": "算出通貨",
+    "indexCalculationFrequency": "算出頻度", "calcFrequency": "算出頻度",
+    "rebalanceFrequency": "リバランス頻度", "weightingMethod": "ウェイト方式",
+    "methodologyName": "算出方法名", "methodologyLink": "算出方法リンク",
+    "linkMethodologyUrl": "算出方法URL", "reportTemplateName": "帳票テンプレート",
+    "factsheetPdfName": "ファクトシートPDF", "indexAssetType": "資産タイプ",
+    "indexAttribute": "指数属性", "indexDetailSource": "指数詳細の出所",
+    # 指数値・変動
+    "publishedValue": "公表指数値", "indexValue": "指数値",
+    "indexDailyChange": "日次変動", "dailyChange": "日次変動", "dailyReturn": "日次リターン",
+    "percentageChange": "変動率", "closeMarketCapital": "終値時価総額", "closeCount": "終値件数",
+    # 時価総額・構成比・銘柄数
+    "indexMarketCapital": "指数時価総額", "marketCapital": "時価総額", "marketCap": "時価総額",
+    "marketCapPct": "構成比", "marketCapitalPercentage": "構成比", "stockCount": "銘柄数",
+    "weightedAverageMaturityYrsInd": "加重平均残存年数",
+    # 構成銘柄
+    "instrumentName": "銘柄名", "instrumentKey": "銘柄キー", "symbol": "シンボル",
+    "indexWeight": "指数ウェイト", "sectorCode": "セクターコード", "sectorDescription": "セクター",
+    "sectorName": "セクター名", "gicsID": "GICS_ID", "gicsTypeID": "GICS種別ID",
+    "gicsTypeName": "GICS種別", "procedureStatus": "処理状況", "constituentStatus": "構成状況",
+    "assetTypeId": "資産種別ID", "indexAssetTypeId": "資産種別ID", "priority": "優先度",
+    # 国・ティッカー
+    "countryCode": "国コード", "countryName": "国名",
+    "ISIN": "ISIN", "bloombergTicker": "Bloombergティッカー", "reutersTicker": "Reutersティッカー",
+    # 10年の最高・最安
+    "tenYrMaxIndexLevel": "10年最高値", "tenYrMaxIndexLevelDate": "10年最高値の日",
+    "tenYrMinIndexLevel": "10年最安値", "tenYrMinIndexLevelDate": "10年最安値の日",
+    # リターン種別ホルダー
+    "returnTypeName": "リターン種別名", "returnTypeNameForUI": "リターン種別名(表示)",
+    "returnTypeCode": "リターン種別コード", "returnTypeDisplayOrder": "表示順",
+    "returnTypeNameJapanese": "リターン種別名(日本語)",
+    # その他
+    "status": "状態", "type": "種別", "serviceMessage": "メッセージ", "serviceMessages": "メッセージ",
+}
+
+# 期間×指標の組み合わせ（oneYearReturn=1年リターン 等）を規則で訳す
+_PERIOD = {
+    "oneMonth": "1か月", "threeMonth": "3か月", "sixMonth": "6か月",
+    "oneYear": "1年", "threeYear": "3年", "fiveYear": "5年", "tenYear": "10年",
+    "oneYr": "1年", "threeYr": "3年", "fiveYr": "5年", "tenYr": "10年", "allYear": "全期間",
+    "monthToDate": "月初来", "quarterToDate": "四半期初来", "yearToDate": "年初来",
+    "mtd": "月初来", "qtd": "四半期初来", "ytd": "年初来",
+}
+_METRIC = {
+    "AnnualRiskAdjustedReturn": "年率リスク調整後リターン", "AnnualizedReturn": "年率リターン",
+    "Return": "リターン", "Change": "変動", "SD": "標準偏差",
+    "Flag": "表示フラグ", "flag": "表示フラグ",
+}
+
+
+def _period_metric(leaf):
+    for p in sorted(_PERIOD, key=len, reverse=True):
+        if leaf.startswith(p):
+            rest = leaf[len(p):]
+            for m in sorted(_METRIC, key=len, reverse=True):
+                if rest == m:
+                    return _PERIOD[p] + _METRIC[m]
+    return ""
+
+
+def _jp(name):
+    """英語の項目名→日本語訳（無ければ空文字）。ドット/添字つきは末尾のleafで判定。"""
+    leaf = str(name).split(".")[-1].split("[")[0]
+    return FIELD_JP.get(leaf) or _period_metric(leaf)
+
+
+def _translate_sheet(df):
+    """英語は残したまま日本語を併記する。
+    - 表形式: 列名を「英語（日本語）」に（訳がある列だけ）
+    - 項目/値シート: 「項目」の隣に「項目(日本語)」列を追加
+    - _全項目(path): 「説明(日本語)」列を追加"""
+    cols = list(df.columns)
+    if cols[:2] == ["項目", "値"]:
+        jp = df["項目"].map(_jp)
+        if (jp.astype(str).str.len() > 0).any():
+            df = df.copy()
+            df.insert(1, "項目(日本語)", jp)
+        return df
+    if "path" in cols:
+        df = df.copy()
+        df.insert(1, "説明(日本語)", df["path"].map(_jp))
+        return df
+    ren = {c: f"{c}（{_jp(c)}）" for c in cols if _jp(c)}
+    return df.rename(columns=ren) if ren else df
+
 
 # ── 取得 ────────────────────────────────────────────────────────────────
 def fetch_live(index_id, cookie, timeout=25):
@@ -181,11 +284,11 @@ def build_sheets(data):
     for holder, sheet in HOLDER_SHEETS.items():
         if holder in data and data[holder] not in (None, {}, []):
             try:
-                sheets[sheet] = _holder_to_df(data[holder])
+                sheets[sheet] = _translate_sheet(_holder_to_df(data[holder]))
             except Exception as e:                         # 1ホルダーの失敗で全体を落とさない
                 sheets[sheet] = pd.DataFrame([{"ホルダー": holder, "解析エラー": str(e)[:300]}])
     try:
-        sheets["_全項目"] = pd.DataFrame(scan_fields(data))
+        sheets["_全項目"] = _translate_sheet(pd.DataFrame(scan_fields(data)))
     except Exception as e:
         sheets["_全項目"] = pd.DataFrame([{"エラー": str(e)[:300]}])
     return sheets
