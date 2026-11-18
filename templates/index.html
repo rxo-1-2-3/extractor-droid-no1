@@ -182,9 +182,13 @@ details.adv[open] summary::before{content:"− "}
 .batchchildren label{display:flex;gap:6px;align-items:center;white-space:nowrap;font-size:12.5px}
 
 /* ===== ログ（ターミナル風） ===== */
-.log{height:320px;overflow:auto;margin:0 0 18px;border-radius:9px;padding:12px 14px;
+.log{height:520px;overflow:auto;margin:0 0 18px;border-radius:9px;padding:12px 14px;resize:vertical;min-height:200px;
   background:#05090f;border:1px solid var(--line);font-family:var(--mono);font-size:12px;line-height:1.7;
   box-shadow:0 2px 10px rgba(0,0,0,.4) inset}
+.log.tall{height:78vh}
+.zoomctl{display:inline-flex;align-items:center;gap:2px;margin-right:4px}
+.zbtn{padding:5px 8px;min-width:30px;text-align:center;font-variant-numeric:tabular-nums}
+#zoomReset{min-width:46px}
 .log div{display:flex;gap:10px}
 .log time{color:#4e5e77;font-variant-numeric:tabular-nums;flex:none}
 .log .m{word-break:break-word}
@@ -308,6 +312,11 @@ table.mini th{color:var(--muted);font-weight:500}
   <a class="navlink" href="/viz">自動グラフ</a>
   <a class="navlink" href="/ml">AutoML</a>
   <a class="navlink" href="/combine">シート結合</a>
+  <span class="zoomctl" aria-label="表示倍率">
+    <button class="navlink zbtn" id="zoomOut" type="button" aria-label="ズームアウト">−</button>
+    <button class="navlink zbtn" id="zoomReset" type="button" aria-label="等倍">100%</button>
+    <button class="navlink zbtn" id="zoomIn" type="button" aria-label="ズームイン">＋</button>
+  </span>
   <button class="navlink" id="themeToggle" type="button" aria-label="テーマ切替">◐ ライト</button>
   <span class="pill" id="pill" data-s="idle"><span class="dot"></span><span id="pillText">待機中</span></span>
 </header>
@@ -403,6 +412,11 @@ table.mini th{color:var(--muted);font-weight:500}
 
       <details class="adv">
         <summary>アクセス間隔・出力の詳細設定</summary>
+        <div class="rowflex" style="margin:6px 0 2px">
+          <span class="count">有効化スイッチ（既定オフ項目）を一括：</span>
+          <button class="btn" id="switchesAllOn" type="button">全部オン</button>
+          <button class="btn" id="switchesAllOff" type="button">全部オフ</button>
+        </div>
         <div class="two">
           <div><label class="f" for="smin">待機の下限（秒）</label><input type="number" id="smin" step="0.5"></div>
           <div><label class="f" for="smax">待機の上限（秒）</label><input type="number" id="smax" step="0.5"></div>
@@ -525,6 +539,7 @@ table.mini th{color:var(--muted);font-weight:500}
           <div class="stat"><span>失敗</span><b id="sFail">0</b></div>
           <div class="stat"><span>経過</span><b id="sElapsed">0:00</b></div>
           <div class="stat"><span>残り目安</span><b id="sEta">—</b></div>
+          <div class="stat" id="sTotalWrap" hidden><span>合計目安</span><b id="sTotal">—</b></div>
         </div>
       </div>
       <div class="bar"><i id="barFill"></i></div>
@@ -546,6 +561,8 @@ table.mini th{color:var(--muted);font-weight:500}
     <section class="panel">
       <div class="loghead">
         <h2>実行ログ</h2>
+        <button class="btn" id="logTall" type="button">拡大</button>
+        <button class="btn" id="logRecords" type="button">記録</button>
         <button class="btn" id="copyLog">コピー</button>
         <button class="btn" id="clearLog">消去</button>
       </div>
@@ -573,6 +590,16 @@ table.mini th{color:var(--muted);font-weight:500}
         </div>
         <div id="errUrlList" style="margin-top:6px;max-height:220px;overflow:auto;display:flex;flex-direction:column;gap:5px"></div>
       </div>
+      <div id="recordsBox" hidden style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <strong style="font-size:13px">実行の記録（このブラウザに保存・最新20件）</strong>
+          <span style="display:flex;gap:6px">
+            <button class="btn" type="button" id="recordsClear" style="padding:3px 10px;font-size:11px">記録を消す</button>
+            <button class="btn" type="button" id="recordsClose" style="padding:3px 10px;font-size:11px">閉じる</button></span>
+        </div>
+        <div id="recordsList" style="margin-top:8px;display:flex;flex-direction:column;gap:6px"></div>
+        <div class="log" id="recordLog" hidden style="margin-top:10px;height:300px"></div>
+      </div>
     </section>
 
     <section class="panel">
@@ -597,8 +624,8 @@ table.mini th{color:var(--muted);font-weight:500}
 
     <section class="panel">
       <div class="loghead"><h2>実行履歴</h2><button class="btn" id="jobsRefresh">更新</button></div>
-      <table class="mini"><thead><tr><th>日時</th><th>モード</th><th>状態</th><th>行数</th><th>出力</th></tr></thead>
-      <tbody id="jobsBody"><tr><td colspan="5" class="empty">履歴はありません。</td></tr></tbody></table>
+      <table class="mini"><thead><tr><th>日時</th><th>モード</th><th>状態</th><th>所要</th><th>行数</th><th>出力</th></tr></thead>
+      <tbody id="jobsBody"><tr><td colspan="6" class="empty">履歴はありません。</td></tr></tbody></table>
     </section>
   </div>
 </div>
@@ -644,6 +671,12 @@ function mmss(s){
                  : `${m}:${String(r).padStart(2,"0")}`;
 }
 function esc(s){ return String(s).replace(/[<>&]/g, c => ({"<":"&lt;",">":"&gt;","&":"&amp;"}[c])); }
+function jobDur(j){
+  if(!j || !j.started_at || !j.finished_at) return "—";
+  const a = Date.parse(j.started_at), b = Date.parse(j.finished_at);
+  if(isNaN(a) || isNaN(b) || b < a) return "—";
+  return mmss(Math.round((b - a) / 1000));
+}
 function normalize(raw){
   const s = String(raw).trim().toUpperCase().replace(/[　\s]/g,"");
   if(!s) return null;
@@ -1091,7 +1124,14 @@ async function poll(){
   $("sSkip").textContent = s.skipped || 0;
   $("sFail").textContent = s.failed_n || 0;
   $("sElapsed").textContent = mmss(s.elapsed);
-  $("sEta").textContent = s.state === "running" ? mmss(s.eta) : "—";
+  const isBatch = (s.mode || "").startsWith("batch") || !!s.batch;
+  const base = isBatch ? batchBase(s.mode) : null;
+  $("sTotalWrap").hidden = !isBatch;
+  $("sTotal").textContent = base ? mmss(base) + "（前回基準）" : "初回は計測中";
+  if(isBatch && base && s.state === "running")
+    $("sEta").textContent = mmss(Math.max(base - (s.elapsed || 0), 0));
+  else
+    $("sEta").textContent = s.state === "running" ? mmss(s.eta) : "—";
   const pct = s.total ? Math.round(s.done / s.total * 100) : 0;
   $("barFill").style.width = pct + "%";
   const bpfx = s.batch ? `<span style="opacity:.75">[一括 ${s.batch.step}/${s.batch.steps}] </span>` : "";
@@ -1104,6 +1144,9 @@ async function poll(){
   clearInterval(timer); timer = null;
   $("start").disabled = false; $("stop").disabled = true;
   refresh(); loadDb(); loadJobs();
+
+  if(isBatch && s.state === "done" && s.elapsed && !batchBase(s.mode)) saveBatchBase(s.mode, s.elapsed);
+  archiveRun(s, isBatch);
 
   lastFailed = s.failed || [];
   const canRetry = (lastFailed.length + (s.remaining_n || 0)) > 0;
@@ -1288,12 +1331,95 @@ async function loadJobs(){
         <td>${esc((j.started_at||"").replace("T"," ").slice(5,16))}</td>
         <td>${esc((MODES[j.mode]||{}).label || j.mode)}</td>
         <td>${esc(PILL[j.state] || j.state)}</td>
+        <td>${esc(jobDur(j))}</td>
         <td>${(j.rows||0).toLocaleString()}</td>
         <td>${esc(j.file ? j.file.split(/[\\/]/).pop() : "-")}</td></tr>`).join("");
-    $("jobsBody").innerHTML = rows || '<tr><td colspan="5" class="empty">履歴はありません。</td></tr>';
+    $("jobsBody").innerHTML = rows || '<tr><td colspan="6" class="empty">履歴はありません。</td></tr>';
   }catch{}
 }
 $("jobsRefresh").onclick = loadJobs;
+
+/* ---------- 一括オンオフ（「…を有効化」スイッチをまとめて切替） ---------- */
+function enableSwitches(){ return Array.from(document.querySelectorAll('.adv input[type=checkbox][id$="Enabled"]')); }
+function setAllSwitches(on){
+  enableSwitches().forEach(cb => { if(cb.checked !== on){ cb.checked = on; cb.dispatchEvent(new Event("change", {bubbles:true})); } });
+  saveCfg(); toast(on ? "有効化スイッチを全部オンにしました" : "有効化スイッチを全部オフにしました");
+}
+$("switchesAllOn").onclick  = () => setAllSwitches(true);
+$("switchesAllOff").onclick = () => setAllSwitches(false);
+
+/* ---------- 一括抽出の合計時間（初回のタイムを基準に） ---------- */
+const LS_BBASE = "qs.batchBase";
+function batchBaseAll(){ try{ return JSON.parse(localStorage.getItem(LS_BBASE) || "{}"); }catch{ return {}; } }
+function batchBase(mode){ const v = batchBaseAll()[mode]; return (typeof v === "number" && v > 0) ? v : null; }
+function saveBatchBase(mode, sec){ const o = batchBaseAll(); o[mode] = Math.round(sec); try{ localStorage.setItem(LS_BBASE, JSON.stringify(o)); }catch{} }
+
+/* ---------- 実行の記録（このブラウザに保存・あとで見返す） ---------- */
+const LS_RUNS = "qs.runs";
+function runsAll(){ try{ return JSON.parse(localStorage.getItem(LS_RUNS) || "[]"); }catch{ return []; } }
+function archiveRun(s, isBatch){
+  try{
+    const runs = runsAll();
+    runs.unshift({
+      at: new Date().toISOString(), mode: s.mode,
+      label: (MODES[s.mode]||{}).label || s.mode,
+      state: s.state, rows: s.rows||0, failed: s.failed_n||0,
+      elapsed: s.elapsed||0, batch: !!isBatch,
+      logs: (s.logs||[]).slice(-400)
+    });
+    localStorage.setItem(LS_RUNS, JSON.stringify(runs.slice(0, 20)));
+  }catch{}
+  if(!$("recordsBox").hidden) renderRecords();
+}
+function renderRecords(){
+  const runs = runsAll();
+  $("recordLog").hidden = true;
+  if(!runs.length){ $("recordsList").innerHTML = '<div class="empty">記録はありません。</div>'; return; }
+  $("recordsList").innerHTML = runs.map((r,i) => `
+    <button class="btn" type="button" data-i="${i}" style="text-align:left;display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between">
+      <span>${esc((r.at||"").replace("T"," ").slice(5,16))} <b>${esc(r.label)}</b></span>
+      <span style="opacity:.8">${esc(PILL[r.state]||r.state)}・${(r.rows||0).toLocaleString()}行・${mmss(r.elapsed)}${r.failed?`・失敗${r.failed}`:""}</span>
+    </button>`).join("");
+  Array.from($("recordsList").querySelectorAll("button")).forEach(b => b.onclick = () => {
+    const r = runsAll()[+b.dataset.i]; if(!r) return;
+    paintLogInto($("recordLog"), r.logs||[]); $("recordLog").hidden = false;
+    $("recordLog").scrollIntoView({behavior:"smooth", block:"nearest"});
+  });
+}
+function paintLogInto(el, entries){
+  el.innerHTML = (entries && entries.length)
+    ? entries.map(e => `<div class="${esc(e.level||"info")}"><time>${esc(e.t||"")}</time><span class="m">${esc(e.msg||e.m||"")}</span></div>`).join("")
+    : '<div class="empty">ログがありません。</div>';
+}
+$("logRecords").onclick = () => {
+  const box = $("recordsBox"); box.hidden = !box.hidden;
+  if(!box.hidden){ renderRecords(); box.scrollIntoView({behavior:"smooth", block:"nearest"}); }
+};
+$("recordsClose").onclick = () => { $("recordsBox").hidden = true; };
+$("recordsClear").onclick = () => { try{ localStorage.removeItem(LS_RUNS); }catch{} renderRecords(); toast("記録を消しました"); };
+
+/* ---------- ログ拡大 ---------- */
+$("logTall").onclick = () => {
+  const on = $("log").classList.toggle("tall");
+  $("logTall").textContent = on ? "標準" : "拡大";
+  try{ localStorage.setItem("qs.logTall", on ? "1" : ""); }catch{}
+};
+try{ if(localStorage.getItem("qs.logTall")){ $("log").classList.add("tall"); $("logTall").textContent = "標準"; } }catch{}
+
+/* ---------- UIズーム（ズームアウト／イン） ---------- */
+(function(){
+  const LS_Z = "qs.zoom"; let z = 100;
+  try{ const v = parseInt(localStorage.getItem(LS_Z) || "100", 10); if(v >= 50 && v <= 150) z = v; }catch{}
+  function apply(){
+    document.documentElement.style.zoom = z + "%";
+    $("zoomReset").textContent = z + "%";
+    try{ localStorage.setItem(LS_Z, String(z)); }catch{}
+  }
+  $("zoomOut").onclick  = () => { z = Math.max(50, z - 10); apply(); };
+  $("zoomIn").onclick   = () => { z = Math.min(150, z + 10); apply(); };
+  $("zoomReset").onclick = () => { z = 100; apply(); };
+  apply();
+})();
 
 /* ---------- init ---------- */
 loadCfg(); buildModes(); applyMode(); initTrigger(); initAlert(); showResume(); loadDb(); loadJobs(); loadMaster();
