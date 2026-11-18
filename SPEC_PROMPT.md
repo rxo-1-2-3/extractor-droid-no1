@@ -146,6 +146,7 @@ quant_sniper/
 │   ├── scrapers.py        Yahoo!ファイナンスの3モード。アクセス前スキップ
 │   ├── bulk.py            日証金・JPX・PTS・JapanAlternativeXの一括ダウンロード
 │   ├── jquote.py          JPXクオートAPI（全上場銘柄の当日スナップ）
+│   ├── dow.py             ダウ平均ほかS&P Global指数API(get-performance-data...dot)。ホルダー別にシート化＋657項目スキャン。既存テーブルに書かず出力のみ。保存JSON取込(dow_json_path)推奨/Cookie(dow_cookie)でライブ可/指数切替(dow_index)
 │   ├── jpxsources.py      JPXの取得先一覧（1行足すと取得先が増える）
 │   ├── pdfparse.py        JPXの相場表PDFを表にする。相場表はコードの後ろの注記記号（D/#/N/C/V/T。意味は未確認）も「注記」列に残す
 │   ├── merge.py           証券コードで横につなぐ（マスター作成）
@@ -210,7 +211,7 @@ quant_sniper/
     ├── .gitkeep
     └── raw/               （空）
 ```
-Pythonファイルは合計 **42個**（`app.py`、`cli.py`、`tools/` の2個、`core/` の38個）。
+Pythonファイルは合計 **43個**（`app.py`、`cli.py`、`tools/` の2個、`core/` の39個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
@@ -257,6 +258,7 @@ quant_sniper/
 | `taisyaku` | 日証金 一括DL | bulk | 不要 | なし | 貸借残高・品貸料率・対象銘柄・制限措置のCSV |
 | `jpx` | JPX 一括DL | bulk | 不要 | なし | JPXの配布ファイル＋HTML表＋相場表PDFを取り、1枚にまとめる |
 | `jquote` | JPX クオート一括 | bulk | 不要 | なし | JPXクオートAPIから全上場銘柄の当日スナップ（現値・前日比・PER/PBR/ROE） |
+| `dow` | ダウ平均(S&P Global) | bulk | 不要 | なし | S&P Global(spglobal.com)の get-performance-data...dot(indexId+language_id=1)からダウ平均等の指数データを取得し、ホルダー別（指数基本情報・構成銘柄・日次指数・パフォーマンス・セクター・国別・リスク指標・QuickFacts等）にシート分割。657項目の全項目スキャンも添付。既存テーブルには書かず出力のみ。AkamaiのためCookie要＝既定は保存JSON取込(opts `dow_json_path`)推奨、`dow_cookie`でライブも可、`dow_index`で指数切替(dow/dow_tr/dow_ntr/sp500)。これらopts は `DEFAULT_SETTINGS` 非登録でjob.optsから直読み |
 | `jquote_detail` | JPX クオート詳細 | bulk | 必要 | なし | 指定銘柄のJPX公式詳細ページ（投資指標・決算・財務・CF・時系列OHLC）。時系列は prices へ JPX印(source=J)で格納し同日はJPX優先 |
 | `jlist` | JPX 上場銘柄一覧 | bulk | 不要 | なし | 公式検索(JJK010020)から全上場銘柄一覧（コード・銘柄名・市場区分・業種）を取得し銘柄マスター(stocks)を更新。標準UA・ホスト別1.5秒・429/403停止・ログイン無し（匿名セッションのみ）・生HTMLを全ページ保存 |
 | `ychart` | Yahoo日足(軽量) | bulk | 必要 | なし | Yahooチャート直JSON(query1.finance.yahoo.com/v8)で日足OHLCを取得（Playwright不要・自宅IP向け）。prices(Y印)。標準UA・1.5秒・429停止・生JSON保存。既定オフ（設定 `ychart_enabled`） |

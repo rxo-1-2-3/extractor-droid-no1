@@ -3633,6 +3633,12 @@ def fetch_jpx_listed(job):
     return {safe_sheet_name("JPX上場銘柄一覧"): df}
 
 
+def fetch_dow(job):
+    """ダウ平均ほか S&P Global 指数（core/dow.py）。遅延importで循環を避ける。"""
+    from . import dow
+    return dow.fetch_dow(job)
+
+
 BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "jquote": fetch_jquote, "jquote_detail": fetch_jquote_detail,
         "jax": fetch_jax, "jindex": fetch_jindex,
@@ -3641,4 +3647,5 @@ BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "exstats": fetch_exstats, "features": fetch_features,
         "sitescan": fetch_sitescan, "jpxnews": fetch_jpxnews,
         "offexch": fetch_offexch, "jlist": fetch_jpx_listed,
-        "ychart": fetch_ychart, "jquants": fetch_jquants}
+        "ychart": fetch_ychart, "jquants": fetch_jquants,
+        "dow": fetch_dow}
