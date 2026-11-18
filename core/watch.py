@@ -14,6 +14,7 @@
 
 import hashlib
 import re
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime
@@ -22,6 +23,19 @@ from html.parser import HTMLParser
 from .settings import UA
 
 WATCH_URL = "https://www.jpx.co.jp/rss/site-updates.xml"
+
+# 自動抽出まで動かす見張り対象（抽出できる更新種別を含むJPX公式RSS。2026-11-18取得確認）
+WATCH_FEEDS = [
+    "https://www.jpx.co.jp/rss/site-updates.xml",     # サイト更新情報（各統計・一覧の更新）
+    "https://www.jpx.co.jp/rss/markets_news.xml",     # マーケットニュース（新規上場・制限値幅拡大・上場廃止決定等）
+]
+# ティッカー表示にも使う追加フィード（売買停止・お知らせ等。抽出対象でないものも含む）
+NEWS_FEEDS = WATCH_FEEDS + [
+    "https://www.jpx.co.jp/rss/equities-suspended.xml",   # 売買停止（株式関連）
+    "https://www.jpx.co.jp/rss/jpx-news.xml",             # JPXからのお知らせ
+]
+_FEED_GAP = 1.5          # 複数フィードを続けて取るときの間隔（秒・理念1）
+
 WATCH_MIN_INTERVAL = 10          # 分。これより短い間隔にはしない（相手に負荷をかけない）
 _HEADERS = {"User-Agent": UA, "Accept": "text/html,application/xml,*/*"}
 _MAX_BYTES = 8 * 1024 * 1024
@@ -230,3 +244,56 @@ def check(url=None, rules=None, raw=None):
                      "rule": r["match"], "label": r["label"], "note": r.get("note", "")})
     return {"url": used, "total": len(entries), "hits": hits,
             "checked_at": datetime.now().isoformat(timespec="seconds")}
+
+
+def _feed_title(raw):
+    """RSSの <channel><title> を取り出す（フィード名の表示用）。"""
+    text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)
+    m = re.search(r"<channel>.*?<title>(.*?)</title>", text, re.S)
+    return (m.group(1).strip() if m else "")
+
+
+def check_feeds(feeds=None, rules=None):
+    """複数の監視元を順に（間隔を空けて）読み、ルールに当たった更新を新しい順でまとめる。
+    同じ更新（日付＋タイトル＋リンク）は1件に重複排除。429/403は fetch が停止させる。"""
+    feeds = feeds or WATCH_FEEDS
+    hits, seen, total, used = [], set(), 0, []
+    for i, u in enumerate(feeds):
+        if i:
+            time.sleep(_FEED_GAP)               # 相手に負荷をかけない
+        res = check(u, rules)                   # 失敗時は例外（上位で止める＝理念1）
+        used.append(res["url"])
+        total += res["total"]
+        for h in res["hits"]:
+            k = h.get("key") or entry_key(h)
+            if k in seen:
+                continue
+            seen.add(k)
+            hits.append(h)
+    hits.sort(key=lambda h: h.get("date", ""), reverse=True)
+    return {"urls": used, "total": total, "hits": hits,
+            "checked_at": datetime.now().isoformat(timespec="seconds")}
+
+
+def latest_items(feeds=None, limit=40):
+    """ティッカー表示用。複数フィードの新着をまとめて新しい順に返す（ルール判定はしない）。
+    返り値: [{date, title, url, feed}]。取得失敗したフィードは飛ばす。"""
+    feeds = feeds or NEWS_FEEDS
+    items, seen = [], set()
+    for i, u in enumerate(feeds):
+        if i:
+            time.sleep(_FEED_GAP)
+        try:
+            raw, _ = fetch(u)
+        except Exception:
+            continue
+        ftitle = _feed_title(raw) or u
+        for e in parse_updates(raw):
+            k = (e.get("date", ""), e.get("title", ""), e.get("url", ""))
+            if k in seen:
+                continue
+            seen.add(k)
+            items.append({"date": e.get("date", ""), "title": e.get("title", ""),
+                          "url": e.get("url", ""), "feed": ftitle})
+    items.sort(key=lambda x: x.get("date", ""), reverse=True)
+    return items[:limit]

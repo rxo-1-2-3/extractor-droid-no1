@@ -321,6 +321,52 @@ table.mini th{color:var(--muted);font-weight:500}
   <span class="pill" id="pill" data-s="idle"><span class="dot"></span><span id="pillText">待機中</span></span>
 </header>
 
+<!-- JPX RSS ティッカー（ヘッダー直下・右→左へ流れる。クリックで該当ページを開く） -->
+<div id="jpxTicker" class="jpx-ticker" title="JPXの最新更新（クリックで開く）">
+  <span class="jpx-ticker__label">JPX 最新</span>
+  <div class="jpx-ticker__view"><div id="jpxTickerTrack" class="jpx-ticker__track">読み込み中…</div></div>
+</div>
+<style>
+  .jpx-ticker{display:flex;align-items:center;gap:8px;background:#0b1f3a;color:#e8eefc;
+    font-size:12px;line-height:1.4;padding:4px 10px;border-bottom:1px solid rgba(255,255,255,.12);overflow:hidden}
+  .jpx-ticker__label{flex:0 0 auto;font-weight:700;background:#1d4ed8;color:#fff;
+    padding:2px 8px;border-radius:999px;white-space:nowrap}
+  .jpx-ticker__view{flex:1 1 auto;overflow:hidden;position:relative;height:1.4em}
+  .jpx-ticker__track{position:absolute;white-space:nowrap;will-change:transform;
+    animation:jpxTickerScroll 60s linear infinite}
+  .jpx-ticker:hover .jpx-ticker__track{animation-play-state:paused}
+  .jpx-ticker__track a{color:#cfe0ff;text-decoration:none;margin:0 1.2em}
+  .jpx-ticker__track a:hover{color:#fff;text-decoration:underline}
+  .jpx-ticker__track .sep{opacity:.45}
+  @keyframes jpxTickerScroll{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+  @media (prefers-reduced-motion: reduce){.jpx-ticker__track{animation:none}}
+</style>
+<script>
+(function(){
+  var track=document.getElementById('jpxTickerTrack');
+  if(!track) return;
+  function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+  function build(items){
+    if(!items||!items.length){track.textContent='（JPXの新着はありません）';return;}
+    var html=items.map(function(it){
+      var d=it.date?('<span class="sep">'+esc(it.date)+'</span> '):'';
+      var t=esc(it.title);
+      return it.url?(d+'<a href="'+esc(it.url)+'" target="_blank" rel="noopener">'+t+'</a>')
+                   :(d+'<span>'+t+'</span>');
+    }).join(' <span class="sep">｜</span> ');
+    track.innerHTML='<span>'+html+'</span><span style="padding-left:3em">'+html+'</span>';
+    track.style.animationDuration=Math.max(30,Math.min(180,items.length*4))+'s';
+  }
+  function load(){
+    fetch('/api/watch/latest').then(function(r){return r.json();})
+      .then(function(j){build(j.items||[]);})
+      .catch(function(){track.textContent='（JPX RSSの取得に失敗）';});
+  }
+  load(); setInterval(load,5*60*1000);
+})();
+</script>
+
 <div class="wrap">
   <!-- ============ 左：設定 ============ -->
   <div class="rail">

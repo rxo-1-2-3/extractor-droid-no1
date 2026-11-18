@@ -1226,7 +1226,8 @@ def _watch_run(cfg, fire=None):
     """JPXの更新を1回見に行き、新しくルールに当たった更新を記録・必要なら実行する。
     戻り値 {checked_at, url, total, hits, new, fired}。同じ更新では二度実行しない。"""
     from core import watch
-    res = watch.check(cfg.get("watch_url") or None)
+    feeds = [cfg["watch_url"]] if cfg.get("watch_url") else watch.WATCH_FEEDS
+    res = watch.check_feeds(feeds)
     hits = res["hits"]
     known = store.watch_seen_keys([h["key"] for h in hits])
     new = [h for h in hits if h["key"] not in known]
@@ -1290,6 +1291,25 @@ def api_watch_log():
                     "rules": watch.RULES,
                     "default_url": watch.WATCH_URL,
                     "min_interval": watch.WATCH_MIN_INTERVAL})
+
+
+_ticker = {"at": 0.0, "items": []}
+
+
+@app.get("/api/watch/latest")
+def api_watch_latest():
+    """ヘッダー下のティッカー表示用。複数のJPX RSSの新着をまとめて返す。
+    サーバ側で5分キャッシュ（ページを開くたびに相手を叩かない＝理念1）。"""
+    import time as _t
+    from core import watch
+    now = _t.time()
+    if now - _ticker["at"] > 300 or not _ticker["items"]:
+        try:
+            _ticker["items"] = watch.latest_items()
+            _ticker["at"] = now
+        except Exception as e:
+            return jsonify({"items": _ticker["items"], "error": str(e)})
+    return jsonify({"items": _ticker["items"], "cached_at": _ticker["at"]})
 
 
 # ── データ目録（ファイル名・シートタブ名・ヘッダー項目）と銘柄別ステータス ─────────
