@@ -5,7 +5,7 @@
 本物の data/quantsniper.db には触れない（一時フォルダのDBで確かめる）。
 仕様書かコードを直したら、必ずこれを実行して「不一致 0」を確認すること。
 """
-import sys, re, os, ast, json, subprocess, sqlite3, inspect, tempfile, shutil
+import sys, re, os, json, subprocess, sqlite3, inspect, tempfile, shutil
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.chdir(ROOT)
 sys.path.insert(0, ROOT)
@@ -116,7 +116,7 @@ subs = set(re.findall(r"\{([a-z,]+)\}", out)[0].split(","))
 ck("CLI", "サブコマンド8つが一致", subs == set(cli_doc), str(subs))
 
 # 6. 定数・閾値
-from core import browser, extract, utils, scrapers
+from core import browser, extract, utils
 def doc_has(s): return s in DOC
 ck("定数", "SLEEP_FLOOR（仕様書: 最低 1.5秒）", doc_has(f"最低 **{SLEEP_FLOOR}秒**"))
 b1, b2, b3 = WAF_BACKOFF
@@ -170,7 +170,7 @@ ck("依存", "requirements と仕様書の表が一致", set(req) == set(doc_req
 
 # 9. JPX
 from core import jpxsources as js
-_file_rows = jpx_rows if False else {c[0]: c for c in table_rows(section("配布ファイル（`JPX_FILE_TARGETS`", "automation JSON がファイル一覧を配信するページ（")) if c}
+_file_rows = {c[0]: c for c in table_rows(section("配布ファイル（`JPX_FILE_TARGETS`", "automation JSON がファイル一覧を配信するページ（")) if c}
 _pdf_rows2 = {c[0]: c for c in table_rows(section("PDF（`JPX_PDF_TARGETS`", "月間相場表は")) if c}
 ck("JPX", "配布ファイル数が仕様書の表と一致", len(js.JPX_FILE_TARGETS) == len(_file_rows), f"コード{len(js.JPX_FILE_TARGETS)} 表{len(_file_rows)}")
 ck("JPX", "HTML表26件", len(js.JPX_HTML_TARGETS) == 26)
@@ -284,7 +284,6 @@ H = DEFAULT_SETTINGS["holidays"]
 ck("規格", "9/22 10時 → 株価 9/18", epd(datetime(2026, 9, 22, 10), H) == "2026-09-18")
 ck("規格", "9/22 10時 → 信用残 9/11", emd(datetime(2026, 9, 22, 10)) == "2026-09-11")
 ck("規格", "9/22 19時 → 信用残 9/18", emd(datetime(2026, 9, 22, 19)) == "2026-09-18")
-from core.settings import load_settings
 store.seed_stocks_if_empty()
 ck("規格", "銘柄 4,441", store.stock_count() == 4441, str(store.stock_count()))
 ck("規格", "内国株式 3,707", len(store.filter_stocks(domestic=True)) == 3707)
