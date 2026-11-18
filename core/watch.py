@@ -28,12 +28,20 @@ WATCH_URL = "https://www.jpx.co.jp/rss/site-updates.xml"
 WATCH_FEEDS = [
     "https://www.jpx.co.jp/rss/site-updates.xml",     # サイト更新情報（各統計・一覧の更新）
     "https://www.jpx.co.jp/rss/markets_news.xml",     # マーケットニュース（新規上場・制限値幅拡大・上場廃止決定等）
+    "https://www.jpx.co.jp/rss/equities-suspended.xml",  # 売買停止（株式関連）＝FEED_RULESでフィード単位に判定
 ]
-# ティッカー表示にも使う追加フィード（売買停止・お知らせ等。抽出対象でないものも含む）
+# ティッカー表示にも使う追加フィード（お知らせ）
 NEWS_FEEDS = WATCH_FEEDS + [
-    "https://www.jpx.co.jp/rss/equities-suspended.xml",   # 売買停止（株式関連）
     "https://www.jpx.co.jp/rss/jpx-news.xml",             # JPXからのお知らせ
 ]
+
+# フィード単位のルール：項目タイトルにキーワードが無いフィード用（売買停止は項目が銘柄名のみ）。
+# URLにこのキーを含むフィードの各項目は、内容ルールが当たらなければこのルールを当てる。
+FEED_RULES = {
+    "equities-suspended": {"mode": "jpx", "label": "売買停止（株式・銘柄別）",
+                           "note": "売買停止フィードは項目が銘柄名のみ。フィード単位で売買停止として"
+                                   "記録し、jpxの『売買停止情報』を取り直します"},
+}
 _FEED_GAP = 1.5          # 複数フィードを続けて取るときの間隔（秒・理念1）
 
 WATCH_MIN_INTERVAL = 10          # 分。これより短い間隔にはしない（相手に負荷をかけない）
@@ -215,6 +223,16 @@ def match_rule(title, rules=None):
     return None
 
 
+def _feed_rule(url):
+    """フィード単位の既定ルール。URLに FEED_RULES のキーを含めば返す（無ければNone）。
+    売買停止フィードのように項目タイトルが銘柄名だけで内容ルールが当たらない場合に使う。"""
+    u = url or ""
+    for key, r in FEED_RULES.items():
+        if key in u:
+            return r
+    return None
+
+
 def fetch(url=None, timeout=30):
     """監視元を1回だけ取る。429/403はその場で止める（理念1）。"""
     u = (url or "").strip() or WATCH_URL
@@ -235,13 +253,16 @@ def check(url=None, rules=None, raw=None):
     if raw is None:
         raw, used = fetch(url)
     entries = parse_updates(raw)
+    feed_rule = _feed_rule(used)        # フィード単位ルール（例：売買停止フィード）
     hits = []
     for e in entries:
-        r = match_rule(e["title"], rules)
+        # まずタイトルの内容ルールを見て、当たらなければフィード単位ルールを当てる
+        r = match_rule(e["title"], rules) or feed_rule
         if not r:
             continue
         hits.append({**e, "key": entry_key(e), "mode": r["mode"],
-                     "rule": r["match"], "label": r["label"], "note": r.get("note", "")})
+                     "rule": r.get("match") or r["label"],
+                     "label": r["label"], "note": r.get("note", "")})
     return {"url": used, "total": len(entries), "hits": hits,
             "checked_at": datetime.now().isoformat(timespec="seconds")}
 
