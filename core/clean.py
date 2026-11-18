@@ -9,8 +9,6 @@ from __future__ import annotations
 
 import re
 
-import pandas as pd
-
 # 中身が無いとみなすセル（行まるごとこれだけなら捨てる）
 _JUNK = {"", "-", "–", "—", "―", "ー", ".", "nan", "NaN", "None", "null",
          "[merged]", "該当なし", "取扱実績はありません", "取扱実績はありません。",
