@@ -710,7 +710,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 
 ---
 
-## 第10章 API一覧（`app.py`、全71本）
+## 第10章 API一覧（`app.py`、全72本）
 
 | パス | 方法 | 送るもの | 返るもの |
 |---|---|---|---|
@@ -771,6 +771,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 | `/api/candidates/pick` | POST | 抽出xlsx（file）か `{name}`、JAX夜間リスト（night／`night_name`・任意）＋`{near, value_min, back_tol, top_n, target_date}` | 翌営業日のS高/S安候補（`pick_up`/`pick_down`）。v3の①②④のみ判定し、ssr・PTS売買代金・条件番号・確度素案・使用シート/関数を付けて返す。台帳に貼れるxlsxを output に保存。③材料・配分・手動追加は出さない。ネット通信なし |
 | `/api/watch/check` | POST | `{autorun}`（省略時は設定の watch_autorun） | JPXのサイト更新情報を1回読み、新しくルールに当たった更新を `watch` に記録。autorun時は該当モードを実行（同じモードは1回・実行中/休業日は見送り）。`{hits, new, fired}` |
 | `/api/watch/log` | GET | `?limit=`（既定200・最大1000） | 見張りが見つけた更新の履歴とルール一覧・既定の監視先・間隔の下限 |
+| `/api/watch/latest` | GET | （なし） | ヘッダー直下ティッカー表示用。複数のJPX RSS（site-updates/markets_news/equities-suspended/jpx-news）の新着をまとめて新しい順で返す。サーバ側で5分キャッシュ（相手を叩かない）。`{items:[{date,title,url,feed}], cached_at}` |
 | `/explore-dl` | GET | なし | データ目録（explore_dl.html。ポータルのデータ目録タブに埋め込み） |
 | `/stock-dl` | GET | `?code=`（任意。あれば開いた時点で表示） | 銘柄別ステータス（stock_dl.html。ポータルの銘柄ステータスタブに埋め込み） |
 | `/api/explore/catalog` | GET | `?budget=`（秒。既定15・1〜60） | 取得済みの全**ファイル名**（`header_groups`＝同じ意味の項目をまとめた一覧、`aliases`＝今のまとめ方も返す）（一括DL原本は同じ配布物の別日・別版を1つにまとめる＋`quantsniper.db`）・**シートタブ名**（bulk_files.sheet＋DB4表）・**ヘッダー項目**（原本の見出し行／DB列とpayloadの項目名）の一覧と、取得日の範囲・状態（原本なし／表なし／読込中）。見出しの読み込みは1回budget秒まで、残りは`pending`件として返し画面が再度呼ぶ。読み取りのみ |
