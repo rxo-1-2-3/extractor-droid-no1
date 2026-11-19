@@ -91,3 +91,70 @@ def table_rows():
             "制限値幅": w,
         })
     return rows
+
+
+# A local normalized extract of the JPX eligibility list. ETF/ETN data goes through
+# official notices because its rules differ and some foreign listings are excluded.
+_STOP_SIDE = {"1": "上限", "2": "下限", "3": "上限", "4": "下限"}
+
+
+def two_day_candidates(rows, as_of, holidays=None):
+    """Return ordinary-stock candidates from two consecutive trading-day snapshots."""
+    from datetime import date, timedelta
+    from .utils import is_business_day, prev_business_day
+
+    end = date.fromisoformat(as_of)
+    if not is_business_day(end, holidays):
+        raise ValueError("該当銘柄の最終日は東証営業日を指定してください")
+    previous = prev_business_day(end, holidays).isoformat()
+    upcoming = end + timedelta(days=1)
+    while not is_business_day(upcoming, holidays):
+        upcoming += timedelta(days=1)
+    days = {previous: {}, as_of: {}}
+    for row in rows:
+        day = row["日付"]
+        code = row["コード"].strip().upper()
+        side = _STOP_SIDE[row["種別"].strip()]
+        if day in days:
+            days[day].setdefault(code, set()).add(side)
+    return [{"コード": code, "方向": next(iter(sides)), "初日": previous,
+             "2日目": as_of, "候補の適用日": upcoming.isoformat()}
+            for code, sides in sorted(days[as_of].items())
+            if len(sides) == 1 and sides == days[previous].get(code)]
+
+
+def read_limit_csv(path, columns):
+    import csv
+    from pathlib import Path
+
+    raw = Path(path).read_bytes()
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("cp932")
+    reader = csv.DictReader(text.splitlines())
+    if set(columns) - set(reader.fieldnames or []):
+        raise ValueError(f"CSVに必要な列: {', '.join(columns)}")
+    rows = list(reader)
+    if any(not row.get(column, "").strip() for row in rows for column in columns):
+        raise ValueError("CSVに必須項目が空の行があります")
+    return rows
+
+
+def published_limits(path):
+    """Read verified notice values keyed by exact effective date and security code."""
+    from datetime import date
+    from math import isfinite
+
+    columns = ("適用日", "コード", "基準値段", "ストップ高", "ストップ安")
+    result = {}
+    for row in read_limit_csv(path, columns):
+        key = (date.fromisoformat(row["適用日"]).isoformat(), row["コード"].strip().upper())
+        values = {field: float(row[field].replace(",", "")) for field in columns[2:]}
+        base, up, down = (values[field] for field in columns[2:])
+        if not all(map(isfinite, (base, up, down))) or not 0 < down < base < up:
+            raise ValueError(f"告示の値段を確認してください: {key}")
+        if key in result and result[key] != values:
+            raise ValueError(f"同一日・銘柄の告示が矛盾しています: {key}")
+        result[key] = values
+    return result

@@ -284,7 +284,7 @@ def cmd_schedule(args):
     times = args.at.split(",") if args.at else cfg.get("schedule", ["15:20"])
 
     def job_fn():
-        if not is_business_day(date.today()):
+        if not is_business_day():
             print("営業日ではないためスキップします")
             return
         for m in modes:

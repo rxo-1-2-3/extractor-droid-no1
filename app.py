@@ -22,7 +22,10 @@ from core.settings import MODES, SLEEP_FLOOR, load_settings, save_settings
 from core.stocklist import read_stock_bytes
 from core.utils import normalize_list, normalize_ticker, parse_jp_date
 
+from core.web_auth import protect
+
 app = Flask(__name__)
+app.wsgi_app = protect(app.wsgi_app)
 # ローカル専用(127.0.0.1)。複数スプレッドシートの一括アップロード/結合を見込んで上限を広く取る。
 # settings.json の max_upload_mb で変更可（既定512MB）。
 try:
@@ -418,6 +421,9 @@ def api_get_settings():
 @app.post("/api/settings")
 def api_post_settings():
     body = request.get_json(silent=True) or {}
+    if "jlist_monthly_day" in body and (
+            type(body["jlist_monthly_day"]) is not int or not 1 <= body["jlist_monthly_day"] <= 28):
+        return jsonify({"error": "月次更新の開始日は1〜28日で指定してください"}), 400
     if "sleep_min" in body:                       # 理念1：下限は破らせない
         body["sleep_min"] = max(float(body["sleep_min"]), SLEEP_FLOOR)
     return jsonify({"settings": save_settings(body)})
@@ -1257,11 +1263,9 @@ def _watch_run(cfg, fire=None):
 
 def _watch_fire(mode, include):
     """見張りから1モードを起動する。実行中・休業日は見送る。(ok, job_id, 理由)"""
-    from datetime import datetime
-
     from core.utils import is_business_day
     cfg = load_settings()
-    if cfg.get("trigger_holiday_skip", True) and not is_business_day(datetime.now().date()):
+    if cfg.get("trigger_holiday_skip", True) and not is_business_day():
         return False, "", "休業日"
     running = jobmod.running_job()
     if running:
@@ -1588,19 +1592,30 @@ def _quiet_status_logs():
     logging.getLogger("werkzeug").addFilter(_Filter())
 
 
+def _monthly_jlist_due(cfg, now):
+    if not cfg.get("jlist_monthly_enabled"):
+        return False
+    from core.utils import is_business_day
+    start_day = int(cfg.get("jlist_monthly_day", 1))
+    if now.day < start_day or not is_business_day(now.date(), cfg.get("holidays")):
+        return False
+    # Job timestamps already stored as local wall time. Convert the JST boundary accordingly.
+    start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).astimezone().replace(tzinfo=None)
+    return not store.completed_mode_since("jlist", start)
+
+
 def _scheduler_loop():
     """自動トリガー：設定の時刻になったら、営業日だけ指定モードを1本実行する。
     アプリ起動中のみ動く（別ソフト不要）。20秒ごとに時刻を照合、1分につき1回だけ発火。"""
     import time as _t
-    from datetime import datetime
-
-    from core.utils import is_business_day
+    from core.utils import is_business_day, jst_now
     fired = set()
+    monthly_attempt = float("-inf")
     while True:
         try:
             cfg = load_settings()
+            now = jst_now()
             if cfg.get("trigger_enabled"):
-                now = datetime.now()
                 hhmm, key = now.strftime("%H:%M"), now.strftime("%Y-%m-%d %H:%M")
                 times = [str(t).strip() for t in (cfg.get("trigger_times") or [])]
                 if hhmm in times and key not in fired:
@@ -1620,6 +1635,15 @@ def _scheduler_loop():
                 fired.clear()
         except Exception as e:
             print(f"  [トリガー] エラー: {e}", flush=True)
+
+        try:
+            if _t.monotonic() - monthly_attempt >= 3600 and not jobmod.running_job() and _monthly_jlist_due(cfg, now):
+                job = jobmod.create("jlist", ["BULK"], _build_opts({}))
+                monthly_attempt = _t.monotonic()
+                threading.Thread(target=run_job, args=(job,), daemon=True).start()
+                print("  [月次更新] JPX上場銘柄一覧を自動取得します", flush=True)
+        except Exception as e:
+            print(f"  [月次更新] エラー: {e}", flush=True)
 
         try:                                            # JPXの更新見張り（規格書2.7）
             cfg = load_settings()

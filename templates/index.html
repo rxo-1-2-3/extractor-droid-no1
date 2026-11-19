@@ -650,6 +650,14 @@ table.mini th{color:var(--muted);font-weight:500}
             <select id="gmode"><option value="append">追記（履歴を積む・AI向き）</option><option value="replace">置換</option></select></div>
         </div>
         <label class="switch"><input type="checkbox" id="incremental">取得済みの日付はスキップする（差分取得）</label>
+        <label class="switch"><input type="checkbox" id="freshnessSkip">最新分を取得済みならアクセスしない</label>
+        <div class="two">
+          <div><label class="f" for="failStreak">連続失敗で停止（0で無効）</label><input type="number" id="failStreak" min="0"></div>
+          <div><label class="f" for="recycleEvery">ブラウザの作り直し間隔（0で無効）</label><input type="number" id="recycleEvery" min="0"></div>
+          <div><label class="f" for="waitSwitchAfter">固定待機に切り替える回数</label><input type="number" id="waitSwitchAfter" min="1"></div>
+          <div><label class="f" for="extractSwitchAfter">抽出方式を切り替える失敗回数</label><input type="number" id="extractSwitchAfter" min="1"></div>
+        </div>
+        <label class="switch"><input type="checkbox" id="dailySplit">最新データをExcelでシート分割し、業種別の比較を追加する</label>
         <label class="switch"><input type="checkbox" id="headless">ブラウザを画面に表示しない</label>
         <label class="switch"><input type="checkbox" id="autodl">完了したら自動で保存する</label>
         <label class="switch"><input type="checkbox" id="notify">完了時にデスクトップ通知を出す</label>
@@ -661,6 +669,10 @@ table.mini th{color:var(--muted);font-weight:500}
         <label class="switch"><input type="checkbox" id="jptsEnabled">Japannext詳細を有効化（公式CSV/JSON/信用残高xlsxを網羅・既定オフ）</label>
         <label class="switch"><input type="checkbox" id="regionalEnabled">地方取引所を有効化（福証・札証・名証の日報/空売り/相場表・既定オフ）</label>
         <label class="switch"><input type="checkbox" id="pricerangeEnabled">値幅制限を有効化（東証公式ルールで制限値幅・ストップ高安を計算・ネット不要・既定オフ）</label>
+        <label class="f" for="priceLimitEligibility">値幅拡大候補の該当履歴CSV（任意、日付・コード・種別）</label>
+        <input id="priceLimitEligibility" type="text" placeholder="PC上のCSVファイルのパス">
+        <label class="f" for="priceLimitNotices">JPX公式の値幅拡大告示CSV（任意、適用日・コード・基準値段・ストップ高・ストップ安）</label>
+        <input id="priceLimitNotices" type="text" placeholder="PC上のCSVファイルのパス">
         <label class="switch"><input type="checkbox" id="exstatsEnabled">取引所HTML統計を有効化（東京・名古屋・大阪・札幌・福岡の公式ページから表を総取り・既定オフ）</label>
         <label class="switch"><input type="checkbox" id="featuresEnabled">特徴量生成を有効化（DBの株価から調整後終値・リターン・ボラ等を計算しAutoML用に出力・既定オフ）</label>
         <label class="switch"><input type="checkbox" id="yahooEnabled">Yahoo系を有効化（最新データ/株価時系列/信用残高履歴。SPA化で不安定・既定オフ）</label>
@@ -724,10 +736,13 @@ table.mini th{color:var(--muted);font-weight:500}
       <label class="switch"><input type="checkbox" id="trigEnabled">自動トリガーを有効にする</label>
       <div class="two">
         <div><label class="f" for="trigMode">実行する内容</label><select id="trigMode"></select></div>
-        <div><label class="f" for="trigTimes">時刻（24時間・カンマ区切り）</label><input id="trigTimes" placeholder="08:45, 15:30"></div>
+        <div><label class="f" for="trigTimes">時刻（日本時間・24時間・カンマ区切り）</label><input id="trigTimes" placeholder="08:45, 15:30"></div>
       </div>
-      <label class="switch"><input type="checkbox" id="trigHoliday">土日・休業日(下の一覧)はスキップする</label>
-      <div><label class="f" for="trigHolidays">休業日（YYYY-MM-DD・カンマ区切り）</label><input id="trigHolidays" placeholder="2026-01-01, 2026-01-02"></div>
+      <label class="switch"><input type="checkbox" id="trigHoliday">東証休場日と追加休業日はスキップする</label>
+      <div><label class="f" for="trigHolidays">追加休業日（YYYY-MM-DD・カンマ区切り）</label><input id="trigHolidays" placeholder="2026-01-01, 2026-01-02"></div>
+      <label class="switch"><input type="checkbox" id="jlistMonthly">JPX上場銘柄マスターを月1回更新する</label>
+      <label class="f" for="jlistMonthlyDay">月次更新の開始日（1～28日）</label>
+      <input type="number" id="jlistMonthlyDay" min="1" max="28" required>
       <button class="btn wide" id="trigSave" style="margin-top:10px">自動トリガーを保存</button>
       <p class="hint" id="trigStatus"></p>
     </section>
@@ -1044,9 +1059,9 @@ document.querySelectorAll(".chip").forEach(c => c.onclick = () => {
 });
 
 /* ---------- 設定の保持 ---------- */
-const NUM_IDS = ["smin","smax","bevery","bsleep","waf"];
-const CHK_IDS = ["incremental","headless","autodl","notify","jpxOptional","jaxEnabled","jindexEnabled","odxEnabled","jfutEnabled","jptsEnabled","regionalEnabled","pricerangeEnabled","exstatsEnabled","featuresEnabled","yahooEnabled","jpxnewsEnabled","offexchEnabled","sitescanEnabled","ychartEnabled","jquantsEnabled","skipFetched"];
-const TXT_IDS = ["jqRefresh","jqMail","jqPass","ychartRange","dowIndex","dowJson","dowCookie","fiboLiveSrc"];   // APIキー等（localStorageに保持）
+const NUM_IDS = ["smin","smax","bevery","bsleep","waf","failStreak","recycleEvery","waitSwitchAfter","extractSwitchAfter"];
+const CHK_IDS = ["freshnessSkip","dailySplit","incremental","headless","autodl","notify","jpxOptional","jaxEnabled","jindexEnabled","odxEnabled","jfutEnabled","jptsEnabled","regionalEnabled","pricerangeEnabled","exstatsEnabled","featuresEnabled","yahooEnabled","jpxnewsEnabled","offexchEnabled","sitescanEnabled","ychartEnabled","jquantsEnabled","skipFetched"];
+const TXT_IDS = ["priceLimitEligibility","priceLimitNotices","jqRefresh","jqMail","jqPass","ychartRange","dowIndex","dowJson","dowCookie","fiboLiveSrc"];   // APIキー等（localStorageに保持）
 function saveCfg(){
   const o = {mode, tickers:$("tickers").value, from:$("from").value, to:$("to").value, fmt:$("fmt").value};
   NUM_IDS.forEach(i => o[i] = $(i).value);
@@ -1059,6 +1074,14 @@ function loadCfg(){
   $("bevery").value = SAVED.bulk_every; $("bsleep").value = SAVED.bulk_sleep;
   $("waf").value = SAVED.waf_retry; $("fmt").value = SAVED.export_format || "xlsx";
   $("incremental").checked = !!SAVED.incremental; $("headless").checked = !!SAVED.headless;
+  $("freshnessSkip").checked = SAVED.freshness_skip !== false;
+  $("priceLimitEligibility").value = SAVED.price_limit_eligibility_path || "";
+  $("priceLimitNotices").value = SAVED.price_limit_notices_path || "";
+  $("dailySplit").checked = !!SAVED.daily_split_xlsx;
+  $("failStreak").value = SAVED.fail_streak ?? 10;
+  $("recycleEvery").value = SAVED.recycle_every ?? 50;
+  $("waitSwitchAfter").value = SAVED.wait_switch_after ?? 5;
+  $("extractSwitchAfter").value = SAVED.extract_switch_after ?? 3;
   $("autodl").checked = true; $("notify").checked = false;
   let o; try{ o = JSON.parse(localStorage.getItem(LS_CFG) || "{}"); }catch{ o = {}; }
   NUM_IDS.forEach(i => { if(o[i] != null && o[i] !== "") $(i).value = o[i]; });
@@ -1109,24 +1132,33 @@ function initTrigger(){
   $("trigHoliday").checked = SAVED.trigger_holiday_skip !== false;
   $("trigTimes").value = (SAVED.trigger_times || []).join(", ");
   $("trigHolidays").value = (SAVED.holidays || []).join(", ");
+  $("jlistMonthly").checked = !!SAVED.jlist_monthly_enabled;
+  $("jlistMonthlyDay").value = SAVED.jlist_monthly_day ?? 1;
 }
 $("trigSave").onclick = async () => {
-  const times = splitList($("trigTimes").value).filter(t => /^\d{1,2}:\d{2}$/.test(t));
+  if (!$("jlistMonthlyDay").reportValidity()) return;
+  const times = splitList($("trigTimes").value)
+    .filter(t => /^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(t))
+    .map(t => t.padStart(5, "0"));
   const body = {
     trigger_enabled: $("trigEnabled").checked,
     trigger_mode: $("trigMode").value,
     trigger_times: times,
     trigger_holiday_skip: $("trigHoliday").checked,
     holidays: splitList($("trigHolidays").value),
+    jlist_monthly_enabled: $("jlistMonthly").checked,
+    jlist_monthly_day: Number($("jlistMonthlyDay").value),
   };
   try{
     const r = await fetch("/api/settings", {method:"POST", headers:{"Content-Type":"application/json"},
       body: JSON.stringify(body)});
     const j = await r.json();
+    if (!r.ok) throw new Error(j.error || "保存に失敗しました");
     Object.assign(SAVED, j.settings || {});
     $("trigStatus").textContent = body.trigger_enabled
       ? `保存しました。「${MODES[body.trigger_mode].label}」を ${times.join(" / ") || "(時刻未設定)"} に自動実行します。`
-      : "保存しました（自動トリガーはオフ）。";
+      : "保存しました（時刻指定の自動トリガーはオフ）。";
+    if (body.jlist_monthly_enabled) $("trigStatus").textContent += " 銘柄マスターの月次更新はオンです。";
     toast("自動トリガーを保存しました");
   }catch(e){ $("trigStatus").textContent = "保存できませんでした: " + e; }
 };
@@ -1250,6 +1282,12 @@ function collectOptions(){
     sleep_max: +$("smax").value,
     bulk_every: +$("bevery").value, bulk_sleep: +$("bsleep").value,
     waf_retry: +$("waf").value,
+    freshness_skip: $("freshnessSkip").checked,
+    daily_split_xlsx: $("dailySplit").checked,
+    fail_streak: Math.max(0, Math.trunc(Number($("failStreak").value) || 0)),
+    recycle_every: Math.max(0, Math.trunc(Number($("recycleEvery").value) || 0)),
+    wait_switch_after: Math.max(1, Math.trunc(Number($("waitSwitchAfter").value) || 1)),
+    extract_switch_after: Math.max(1, Math.trunc(Number($("extractSwitchAfter").value) || 1)),
     headless: $("headless").checked, incremental: $("incremental").checked,
     export_format: $("fmt").value,
     start_date: $("from").value, end_date: $("to").value,
@@ -1264,6 +1302,8 @@ function collectOptions(){
     jpts_enabled: $("jptsEnabled").checked,
     regional_enabled: $("regionalEnabled").checked,
     pricerange_enabled: $("pricerangeEnabled").checked,
+    price_limit_eligibility_path: $("priceLimitEligibility").value.trim(),
+    price_limit_notices_path: $("priceLimitNotices").value.trim(),
     exstats_enabled: $("exstatsEnabled").checked,
     features_enabled: $("featuresEnabled").checked,
     yahoo_enabled: $("yahooEnabled").checked,

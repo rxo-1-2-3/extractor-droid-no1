@@ -842,6 +842,15 @@ def record_failures(job_id, failures):
                       [(job_id, f["code"], f["reason"], _now()) for f in failures])
 
 
+def completed_mode_since(mode, start):
+    """指定時刻以降に行を保存した正常終了ジョブがあるか。"""
+    with _LOCK, _conn() as c:
+        return c.execute(
+            "SELECT 1 FROM jobs WHERE mode=? AND state='done' AND rows>0 AND finished_at>=? LIMIT 1",
+            (mode, start.isoformat(timespec="seconds")),
+        ).fetchone() is not None
+
+
 def recent_jobs(limit=20):
     with _LOCK, _conn() as c:
         return [dict(r) for r in c.execute(
