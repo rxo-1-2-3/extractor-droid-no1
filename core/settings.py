@@ -114,6 +114,11 @@ MODES = {
         "label": "ダウ平均(S&P Global)", "desc": "S&P GlobalのAPIからダウ平均等の指数データ(構成銘柄・日次・リスク等)。保存JSON取込かCookie要",
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
     },
+    "fibo": {
+        "label": "フィボナッチ抽出",
+        "desc": "Investing.com保存JSONから各銘柄のフィボナッチ水準(23.6/38.2/50/61.8/78.6%)を算出し、現在値が水準±許容幅に乗っている銘柄を抽出",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+    },
     "jquote_detail": {
         "label": "JPX クオート詳細",
         "desc": "指定銘柄の公式詳細(投資指標・決算・財務・CF・時系列OHLC)。時系列はJPX印でDB格納",

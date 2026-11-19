@@ -3639,6 +3639,12 @@ def fetch_dow(job):
     return dow.fetch_dow(job)
 
 
+def fetch_fibo(job):
+    """フィボナッチ・リトレースメント抽出（core/fibo.py）。遅延importで循環を避ける。"""
+    from . import fibo
+    return fibo.fetch_fibo(job)
+
+
 BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "jquote": fetch_jquote, "jquote_detail": fetch_jquote_detail,
         "jax": fetch_jax, "jindex": fetch_jindex,
@@ -3648,4 +3654,4 @@ BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "sitescan": fetch_sitescan, "jpxnews": fetch_jpxnews,
         "offexch": fetch_offexch, "jlist": fetch_jpx_listed,
         "ychart": fetch_ychart, "jquants": fetch_jquants,
-        "dow": fetch_dow}
+        "dow": fetch_dow, "fibo": fetch_fibo}
