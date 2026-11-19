@@ -3303,16 +3303,31 @@ def fetch_jpxnews(job):
 # 第三者ライブラリ JPX.data.tse.price_range 相当だが、集約サイトを一切経由しない。
 def fetch_pricerange(job):
     from . import pricerange as pr
-    job.log("info", "値幅制限（制限値幅）を計算します（公式ルール表・ネット不要）")
+    job.log("info", "値幅制限（制限値幅）を計算します")
     payload = {"値幅制限表": pd.DataFrame(pr.table_rows())}
     opts = job.opts
     holidays = opts.get("holidays")
     evidence = opts.get("price_limit_eligibility_path")
     notice = opts.get("price_limit_notices_path")
     overrides = {}
+    if opts.get("price_limit_auto_news") and not job.stop_flag.is_set():
+        from . import jpx_limit_news
+        from .utils import jst_now
+        try:
+            overrides = jpx_limit_news.fetch_limits(
+                lambda url: fetch_public_url(url, timeout=20, max_hops=1),
+                jst_now().date(), holidays=holidays, stop_flag=job.stop_flag)
+            job.log("info", f"JPX公式告示の確認済み価格 {len(overrides)} 件")
+        except (ValueError, RuntimeError, OSError) as exc:
+            job.log("warn", f"JPX告示の自動取得・照合を中止しました（手元の確認済みCSVは使用できます）: {exc}")
     if notice:
         try:
-            overrides = pr.published_limits(notice)
+            manual = pr.published_limits(notice)
+            for key, value in manual.items():
+                online = overrides.get(key)
+                if online and any(online[field] != amount for field, amount in value.items()):
+                    job.log("warn", f"自動取得と手元の確認済みCSVの値が異なります。手元のCSVを使用します: {key}")
+                overrides[key] = value
         except (ValueError, OSError) as exc:
             job.log("error", f"値幅拡大の公式値CSVを読めません: {exc}")
     if overrides:

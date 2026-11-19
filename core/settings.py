@@ -307,6 +307,7 @@ DEFAULT_SETTINGS = {
     "regional_enabled": False,
     # 値幅制限（pricerange モード）の有効化。既定オフ＝ボタン非表示・実行不可
     "pricerange_enabled": False,
+    "price_limit_auto_news": False,       # JPXニュースRSSから対応形式の告示を確認
     "price_limit_eligibility_path": "",   # 正規化した内国株の該当履歴CSV（任意）
     "price_limit_notices_path": "",       # 確認済みのJPX告示値CSV（任意）
     # 取引所HTML統計（exstats モード）の有効化。既定オフ＝ボタン非表示・実行不可
