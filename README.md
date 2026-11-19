@@ -1,6 +1,37 @@
 # 抽出ロイド君1号（Quant Sniper Engine PRO）
 
-日本株のデータ収集基盤。ローカルPCで動かし、ブラウザから操作する。
+日本株のデータ収集基盤。ローカルPCで動かし、ブラウザから操作する。公式の配布ファイル・公式API・公開ページ・PTS（私設取引所）・海外指数までを、相手に負荷をかけずに集め、1つのSQLiteに蓄積し、Excel/CSV/JSONに取り出す。取得・加工・可視化・予想台帳・銘柄監視・保守までを1つの画面（統合ポータル）で完結させる。
+
+## 目次
+- [理念](#理念) ― 必ず守る5つの原則
+- [クイックスタート（最短の使い方）](#クイックスタート最短の使い方) ― 起動して最初の1回
+- [画面の開き方（統合ポータル /suite）](#画面の開き方統合ポータル-suite) ― タブ00〜11の一覧
+- [取得モード](#取得モード) ― ざっくり早見表
+- [全モード詳細リファレンス](#全モード詳細リファレンス) ― 1モードずつ：取得先・必要なもの・オプション・出力・注意
+- [一括抽出のしくみ](#一括抽出のしくみ) ― 自動連鎖で何が起きるか
+- [自動トリガー（毎日決まった時刻に）](#自動トリガー毎日決まった時刻に)
+- [データソース一覧（/sources）](#データソース一覧sources)
+- [日付指定ダウンロード（/catalog）](#日付指定ダウンロードcatalog)
+- [データ・インテリジェンス機能](#データインテリジェンス機能) ― 3色連想・自動グラフ・AutoML
+- [PDF解析投入（/convert）](#pdf解析投入convert)
+- [データ目録（/explore）](#データ目録explore)
+- [銘柄ステータス（/stock）](#銘柄ステータスstock)
+- [市場データ225（/market・別枠）](#市場データ225market別枠)
+- [海外指数・ダウ平均（dow モード）](#海外指数ダウ平均dow-モード)
+- [フィボナッチ抽出（fibo モード）](#フィボナッチ抽出fibo-モード)
+- [予想台帳（/ledger）](#予想台帳ledgerストップ高安の予想記録)
+- [銘柄の見張り（watch）](#銘柄の見張りwatchjpx更新の自動取り直し)
+- [JPX最新更新ティッカー](#jpx最新更新ティッカー)
+- [失敗したURL一覧](#失敗したurl一覧抽出中の赤文字エラーを調査)
+- [メイン画面の操作（幅調整・ズーム・ログ・記録）](#メイン画面の操作幅調整ズームログ記録)
+- [横結合マスター（merge）](#横結合マスターmerge-モード)
+- [手持ちデータの注入](#手持ちデータの注入)
+- [保守ツール（本番DBを壊さない）](#保守ツール本番dbを壊さない)
+- [設定項目リファレンス](#設定項目リファレンス) ― settings.json の全キー
+- [コマンドライン完全リファレンス](#コマンドライン完全リファレンス) ― cli.py の全サブコマンド
+- [API一覧（開発者向け）](#api一覧開発者向け)
+- [データベースのテーブル](#データベースのテーブル)
+- [データ上の注意](#データ上の注意yahoo由来の制約) ／ [市場休業日](#市場休業日) ／ [セットアップ](#セットアップ) ／ [構成](#構成)
 
 ## 理念
 1. 相手のサーバーを壊さない（待機に下限1.5秒。UIから短くできない）
@@ -75,7 +106,55 @@
 
 JPXクオートは `quote.jpx.co.jp` の公式JSON APIで全約4,400銘柄を1系統取得し指標DB(indicators)へ保存。画面の金色ボタン「JPXクオート一括を取得（ワンクリック）」でも実行できる。
 
-### 一括抽出（batch）
+## 全モード詳細リファレンス
+全33モード。各モードは「取得モード」の選択と、画面のチェック項目・設定で動く。**要コード**＝証券コードの入力/ファイルが要る。**既定オフ**＝詳細設定のスイッチを入れると選べる。出力は特記なければ `output/` に xlsx（設定で CSV/JSON/Parquet も可）。
+
+### 一括（自動連鎖）
+- **一括抽出（batch）**：公式・PTS・地方・HTML統計・ニュース・立会外・値幅・まとめ・特徴量まで、オンになっている取得先を順に全部取り、まとめとDB書き出しまで自動。項目はチェックで選べる。
+- **JPX系＋日証金 一括（batch_jpx）**：JPXクオート／配布ファイル／指数／先物＋日証金 → まとめ → DB書き出し。毎朝の定番。
+- **PTS系 一括（batch_pts）**：Japannext／ODX／JapanAlternativeX／Japannext詳細 → PTSまとめ・信用残まとめ。
+
+### 公式取得（JPX・日証金）
+- **JPX クオート一括（jquote）**：全上場銘柄の当日スナップ（現在値・前日比・PER・PBR・ROE・市場・33業種）。公式JSON。
+- **JPX クオート詳細（jquote_detail）**：**要コード**。指定銘柄の公式詳細（投資指標・決算・財務・CF・時系列OHLC）。時系列は**JPX印でDBに格納**。
+- **JPX 上場銘柄一覧（jlist）**：公式検索（JJK010020）から全銘柄一覧（コード・銘柄名・市場区分・業種）を取得し**銘柄マスターを更新**。生HTMLも保存。
+- **JPX 一括DL（jpx）**：配布ファイル・HTML表・相場表PDFをまとめて取得（PDFは自動表化）。
+- **JPX 指数値（jindex）※既定オフ**：TOPIX系・JPX日経400等の準リアルタイム指数値（1回のみ）。
+- **JPX 先物（jfut）※既定オフ**：日経225／TOPIX等の先物を限月別に（日中・ナイト）。
+- **日証金 一括DL（taisyaku）**：貸借残高・品貸料率・貸借対象銘柄・制限措置。公式配布を直DL。
+
+### Yahoo・公式API（要コード）
+- **最新データ（daily）※Yahoo有効化**：指標＋当日株価を1行で。ブラウザ取得（Playwright）。
+- **株価時系列（price_history）※Yahoo有効化・期間指定**：四本値・出来高を期間で。
+- **信用残高履歴（margin_history）※Yahoo有効化・期間指定**：週次の売残・買残を期間で。
+- **Yahoo日足（軽量）（ychart）※既定オフ**：チャートAPI直JSONで日足OHLC（Playwright不要・自宅IP向け）。prices（Y印）。設定 `ychart_range`（1y/2y/5y/6mo/max）。
+- **J-Quants 日足（jquants）※既定オフ**：JPX公式 J-Quants API で日足OHLC（公式・J印でDB格納）。認証（リフレッシュトークン、またはメール＋パスワード）を画面で入力。
+
+### PTS・代替市場
+- **Japannext PTS（pts）**：全銘柄の四本値・出来高・始値比＋ランキング。
+- **Japannext 詳細（jpts）※既定オフ**：公式のCSV/JSON/信用残高xlsxを網羅（マスター・売買代金／シェア／ランキング・歩み値・空売り規制・信用情報／規制・FSA日報／四本値・信用残高日次／全体／合計）。
+- **ODX 日報（odx）※既定オフ**：大阪デジタルエクスチェンジ（PTS）の日報・信用残・品貸料。
+- **JapanAlternativeX（jax）※既定オフ**：PTS昼/夜の気配（実証前）。
+
+### 海外・特殊
+- **ダウ平均（dow）※既定オフ**：S&P Global のAPIから海外指数（構成銘柄・日次・リスク等）。詳細は[海外指数の節](#海外指数ダウ平均dow-モード)。
+- **フィボナッチ抽出（fibo）※既定オフ**：保存JSONから各銘柄のフィボ水準を算出し当たっている銘柄を抽出。詳細は[フィボの節](#フィボナッチ抽出fibo-モード)。
+- **値幅制限（pricerange）※既定オフ**：東証の公式ルール表から制限値幅・ストップ高安を計算（ネット不要）。
+- **取引所HTML統計（exstats）※既定オフ**：5取引所の公式HTMLページから表を総取り。
+- **サイト調査（sitescan）※既定オフ**：取引所サイト（既定:福証）を巡回し配布ファイルを自動発見・一覧化。
+- **JPXニュース（jpxnews）※既定オフ**：公式お知らせ（JSON）を月別に取得して1枚に。
+- **立会外取引（offexch）※既定オフ**：JSDAの立会外取引 月間報告を全時間帯スイープ。
+- **地方取引所（regional）※既定オフ**：福証・札証・名証の日報/空売り/相場表（PDFは自動表化）。
+- **特徴量生成（features）※既定オフ**：DBの株価から調整後終値・多期間リターン・ボラ等を自前計算しAutoML用の表を出力（ネット不要）。
+
+### まとめ・加工（DB内・通信なし）
+- **横結合マスター（merge）**：証券コードで全データを1行に（最新値／基準日指定可）。
+- **時系列マスター（merge_ts）※期間指定**：証券コード×日付で株価・信用残・指標を並べる。
+- **信用残まとめ（merge_margin）**：全ソースの信用残を1枚に（Yahoo/JPX/日証金/ODX）。
+- **PTSまとめ（merge_pts）**：各PTSの取得データを1枚に（Japannext/ODX/JapanAlternativeX）。
+- **日付指定DL（catalog）**：JPX配布ファイル目録から日付・種類を選んで直DL（専用画面 /catalog）。
+
+## 一括抽出のしくみ
 画面先頭の「一括抽出」で、次を1つずつ順に自動実行する（並列化なし＝理念1）。各ステップは個別の出力ファイルを作り、最後に成否サマリーを出す。
 `jquote → jpx → jindex → jfut → jax → odx → taisyaku → PTSまとめ → 信用残まとめ → 横結合マスター → 時系列マスター → 株価DB書き出し → 指標DB書き出し`
 既定オフのモード（jindex/jfut/jax/odx/jpts）も、その一括に含まれる場合は自動でオンにして実行される。
@@ -88,16 +167,16 @@ JPXクオートは `quote.jpx.co.jp` の公式JSON APIで全約4,400銘柄を1�
 
 「**本日すでに取得したデータは再取得しない（重複スキップ）**」（設定 `skip_fetched`）をオンにすると、同じ日に取得済みの一括データ（Japannext詳細など）は再ダウンロードしない。
 
-### 自動トリガー（アプリ内スケジューラ）
+## 自動トリガー（毎日決まった時刻に）
 `python app.py` を起動したままにすると、画面「自動トリガー」で決めた時刻に自動実行する。
 - 有効ON/OFF・実行内容（一括抽出や各モード）・時刻（24時間 `HH:MM` 複数可）・土日/休業日スキップを画面から設定
 - 20秒ごとに時刻を照合し、同一分は1回だけ発火。実行中や休業日は自動スキップ
 - 設定キー：`trigger_enabled` / `trigger_times` / `trigger_mode` / `trigger_holiday_skip`
 
-### データソース一覧（/sources）
+## データソース一覧（/sources）
 ヘッダの「データソース一覧」→ `http://127.0.0.1:5000/sources`。サイト名と取得できる情報を一覧表示し、各行の「取得」でその場で取り込める。任意URL欄にURLを入れると、サーバー側が1回GETしてJSON/CSV/HTMLの表を自動判別し、プレビュー＋CSV保存する。
 
-### 日付指定ダウンロード（/catalog）
+## 日付指定ダウンロード（/catalog）
 ヘッダの「日付指定DL」→ `http://127.0.0.1:5000/catalog`。JPXが配布するファイルの目録 `core/data/jpx_catalog.csv`（公式URL・更新日時・内容説明つき、約2,400件）を索引に、次の流れで取得する。
 1. **期間・絞り込み**：開始日〜終了日（直近7/30/90日・今日・全期間のプリセット付き）と、語での絞り込み（例「信用」「空売り」「mtdaily」）。
 2. **データの種類**：分類ごとのチェックリスト（件数・拡張子・日付範囲を表示）。チェックしたものだけ取得、未チェックなら全分類。＝「なんのデータか」を見て「必要／不要」を選ぶ。
@@ -105,7 +184,7 @@ JPXクオートは `quote.jpx.co.jp` の公式JSON APIで全約4,400銘柄を1�
 - JPXは多くのファイルを公開のたびに別の `-att` ハッシュ階層へ置くため、日付からURLを推測しても外れることが多い。そのため既定は「目録にある正確なURL」だけを叩く確実動作。目録に無い日付は、フォルダが全期間一定の種類に限り「試行」として組み立てる（チェックで有効化／外れる場合あり）。
 - 目録を新しくするには、更新した一覧CSVを `core/data/jpx_catalog.csv` に差し替えるだけ。
 
-### データ・インテリジェンス機能（規格書 v1.0.0 準拠・採用分）
+## データ・インテリジェンス機能
 「次世代データ・インテリジェンス基盤」規格から、このツールに有用な機能を採用。ローカル完結・ホワイトボックス（推論ロジックはすべてコードで明示）。
 
 - **3色アソシエーション（/assoc）** — 全上場銘柄をメモリに保持したまま、選んだ条件に対し各値を<b>緑=選択 / 白=関連 / グレー=非関連</b>で色分け。SQLの切り捨てをせず「どの銘柄・業種が選択とつながっていないか（見えないデータ）」を可視化。証券コードを基盤キーに stocks＋各データの有無（株価/信用/指標）を評価。
@@ -118,7 +197,7 @@ JPXクオートは `quote.jpx.co.jp` の公式JSON APIで全約4,400銘柄を1�
 
 ※規格のうち FastAPI非同期・RBAC・CDC専用コネクタ(Snowflake/Salesforce)・Polars全面移行は、本ツール（ローカル単独利用）には過剰/高リスクのため見送り（差分取得は既に実装済み）。追加ライブラリ（scikit-learn/joblib、任意でlightgbm・camelot・OCR系）は未導入でも本体は動作。
 
-### PDF解析投入（/convert）
+## PDF解析投入（/convert）
 ヘッダの「PDF変換」→ `http://127.0.0.1:5000/convert`。PDFを**まとめて**入れると、中身を見て**取り出し方（ロジック）を自動で組み立て**、スプレッドシート（Excel・xlsx）に変換する。各PDF＝1つのExcel、2件以上は「ZIPでまとめてDL」。
 - **あらゆるレイアウトに対応**：ページごとに信頼順で複数手法を試し、最初に「本物の表（2列×2行以上）」が取れた手法を採用する。
   0. 開く前にページ構造を正規化（`PyMuPDF`(fitz)→`pypdf` の順。古い・壊れたPDFを開けるように）
@@ -181,8 +260,13 @@ Investing.com で保存したJSONから、各銘柄の**フィボナッチ・リ
 - ログの文章からではなく**失敗したその場所で実URL**を記録するので取りこぼさない（同じURLは1件に集約）。
 - DBに残すのでジョブ終了後・画面を開き直した後でも見られる。「一括抽出」画面と「市場データ225」画面の両方にある。API：`/api/errors/urls`（一覧）・`/api/errors/clear`（消去）。
 
-## メイン画面の幅調整
-統合ポータルの中央枠は、**右端の縦の取っ手（⋮⋮）を左右にドラッグ**すると広く／狭くできる（今の幅をpxで表示）。ダブルクリックで既定（1220px）に戻り、変えた幅は記憶される。スマホ幅では取っ手は出ない。
+## メイン画面の操作（幅調整・ズーム・ログ・記録）
+- **中央枠の幅**：統合ポータルの中央枠は、**右端の縦の取っ手（⋮⋮）を左右にドラッグ**すると広く／狭くできる（今の幅をpxで表示）。ダブルクリックで既定（1220px）に戻り、変えた幅は記憶される。スマホ幅では取っ手は出ない。
+- **UIズーム**：ヘッダ右の **−／100%／＋** で表示倍率を 50〜150% に変えられる。小さくして一覧性を上げたり、大きくして見やすくしたりできる。倍率はこのブラウザに保持される。
+- **実行ログ**：抽出中のログは高さ520pxで表示し、枠の下端をドラッグして**手動リサイズ**できる。「**拡大**」を押すと画面の78%高さまで広がる。「**コピー**」で全文コピー、「**消去**」でクリア。
+- **実行の記録**：ログ見出しの「**記録**」で、直近20回の実行（日時・モード・状態・所要時間・行数・失敗数）をこのブラウザに保存した一覧が開く。各行をクリックすると**その回のログ**を見返せる。「実行履歴」パネル（画面下）にはDBに記録された全ジョブが**所要時間つき**で並ぶ。
+- **一括抽出の合計時間**：一括抽出の最中は「合計目安」を表示する。**初回の一括抽出が1回完了するとその所要時間を基準値**として保存し、次回以降は残り時間をその基準で見積もる（モード別）。
+- **全スイッチ一括**：詳細設定の「有効化スイッチを全部オン／全部オフ」で、既定オフの取得先（ODX・地方・ニュース等）をまとめて切り替えられる。
 
 ## 保守ツール（本番DBを壊さない）
 - **取得先別DB**：`python cli.py bysite`。本番の `quantsniper.db` を**読み取りだけ**で、取得先（JPX=J／Yahoo=Y、不明は unknown）ごとに分けた派生DBを `data/by_source/` に作る。取得のたびに自動で差分追記され、同じ銘柄・日付の値が後で変わっても**変わる前の版が履歴として残る**。`--rebuild` で「今の姿」を作り直す。source列を持たない信用残は分けられず、その旨を明記。
@@ -285,7 +369,7 @@ UIでできること：
 取得結果には銘柄名・市場区分・業種・規模区分が自動で付く。
 JPXクオート一括を走らせると、銘柄名・市場区分・33業種はマスターにも補充される（既存の17業種・規模区分は消えない）。
 
-## コマンドライン
+## コマンドライン完全リファレンス
 ```
 python cli.py stocks                       # 登録件数を表示
 python cli.py stocks --file data_j.xls      # 銘柄マスターを取り込む
@@ -305,6 +389,57 @@ python cli.py market --ingest 点検JSON      # 点検JSONを取り込む（通�
 python cli.py market --fetch                # 確定URLをサイトから直接取得
 python tools/db_quarantine.py scan          # 休場日/壊れた行/欠損日を点検→check→--apply→restore
 ```
+
+各サブコマンドのオプション：
+- **run** `--mode <モード>`：取得。`--file <CSV/Excel>`／`--tickers 7203,6758`／`--all`（全銘柄マスター）で対象指定。絞り込み：`--market`（市場区分）／`--sector`／`--sector17`／`--scale`（規模）／`--domestic`（内国株のみ）。`--format xlsx|csv|json|parquet`。期間系は `--start`／`--end`／`--as-of`（マスターの基準日）。
+- **export** `--what prices|margins|indicators|…`：DBから書き出し。`--tickers`／`--start`／`--end`／`--format`。
+- **stocks** `--file <銘柄一覧>`：銘柄マスターを取り込み・更新。`--sectors` で業種も。
+- **import** `<ファイル…>`：手持ちデータを注入。`--policy` で既存との突き合わせ方。
+- **refill** `--days N`／`--range 1y`：止まった銘柄をYahoo日足で取り直し。`--include-missing`（欠損日も）／`--dry-run`（対象と見込み時間だけ）。
+- **market** `--list`／`--ingest <点検JSON|フォルダ>`／`--fetch [ソース名]`／`--export`／`--all`：市場データ225。
+- **bysite** `--rebuild`（今の姿を作り直す）／`--sources <J,Y,…>`（対象の取得先）。既定は差分追記。
+- **schedule** `--at 15:20,16:50`／`--modes taisyaku,jpx`：OSのタスクに登録する時刻・モード。
+
+## 設定項目リファレンス
+設定は画面右の歯車、または `core/settings.py` の `DEFAULT_SETTINGS`。主なキー：
+- **アクセス制御（理念1）**：`sleep_min`／`sleep_max`（1銘柄ごとの待機秒・下限1.5は下回れない）、`bulk_every`／`bulk_sleep`（一括の合間の休止）、`waf_retry`／`fail_streak`（弾かれた時の再試行・連続失敗での停止）、`wait_timeout_ms`／`max_pages`。
+- **二度取り防止（理念4）**：`freshness_skip`／`skip_fetched`（同日取得済みはスキップ）、`recycle_every`。
+- **出力**：`export_format`（xlsx/csv/json/parquet）、`job_ttl_hours`（履歴の保持）、`pdf_autoconvert`（DLしたPDFを自動でxlsx化）。
+- **自動トリガー**：`trigger_enabled`／`trigger_times`／`trigger_mode`／`trigger_holiday_skip`、旧 `schedule`／`schedule_modes`。
+- **取得先スイッチ（既定オフ）**：`jax_enabled`・`jindex_enabled`・`jfut_enabled`・`odx_enabled`・`jpts_enabled`・`regional_enabled`・`pricerange_enabled`・`exstats_enabled`・`features_enabled`・`yahoo_enabled`・`sitescan_enabled`・`jpxnews_enabled`・`offexch_enabled`。
+- **JPX調整**：`jquote_maxdisp`／`jquote_max_pages`、`jpx_optional`、`jpx_extra_files`／`jpx_extra_html`／`jpx_browser_pages`／`jpx_extra_js`（取得先をコード変更なしで追加）。
+- **ODX**：`odx_file_codes`／`odx_table_codes`。**任意URL**：`custom_sources`。
+- **日付指定DL**：`catalog_from`／`catalog_to`／`catalog_query`／`catalog_categories`／`catalog_construct`。
+- **通知**：`alert_enabled`／`alert_webhook`／`alert_rules`（Slack等へ条件通知）。
+- **見張り**：`watch_enabled`／`watch_interval_min`（下限10分）／`watch_url`／`watch_autorun`。
+
+## API一覧（開発者向け）
+すべて `127.0.0.1:5000`・認証なし・ローカル専用。画面（HTML）を返すGETと、JSONで動くAPIがある。
+
+**画面**：`/`（＝統合ポータル）、`/extract`・`/sources`・`/catalog`・`/convert`・`/combine`・`/viz`・`/ml`・`/assoc`・`/ledger`・`/explore`・`/stock`・`/market`、および各 `*-dl`（枠だけの軽量版）。
+
+**取得・ジョブ**：`POST /api/parse-file`（銘柄ファイル解釈）、`POST /api/start`（取得開始・`options` で各モードのオプションを渡す）、`GET /api/status/<job_id>`（進捗・ログ・失敗URL）、`POST /api/stop/<job_id>`、`POST /api/retry-failed/<job_id>`、`GET /api/download/<job_id>`、`GET /api/jobs`（履歴）、`POST /api/trigger`／`GET /api/audit`（遠隔トリガーと監査）。
+
+**DB・銘柄**：`GET /api/db/summary`・`GET /api/db/coverage`、`POST /api/db/export`、`POST /api/db/import`、`GET /api/stocks/search`・`/api/stocks/facets`・`/api/stocks/all`、`POST /api/stocks/import`。
+
+**設定・ソース**：`GET/POST /api/settings`、`POST /api/alert/test`、`GET /api/catalog/categories`・`/api/catalog/search`、`POST /api/fetch-url`（任意URL）。
+
+**加工・出力**：`POST /api/convert-pdf`、`POST /api/combine-sheets`、`POST /api/viz`、`GET /api/assoc/dims`・`POST /api/assoc/eval`、`GET /api/columns`・`POST /api/ml/run`、`GET /api/out/<name>`・`POST /api/out-zip`・`GET /api/outputs`。
+
+**台帳・見張り・フィボ**：`POST /api/ledger/load`・`/api/ledger/prefill`・`/api/ledger/judge`、`POST /api/candidates/pick`、`POST /api/watch/check`・`GET /api/watch/log`・`/api/watch/latest`、`GET /api/fibo/preview`。
+
+**データ目録・銘柄ステータス**：`GET /api/explore/catalog`、`POST /api/explore/extract`・`/api/explore/aliases`、`GET /api/explore/stock`。
+
+**市場データ225**：`GET /api/market/status`・`/api/market/records`・`/api/market/export`、`POST /api/market/ingest`・`/api/market/fetch`。
+
+**失敗URL**：`GET /api/errors/urls`・`POST /api/errors/clear`。
+
+## データベースのテーブル
+`data/quantsniper.db`（SQLite）。**株価系の既存テーブルは取得で上書き・追記されるが、手で消さない**。
+- **prices**：日足OHLC・出来高（source列：J=JPX／Y=Yahoo）。**margins**：信用残（売残・買残・比率）。**indicators**：PER・PBR・ROE等の指標。**margin_detail**：信用残の内訳。
+- **stocks**：銘柄マスター（コード・銘柄名・市場区分・業種・規模）。**bulk_files**：一括DLした原本ファイルの登録。
+- **jobs**：実行履歴（開始・終了・状態・行数・出力）。**failures**：取得失敗の記録。**fetch_errors**：失敗したURL（画面の一覧の元）。**audit**：遠隔トリガーの監査ログ。**watch**：JPX更新の見張りで見つけた更新。
+- **market_source／market_fetch／market_raw／market_record**：市場データ225（既存株価DBとは別系統・混ざらない）。
 
 ## 構成
 ```
