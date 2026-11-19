@@ -202,8 +202,11 @@ quant_sniper/
 │   └── launch.ps1         起動.bat の実体（PowerShell）。使えるPython(3.10〜3.14)を探し、無ければwinget導入を試み、.venvが壊れていれば作り直し、requirements-core.txt を入れて app.py を起動
 ├── static/
 │   └── anim.css           アニメ各ページ用にローカルビルドしたTailwind（CDN非依存＝オフラインでも確実に表示。/static/anim.css で配信）
+├── docs/
+│   └── manual.html        HTML版の取扱説明書。README.md から tools/build_manual.py で生成（手では編集しない）
 ├── tools/
 │   ├── factcheck.py       仕様書とコードの食い違いを機械的に探す（第18章）
+│   ├── build_manual.py    README.md から HTML版取説（docs/manual.html）を生成する（外部ライブラリ不要）
 │   └── db_quarantine.py   pricesの不正な行（休場日の埋め草・壊れた行・取引日の欠損日）を「scan→判定列で承認→check→--applyでバックアップ後に隔離→restoreで戻す」で片付ける保守ツール（隔離した行は _prices_quarantine 表に全列JSONで残す）
 ├── data/
 │   ├── .gitkeep           空フォルダを残すための空ファイル
@@ -212,7 +215,7 @@ quant_sniper/
     ├── .gitkeep
     └── raw/               （空）
 ```
-Pythonファイルは合計 **44個**（`app.py`、`cli.py`、`tools/` の2個、`core/` の40個）。
+Pythonファイルは合計 **45個**（`app.py`、`cli.py`、`tools/` の3個、`core/` の40個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```

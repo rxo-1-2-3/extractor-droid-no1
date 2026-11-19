@@ -57,6 +57,15 @@
 | JapanAlternativeX ※既定オフ | 直DL(POST) | PTS昼/夜の全銘柄・売買停止・空売り規制・信用残Excel |
 | Japannext 詳細 ※既定オフ | 直DL | Japannext公式のCSV/JSON/信用残高xlsxを網羅（マスター・売買代金/シェア/ランキング・歩み値・空売り規制・信用情報/規制・FSA日報/四本値・信用残高日次/全体/合計） |
 | 地方取引所 ※既定オフ | 直DL | 福証・札証の公式配布（福証=日報PDF/空売り規制翌日CSV/トリガーxls/気配PDF/月次相場表xlsx、札証=日報PDF/前場気配PDF）。PDFは自動表化 |
+| JPX クオート詳細 | 直DL(公式JSON) | 指定銘柄の公式詳細（投資指標・決算・財務・CF・時系列OHLC）。時系列はJPX印でDB格納。要・証券コード |
+| JPX 上場銘柄一覧 | 直DL | 公式検索から全上場銘柄一覧（コード・銘柄名・市場区分・業種）を取得し銘柄マスターを更新 |
+| Yahoo日足(軽量) ※既定オフ | 直DL(JSON) | Yahooチャート直JSONで日足OHLC（Playwright不要・自宅IP向け）。要・証券コード。prices(Y印) |
+| J-Quants 日足 ※既定オフ | 直DL(公式API) | JPX公式 J-Quants API で日足OHLC（公式・J印でDB格納）。要・証券コード＋認証キー |
+| 取引所HTML統計 ※既定オフ | 直DL | 5取引所（東京・名古屋・大阪・札幌・福岡）の公式HTMLページから表を総取り |
+| 特徴量生成 ※既定オフ | DB内 | DBの株価から調整後終値・多期間リターン・ボラ等を自前計算しAutoML用の表を出力（ネット不要） |
+| サイト調査 ※既定オフ | 直DL | 取引所サイト（既定:福証）を巡回し配布データファイルを自動発見・一覧化 |
+| JPXニュース ※既定オフ | 直DL(公式JSON) | JPX公式のお知らせ(JSON)を月別に取得して1枚にまとめる |
+| 立会外取引 ※既定オフ | 直DL | JSDAの立会外取引 月間報告を全時間帯スイープで取得（公式） |
 | 横結合マスター | DB内 | 証券コードで全データを1行に（最新値／基準日指定可） |
 | 時系列マスター | DB内 | 証券コード×日付で株価・信用残・指標を並べる |
 | 信用残まとめ | DB内 | 全ソースの信用残を1枚に（Yahoo/JPX/日証金/ODX） |
@@ -323,6 +332,13 @@ core/exporter.py    Excel / CSV / Parquet(zstd)・型最適化出力
 core/runner.py      実行制御・一括抽出(batch)・日付指定DL(catalog)・WAFリトライ・異常時の復旧
 core/browser.py     待ち方の自動切替・定期作り直し・通信の横取り
 core/extract.py     表→JSON→DOMの自動切替と列の取り違え検出
+core/clean.py       HTML由来の統計表を機械可読に整形（取引所HTML統計・JPX HTML表で共用）
+core/ychart.py      Yahooチャート直JSONの日足取得（軽量・長期は1年ごと分割、ychartモード）
+core/jquants.py     J-Quants（JPX公式API）日足の取得（jquantsモード・認証要）
+core/features.py    特徴量生成（調整後終値・多期間リターン・ボラ等）＋Sharpe評価（AutoML用）
+core/stqbar.py      JPX日報「株式相場表」PDFを予想判定の公式株価元にする
+core/gsink.py       Googleスプレッドシートへの送信シンク（apps_script_gsink.gs と連携）
+core/remote.py      遠隔トリガー受け口（member_front → /api/trigger の検証・監査・起動）
 core/importer.py    手持ちデータの取り込み
 core/ledger.py      予想台帳の取り込み・的中率/損益集計（/ledger）
 core/candidates.py  翌営業日のストップ高/安候補出し（pick_up/pick_down）
@@ -349,7 +365,9 @@ templates/explore_dl.html データ目録（/explore-dl）
 templates/stock_dl.html   銘柄ステータス（/stock-dl）
 templates/market_dl.html  市場データ225（/market-dl）
 tools/factcheck.py  仕様書とコードの整合チェック
+tools/build_manual.py  README.md から HTML版取説（docs/manual.html）を生成
 tools/db_quarantine.py  休場日/壊れた行/欠損日の隔離・復元（バックアップ付き）
+docs/manual.html    HTML版の取扱説明書（READMEから自動生成）
 data/quantsniper.db   蓄積DB
 data/stocks_seed.xlsx 初回起動時に取り込む銘柄マスター（JPX上場銘柄一覧、任意）
 output/               出力ファイル / raw に取得原本
