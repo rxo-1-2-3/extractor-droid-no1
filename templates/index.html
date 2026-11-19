@@ -381,6 +381,10 @@ table.mini th{color:var(--muted);font-weight:500}
             <input type="text" name="ratios" value="0.236,0.382,0.5,0.618,0.786"
                    placeholder="例: 0.236,0.382,0.5,0.618,0.786,0.886">
           </label>
+          <label class="fibo-live__ratios">保存JSONのパス（1行1件・空なら設定値）
+            <input type="text" name="sources" id="fiboLiveSrc"
+                   placeholder="例: C:\Users\me\Downloads\fibo_jp.json  または  ラベル=パス">
+          </label>
           <button type="button" class="fibo-live__go" id="fiboLiveGo">再抽出</button>
         </form>
         <div class="fibo-live__summary" id="fiboLiveSummary">—</div>
@@ -456,7 +460,7 @@ table.mini th{color:var(--muted);font-weight:500}
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
   function run(){
     var p=new URLSearchParams();
-    ['tf','tol','min','ratios'].forEach(function(n){
+    ['tf','tol','min','ratios','sources'].forEach(function(n){
       var v=form.elements[n] && form.elements[n].value;
       if(v!==undefined && v!=='') p.set(n,v);
     });
@@ -658,6 +662,20 @@ table.mini th{color:var(--muted);font-weight:500}
           <div style="margin-top:6px"><label class="f" for="ychartRange">Yahoo日足の期間</label>
             <select id="ychartRange"><option value="1y">1年</option><option value="2y">2年</option><option value="5y">5年</option><option value="6mo">6ヶ月</option><option value="max">最大</option></select></div>
           <div style="font-size:11.5px;color:var(--muted);margin-top:6px">キーはこのブラウザ(localStorage)に保存され、取得時にローカルのツール経由でJ-Quants公式へのみ送信されます。</div>
+        </div>
+        <div id="dowOpts" class="scanopts">
+          <label class="f" for="dowIndex">ダウ平均(S&amp;P Global)の設定 ― 指数</label>
+          <select id="dowIndex" style="width:100%">
+            <option value="dow">ダウ平均 DJI（Price Return・既定）</option>
+            <option value="dow_tr">ダウ平均 DJITR（Total Return）</option>
+            <option value="dow_ntr">ダウ平均 DJINR（Net Total Return）</option>
+            <option value="sp500">S&amp;P 500（Net TR）</option>
+          </select>
+          <div style="margin-top:6px"><label class="f" for="dowJson">保存JSONのパス（推奨・Cookie不要・確実）</label>
+            <input type="text" id="dowJson" placeholder="例: C:\Users\me\Downloads\dow.json" style="width:100%"></div>
+          <div style="margin-top:6px"><label class="f" for="dowCookie">ライブ取得用Cookie（任意・cURLの -b の中身。失効に注意）</label>
+            <input type="text" id="dowCookie" placeholder="bm_sz=...; ak_bmsc=...（空でJSON取込を使用）" autocomplete="off" style="width:100%"></div>
+          <div style="font-size:11.5px;color:var(--muted);margin-top:6px">どちらも空なら、ブラウザでの保存手順の案内だけを返します（ボット対策のため保存JSON取込が既定）。</div>
         </div>
         <div id="scanOpts" class="scanopts">
           <label class="f">サイト調査の設定</label>
@@ -1011,7 +1029,7 @@ document.querySelectorAll(".chip").forEach(c => c.onclick = () => {
 /* ---------- 設定の保持 ---------- */
 const NUM_IDS = ["smin","smax","bevery","bsleep","waf"];
 const CHK_IDS = ["incremental","headless","autodl","notify","jpxOptional","jaxEnabled","jindexEnabled","odxEnabled","jfutEnabled","jptsEnabled","regionalEnabled","pricerangeEnabled","exstatsEnabled","featuresEnabled","yahooEnabled","jpxnewsEnabled","offexchEnabled","sitescanEnabled","ychartEnabled","jquantsEnabled","skipFetched"];
-const TXT_IDS = ["jqRefresh","jqMail","jqPass","ychartRange"];   // APIキー等（localStorageに保持）
+const TXT_IDS = ["jqRefresh","jqMail","jqPass","ychartRange","dowIndex","dowJson","dowCookie","fiboLiveSrc"];   // APIキー等（localStorageに保持）
 function saveCfg(){
   const o = {mode, tickers:$("tickers").value, from:$("from").value, to:$("to").value, fmt:$("fmt").value};
   NUM_IDS.forEach(i => o[i] = $(i).value);
@@ -1241,6 +1259,10 @@ function collectOptions(){
     jquants_refresh_token: $("jqRefresh") ? $("jqRefresh").value.trim() : "",
     jquants_mailaddress: $("jqMail") ? $("jqMail").value.trim() : "",
     jquants_password: $("jqPass") ? $("jqPass").value : "",
+    dow_index: $("dowIndex") ? $("dowIndex").value : undefined,
+    dow_json_path: ($("dowJson") && $("dowJson").value.trim()) || undefined,
+    dow_cookie: ($("dowCookie") && $("dowCookie").value.trim()) || undefined,
+    fibo_sources: ($("fiboLiveSrc") && $("fiboLiveSrc").value.trim()) || undefined,
     scan_base: $("scanBase").value.trim() || undefined,
     scan_js: $("scanJs").checked,
     scan_max_pages: +$("scanMaxPages").value || 80,
