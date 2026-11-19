@@ -1,0 +1,231 @@
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>抽出ロイド君1号 取扱説明書</title>
+<style>
+  :root{
+    --page:#d9d2c2;--win:#f6f3ec;--panel:#ffffff;--rail:#1a2740;--railhi:#223354;
+    --ink:#1b2130;--muted:#5d6678;--line:#e3ddcc;--line2:#d3ccba;
+    --gold:#9a7b16;--gold2:#c9a227;--navy:#1a2740;--accent:#1366d6;
+    --disp:"Zen Kaku Gothic New",-apple-system,"Hiragino Kaku Gothic ProN",Meiryo,sans-serif;
+    --mono:"SFMono-Regular",Consolas,"Courier New",monospace;
+    --sh:0 1px 2px rgba(20,25,40,.06),0 8px 28px rgba(20,25,40,.10);
+  }
+  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+    --page:#070b12;--win:#121926;--panel:#161d2b;--rail:#0b1220;--railhi:#16213a;
+    --ink:#e7edf7;--muted:#9aa6bb;--line:#273247;--line2:#1e2838;
+    --gold:#e4c468;--gold2:#f0d384;--navy:#0b1220;--accent:#5a9bff;
+    --sh:0 1px 2px rgba(0,0,0,.4),0 14px 40px rgba(0,0,0,.5);color-scheme:dark;
+  }}
+  :root[data-theme="dark"]{
+    --page:#070b12;--win:#121926;--panel:#161d2b;--rail:#0b1220;--railhi:#16213a;
+    --ink:#e7edf7;--muted:#9aa6bb;--line:#273247;--line2:#1e2838;
+    --gold:#e4c468;--gold2:#f0d384;--navy:#0b1220;--accent:#5a9bff;
+    --sh:0 1px 2px rgba(0,0,0,.4),0 14px 40px rgba(0,0,0,.5);color-scheme:dark;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:
+      radial-gradient(1200px 600px at 70% -10%,color-mix(in srgb,var(--gold2) 10%,transparent),transparent 60%),var(--page);
+    color:var(--ink);font-family:var(--disp);line-height:1.75;font-size:14.5px;-webkit-font-smoothing:antialiased}
+  .shell{max-width:1040px;margin:0 auto;
+    padding-left:max(14px,env(safe-area-inset-left,0px));
+    padding-right:max(14px,env(safe-area-inset-right,0px));padding-block:22px 40px}
+  .win{background:var(--win);border:1px solid var(--line2);border-radius:14px;box-shadow:var(--sh);overflow:hidden}
+  .titlebar{display:flex;align-items:center;gap:10px;padding:10px 14px;
+    background:linear-gradient(var(--rail),var(--railhi));color:#eadfbd;border-bottom:1px solid rgba(201,162,39,.25)}
+  .lights{display:flex;gap:7px;margin-right:4px}
+  .lights i{width:12px;height:12px;border-radius:50%;display:block}
+  .lights i:nth-child(1){background:#ff5f57}.lights i:nth-child(2){background:#febc2e}.lights i:nth-child(3){background:#28c840}
+  .tb-badge{width:22px;height:22px;border-radius:6px;background:linear-gradient(145deg,var(--gold2),var(--gold));
+    display:grid;place-items:center;font-weight:800;color:var(--navy);font-size:13px}
+  .tb-title{font-weight:700;font-size:13.5px}
+  .tb-title small{color:#b9c4d8;font-weight:500;margin-left:6px}
+  .tb-right{margin-left:auto;display:flex;gap:8px;align-items:center}
+  .tb-chip{font-family:var(--mono);font-size:10.5px;color:#cbd6ea;border:1px solid rgba(201,162,39,.35);
+    border-radius:999px;padding:3px 9px;background:none;cursor:pointer}
+  .body{display:grid;grid-template-columns:230px 1fr;min-height:420px}
+  .rail{background:linear-gradient(180deg,var(--rail),var(--railhi));padding:12px 10px;
+    border-right:1px solid rgba(201,162,39,.2);max-height:82vh;overflow:auto;position:sticky;top:0}
+  .rail a{display:flex;gap:9px;align-items:center;color:#d7deea;text-decoration:none;font-size:12.5px;font-weight:600;
+    padding:7px 10px;border-radius:8px;cursor:pointer}
+  .rail a .dot{width:7px;height:7px;border-radius:50%;background:var(--gold2);opacity:.45;flex:none}
+  .rail a:hover{background:rgba(255,255,255,.06);color:#fff}
+  .rail a.on{background:rgba(201,162,39,.16);color:#fff}
+  .rail a.on .dot{opacity:1;box-shadow:0 0 8px var(--gold2)}
+  .content{padding:22px 26px;min-width:0;background:var(--win)}
+  .content h2{font-size:19px;margin:30px 0 8px;line-height:1.3;text-wrap:balance;scroll-margin-top:14px;
+    padding-top:14px;border-top:1px solid var(--line)}
+  .content h2:first-child{margin-top:4px;border-top:0;padding-top:0}
+  .content h3{font-size:14.5px;margin:16px 0 4px}
+  .content h4{font-size:13px;margin:12px 0 2px;color:var(--muted)}
+  .content p{margin:7px 0}
+  .content ul,.content ol{margin:6px 0;padding-left:20px}
+  .content li{color:var(--ink);font-size:13px;margin:3px 0}
+  code{font-family:var(--mono);font-size:.85em;background:color-mix(in srgb,var(--gold2) 16%,transparent);
+    padding:.1em .4em;border-radius:5px;border:1px solid var(--line)}
+  pre{background:var(--navy);color:#e8eefc;border-radius:10px;padding:13px 15px;overflow-x:auto;margin:10px 0}
+  pre code{background:none;border:0;color:inherit;font-size:12px;padding:0}
+  a{color:var(--accent)}
+  hr{border:0;border-top:1px dashed var(--line);margin:16px 0}
+  .tablewrap{overflow-x:auto;margin:10px 0}
+  table{border-collapse:collapse;width:100%;font-size:12.5px;min-width:0}
+  th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+  thead th{background:color-mix(in srgb,var(--navy) 10%,var(--panel));color:var(--ink);font-weight:700}
+  .statusbar{display:flex;align-items:center;gap:14px;padding:7px 14px;background:var(--panel);
+    border-top:1px solid var(--line);font-family:var(--mono);font-size:11px;color:var(--muted);flex-wrap:wrap}
+  .statusbar .led{width:8px;height:8px;border-radius:50%;background:#0a7d3f;box-shadow:0 0 7px #0a7d3f}
+  .statusbar .sp{margin-left:auto}
+  @media(max-width:720px){.body{grid-template-columns:1fr}.rail{position:static;max-height:none;display:flex;flex-wrap:wrap}
+    .rail a{flex:1 1 auto}.content{padding:18px 16px}}
+</style>
+
+<div class="shell"><div class="win">
+  <div class="titlebar">
+    <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+    <span class="tb-badge" aria-hidden="true">抽</span>
+    <span class="tb-title">抽出ロイド君1号（Quant Sniper Engine PRO） <small>取扱説明書</small></span>
+    <span class="tb-right"><button class="tb-chip" id="themeBtn">◐ テーマ</button></span>
+  </div>
+  <div class="body">
+    <nav class="rail"><a href="#sec-0" data-t="sec-0"><span class="dot"></span>（はじめに）</a>
+<a href="#sec-1" data-t="sec-1"><span class="dot"></span>理念</a>
+<a href="#sec-2" data-t="sec-2"><span class="dot"></span>クイックスタート（最短の使い方）</a>
+<a href="#sec-3" data-t="sec-3"><span class="dot"></span>画面の開き方（統合ポータル /suite）</a>
+<a href="#sec-4" data-t="sec-4"><span class="dot"></span>取得モード</a>
+<a href="#sec-5" data-t="sec-5"><span class="dot"></span>データ目録（/explore）</a>
+<a href="#sec-6" data-t="sec-6"><span class="dot"></span>銘柄ステータス（/stock）</a>
+<a href="#sec-7" data-t="sec-7"><span class="dot"></span>市場データ225（/market・別枠）</a>
+<a href="#sec-8" data-t="sec-8"><span class="dot"></span>予想台帳（/ledger・ストップ高/安の予想記録）</a>
+<a href="#sec-9" data-t="sec-9"><span class="dot"></span>銘柄の見張り（watch・JPX更新の自動取り直し）</a>
+<a href="#sec-10" data-t="sec-10"><span class="dot"></span>海外指数・ダウ平均（dow モード）</a>
+<a href="#sec-11" data-t="sec-11"><span class="dot"></span>フィボナッチ抽出（fibo モード）</a>
+<a href="#sec-12" data-t="sec-12"><span class="dot"></span>JPX最新更新ティッカー</a>
+<a href="#sec-13" data-t="sec-13"><span class="dot"></span>失敗したURL一覧（抽出中の赤文字エラーを調査）</a>
+<a href="#sec-14" data-t="sec-14"><span class="dot"></span>メイン画面の幅調整</a>
+<a href="#sec-15" data-t="sec-15"><span class="dot"></span>保守ツール（本番DBを壊さない）</a>
+<a href="#sec-16" data-t="sec-16"><span class="dot"></span>横結合マスター（merge モード）</a>
+<a href="#sec-17" data-t="sec-17"><span class="dot"></span>JPXの取得対象</a>
+<a href="#sec-18" data-t="sec-18"><span class="dot"></span>任意URLの取得（/sources）</a>
+<a href="#sec-19" data-t="sec-19"><span class="dot"></span>手持ちデータの注入</a>
+<a href="#sec-20" data-t="sec-20"><span class="dot"></span>データ上の注意（Yahoo由来の制約）</a>
+<a href="#sec-21" data-t="sec-21"><span class="dot"></span>市場休業日</a>
+<a href="#sec-22" data-t="sec-22"><span class="dot"></span>セットアップ</a>
+<a href="#sec-23" data-t="sec-23"><span class="dot"></span>銘柄マスター</a>
+<a href="#sec-24" data-t="sec-24"><span class="dot"></span>コマンドライン</a>
+<a href="#sec-25" data-t="sec-25"><span class="dot"></span>構成</a></nav>
+    <main class="content"><p>日本株のデータ収集基盤。ローカルPCで動かし、ブラウザから操作する。</p>
+<h2 id="sec-1">理念</h2><ol><li>相手のサーバーを壊さない（待機に下限1.5秒。UIから短くできない）</li><li>公式が配布しているものはスクレイピングしない（日証金・JPXは配布ファイルを直接DL）</li><li>取ったデータは絶対に失わない（1銘柄ごとにSQLiteへ即コミット）</li><li>同じものを二度取りに行かない（DBにある日付はスキップ）</li><li>ローカル完結（外部送信なし、127.0.0.1のみ）</li></ol><p>ネットワークドライブや同期フォルダに置くとSQLiteのWALが使えないため、自動で通常ジャーナルに切り替わる。</p>
+<h2 id="sec-2">クイックスタート（最短の使い方）</h2><ol><li><code>起動.bat</code> をダブルクリック（Windows）、または <code>python app.py</code>。ブラウザで <code>http://127.0.0.1:5000</code> が開く。</li><li>最初に一度だけ、JPX「東証上場銘柄一覧」を <code>data/stocks_seed.xlsx</code> として置くと全銘柄マスター（約4,350）が入る。無くても動く。</li><li><b>まず「00 一括抽出」タブ</b>で、画面先頭の緑ボタン「<b>JPX系＋日証金 一括</b>」を押す→公式配布を順に全取得し、まとめ・DB書き出しまで自動で進む。進捗はバーとログに出る。</li><li>取れたデータは「<b>10 銘柄ステータス</b>」で銘柄検索、「<b>09 データ目録</b>」で項目を選んで抽出、「<b>06 自動グラフ</b>」で可視化できる。</li><li>毎日自動で回したいなら「00 一括抽出」内の「自動トリガー」で時刻を設定し、<code>python app.py</code> を起動したままにする。</li></ol><p>通信が失敗した所は画面下の「失敗したURL一覧」に出る。クリックすれば開いて中身を確認できる。</p>
+<h2 id="sec-3">画面の開き方（統合ポータル /suite）</h2><p><code>http://127.0.0.1:5000/</code>（＝<code>/suite</code>）が入口。上部のタブ（00〜11）で全機能を切り替える。各タブは個別URLでも直接開ける。中央枠は右端の縦の取っ手をドラッグで幅可変（ダブルクリックで既定に戻る）。</p><div class='tablewrap'><table><thead><tr><th>#</th><th>タブ</th><th>単独URL</th><th>何をする所か</th></tr></thead><tbody><tr><td>00</td><td>一括抽出</td><td><code>/extract</code></td><td>モード選択・項目チェック・実行。中核エンジン</td></tr><tr><td>01</td><td>日付指定DL</td><td><code>/catalog</code></td><td>JPX目録から日付・種類を選んで実在ファイルを直DL</td></tr><tr><td>02</td><td>データソース一覧</td><td><code>/sources</code></td><td>取引所・日証金・PTS・Yahoo・任意URLを1クリック取得</td></tr><tr><td>03</td><td>PDF解析変換</td><td><code>/convert</code></td><td>PDFを見て取り出しロジックを自動構築しExcel化</td></tr><tr><td>04</td><td>シート結合</td><td><code>/combine</code></td><td>複数ファイルを各シートタブにした1冊に結合</td></tr><tr><td>05</td><td>3色連想</td><td><code>/assoc</code></td><td>緑=選択/白=関連/グレー=非関連で「見えないデータ」を可視化</td></tr><tr><td>06</td><td>自動グラフ</td><td><code>/viz</code></td><td>列の型から最適グラフを自動割当（Plotlyダッシュボード）</td></tr><tr><td>07</td><td>AutoML</td><td><code>/ml</code></td><td>複数モデル自動探索＋特徴量重要度（ホワイトボックス）</td></tr><tr><td>08</td><td>予想台帳</td><td><code>/ledger</code></td><td>ストップ高/安の予想台帳の的中率・損益・根拠（下記）</td></tr><tr><td>09</td><td>データ目録</td><td><code>/explore</code></td><td>全ファイル名・シート名・項目を選んで期間指定で抽出</td></tr><tr><td>10</td><td>銘柄ステータス</td><td><code>/stock</code></td><td>1銘柄のDB全情報＋原本の該当行をまとめて表示</td></tr><tr><td>11</td><td>市場データ225</td><td><code>/market</code></td><td>nikkei225jp.com の日本・米国市場データ（別枠）</td></tr></tbody></table></div>
+<h2 id="sec-4">取得モード</h2><p>画面左の「取得モード」は用途別にグループ表示される。<code>※既定オフ</code> は詳細設定で有効化したときだけ現れる。</p><div class='tablewrap'><table><thead><tr><th>モード</th><th>取り方</th><th>内容</th></tr></thead><tbody><tr><td><b>一括抽出</b></td><td>自動連鎖</td><td>主要ソースを順に全取得→まとめ→DB書き出しまで自動（下記）</td></tr><tr><td>最新データ / 株価時系列 / 信用残高履歴</td><td>ブラウザ(Yahoo)</td><td>銘柄ごとに指標・四本値・週次信用残</td></tr><tr><td>Japannext PTS</td><td>直DL</td><td>Japannext PTS 全銘柄の四本値・出来高・始値比＋ランキング</td></tr><tr><td>日証金 一括DL</td><td>直DL</td><td>貸借残高・品貸料率・貸借対象銘柄・制限措置</td></tr><tr><td>JPX 一括DL</td><td>直DL</td><td>配布ファイル・HTML表・相場表PDF を1枚にまとめる</td></tr><tr><td>JPX クオート一括</td><td>直DL(公式JSON)</td><td>全上場銘柄の当日スナップ（現在値・前日比・PER・PBR・ROE・市場・33業種）</td></tr><tr><td>ダウ平均(S&amp;P Global) ※既定オフ</td><td>保存JSON取込/Cookie</td><td>ダウ平均ほか海外指数の構成銘柄・日次・リスク等（下記「海外指数」）</td></tr><tr><td>フィボナッチ抽出 ※既定オフ</td><td>保存JSON(通信なし)</td><td>各銘柄のフィボナッチ水準を算出し、現在値が水準に乗っている銘柄を抽出（下記）</td></tr><tr><td>JPX 指数値 ※既定オフ</td><td>直DL(公式JSON)</td><td>TOPIX系・JPX日経400等の準リアルタイム指数値（1回のみ）</td></tr><tr><td>JPX 先物 ※既定オフ</td><td>直DL(公式JSON)</td><td>日経225/TOPIX等の先物を限月別に（日中/ナイト）</td></tr><tr><td>ODX 日報 ※既定オフ</td><td>直DL</td><td>大阪デジタルエクスチェンジ(PTS)の日報・信用残・品貸料・市況概況</td></tr><tr><td>JapanAlternativeX ※既定オフ</td><td>直DL(POST)</td><td>PTS昼/夜の全銘柄・売買停止・空売り規制・信用残Excel</td></tr><tr><td>Japannext 詳細 ※既定オフ</td><td>直DL</td><td>Japannext公式のCSV/JSON/信用残高xlsxを網羅（マスター・売買代金/シェア/ランキング・歩み値・空売り規制・信用情報/規制・FSA日報/四本値・信用残高日次/全体/合計）</td></tr><tr><td>地方取引所 ※既定オフ</td><td>直DL</td><td>福証・札証の公式配布（福証=日報PDF/空売り規制翌日CSV/トリガーxls/気配PDF/月次相場表xlsx、札証=日報PDF/前場気配PDF）。PDFは自動表化</td></tr><tr><td>横結合マスター</td><td>DB内</td><td>証券コードで全データを1行に（最新値／基準日指定可）</td></tr><tr><td>時系列マスター</td><td>DB内</td><td>証券コード×日付で株価・信用残・指標を並べる</td></tr><tr><td>信用残まとめ</td><td>DB内</td><td>全ソースの信用残を1枚に（Yahoo/JPX/日証金/ODX）</td></tr><tr><td>PTSまとめ</td><td>DB内</td><td>各PTSの取得データを1枚に（Japannext/ODX/JapanAlternativeX）</td></tr><tr><td>任意URL</td><td>/sources</td><td>任意URLの表/CSV/JSONを取得（「データソース一覧」画面から）</td></tr><tr><td>日付指定DL</td><td>/catalog</td><td>JPX配布ファイル目録から日付・種類を選んで実在ファイルを直DL（専用画面）</td></tr></tbody></table></div><p>JPXクオートは <code>quote.jpx.co.jp</code> の公式JSON APIで全約4,400銘柄を1系統取得し指標DB(indicators)へ保存。画面の金色ボタン「JPXクオート一括を取得（ワンクリック）」でも実行できる。</p><h3>一括抽出（batch）</h3><p>画面先頭の「一括抽出」で、次を1つずつ順に自動実行する（並列化なし＝理念1）。各ステップは個別の出力ファイルを作り、最後に成否サマリーを出す。</p><p><code>jquote → jpx → jindex → jfut → jax → odx → taisyaku → PTSまとめ → 信用残まとめ → 横結合マスター → 時系列マスター → 株価DB書き出し → 指標DB書き出し</code></p><p>既定オフのモード（jindex/jfut/jax/odx/jpts）も、その一括に含まれる場合は自動でオンにして実行される。</p><p>進捗は<b>今どのステップを処理しているか＋何パーセントか</b>を、画面のログ（<code>[一括 3/13 15%] JPX先物 を実行します</code>）と、<code>python app.py</code> を動かしているターミナル（<code>[batch] 3/13 (15%) 取得中: JPX先物 …</code>）の両方に表示する。画面上部の進捗バーと「◯%（done/total・残り）」も同期する。</p><p>一括は3種類あり、<b>実行ボタンは「実行ログ」見出しの下のバー</b>に置いてある：</p><ul><li><b>取得を開始</b> … いま選択中のモードを実行</li><li><b>JPX系＋日証金 一括</b>（<code>batch_jpx</code>）… jquote→jpx→jindex→jfut→taisyaku→信用残まとめ→横結合→時系列→DB書き出し（PTSは含めない）</li><li><b>PTS系 一括</b>（<code>batch_pts</code>）… pts→odx→jax→jpts→PTSまとめ→信用残まとめ→DB書き出し</li></ul><p>「<b>本日すでに取得したデータは再取得しない（重複スキップ）</b>」（設定 <code>skip_fetched</code>）をオンにすると、同じ日に取得済みの一括データ（Japannext詳細など）は再ダウンロードしない。</p><h3>自動トリガー（アプリ内スケジューラ）</h3><p><code>python app.py</code> を起動したままにすると、画面「自動トリガー」で決めた時刻に自動実行する。</p><ul><li>有効ON/OFF・実行内容（一括抽出や各モード）・時刻（24時間 <code>HH:MM</code> 複数可）・土日/休業日スキップを画面から設定</li><li>20秒ごとに時刻を照合し、同一分は1回だけ発火。実行中や休業日は自動スキップ</li><li>設定キー：<code>trigger_enabled</code> / <code>trigger_times</code> / <code>trigger_mode</code> / <code>trigger_holiday_skip</code></li></ul><h3>データソース一覧（/sources）</h3><p>ヘッダの「データソース一覧」→ <code>http://127.0.0.1:5000/sources</code>。サイト名と取得できる情報を一覧表示し、各行の「取得」でその場で取り込める。任意URL欄にURLを入れると、サーバー側が1回GETしてJSON/CSV/HTMLの表を自動判別し、プレビュー＋CSV保存する。</p><h3>日付指定ダウンロード（/catalog）</h3><p>ヘッダの「日付指定DL」→ <code>http://127.0.0.1:5000/catalog</code>。JPXが配布するファイルの目録 <code>core/data/jpx_catalog.csv</code>（公式URL・更新日時・内容説明つき、約2,400件）を索引に、次の流れで取得する。</p><ol><li><b>期間・絞り込み</b>：開始日〜終了日（直近7/30/90日・今日・全期間のプリセット付き）と、語での絞り込み（例「信用」「空売り」「mtdaily」）。</li><li><b>データの種類</b>：分類ごとのチェックリスト（件数・拡張子・日付範囲を表示）。チェックしたものだけ取得、未チェックなら全分類。＝「なんのデータか」を見て「必要／不要」を選ぶ。</li><li><b>① 調べる</b>（通信なしの下見）で、目録に実在する件数・分類別内訳・一覧を確認 → <b>② ダウンロード</b>で実在ファイルを直DL。公式(jpx.co.jp)のみ・取得間隔1.5秒厳守・取得済み（同名ファイル）はスキップ。保存先は <code>output/catalog/&lt;日付&gt;/</code>、取得サマリーも別途出力。</li></ol><ul><li>JPXは多くのファイルを公開のたびに別の <code>-att</code> ハッシュ階層へ置くため、日付からURLを推測しても外れることが多い。そのため既定は「目録にある正確なURL」だけを叩く確実動作。目録に無い日付は、フォルダが全期間一定の種類に限り「試行」として組み立てる（チェックで有効化／外れる場合あり）。</li><li>目録を新しくするには、更新した一覧CSVを <code>core/data/jpx_catalog.csv</code> に差し替えるだけ。</li></ul><h3>データ・インテリジェンス機能（規格書 v1.0.0 準拠・採用分）</h3><p>「次世代データ・インテリジェンス基盤」規格から、このツールに有用な機能を採用。ローカル完結・ホワイトボックス（推論ロジックはすべてコードで明示）。</p><ul><li><b>3色アソシエーション（/assoc）</b> — 全上場銘柄をメモリに保持したまま、選んだ条件に対し各値を&lt;b&gt;緑=選択 / 白=関連 / グレー=非関連&lt;/b&gt;で色分け。SQLの切り捨てをせず「どの銘柄・業種が選択とつながっていないか（見えないデータ）」を可視化。証券コードを基盤キーに stocks＋各データの有無（株価/信用/指標）を評価。</li><li><b>自動グラフ・ダッシュボード（/viz）</b> — 表ファイルを入れると列の型とカーディナリティから最適グラフ（折れ線/棒/ドーナツ/散布/ヒートマップ）を決定論的に割り当て、Plotly.jsの自己完結HTMLを生成。</li><li><b>ホワイトボックスAutoML（/ml）</b> — sklearn Pipeline＋GridSearchCVで回帰/分類の最適モデルを自動探索し、指標と&lt;b&gt;特徴量重要度&lt;/b&gt;・モデル(.pkl)を出力。LightGBMがあれば採用、無ければGradientBoosting。評価指標は自動選択（分類=ROC-AUC/F1、回帰=RMSE）。※株価予測は過学習しやすいため「要因把握」用途を推奨。</li><li><b>シート結合（/combine）</b> — 複数のスプレッドシート/CSVを<b>1つのExcelブック</b>にまとめる。<b>各ファイルが別シートタブ</b>になり（ファイル名＝タブ名）、1ファイルに複数シートがある場合は「ファイル名_シート名」で分割。アップロードとoutputフォルダの既存ファイルの両方から選べる。ヘッダの「シート結合」→ <code>http://127.0.0.1:5000/combine</code>。</li><li><b>イベント駆動アラート（Slack等）</b> — 取得結果が規制・売買停止などに該当したらWebhook通知。理念5の唯一の例外で、&lt;b&gt;URLを設定し有効化したときだけ&lt;/b&gt;外部送信（既定オフ＝一切送らない・該当はログに残す）。設定はメイン画面の「アラート通知」。</li><li><b>Parquet(zstd)＋型最適化</b> — Parquet出力をzstd圧縮にし、繰り返しの多い文字列列をCategorical化してメモリ・ファイルを削減。</li><li><b>来歴（リネージ）</b> — ジョブごとに「モード・日時・行数・出力ファイル・結合ソース」を <code>output/lineage/&lt;job_id&gt;.json</code> に記録（追跡可能性）。</li></ul><p>※規格のうち FastAPI非同期・RBAC・CDC専用コネクタ(Snowflake/Salesforce)・Polars全面移行は、本ツール（ローカル単独利用）には過剰/高リスクのため見送り（差分取得は既に実装済み）。追加ライブラリ（scikit-learn/joblib、任意でlightgbm・camelot・OCR系）は未導入でも本体は動作。</p><h3>PDF解析投入（/convert）</h3><p>ヘッダの「PDF変換」→ <code>http://127.0.0.1:5000/convert</code>。PDFを<b>まとめて</b>入れると、中身を見て<b>取り出し方（ロジック）を自動で組み立て</b>、スプレッドシート（Excel・xlsx）に変換する。各PDF＝1つのExcel、2件以上は「ZIPでまとめてDL」。</p><ul><li><b>あらゆるレイアウトに対応</b>：ページごとに信頼順で複数手法を試し、最初に「本物の表（2列×2行以上）」が取れた手法を採用する。</li><ol><li>開く前にページ構造を正規化（<code>PyMuPDF</code>(fitz)→<code>pypdf</code> の順。古い・壊れたPDFを開けるように）</li><li>JPX相場表PDF（stq日報など）は専用パーサ</li><li>罫線表（pdfplumber）→ 3. camelot lattice（罫線・結合セル）→ 4. 文字位置表（余白揃え）→ 5. camelot stream → 6. 座標復元（単語X座標クラスタ）→ 7. <b>OCR</b>（スキャン画像PDF。<code>PaddleOCR</code>＝日本語高精度→<code>tesseract</code> の順）→ 8. それも無ければ本文テキスト</li></ol><ul><li>camelot・OCRは重いので、pdfplumber系で取れないときだけ遅延実行。複数ページ・複数表はシート分け。</li></ul><li><b>ダウンロードしたPDFも自動で変換</b>：日付指定DLでPDFを取得すると、同じ場所に <code>.xlsx</code> を自動生成する（設定 <code>pdf_autoconvert</code>、既定ON）。</li><li>追加ライブラリ（<code>PyMuPDF</code> / <code>camelot-py[cv]</code> / <code>pdf2image</code>+poppler / <code>pytesseract</code>+tesseract / <code>paddleocr</code>+<code>paddlepaddle</code>）はすべて任意。未導入でもその手法を自動スキップして本体は動く。日本語スキャンは tesseract の <code>jpn</code> 辞書か PaddleOCR（<code>lang=japan</code>）で対応。</li></ul>
+<h2 id="sec-5">データ目録（/explore）</h2><p>ヘッダの「データ目録」→ <code>http://127.0.0.1:5000/explore-dl</code>。取得した<b>全ファイル名・シートタブ名・ヘッダー項目</b>を3列の一覧で表示し、選んだものだけをDBと保存済み原本から抽出する（通信なし・元データは変えず、結果は新しいxlsxで output に保存）。</p><ul><li><b>選び方で抽出が変わる</b>：ファイル名→そのファイルだけ／シートタブ名→そのシートだけ／ヘッダー項目→その列を持つ全シートからその列（＋証券コード・取得日）だけ。複数選ぶと「かつ」で絞る。</li><li><b>同じ意味の項目をまとめる</b>：「コード／銘柄コード／証券コード」などを1つに束ねて抽出（全角半角・空白の違いも吸収）。束ね方は画面で編集でき <code>data/explore_aliases.json</code> に保存。</li><li><b>銘柄×日付で横に並べる</b>：選んだ項目を1つの表にまとめる。日付は<b>取引日／取得日</b>を選べる（原本は「日付の列→見出しの日付→ファイル名の日付→無ければ取得日」の順で取引日を決める）。</li><li>300前後のシートでも、見出しは先頭だけ読む＋キャッシュで軽い（初回だけ時間がかかる）。</li></ul>
+<h2 id="sec-6">銘柄ステータス（/stock）</h2><p>ヘッダの「銘柄ステータス」→ <code>http://127.0.0.1:5000/stock-dl</code>（<code>?code=7203</code> で直接開ける）。銘柄を検索すると、その銘柄について<b>DBの全部</b>（株価＋終値グラフ・信用残高・指標・内訳）と、<b>一括DL原本にあるその銘柄の行</b>（13010のような5桁表記も一致）をまとめて表示する。同じ日付で値が変わった履歴・取得失敗の記録も出る。xlsxでも保存可。</p>
+<h2 id="sec-7">市場データ225（/market・別枠）</h2><p>ヘッダの「市場データ225」→ <code>http://127.0.0.1:5000/market-dl</code>。<b>nikkei225jp.com</b> の日本・米国市場データ（第三者サイト＝独立ソース）を扱う専用枠。<b>既存の株価DB（JPX・Yahoo・日証金）とは別テーブル</b>に入り、混ざらない。</p><ul><li>取れるもの（実データで件数確認済みの15系列）：日経225日足OHLC、構成225銘柄の寄与度、市場横断の上昇/下落ランキング、決算イベント、更新管理15区分、2009年からの市場統計4,311×24（意味未確定の列は名前を付けず生のまま保持）／米国株一覧（通常・寄前・引後 各245）、米国個別株の速報633・マスター633、短期時系列122、業種19、ランキング各20。</li><li>使い方：①点検JSONを選んで取り込む（通信なし）、②「確定URLを全部取得」でサイトから直接取得（直列・1.5秒以上・403/429で自動停止）、③取り込んだソースをクリックして中身を表で確認。</li><li>CLI：<code>python cli.py market --list</code> / <code>--ingest &lt;点検JSON|フォルダ&gt;</code> / <code>--fetch [ソース名]</code>。</li><li>注意：これは<b>収集だけ</b>。意味が未確定の項目は推測で命名しない。URL要検証の8系列（R111 等）は自動取得オフ。</li></ul>
+<h2 id="sec-8">予想台帳（/ledger・ストップ高/安の予想記録）</h2><p>ヘッダの「予想台帳」→ <code>http://127.0.0.1:5000/ledger-dl</code>。手作りの「ストップ高／ストップ安 予想台帳」xlsx を読み込み、<b>1銘柄＝1行</b>のレコードに直して、日次の<b>的中率と損益シミュレーション</b>、予想理由・使った関数／シートまでまとめて見返す。外部送信なし・計算はExcel版（集計シートのCOUNTIFS／シミュレート結果シートのSUMIFS）と同じ定義。</p><ul><li><b>読み込み（/api/ledger/load）</b>：xlsxをアップロードするか output のファイル名を指定。対象シートは「ストップ高予想」「ストップ安予想」（分割版優先、無ければ「予想記録」統合版）。的中数＝的中印〇/○の行、件数＝的中が空でない行。的中印が空でも騰落率があれば予想方向に動いたかで的中を逆算して補う。損益＝前日終値×騰落率×100（ストップ高予想＝買い、ストップ安予想＝空売りで符号反転）。</li><li><b>前日終値の自動補完（/api/ledger/prefill）</b>：空欄の前日終値だけをローカルDBの日足（prices）から埋める。PTS・PTS騰落率・PTS区分はDBに持たないので埋めない。</li><li><b>翌営業日の候補出し（/api/candidates/pick＝pick_up/pick_down）</b>：抽出ファイルから翌営業日のストップ高/安候補を出す。機械判定するのはv3ルールの①②④だけ（③「材料」・配分・手動追加は人の判断なので出さない）。JAX夜間の銘柄リスト（基準値段・公式ストップ値段）も渡せる。台帳に貼れる並びのxlsxを output に保存。通信なし。</li><li><b>再判定（/api/ledger/judge）</b>：取り込んだレコードを同じ定義で判定し直す。</li><li>注意：台帳の「使用した関数名」に出てくる <code>stop_candidates.py</code> は実ファイルではない。判定ルールの正は台帳「説明」シートのv1/v3条件①〜④。</li></ul>
+<h2 id="sec-9">銘柄の見張り（watch・JPX更新の自動取り直し）</h2><p>JPXのサイト更新情報 <code>https://www.jpx.co.jp/site-updates/index.html</code>（静的HTML）を見張り、更新された項目だけを自動で取り直す。</p><ul><li><b>1回の見張りで1リクエストだけ</b>・間隔の下限10分・429/403で停止（理念1）。見つけた更新は watch テーブルに即記録し、同じ更新で二度実行しない（理念3）。読むだけ・外部送信なし（理念5）。</li><li>更新タイトル→取り直すモードを <code>core/watch.py</code> の RULES で上から順に判定（例「制限値幅」→jpx）。<code>mode=None</code> の項目は実行せず知らせるだけ（人の作業が要るもの）。ルール表自体が変わった場合は <code>core/pricerange.py</code> の見直しが要る旨も併記。</li><li>API：<code>/api/watch/check</code>（いますぐ1回。<code>{autorun:false}</code> で記録だけ）・<code>/api/watch/log</code>（見つけた更新の履歴、新しい順）。</li></ul>
+<h2 id="sec-10">海外指数・ダウ平均（dow モード）</h2><p>S&amp;P Global（spglobal.com）の公式APIから、ダウ平均などの海外指数データを取得する一括抽出モード。1レスポンスに十数個の「ホルダー」（構成銘柄・日次推移・リスク指標など）が入り、<b>それぞれをシート別</b>にして既存の一括抽出パイプラインでそのまま xlsx/csv/json に出す。<b>既存の株価DB（prices等）には一切書かない</b>（出力ファイルのみ）。</p><ul><li><b>指数プリセット</b>（設定 <code>dow_index</code>）：<code>dow</code>＝ダウ平均 DJI（Price Return・既定）／<code>dow_tr</code>＝DJITR（Total Return）／<code>dow_ntr</code>＝DJINR（Net TR）／<code>sp500</code>＝S&amp;P 500（Net TR）。</li><li><b>取り方（Akamai対策で保存JSON取込を推奨）</b>：spglobalはボット対策Cookieを要求し、データセンターIPを弾くことがある。そのため既定は「ブラウザで開いて保存した実レスポンスJSONを取り込む」経路（設定 <code>dow_json_path</code>・最優先・Cookie不要・確実）。Cookieを渡せばライブ取得も可能（設定 <code>dow_cookie</code>。cURLの <code>-b</code> の中身。失効に注意）。どちらも無ければ取得手順の案内だけ返す。</li><li><b>理念との整合</b>：ライブ取得は一括抽出と同じ1.5秒ゲート・429/403停止・受信サイズ上限。原本JSONは保存（既存を上書きしない）。</li><li>出力シートは日本語見出しを併記（英語も残す）。市場データ225（/market）の米国株データとは別系統。</li></ul>
+<h2 id="sec-11">フィボナッチ抽出（fibo モード）</h2><p>Investing.com で保存したJSONから、各銘柄の<b>フィボナッチ・リトレースメント水準</b>（23.6 / 38.2 / 50 / 61.8 / 78.6%）を算出し、<b>現在値がどれかの水準に乗っている銘柄だけ</b>を抽出する一括抽出モード。<b>外部通信なし</b>（保存JSONを読むだけ＝1リクエスト換算0）、既存DBには書かない（出力xlsxのみ）。</p><ul><li><b>入力</b>：<code>fibo_sources</code>（複数ソース。1行1件で <code>ラベル=パス</code> または <code>パス</code>）、または単一の <code>fibo_json_path</code>。</li><li><b>判定の調整</b>：<code>fibo_tolerance</code>＝許容幅%（既定0.5。現在値が水準±この幅に入れば「効いている」）、<code>fibo_timeframe</code>＝<code>intraday</code>(当日high/low・既定)/<code>month</code>/<code>year</code>、<code>fibo_min_range</code>＝スイング幅の最小比率%（小さすぎる値動きはノイズとして除外）、<code>fibo_ratios</code>＝使う比率をカンマ区切りで上書き。</li><li><b>ヘッダのフィボナッチ計算器</b>：メイン画面ヘッダー直下に、スイング高値・安値を入れると各水準を自動計算する計算器（Investing.com 日本提供のiframe・折り畳み式）を常設。手計算なしで水準を確認できる。</li></ul>
+<h2 id="sec-12">JPX最新更新ティッカー</h2><p>メイン画面ヘッダー直下に、JPXの最新更新（見張り watch が拾ったRSS項目）を<b>右→左に流れるティッカー</b>で表示。項目クリックで該当ページを開く。マウスを乗せると停止。売買停止RSSなども自動取得の対象にできる（watch のフィード単位ルール）。</p>
+<h2 id="sec-13">失敗したURL一覧（抽出中の赤文字エラーを調査）</h2><p>抽出中に通信が失敗（403/429・HTTPエラー・タイムアウト・接続エラー）すると、<b>その実URL</b>を控え、実行ログの下に「<b>● 失敗したURL（クリックで開いて調査）</b>」として並べる。</p><ul><li>URLをクリックすると新しいタブで開き、そのまま中身を調べられる。各URLに「取得先／理由」を併記。</li><li>ログの文章からではなく<b>失敗したその場所で実URL</b>を記録するので取りこぼさない（同じURLは1件に集約）。</li><li>DBに残すのでジョブ終了後・画面を開き直した後でも見られる。「一括抽出」画面と「市場データ225」画面の両方にある。API：<code>/api/errors/urls</code>（一覧）・<code>/api/errors/clear</code>（消去）。</li></ul>
+<h2 id="sec-14">メイン画面の幅調整</h2><p>統合ポータルの中央枠は、<b>右端の縦の取っ手（⋮⋮）を左右にドラッグ</b>すると広く／狭くできる（今の幅をpxで表示）。ダブルクリックで既定（1220px）に戻り、変えた幅は記憶される。スマホ幅では取っ手は出ない。</p>
+<h2 id="sec-15">保守ツール（本番DBを壊さない）</h2><ul><li><b>取得先別DB</b>：<code>python cli.py bysite</code>。本番の <code>quantsniper.db</code> を<b>読み取りだけ</b>で、取得先（JPX=J／Yahoo=Y、不明は unknown）ごとに分けた派生DBを <code>data/by_source/</code> に作る。取得のたびに自動で差分追記され、同じ銘柄・日付の値が後で変わっても<b>変わる前の版が履歴として残る</b>。<code>--rebuild</code> で「今の姿」を作り直す。source列を持たない信用残は分けられず、その旨を明記。</li><li><b>止まった銘柄の取り直し</b>：<code>python cli.py refill</code>。株価が止まっている銘柄（最新日が「あるはずの最新日」より古い）を探し、Yahoo日足で取り直す。<code>--dry-run</code> で対象と見込み時間だけ確認、<code>--range 1y</code> で過去1年分も取得元印つきで埋め直す。</li><li><b>不正行の隔離</b>：<code>python tools/db_quarantine.py</code>。休場日の埋め草・壊れた行・取引日の欠損日を「承認→バックアップ→隔離→いつでも復元」で片付ける。東証の休場日は外部ライブラリなしの <code>core/jpcal.py</code>（2000〜2030年を祝日一覧と照合済み）で判定。隔離した行は <code>_prices_quarantine</code> に全列JSONで残る。<code>scan</code>→判定列に「隔離」記入→<code>check</code>→<code>--apply</code>→（戻すとき）<code>restore</code>。</li></ul>
+<h2 id="sec-16">横結合マスター（merge モード）</h2><p>既定は<b>銘柄ごとの最新値</b>のスナップショット。UIの「マスターの基準日」に日付を入れると、</p><p>その日以前の最新値で作る。「一括DL原本の日」はJPX・日証金の原本フォルダを指定する。</p><p>CLIは <code>python cli.py run --mode merge --as-of 2026-09-11</code>。</p>
+<h2 id="sec-17">JPXの取得対象</h2><p><code>core/jpxsources.py</code> のレジストリで管理。3方式を1回の実行でまとめて取り、</p><p><b>証券コードを持つ表はすべて1枚のシートに横結合</b>してファイル数を抑える。</p><ul><li>file … Excel/CSV配布物（個別銘柄信用取引残高表・品貸料・空売り規制2種ほか）</li><li>html … ページ内の表（ランキング・立会外分売・日々公表・規制銘柄・権利処理・市況など）</li><li>pdf  … 相場表PDF（日報 stq/est-set/boq・月間 st）。VWAP・前後場別4本値が取れるのはこの経路だけ</li></ul><p>注意点：</p><ul><li><b>日報PDF（stq/est-set/boq）はJPXがJSON+JS描画方式に変更したため、ページのHTMLにリンクが出ない。</b></li></ul><p>日付で決まる固定URL <code>/automation/markets/statistics-equities/daily/files/YYYYMM/{stq,est-set,boq}_YYYYMMDD.pdf</code></p><p>を直接組み立て、直近営業日からさかのぼって取得する。</p><ul><li>**信用取引現在高の「一般制度別」「週次」は、2026-09-25からJPXが「信用取引現在高」の</li></ul><p><code>YYYYMMDD_mtcurrent.xlsx</code> に一本化した。** 旧2ページは任意項目（既定オフ）。</p><p>画面「詳細設定」の「JPX一括DLの任意項目も取得」をオンにすると取りに行く（<code>settings.json</code> の <code>jpx_optional</code>）。</p><ul><li>月間相場表・統計月報は月次データのため約1か月遅れ。10月頭に8月分が最新なのは正常。</li></ul><p>取得先を足すときは <code>jpxsources.py</code> に1行足すか、コードを触らず <code>settings.json</code> に足せる（下記）。</p><h3>設定で取得先を足す（コード変更なし）</h3><p><code>settings.json</code> に書くだけで <code>jpx</code> の取得対象を増やせる。目録（JPXのファイル一覧）から欲しいURLを選んで追加する。</p><pre><code>{
+  &quot;jpx_extra_files&quot;: [[&quot;シート名&quot;,&quot;そのファイルが載るページURL&quot;,&quot;ファイル名の正規表現&quot;]],
+  &quot;jpx_extra_html&quot;:  [[&quot;シート名&quot;,&quot;表のあるページURL&quot;]],
+  &quot;jpx_extra_js&quot;:    [[&quot;シート名&quot;,&quot;JS描画ページのURL&quot;]]
+}</code></pre><p><code>jpx_extra_files</code> はページ内リンクからパターン一致（最新日付）を1本DL、<code>jpx_extra_html</code> はそのページの静的 <code>&lt;table&gt;</code> を読む。<b>JS描画で静的 <code>&lt;table&gt;</code> が無いページ（売買代金ランキング・分割比率調整・価格調整など）は、ヘッドレスブラウザ(Playwright)で描画後に取得する</b>（<code>JPX_JS_TARGETS</code>／設定 <code>jpx_browser_pages</code>＝既定ON、<code>jpx_extra_js</code> で追加可）。証券コード列があれば横結合マスターにも載る。ODXも <code>odx_file_codes</code> / <code>odx_table_codes</code> で追加できる。</p>
+<h2 id="sec-18">任意URLの取得（/sources）</h2><p>「データソース一覧」(<code>/sources</code>) の任意URL欄にHTTP(S)のURLを入れて「取得」すると、サーバー側が1回GETし、JSON / CSV / HTMLの表を自動判別して整形、先頭100行プレビューと全行CSVを作る。ログインやCAPTCHAが要るページ、画像だけの表、アクセス制限のあるページは取得できないことがある。サイトの利用条件とアクセス間隔を守って使うこと。</p>
+<h2 id="sec-19">手持ちデータの注入</h2><p>過去に取ったデータを蓄積DBへ入れておくと、差分取得の起点が先に作られ、</p><p>次回のスクレイピングは直近分だけになる（理念1・理念4）。</p><ul><li>対応形式：CSV / Excel（全シート自動判別）/ 別の quantsniper.db</li><li>列名は日本語・英語どちらでも可。旧版の出力Excel（MasterData）もそのまま入る</li><li>方針：「既存の日付を守る」（既定）/「手持ちで上書き」</li></ul><p>UI：蓄積データ欄の「データを注入」。CLI：</p><pre><code>python cli.py import old1.xlsx old2.csv
+python cli.py import 旧型\data\quantsniper.db --policy skip</code></pre><p>注意：差分取得は「DBの最新日より新しい分」だけを取る。注入データの<b>途中に抜けがあっても埋まらない</b>。</p><p>抜けの確認は <code>/api/db/coverage?table=margins</code>（銘柄ごとの最古日・最新日・件数）。</p>
+<h2 id="sec-20">データ上の注意（Yahoo由来の制約）</h2><ul><li><b>調整後終値はほとんど空になる。</b> Yahooの株価履歴ページは調整後終値をほぼ返さない</li></ul><p>（PER・PBRが直近数行しか出ないのと同じ、有料会員向けの挙動）。株式分割をまたぐ</p><p>長期の騰落率計算には使えないので、必要なら別途分割情報で補正すること。</p><ul><li>株価を「上書き」で取り込むときは、分割前後で「調整済み」と「調整前」が混ざると時系列が壊れる。</li></ul>
+<h2 id="sec-21">市場休業日</h2><p><code>settings.json</code> の <code>holidays</code> に祝日を入れる（土日は自動除外）。</p><p>初期値は 2026-09-21/22/23 のみ。正確な一覧は JPX のカレンダーで確認して追記すること。</p><p>休業日を入れておくと <code>cli.py schedule</code> が無駄に起動しない。</p>
+<h2 id="sec-22">セットアップ</h2><h3>いちばん簡単（Windows・おすすめ）</h3><p><code>起動.bat</code> をダブルクリックするだけ。使えるPython(3.10〜3.14)を探し、無ければ winget で入れ、</p><p><code>.venv</code> が無い/壊れていれば作り直し、<code>requirements-core.txt</code> を入れて起動し、ブラウザを自動で開く。</p><p>2回目以降はライブラリ導入を省くので速い。別のPCでも同じ手順で動く。</p><p>うまくいかないときは、黒いウィンドウに出た内容をそのまま相談に貼る。</p><h3>手動（Mac/Linux、または自分で管理したい場合）</h3><pre><code>pip install -r requirements.txt
+playwright install chromium
+python app.py          # → http://127.0.0.1:5000</code></pre><p><code>requirements.txt</code> は任意のPDF-OCR等も含む全部。起動だけなら <code>requirements-core.txt</code> で足りる。</p>
+<h2 id="sec-23">銘柄マスター</h2><p>JPX「東証上場銘柄一覧」(data_j.xls) を <code>data/stocks_seed.xlsx</code> として置くと初回起動時に自動取込。</p><p>コードと銘柄名だけの2列CSVも受け付ける（形式は自動判別）。保持する属性：</p><p>コード / 銘柄名 / 市場・商品区分 / 33業種区分 / 17業種区分 / 規模区分</p><p>UIでできること：</p><ul><li>銘柄名で検索して1銘柄ずつ追加（例：「トヨタ」→ 7203 トヨタ自動車・輸送用機器）</li><li>市場区分・33業種・17業種・規模区分で絞り込み、該当件数を見てから一括投入</li><li>「内国株式のみ」でETF・REIT・PRO Marketを除外（4,441 → 3,707銘柄）</li></ul><p>取得結果には銘柄名・市場区分・業種・規模区分が自動で付く。</p><p>JPXクオート一括を走らせると、銘柄名・市場区分・33業種はマスターにも補充される（既存の17業種・規模区分は消えない）。</p>
+<h2 id="sec-24">コマンドライン</h2><pre><code>python cli.py stocks                       # 登録件数を表示
+python cli.py stocks --file data_j.xls      # 銘柄マスターを取り込む
+python cli.py stocks --sectors             # 市場・業種の内訳を表示
+python cli.py run --mode daily --all       # マスターの全銘柄を対象に実行
+python cli.py run --mode daily --domestic --scale &quot;TOPIX Core30&quot;
+python cli.py run --mode margin_history --market &quot;プライム（内国株式）&quot; --sector 機械
+python cli.py run --mode jquote             # JPXクオート一括（全上場銘柄の当日スナップ）
+python cli.py run --mode taisyaku
+python cli.py run --mode daily --file codes.csv --format csv
+python cli.py export --what prices --format parquet
+python cli.py schedule --at 15:20,16:50 --modes taisyaku,jpx
+python cli.py bysite                        # 取得先別DBを差分追記（--rebuild で作り直し）
+python cli.py refill --dry-run              # 止まった銘柄を一覧（--range 1y で過去分も埋め直し）
+python cli.py market --list                 # 市場データ225のソース一覧
+python cli.py market --ingest 点検JSON      # 点検JSONを取り込む（通信なし）
+python cli.py market --fetch                # 確定URLをサイトから直接取得
+python tools/db_quarantine.py scan          # 休場日/壊れた行/欠損日を点検→check→--apply→restore</code></pre>
+<h2 id="sec-25">構成</h2><pre><code>app.py              Flask本体（API）
+cli.py              コマンド実行・スケジューラ
+core/settings.py    理念のガード値・モード定義・設定
+core/utils.py       正規化・数値変換・待機制御
+core/store.py       SQLite（prices/margins/indicators/margin_detail/stocks/bulk_files/jobs/failures
+                    ＋watch/market_source/market_fetch/market_raw/market_record/fetch_errors）
+core/jobs.py        ジョブ管理（失敗URLの記録を含む）
+core/scrapers.py    Playwright取得（daily / price_history / margin_history）
+core/bulk.py        公式配布直DL（taisyaku/jpx/pts/jquote/jax/jindex/jfut/odx）
+core/jquote.py      JPXクオートAPI（全上場銘柄の当日スナップショット）
+core/jpxsources.py  JPXの取得先一覧（1行足す、または settings.json で追加）
+core/pdfparse.py    JPXの相場表PDFを表にする（日報の株価）
+core/stocklist.py   銘柄一覧ファイルの読取（JPX形式と2列形式を自動判別）
+core/merge.py       横結合マスター / 時系列 / 信用残まとめ / PTSまとめ
+core/catalog.py     JPX配布ファイル目録を索引にした日付指定DL（catalog モード）
+core/pdfconvert.py  PDFを自動解析してスプレッドシート(xlsx)に変換
+core/alerts.py      イベント駆動アラート（規制・売買停止等をSlack等へ通知）
+core/autoviz.py     ルールベース自動グラフ生成（Plotlyダッシュボード）
+core/assoc.py       3色アソシエーション・エンジン（選択/関連/非関連）
+core/automl.py      ホワイトボックスAutoML（sklearn Pipeline＋特徴量重要度）
+core/exporter.py    Excel / CSV / Parquet(zstd)・型最適化出力
+core/runner.py      実行制御・一括抽出(batch)・日付指定DL(catalog)・WAFリトライ・異常時の復旧
+core/browser.py     待ち方の自動切替・定期作り直し・通信の横取り
+core/extract.py     表→JSON→DOMの自動切替と列の取り違え検出
+core/importer.py    手持ちデータの取り込み
+core/ledger.py      予想台帳の取り込み・的中率/損益集計（/ledger）
+core/candidates.py  翌営業日のストップ高/安候補出し（pick_up/pick_down）
+core/pricerange.py  制限値幅・呼値のルール表（ストップ値段の算定）
+core/watch.py       JPX更新の見張りと更新項目の自動取り直し（watch）
+core/explore.py     データ目録・銘柄ステータス・項目の束ね・銘柄×日付の横並び（/explore・/stock）
+core/bysite.py      取得先別DB（JPX/Yahoo/unknownに分けて差分追記・履歴保持）
+core/market225.py   市場データ225（nikkei225jp.com）の取り込み・直接取得・JSパース
+core/dow.py         海外指数・ダウ平均(S&amp;P Global API)の取得（dowモード・出力ファイルのみ）
+core/fibo.py        フィボナッチ水準の算出と現在値が乗っている銘柄の抽出（fiboモード）
+core/jpcal.py       東証の休場日判定（外部ライブラリなし・2000〜2030年を照合済み）
+core/data/jpx_catalog.csv  JPX配布ファイルの目録（日付指定DLの索引）
+templates/index.html   UI（モード定義はバックエンドから受け取る）
+templates/sources.html データソース一覧（/sources）
+templates/catalog.html 日付指定ダウンロード（/catalog）
+templates/convert.html PDF解析投入（/convert）
+templates/viz.html     自動グラフ・ダッシュボード（/viz）
+templates/assoc.html   3色アソシエーション（/assoc）
+templates/ml.html      ホワイトボックスAutoML（/ml）
+templates/combine.html シート結合（/combine。複数ファイルを各タブにした1冊に結合）
+templates/suite.html   統合ポータル（タブ00〜11切替・中央枠ドラッグ幅可変・失敗URL一覧）
+templates/ledger_dl.html 予想台帳（/ledger-dl）
+templates/explore_dl.html データ目録（/explore-dl）
+templates/stock_dl.html   銘柄ステータス（/stock-dl）
+templates/market_dl.html  市場データ225（/market-dl）
+tools/factcheck.py  仕様書とコードの整合チェック
+tools/db_quarantine.py  休場日/壊れた行/欠損日の隔離・復元（バックアップ付き）
+data/quantsniper.db   蓄積DB
+data/stocks_seed.xlsx 初回起動時に取り込む銘柄マスター（JPX上場銘柄一覧、任意）
+output/               出力ファイル / raw に取得原本</code></pre><p>自動トリガーを常時動かすには <code>python app.py</code> を起動したままにする（アプリ内スケジューラ）。OS側で動かしたい場合は <code>cli.py schedule</code> をタスクスケジューラ等から起動する。</p></main>
+  </div>
+  <div class="statusbar"><span class="led"></span><span>README.md から自動生成（tools/build_manual.py）</span>
+    <span class="sp">ローカル専用 127.0.0.1:5000</span></div>
+</div></div>
+<script>
+  var b=document.getElementById("themeBtn");
+  b.onclick=function(){var r=document.documentElement,d=r.getAttribute("data-theme")==="dark";
+    r.setAttribute("data-theme",d?"light":"dark");try{localStorage.setItem("manualTheme",d?"light":"dark")}catch(e){}};
+  try{var t=localStorage.getItem("manualTheme");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}
+  var links=[].slice.call(document.querySelectorAll('.rail a'));
+  var secs=links.map(function(a){return document.getElementById(a.dataset.t)});
+  function spy(){var y=window.scrollY+90,idx=0;
+    for(var i=0;i<secs.length;i++){if(secs[i]&&secs[i].offsetTop<=y)idx=i}
+    links.forEach(function(a,i){a.classList.toggle("on",i===idx)});}
+  window.addEventListener("scroll",spy,{passive:true});spy();
+</script>
