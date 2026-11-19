@@ -1219,39 +1219,43 @@ def api_candidates_pick():
     })
 
 
-_watch_state = {"last": 0.0}                 # 見張りを最後に実行した時刻（間隔の管理用）
+_watch_state = {"last": 0.0}
+_watch_lock = threading.Lock()
 
 
 def _watch_run(cfg, fire=None):
-    """JPXの更新を1回見に行き、新しくルールに当たった更新を記録・必要なら実行する。
-    戻り値 {checked_at, url, total, hits, new, fired}。同じ更新では二度実行しない。"""
+    """更新を記録し、取得範囲を特定できる項目だけ実行する。"""
     from core import watch
-    feeds = [cfg["watch_url"]] if cfg.get("watch_url") else watch.WATCH_FEEDS
-    res = watch.check_feeds(feeds)
-    hits = res["hits"]
-    known = store.watch_seen_keys([h["key"] for h in hits])
-    new = [h for h in hits if h["key"] not in known]
-    for h in new:                                    # まず全部記録する（実行可否に関わらず）
-        store.add_watch({**h, "fired": "", "job_id": ""})
-    fired = []
-    if fire and new:
-        modes, order = {}, []
-        for h in new:                                # 同じモードは1回だけ（jpxは重いので）
-            if h["mode"] and h["mode"] in MODES and not MODES[h["mode"]]["tickers"]:
-                if h["mode"] not in modes:
-                    modes[h["mode"]] = []
-                    order.append(h["mode"])
-                modes[h["mode"]].append(h["key"])
-        for mode in order:
-            ok, job_id, why = fire(mode)
-            for k in modes[mode]:
-                store.set_watch_fired(k, "実行" if ok else f"未実行（{why}）", job_id)
-            fired.append({"mode": mode, "label": MODES[mode]["label"],
-                          "ok": ok, "job_id": job_id, "reason": why})
-    return {**res, "new": new, "fired": fired}
+
+    with _watch_lock:
+        feeds = [cfg["watch_url"]] if cfg.get("watch_url") else watch.WATCH_FEEDS
+        res = watch.check_feeds(feeds)
+        new = []
+        for hit in res["hits"]:
+            queue = fire and watch.job_options(hit) is not None
+            state = "待機中" if queue else "記録のみ"
+            if store.add_watch({**hit, "fired": state, "job_id": ""}):
+                new.append(hit)
+        fired = []
+        if fire:
+            pending = store.pending_watch()
+            modes = {}
+            for hit in pending:
+                options = watch.job_options(hit)
+                if options is not None:
+                    modes.setdefault(hit["mode"], []).append((hit, options))
+            for mode, entries in modes.items():
+                include = list(dict.fromkeys(sheet for _, opts in entries for sheet in opts.get("include", [])))
+                ok, job_id, why = fire(mode, include)
+                if ok:
+                    for hit, _ in entries:
+                        store.set_watch_fired(hit["key"], "実行", job_id)
+                fired.append({"mode": mode, "label": MODES[mode]["label"], "include": include,
+                              "ok": ok, "job_id": job_id, "reason": why})
+        return {**res, "new": new, "fired": fired}
 
 
-def _watch_fire(mode):
+def _watch_fire(mode, include):
     """見張りから1モードを起動する。実行中・休業日は見送る。(ok, job_id, 理由)"""
     from datetime import datetime
 
@@ -1262,7 +1266,8 @@ def _watch_fire(mode):
     running = jobmod.running_job()
     if running:
         return False, running.id, "ほかのジョブが実行中"
-    job = jobmod.create(mode, ["BULK"], _build_opts({}))
+    opts = _build_opts({"options": {"include": include, "jpx_optional": False}})
+    job = jobmod.create(mode, ["BULK"], opts)
     threading.Thread(target=run_job, args=(job,), daemon=True).start()
     return True, job.id, ""
 
@@ -1287,7 +1292,12 @@ def api_watch_log():
     """見張りが見つけた更新の履歴（新しい順）。"""
     limit = max(1, min(int(request.args.get("limit", 200) or 200), 1000))
     from core import watch
-    return jsonify({"rows": store.recent_watch(limit),
+    cfg = load_settings()
+    rows = store.recent_watch(limit)
+    for row in rows:
+        row["include"] = (watch.job_options(row) or {}).get("include", [])
+    return jsonify({"rows": rows,
+                    "settings": {key: cfg[key] for key in ("watch_enabled", "watch_autorun", "watch_interval_min")},
                     "rules": watch.RULES,
                     "default_url": watch.WATCH_URL,
                     "min_interval": watch.WATCH_MIN_INTERVAL})

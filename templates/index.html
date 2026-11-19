@@ -58,7 +58,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .pill[data-s="error"] .dot,.pill[data-s="blocked"] .dot{background:var(--err);box-shadow:0 0 8px var(--err)}
 @keyframes pulse{50%{opacity:.25}}
 
-.wrap{max-width:1420px;margin:0 auto;padding:22px 22px 60px;display:grid;
+.wrap{max-width:var(--wrap-max,1420px);margin:0 auto;padding:22px 22px 60px;display:grid;
   grid-template-columns:minmax(380px,430px) 1fr;gap:20px;align-items:start}
 @media(max-width:1060px){.wrap{grid-template-columns:1fr;padding:16px 14px 44px}}
 
@@ -298,6 +298,7 @@ table.mini th{color:var(--muted);font-weight:500}
 :root[data-theme="light"] .log time{color:#9aa6bb}
 /* ログはライトでもターミナル調（暗）のまま。読みやすさ優先 */
 </style>
+<link rel="stylesheet" href="{{ url_for('static', filename='frame-width.css') }}">
 </head>
 <body>
 
@@ -516,12 +517,33 @@ table.mini th{color:var(--muted);font-weight:500}
 })();
 </script>
 
-<div class="wrap">
+<section class="panel" id="watchPanel" style="max-width:var(--wrap-max,1420px);margin:14px auto 0">
+  <h2>JPX RSS連動抽出</h2>
+  <div class="rowflex" style="flex-wrap:wrap;margin:10px 0">
+    <label class="switch"><input type="checkbox" id="watchEnabled" disabled>定期監視</label>
+    <label class="switch"><input type="checkbox" id="watchAutorun" disabled>更新項目だけ自動抽出</label>
+    <label>監視間隔（分） <input id="watchInterval" type="number" min="10" max="1440" required value="20" style="width:76px" disabled></label>
+    <button class="btn" id="watchSave" type="button" disabled>設定を保存</button>
+    <button class="btn" id="watchCheck" type="button" disabled>今すぐ更新を確認</button>
+  </div>
+  <p class="hint" id="watchStatus" role="status"></p>
+  <details style="margin-bottom:10px">
+    <summary>更新・抽出履歴</summary>
+    <button class="btn" type="button" id="watchRefresh" disabled>履歴を更新</button>
+    <ul id="watchHistory" class="note" style="max-height:220px;overflow:auto"></ul>
+  </details>
+</section>
+
+<div class="wrap" data-resizable-frame="1420" data-frame-width-key="qs.extractWidth">
   <!-- ============ 左：設定 ============ -->
   <div class="rail">
     <section class="panel">
       <h2>取得モード</h2>
       <p class="hint">用途に合わせて1つ選びます。</p>
+      <div class="rowflex" style="flex-wrap:wrap">
+        <button class="btn" id="switchesAllOn" type="button">任意モードを一括オン</button>
+        <button class="btn" id="switchesAllOff" type="button">任意モードを一括オフ</button>
+      </div>
       <div id="modes"></div>
     </section>
 
@@ -607,11 +629,6 @@ table.mini th{color:var(--muted);font-weight:500}
 
       <details class="adv">
         <summary>アクセス間隔・出力の詳細設定</summary>
-        <div class="rowflex" style="margin:6px 0 2px">
-          <span class="count">有効化スイッチ（既定オフ項目）を一括：</span>
-          <button class="btn" id="switchesAllOn" type="button">全部オン</button>
-          <button class="btn" id="switchesAllOff" type="button">全部オフ</button>
-        </div>
         <div class="two">
           <div><label class="f" for="smin">待機の下限（秒）</label><input type="number" id="smin" step="0.5"></div>
           <div><label class="f" for="smax">待機の上限（秒）</label><input type="number" id="smax" step="0.5"></div>
@@ -1667,5 +1684,7 @@ loadCfg(); buildModes(); applyMode(); initTrigger(); initAlert(); showResume(); 
   lab();
 })();
 </script>
+<script src="{{ url_for('static', filename='frame-width.js') }}"></script>
+<script src="{{ url_for('static', filename='watch-panel.js') }}"></script>
 </body>
 </html>

@@ -422,7 +422,14 @@ def _taisyaku_targets(job):
 def fetch_taisyaku(job):
     job.log("info", "日本証券金融から貸借取引情報を取得します")
     payload, total = {}, 0
-    for sheet, path in _taisyaku_targets(job).items():
+    selected = (getattr(job, "opts", {}) or {}).get("include")
+    targets = _taisyaku_targets(job)
+    if selected:
+        # Prefer the current distribution URL. Fall back only for specifically requested known files.
+        targets = {**TAISYAKU_FALLBACK, **targets}
+    for sheet, path in targets.items():
+        if not _included(job, sheet):
+            continue
         url = path if path.startswith("http") else urllib.parse.urljoin(TAISYAKU_BASE, path)
         try:
             raw = _get(url)

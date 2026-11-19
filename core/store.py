@@ -912,3 +912,10 @@ def recent_watch(limit=200):
     with _LOCK, _conn() as c:
         return [dict(r) for r in c.execute(
             "SELECT * FROM watch ORDER BY seen_at DESC, rowid DESC LIMIT ?", (int(limit),))]
+
+
+def pending_watch():
+    """Auto-run requests waiting for the execution slot, oldest first."""
+    with _LOCK, _conn() as c:
+        return [dict(row) for row in c.execute(
+            "SELECT * FROM watch WHERE fired = '待機中' ORDER BY seen_at, rowid")]
