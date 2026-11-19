@@ -2703,12 +2703,14 @@ EXSTATS_TARGETS = [
     {"ex": "福岡", "src": "fse", "sheet": "福証_新規上場",
      "url": "https://www.fse.or.jp/market-info/new-listings/"},
     # 大阪（OSE＝JPXデリバティブ。多くはJS描画。描画後に表が出れば取得）
+    # URL変更（2026-11月確認）：旧 monthly/ → monthly-statistics/、旧 open-interest/ は廃止で
+    # 建玉情報は trading-volume/ に統合されたため置換（旧URLは404恒常化のため削除）。
     {"ex": "大阪", "src": "jpx", "sheet": "大阪_デリバティブ日次統計",
      "url": "https://www.jpx.co.jp/markets/statistics-derivatives/daily/index.html"},
-    {"ex": "大阪", "src": "jpx", "sheet": "大阪_建玉残高",
-     "url": "https://www.jpx.co.jp/markets/statistics-derivatives/open-interest/index.html"},
-    {"ex": "大阪", "src": "jpx", "sheet": "大阪_月間取引高",
-     "url": "https://www.jpx.co.jp/markets/statistics-derivatives/monthly/index.html"},
+    {"ex": "大阪", "src": "jpx", "sheet": "大阪_取引高・建玉",
+     "url": "https://www.jpx.co.jp/markets/statistics-derivatives/trading-volume/index.html"},
+    {"ex": "大阪", "src": "jpx", "sheet": "大阪_月間統計",
+     "url": "https://www.jpx.co.jp/markets/statistics-derivatives/monthly-statistics/index.html"},
     {"ex": "大阪", "src": "jpx", "sheet": "大阪_取引参加者別取引高",
      "url": "https://www.jpx.co.jp/markets/derivatives/participant-volume/index.html"},
 ]

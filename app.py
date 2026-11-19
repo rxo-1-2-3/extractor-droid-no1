@@ -1312,6 +1312,56 @@ def api_watch_latest():
     return jsonify({"items": _ticker["items"], "cached_at": _ticker["at"]})
 
 
+@app.get("/api/fibo/preview")
+def api_fibo_preview():
+    """フィボナッチ抽出の対話プレビュー。パラメータ（許容幅・範囲・比率）を変えて即座にヒット一覧を返す。
+    外部通信はしない（保存JSONを読むだけ）。既定のソースは設定の fibo_sources / fibo_json_path。
+    クエリ: ?tol=&tf=&min=&ratios=&sources= （未指定時は設定値）
+    戻り値: {market_summary, hits:[{市場,コード,名,現在値,水準,距離}...], total_all, ratios, timeframe}
+    サーバ側で保存JSON列の読み込みは1分キャッシュ。"""
+    from core import fibo
+    cfg = store.get_settings()
+    args = request.args
+    sources = args.get("sources") or cfg.get("fibo_sources") or ""
+    json_path = cfg.get("fibo_json_path") or ""
+    try: tol = float(args.get("tol") or cfg.get("fibo_tolerance") or 0.5)
+    except (TypeError, ValueError): tol = 0.5
+    tf = (args.get("tf") or cfg.get("fibo_timeframe") or "intraday").strip()
+    if tf not in ("intraday", "month", "year"):
+        tf = "intraday"
+    try: mn = float(args.get("min") or cfg.get("fibo_min_range") or 0.5)
+    except (TypeError, ValueError): mn = 0.5
+    ratios = fibo.parse_ratios(args.get("ratios") or cfg.get("fibo_ratios"),
+                               default=fibo.FIB_RATIOS)
+    loaded, errors = fibo.load_sources(sources, fallback_path=json_path)
+    if not loaded:
+        return jsonify({"hits": [], "summary": [], "errors": errors,
+                        "message": "fibo_sources か fibo_json_path を設定してください"})
+    sheets = fibo.build_sheets(loaded, timeframe=tf, tolerance=tol,
+                               min_range=mn, ratios=ratios)
+    hit_df = sheets["効いている銘柄"].head(200)        # UIが溢れないよう頭だけ返す
+    hits = []
+    for _, r in hit_df.iterrows():
+        hits.append({
+            "市場": str(r.get("市場区分", "")),
+            "コード": str(r.get("証券コード", "")),
+            "名前": str(r.get("銘柄名", ""))[:40],
+            "現在値": r.get("現在値"),
+            "水準": r.get("最近接水準"),
+            "水準の価格": r.get("最近接水準の価格"),
+            "距離(%)": r.get("最近接水準との距離(%)"),
+            "向き": r.get("スイングの向き"),
+        })
+    summary = sheets["市場別サマリ"].to_dict(orient="records")
+    return jsonify({
+        "hits": hits, "summary": summary,
+        "total_all": int(len(sheets["全銘柄一覧"])),
+        "total_hit": int(len(sheets["効いている銘柄"])),
+        "ratios": ratios, "timeframe": tf, "tolerance": tol, "min_range": mn,
+        "errors": errors,
+    })
+
+
 # ── データ目録（ファイル名・シートタブ名・ヘッダー項目）と銘柄別ステータス ─────────
 @app.get("/explore-dl")
 def explore_dl_page():

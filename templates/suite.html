@@ -436,15 +436,49 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
       <span class="fibo-panel__hint">スイング高値・安値を入れると各水準を自動計算（Investing.com 日本）</span>
     </button>
     <div class="fibo-panel__body" id="fiboBody" hidden>
-      <iframe class="fibo-panel__iframe" loading="lazy" title="フィボナッチ計算器"
-              src="https://ssltools.investing.com/fibonacci-calculator/index.php?force_lang=11"
-              frameborder="0" scrolling="auto"
-              marginwidth="0" marginheight="0" allowtransparency="true"
-              referrerpolicy="no-referrer"></iframe>
-      <div class="fibo-panel__credit">
-        フィボナッチ計算器は
-        <a href="https://jp.investing.com/" rel="nofollow noopener" target="_blank">Investing.com 日本</a>
-        によって機能されている
+      <div class="fibo-panel__layout">
+        <div class="fibo-panel__iframe-col">
+          <iframe class="fibo-panel__iframe" loading="lazy" title="フィボナッチ計算器"
+                  src="https://ssltools.investing.com/fibonacci-calculator/index.php?force_lang=11"
+                  frameborder="0" scrolling="auto"
+                  marginwidth="0" marginheight="0" allowtransparency="true"
+                  referrerpolicy="no-referrer"></iframe>
+          <div class="fibo-panel__credit">
+            フィボナッチ計算器は
+            <a href="https://jp.investing.com/" rel="nofollow noopener" target="_blank">Investing.com 日本</a>
+            によって機能されている
+          </div>
+        </div>
+        <div class="fibo-panel__live">
+          <div class="fibo-live__title">フィボが効いている銘柄（対話プレビュー）</div>
+          <form class="fibo-live__form" id="fiboLiveForm" onsubmit="return false;">
+            <label>スイング範囲
+              <select name="tf">
+                <option value="intraday">当日(intraday)</option>
+                <option value="month">1ヶ月(month)</option>
+                <option value="year">1年(year)</option>
+              </select>
+            </label>
+            <label>許容幅%<input type="number" step="0.05" min="0.05" max="10" name="tol" value="0.5"></label>
+            <label>最小レンジ%<input type="number" step="0.1" min="0" max="50" name="min" value="0.5"></label>
+            <label class="fibo-live__ratios">比率(カンマ区切り)
+              <input type="text" name="ratios" value="0.236,0.382,0.5,0.618,0.786"
+                     placeholder="例: 0.236,0.382,0.5,0.618,0.786,0.886">
+            </label>
+            <button type="button" class="fibo-live__go" id="fiboLiveGo">再抽出</button>
+          </form>
+          <div class="fibo-live__summary" id="fiboLiveSummary">—</div>
+          <div class="fibo-live__tablewrap">
+            <table class="fibo-live__table" id="fiboLiveTable">
+              <thead><tr><th>市場</th><th>コード</th><th>銘柄</th><th>現在値</th><th>水準</th><th>距離%</th><th>向き</th></tr></thead>
+              <tbody><tr><td colspan="7" class="fibo-live__empty">パラメータを変えて「再抽出」を押すと銘柄が入れ替わります。ソースは設定 fibo_sources / fibo_json_path から。</td></tr></tbody>
+            </table>
+          </div>
+          <div class="fibo-live__hint">
+            対応市場：JP株 / 米株 / FX / 先物 / ETF / 仮想通貨。ソースは設定で
+            <code>fibo_sources</code>（複数）か <code>fibo_json_path</code>（単一）に保存JSONパスを入れます。
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -464,6 +498,29 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
     .fibo-panel__credit{font-size:11px;color:#333;margin-top:4px}
     .fibo-panel__credit a{color:#06529D;font-weight:700;text-decoration:none}
     .fibo-panel__credit a:hover{text-decoration:underline}
+    /* 対話プレビュー */
+    .fibo-panel__layout{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start;width:100%}
+    .fibo-panel__iframe-col{flex:0 0 auto}
+    .fibo-panel__live{flex:1 1 420px;background:#0f1f3d;color:#dfe8fb;border-radius:8px;padding:12px}
+    .fibo-live__title{font-weight:700;color:#e8eefc;margin-bottom:8px}
+    .fibo-live__form{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px}
+    .fibo-live__form label{display:flex;flex-direction:column;gap:2px;color:#9fb3d9}
+    .fibo-live__form input,.fibo-live__form select{
+      background:#0b1830;color:#e8eefc;border:1px solid #28406e;border-radius:4px;padding:4px 6px;font-size:12px}
+    .fibo-live__ratios{flex:1 1 220px}
+    .fibo-live__ratios input{width:100%}
+    .fibo-live__go{background:#1d4ed8;color:#fff;border:0;border-radius:4px;padding:6px 14px;
+      cursor:pointer;font-weight:700;align-self:end}
+    .fibo-live__go:hover{background:#2563eb}
+    .fibo-live__summary{color:#9fb3d9;font-size:12px;margin:8px 0 4px}
+    .fibo-live__tablewrap{max-height:280px;overflow:auto;background:#0b1830;border-radius:4px}
+    .fibo-live__table{width:100%;border-collapse:collapse;font-size:12px}
+    .fibo-live__table th,.fibo-live__table td{padding:4px 8px;text-align:left;
+      border-bottom:1px solid rgba(255,255,255,.08);white-space:nowrap}
+    .fibo-live__table th{color:#9fb3d9;background:#0f1f3d;position:sticky;top:0}
+    .fibo-live__empty{color:#6a7fa5;text-align:center;padding:16px 8px}
+    .fibo-live__hint{color:#9fb3d9;font-size:11px;margin-top:6px}
+    .fibo-live__hint code{background:#0b1830;padding:1px 4px;border-radius:3px;color:#8ab4ff}
   </style>
   <script>
   (function(){
@@ -474,6 +531,44 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
       btn.setAttribute('aria-expanded', open?'false':'true');
       body.hidden=open;
     });
+  })();
+  (function(){
+    // フィボナッチ対話プレビュー：フォームの値を /api/fibo/preview に投げて結果を即表示
+    var go=document.getElementById('fiboLiveGo'),form=document.getElementById('fiboLiveForm'),
+        sumEl=document.getElementById('fiboLiveSummary'),
+        table=document.getElementById('fiboLiveTable');
+    if(!go||!form||!table) return;
+    function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+    function run(){
+      var p=new URLSearchParams();
+      ['tf','tol','min','ratios'].forEach(function(n){
+        var v=form.elements[n] && form.elements[n].value;
+        if(v!==undefined && v!=='') p.set(n,v);
+      });
+      sumEl.textContent='計算中…';
+      fetch('/api/fibo/preview?'+p.toString()).then(function(r){return r.json();}).then(function(j){
+        if(j.message){
+          sumEl.textContent=j.message;
+          table.querySelector('tbody').innerHTML=
+            '<tr><td colspan="7" class="fibo-live__empty">'+esc(j.message)+'</td></tr>';
+          return;
+        }
+        sumEl.innerHTML='合計 '+esc(j.total_all)+'件 / 効いている '+
+          esc(j.total_hit)+'件 ／ 範囲='+esc(j.timeframe)+' 許容='+esc(j.tolerance)+
+          '% 最小レンジ='+esc(j.min_range)+'% 比率='+esc((j.ratios||[]).join(','));
+        var rows=(j.hits||[]).map(function(h){
+          var d=(h['距離(%)']==null?'':Number(h['距離(%)']).toFixed(3));
+          return '<tr><td>'+esc(h['市場'])+'</td><td>'+esc(h['コード'])+'</td><td>'+esc(h['名前'])+
+                 '</td><td>'+esc(h['現在値'])+'</td><td>'+esc(h['水準'])+'</td><td>'+d+'</td><td>'+esc(h['向き']||'')+'</td></tr>';
+        }).join('');
+        table.querySelector('tbody').innerHTML=rows||
+          '<tr><td colspan="7" class="fibo-live__empty">当たった銘柄はありません（許容幅を広げてみてください）</td></tr>';
+      }).catch(function(err){
+        sumEl.textContent='失敗：'+String(err);
+      });
+    }
+    go.addEventListener('click',run);
   })();
   </script>
 

@@ -147,7 +147,7 @@ quant_sniper/
 │   ├── bulk.py            日証金・JPX・PTS・JapanAlternativeXの一括ダウンロード
 │   ├── jquote.py          JPXクオートAPI（全上場銘柄の当日スナップ）
 │   ├── dow.py             ダウ平均ほかS&P Global指数API(get-performance-data...dot)。ホルダー別にシート化＋657項目スキャン。既存テーブルに書かず出力のみ。保存JSON取込(dow_json_path)推奨/Cookie(dow_cookie)でライブ可/指数切替(dow_index)
-│   ├── fibo.py            フィボナッチ・リトレースメント抽出。Investing.com保存JSONから各銘柄の 23.6/38.2/50/61.8/78.6% 水準を計算し、現在値が±許容幅(fibo_tolerance)に乗る銘柄を抽出。スイング範囲は intraday/month/year(fibo_timeframe)。外部通信なし
+│   ├── fibo.py            フィボナッチ・リトレースメント抽出。Investing.com保存JSONから各銘柄の水準(既定 23.6/38.2/50/61.8/78.6%、fibo_ratiosで変更可)を計算し、現在値が±許容幅(fibo_tolerance)に乗る銘柄を抽出。スイング範囲は intraday/month/year(fibo_timeframe)。市場区分別に複数JSONを fibo_sources で一括取り込み(JP株/米株/FX/先物/ETF/仮想通貨)。外部通信なし
 │   ├── jpxsources.py      JPXの取得先一覧（1行足すと取得先が増える）
 │   ├── pdfparse.py        JPXの相場表PDFを表にする。相場表はコードの後ろの注記記号（D/#/N/C/V/T。意味は未確認）も「注記」列に残す
 │   ├── merge.py           証券コードで横につなぐ（マスター作成）
@@ -260,7 +260,7 @@ quant_sniper/
 | `jpx` | JPX 一括DL | bulk | 不要 | なし | JPXの配布ファイル＋HTML表＋相場表PDFを取り、1枚にまとめる |
 | `jquote` | JPX クオート一括 | bulk | 不要 | なし | JPXクオートAPIから全上場銘柄の当日スナップ（現値・前日比・PER/PBR/ROE） |
 | `dow` | ダウ平均(S&P Global) | bulk | 不要 | なし | S&P Global(spglobal.com)の get-performance-data...dot(indexId+language_id=1)からダウ平均等の指数データを取得し、ホルダー別（指数基本情報・構成銘柄・日次指数・パフォーマンス・セクター・国別・リスク指標・QuickFacts等）にシート分割。657項目の全項目スキャンも添付。既存テーブルには書かず出力のみ。AkamaiのためCookie要＝既定は保存JSON取込(opts `dow_json_path`)推奨、`dow_cookie`でライブも可、`dow_index`で指数切替(dow/dow_tr/dow_ntr/sp500)。これらopts は `DEFAULT_SETTINGS` 非登録でjob.optsから直読み |
-| `fibo` | フィボナッチ抽出 | bulk | 不要 | なし | Investing.comの保存JSON（opts `fibo_json_path`）から銘柄quote(symbol/last/high/low/changeOneMonth/changeOneYear)を再帰で拾い、各銘柄のスイング高値・安値から 23.6/38.2/50/61.8/78.6% のフィボナッチ水準を計算。現在値が水準±許容幅(`fibo_tolerance`、既定0.5%)に乗ったら「効いている」判定。スイング範囲は `fibo_timeframe` = intraday(既定・当日high/low) / month(現+1M推定の3点) / year(現+1M+1Y推定の3点)。レンジ幅が `fibo_min_range`(既定0.5%)未満の銘柄はノイズとして除外。シート3枚＝効いている銘柄／全銘柄一覧／水準の意味。外部通信なし。これらopts は `DEFAULT_SETTINGS` 非登録でjob.optsから直読み |
+| `fibo` | フィボナッチ抽出 | bulk | 不要 | なし | Investing.comの保存JSONから銘柄quote(symbol/last/high/low/changeOneMonth/changeOneYear)を再帰で拾い、各銘柄のスイング高値・安値からフィボナッチ水準(既定 23.6/38.2/50/61.8/78.6%、`fibo_ratios`で任意比率に差し替え可)を計算。現在値が水準±許容幅(`fibo_tolerance`、既定0.5%)に乗ったら「効いている」判定。スイング範囲は `fibo_timeframe` = intraday(既定・当日high/low) / month(現+1M推定の3点) / year(現+1M+1Y推定の3点)。レンジ幅が `fibo_min_range`(既定0.5%)未満の銘柄はノイズとして除外。**複数市場を一括取り込み**: `fibo_sources` に `ラベル=パス` を改行区切りで並べる（JP株/米株/FX/先物/ETF/仮想通貨 等）。単一ソースは従来通り `fibo_json_path`。シート4枚＝効いている銘柄／全銘柄一覧／市場別サマリ／水準の意味。外部通信なし。これらopts は `DEFAULT_SETTINGS` 非登録でjob.optsから直読み |
 | `jquote_detail` | JPX クオート詳細 | bulk | 必要 | なし | 指定銘柄のJPX公式詳細ページ（投資指標・決算・財務・CF・時系列OHLC）。時系列は prices へ JPX印(source=J)で格納し同日はJPX優先 |
 | `jlist` | JPX 上場銘柄一覧 | bulk | 不要 | なし | 公式検索(JJK010020)から全上場銘柄一覧（コード・銘柄名・市場区分・業種）を取得し銘柄マスター(stocks)を更新。標準UA・ホスト別1.5秒・429/403停止・ログイン無し（匿名セッションのみ）・生HTMLを全ページ保存 |
 | `ychart` | Yahoo日足(軽量) | bulk | 必要 | なし | Yahooチャート直JSON(query1.finance.yahoo.com/v8)で日足OHLCを取得（Playwright不要・自宅IP向け）。prices(Y印)。標準UA・1.5秒・429停止・生JSON保存。既定オフ（設定 `ychart_enabled`） |
@@ -399,6 +399,20 @@ CSV/Excel  ─┼→ 整形 → ジョブ作成 → 別スレッドで実行 →
 - 見出しは、空白・改行・括弧内・pandasが付ける「.1」を消してから**完全一致**で比べる（「調整後終値」は「終値」を含むので部分一致は禁止）
 - 信用残で「前週比」が2回出る表は、1つ目を売残、2つ目を買残の前週比とする
 - ジョブの最後にログへ「抽出方式の内訳」（どの方法で何回読めたか）を出す
+
+### 7-12 404の見分け方（取得できなかったURLの読み方）
+取得ログに並ぶ `HTTP 404` / `アクセス制限(403)` は、**種類で対応が違う**。以下のいずれかに当てはめて判断する。
+
+| 種別 | 具体例 | 意味 | 対応 |
+|---|---|---|---|
+| A. 当日分がまだ公開されていない | `20261119_mtall.pdf` / `stq_20261119.pdf` / `jnx_daily_report_EQUITIES_20261119.csv` / `TOTAL_CREDIT_BALANCE_20261119.xlsx` | 配布元が「当日分」をその日の決まった時刻に公開するため、**朝〜日中は常に404**。翌営業日になれば自動で取れる | **放置OK**。見張り(9-6)は同じURLを二度叩かず、次に `_fetch` で `url_status=verify` に落として翌日以降に再チャレンジ |
+| B. 月報・月次分がまだ公開されていない | `gepo_sanko_2611.pdf`（11月分は12月上旬公開） | 月末締めの集計PDFで、翌月上旬までは404が普通 | **放置OK**。翌月上旬に取れるようになる |
+| C. 休業日・取引なし | `karahibi261119.pdf` が祝日に出ない / Japannextの夜間報告が休日は出ない | 取引や発表自体が無い日 | **放置OK**。`core/jpcal.py`（東証カレンダー）に従い当日は見送る |
+| D. サイト構造変更（恒常的404） | 旧 `statistics-derivatives/monthly/index.html` → 現 `monthly-statistics/index.html`、旧 `open-interest/` → 現 `trading-volume/` に統合 | 公式サイトのURLが変わった。放置しても取れない | **コードを直す**（`core/bulk.py` の `JPX_HTML_TARGETS` 類、`core/jpxsources.py` の該当URLを置換） |
+| E. ボット対策による403 | ODX `ODX_EQ_DAILY_REPORT_*.xlsx` (403) | WAFや配信元のBOT除けに拒否されている | **既定オフ**のまま（settings.pyの `odx_enabled=False`）。手動取得や別経路の検討 |
+| F. 元データが消えた／配信終了 | `nikkei225jp.com/.../country_ny_pre.js` | 配信元が公開を止めた | `core/market225.py` で `url_status="verify" / enabled=False` に落として記録のみ |
+
+ログに404が並んでいても、**ほとんどはA〜Cで翌営業日に自然解消**する。DとFが残る場合だけ仕様書の該当表（9-3 JPX取得先一覧、9-4 PTS、9-5 地方取引所、15 市場指数）を手入れする。見張り(9-6)の `_fetch` は同一URLで**既にHTTP 404を受けたものは当日中は再試行しない**（理念1）。
 
 ---
 
@@ -716,7 +730,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 
 ---
 
-## 第10章 API一覧（`app.py`、全72本）
+## 第10章 API一覧（`app.py`、全73本）
 
 | パス | 方法 | 送るもの | 返るもの |
 |---|---|---|---|
@@ -778,8 +792,9 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 | `/api/watch/check` | POST | `{autorun}`（省略時は設定の watch_autorun） | JPXのサイト更新情報を1回読み、新しくルールに当たった更新を `watch` に記録。autorun時は該当モードを実行（同じモードは1回・実行中/休業日は見送り）。`{hits, new, fired}` |
 | `/api/watch/log` | GET | `?limit=`（既定200・最大1000） | 見張りが見つけた更新の履歴とルール一覧・既定の監視先・間隔の下限 |
 | `/api/watch/latest` | GET | （なし） | ヘッダー直下ティッカー表示用。複数のJPX RSS（site-updates/markets_news/equities-suspended/jpx-news）の新着をまとめて新しい順で返す。サーバ側で5分キャッシュ（相手を叩かない）。`{items:[{date,title,url,feed}], cached_at}` |
+| `/api/fibo/preview` | GET | `?tf=&tol=&min=&ratios=&sources=`（全て省略可、未指定は設定値） | フィボナッチ抽出の対話プレビュー。保存JSONを読み、パラメータに応じたヒット一覧（頭200件）を返す。外部通信しない。`{hits:[{市場,コード,名前,現在値,水準,水準の価格,距離(%),向き}], summary:[{市場区分,全銘柄数,効いている銘柄数,的中率(%)}], total_all, total_hit, ratios, timeframe, tolerance, min_range, errors}` |
 
-**フィボナッチ計算器パネル（`#fiboPanel`）**：ティッカー直下に折り畳みパネルで表示（`templates/suite.html` / `templates/index.html`。既定は閉）。Investing.com 日本提供のフィボナッチ計算器 iframe を埋め込み（`https://ssltools.investing.com/fibonacci-calculator/index.php?force_lang=11`、幅545px×高650px、`loading="lazy"`、クレジット表示付き）。計算はブラウザ側で完結し、本アプリは外部通信しない。
+**フィボナッチ計算器＋対話プレビュー・パネル（`#fiboPanel`）**：ティッカー直下に折り畳みパネルで表示（`templates/suite.html` / `templates/index.html`。既定は閉）。左に Investing.com 日本提供のフィボナッチ計算器 iframe（`https://ssltools.investing.com/fibonacci-calculator/index.php?force_lang=11`、幅545px×高650px、`loading="lazy"`、クレジット表示付き）、右に **対話プレビュー**（範囲・許容幅・最小レンジ・比率を変えて `/api/fibo/preview` を叩き、効いている銘柄を即差し替え）。計算はサーバ側で保存JSONを読むだけ＝**外部通信なし**。
 | `/explore-dl` | GET | なし | データ目録（explore_dl.html。ポータルのデータ目録タブに埋め込み） |
 | `/stock-dl` | GET | `?code=`（任意。あれば開いた時点で表示） | 銘柄別ステータス（stock_dl.html。ポータルの銘柄ステータスタブに埋め込み） |
 | `/api/explore/catalog` | GET | `?budget=`（秒。既定15・1〜60） | 取得済みの全**ファイル名**（`header_groups`＝同じ意味の項目をまとめた一覧、`aliases`＝今のまとめ方も返す）（一括DL原本は同じ配布物の別日・別版を1つにまとめる＋`quantsniper.db`）・**シートタブ名**（bulk_files.sheet＋DB4表）・**ヘッダー項目**（原本の見出し行／DB列とpayloadの項目名）の一覧と、取得日の範囲・状態（原本なし／表なし／読込中）。見出しの読み込みは1回budget秒まで、残りは`pending`件として返し画面が再度呼ぶ。読み取りのみ |
