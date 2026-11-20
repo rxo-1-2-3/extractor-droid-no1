@@ -59,6 +59,10 @@ CREATE TABLE IF NOT EXISTS jobs(
   total INTEGER, done INTEGER, rows INTEGER,
   started_at TEXT, finished_at TEXT, file TEXT, note TEXT);
 
+CREATE TABLE IF NOT EXISTS acquisition_presets(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
+  configuration TEXT NOT NULL, updated_at TEXT NOT NULL);
+
 CREATE TABLE IF NOT EXISTS failures(
   job_id TEXT, code TEXT, reason TEXT, at TEXT);
 
@@ -101,6 +105,10 @@ CREATE INDEX IF NOT EXISTS ix_margins_date ON margins(date);
 CREATE INDEX IF NOT EXISTS ix_bulk_on      ON bulk_files(fetched_on);
 CREATE INDEX IF NOT EXISTS ix_mrec_src     ON market_record(source_id);
 CREATE INDEX IF NOT EXISTS ix_mrec_code    ON market_record(code);
+CREATE INDEX IF NOT EXISTS ix_mfetch_source_id ON market_fetch(source_id, fetch_id);
+CREATE INDEX IF NOT EXISTS ix_mrec_fetch ON market_record(fetch_id);
+CREATE INDEX IF NOT EXISTS ix_failure_job ON failures(job_id);
+CREATE INDEX IF NOT EXISTS ix_bulk_fetch_at ON bulk_files(fetched_at);
 CREATE INDEX IF NOT EXISTS ix_mfetch_sha   ON market_fetch(content_sha256);
 CREATE INDEX IF NOT EXISTS ix_ferr_job     ON fetch_errors(job_id);
 CREATE INDEX IF NOT EXISTS ix_ferr_at      ON fetch_errors(at);
@@ -928,3 +936,35 @@ def pending_watch():
     with _LOCK, _conn() as c:
         return [dict(row) for row in c.execute(
             "SELECT * FROM watch WHERE fired = '待機中' ORDER BY seen_at, rowid")]
+
+
+# ── 取得プリセット ──────────────────────────────────────────────────────
+def acquisition_presets():
+    with _LOCK, _conn() as c:
+        return [dict(r) for r in c.execute(
+            "SELECT * FROM acquisition_presets ORDER BY updated_at DESC, id DESC")]
+
+
+def acquisition_preset(preset_id):
+    with _LOCK, _conn() as c:
+        row = c.execute("SELECT * FROM acquisition_presets WHERE id=?", (preset_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def save_acquisition_preset(name, configuration, preset_id=None):
+    encoded = json.dumps(configuration, ensure_ascii=False)
+    with _LOCK, _conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        if preset_id is None:
+            if c.execute("SELECT COUNT(*) FROM acquisition_presets").fetchone()[0] >= 50:
+                raise ValueError("取得プリセットは50件まで保存できます")
+            return c.execute("INSERT INTO acquisition_presets(name,configuration,updated_at) VALUES(?,?,?)",
+                             (name, encoded, _now())).lastrowid
+        changed = c.execute("UPDATE acquisition_presets SET name=?,configuration=?,updated_at=? WHERE id=?",
+                            (name, encoded, _now(), preset_id)).rowcount
+        return preset_id if changed else None
+
+
+def delete_acquisition_preset(preset_id):
+    with _LOCK, _conn() as c:
+        return bool(c.execute("DELETE FROM acquisition_presets WHERE id=?", (preset_id,)).rowcount)

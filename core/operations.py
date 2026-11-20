@@ -40,10 +40,12 @@ def _time_in_jst(value):
     return datetime.fromisoformat(value).astimezone(JST).isoformat() if value else None
 
 
-def dashboard(day):
+def dashboard(day, *, report=False):
     """日時はJSTで返す。日付が記録されていない項目は null のまま。"""
     end = datetime.combine(day, datetime.max.time(), JST).astimezone().replace(tzinfo=None)
+    start = datetime.combine(day, datetime.min.time(), JST).astimezone().replace(tzinfo=None)
     today = jst_now().date()
+    job_limit = 1000 if report else 50
     with closing(read_connection()) as conn:
         fetches = {r["source_id"]: dict(r) for r in conn.execute("""
             SELECT f.*,
@@ -59,8 +61,12 @@ def dashboard(day):
         history = [dict(r) for r in conn.execute("""
             SELECT j.id, j.mode, j.state, j.rows, j.started_at, j.finished_at, j.note,
                    (SELECT count(DISTINCT code) FROM failures WHERE job_id=j.id) AS failed
-            FROM jobs AS j WHERE j.started_at<=? ORDER BY j.started_at DESC, j.rowid DESC LIMIT 50
-        """, (end.isoformat(),))]
+            FROM jobs AS j WHERE j.started_at<=?
+                 AND (?=0 OR j.started_at>=? OR (j.finished_at>=? AND j.finished_at<=?))
+            ORDER BY j.started_at DESC, j.rowid DESC LIMIT ?
+        """, (end.isoformat(), report, start.isoformat(), start.isoformat(), end.isoformat(), job_limit + 1))]
+    jobs_truncated = len(history) > job_limit
+    history = history[:job_limit]
     market = []
     for name, config in market225.SOURCES.items():
         entry = fetches.get(name, {})
@@ -99,7 +105,7 @@ def dashboard(day):
         entry["failed_codes"] = codes[:25]
     return {"day": day.isoformat(), "today": today.isoformat(),
             "jpx_open": is_business_day(day, load_settings().get("holidays")),
-            "sources": market, "jobs": history}
+            "sources": market, "jobs": history, "jobs_truncated": jobs_truncated}
 
 
 class TablePreview:

@@ -20,5 +20,9 @@ jobs:
           cache-dependency-path: requirements-core.txt
       - run: python -m pip install -r requirements-core.txt
       - run: python -m unittest discover -s tests -v
+      - run: python -m playwright install --with-deps --only-shell chromium
+      - run: python -m unittest discover -s tests -p test_operations_browser.py -v
+        env:
+          EXTRACTOR_BROWSER_SMOKE: "1"
       - run: python tools/build_manual.py
       - run: git diff --exit-code -- docs/manual.html

@@ -97,9 +97,14 @@ function renderSources() {
     const status = element("div");
     status.append(badge(source.status));
     if (source.note) status.append(element("small", source.note));
+    const actions = element("div", null, "controls");
+    actions.append(button("来歴", () => openHistory("market", source.name)));
     const retry = source.retry && button("このソースを再取得", () => retrySource(source.name));
-    if (retry) retry.disabled = sourceRetrying || jobRetrying;
-    row(tbody, [name, status, formatTime(source.at), source.data_date, number(source.rows), retry || "—"]);
+    if (retry) {
+      retry.disabled = sourceRetrying || jobRetrying;
+      actions.append(retry);
+    }
+    row(tbody, [name, status, formatTime(source.at), source.data_date, number(source.rows), actions]);
   }
   if (!matches.length) empty(tbody, 6, "該当するソースはありません。");
 }
@@ -114,6 +119,7 @@ function renderJobs() {
     status.append(badge(job.state === "done" && job.failed ? "partial" : job.state));
     if (job.note) status.append(element("small", job.note));
     const actions = element("div");
+    actions.append(button("来歴", () => openHistory("jobs", job.id)));
     if (job.retry_job_id) {
       actions.append(element("small", "再取得ジョブ " + job.retry_job_id));
     } else if (job.retry_count) {
@@ -125,8 +131,6 @@ function renderJobs() {
       const retry = button("失敗 " + number(job.retry_count) + " 件を再取得", () => retryJob(job.id));
       retry.disabled = jobRetrying || sourceRetrying || snapshot.jobs.some(j => activeStates.has(j.state));
       actions.append(retry);
-    } else {
-      actions.textContent = "—";
     }
     row(tbody, [name, status, formatTime(job.started_at), number(job.rows), number(job.failed), actions]);
   }
@@ -144,6 +148,7 @@ async function refresh({silent = false} = {}) {
     snapshot = data;
     get("day").value = data.day;
     get("day").max = data.today;
+    get("operations-report").href = "/api/operations/report.xlsx?day=" + encodeURIComponent(data.day);
     get("calendar").textContent = data.day + " ／ 東証 " + (data.jpx_open ? "営業日" : "休業日");
     renderSources();
     renderJobs();
