@@ -474,7 +474,8 @@ table.mini th{color:var(--muted);font-weight:500}
         return;
       }
       sumEl.innerHTML='合計 '+esc(j.total_all)+'件 / 効いている '+
-        esc(j.total_hit)+'件 ／ 範囲='+esc(j.timeframe)+' 許容='+esc(j.tolerance)+
+        esc(j.total_hit)+'件 ／ 入力可能 '+esc(j.input_ready)+'件 ／ 計算用データ不足等 '+
+        esc(j.input_excluded)+'件 ／ 範囲='+esc(j.timeframe)+' 許容='+esc(j.tolerance)+
         '% 最小レンジ='+esc(j.min_range)+'% 比率='+esc((j.ratios||[]).join(','));
       var rows=(j.hits||[]).map(function(h){
         var d=(h['距離(%)']==null?'':Number(h['距離(%)']).toFixed(3));

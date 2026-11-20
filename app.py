@@ -1334,7 +1334,7 @@ def api_fibo_preview():
     戻り値: {market_summary, hits:[{市場,コード,名,現在値,水準,距離}...], total_all, ratios, timeframe}
     サーバ側で保存JSON列の読み込みは1分キャッシュ。"""
     from core import fibo
-    cfg = store.get_settings()
+    cfg = load_settings()
     args = request.args
     sources = args.get("sources") or cfg.get("fibo_sources") or ""
     json_path = cfg.get("fibo_json_path") or ""
@@ -1347,7 +1347,7 @@ def api_fibo_preview():
     except (TypeError, ValueError): mn = 0.5
     ratios = fibo.parse_ratios(args.get("ratios") or cfg.get("fibo_ratios"),
                                default=fibo.FIB_RATIOS)
-    loaded, errors = fibo.load_sources(sources, fallback_path=json_path)
+    loaded, errors = fibo.load_sources(sources, fallback_path=json_path, timeframe=tf)
     if not loaded:
         return jsonify({"hits": [], "summary": [], "errors": errors,
                         "message": "fibo_sources か fibo_json_path を設定してください"})
@@ -1372,6 +1372,8 @@ def api_fibo_preview():
         "total_all": int(len(sheets["全銘柄一覧"])),
         "total_hit": int(len(sheets["効いている銘柄"])),
         "ratios": ratios, "timeframe": tf, "tolerance": tol, "min_range": mn,
+        "input_ready": sum(len(source["quotes"]) for source in loaded),
+        "input_excluded": sum(source["excluded_inputs"] for source in loaded),
         "errors": errors,
     })
 
@@ -1485,8 +1487,6 @@ def api_market_ingest():
         obj = json.loads(f.read().decode("utf-8", "replace"))
     except Exception as e:
         return jsonify({"error": f"JSONを読めません（{type(e).__name__}）"}), 400
-    if not (isinstance(obj, dict) and "results" in obj):
-        return jsonify({"error": "点検JSON（results配列を持つ形）ではありません"}), 400
     try:
         results = mk.ingest_inspection_bundle(obj, store=store)
     except Exception as e:

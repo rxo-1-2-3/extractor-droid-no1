@@ -14,6 +14,7 @@
 """
 
 import json
+import math
 import re
 
 # ── ソース登録（当初ok15本のうち2026-11-17にUS系4本＋data_updが404→verify降格。現状ok10本）──────────
@@ -21,6 +22,12 @@ import re
 #   enabled   : ライブ取得(fetch_live)の既定対象。verify のものは既定で取りに行かない。
 #   parser    : 下の _PARSERS のキー。
 SOURCES = {
+    "ajax_us_stock_init": dict(region="us", url="https://nikkei225jp.com/_data/_nfsDATA/json_us/ajax_us_stock_init.json",
+                               parser="stock_init", url_status="verify", enabled=False, note="米国株の初期気配。同梱の銘柄集合を照合に使用"),
+    "ajax_us_stock_chart": dict(region="us", url="https://nikkei225jp.com/_data/_nfsDATA/json_us/ajax_us_stock_chart.json",
+                                parser="stock_chart", url_status="verify", enabled=False, note="米国株チャート（f=3差分圧縮）"),
+    "ajax_us_stock_now": dict(region="us", url="https://nikkei225jp.com/_data/_nfsDATA/ajaxindex/ajax_us_stock_now.json",
+                              parser="stock_now", url_status="verify", enabled=False, note="米国株の場中現在値。同じ集合の初期気配が必要"),
     # 日本・追加7本（実添付HTTP200）
     "NK225_index_per_up": dict(region="jp", url="https://nikkei225jp.com/_data/_nfsDATA/data/NK225_index_per_up.js",
                                parser="idx_string", var="PERup", sep="_", url_status="ok", enabled=True,
@@ -156,10 +163,20 @@ def decode_series(series):
     if len(pairs) % 2:
         raise ValueError("f=1圧縮の要素数が奇数です")
     t = int(series["t"])
+    decimals = series.get("c", 0)
+    if type(decimals) is not int or not 0 <= decimals <= 10:
+        raise ValueError("価格の小数桁数が不正です")
+    acc = 0
     out = []
     for i in range(0, len(pairs), 2):
         t += int(pairs[i]) * 60_000
-        out.append([t, pairs[i + 1]])
+        value = pairs[i + 1]
+        if decimals:
+            if type(value) is not int:
+                raise ValueError("f=3圧縮価格は整数である必要があります")
+            acc += value
+            value = acc / 10**decimals
+        out.append([t, value])
     return out
 
 
@@ -296,9 +313,74 @@ def _p_us_intraday(raw, cfg):
                   "updated": obj.get("updated")}
 
 
+def _initial_quotes(obj):
+    quotes = obj.get("q")
+    items = quotes.get("items") if isinstance(quotes, dict) else None
+    if not isinstance(items, dict) or not items:
+        raise ValueError("初期気配の q.items がありません")
+    return quotes, items
+
+
+def _p_stock_init(raw, cfg):
+    obj = json.loads(raw)
+    quotes, items = _initial_quotes(obj)
+    rows = [{**quote, "ticker": sym} for sym, quote in items.items() if isinstance(quote, dict)]
+    return rows, {"updated": quotes.get("updated")}
+
+
+def _p_stock_chart(raw, cfg):
+    obj = json.loads(raw)
+    items = obj.get("items")
+    if obj.get("f") != 3 or not isinstance(items, dict) or not items:
+        raise ValueError("対応する米国株チャート形式（f=3）ではありません")
+    rows = []
+    for ticker, item in items.items():
+        series = {key: decode_series(item[key]) for key in ("d1", "d5", "p1", "pa") if key in item}
+        for key in ("e1", "e5"):
+            extended = item.get(key) or {}
+            for side in ("p", "a"):
+                if side in extended:
+                    series[f"{key}_{side}"] = decode_series(extended[side])
+        rows.append({"ticker": ticker, "series": series,
+                     **{f"{key}_points": len(points) for key, points in series.items()}})
+    return rows, {"day": obj.get("day"), "updated": obj.get("updated")}
+
+
+def _ticker_hash(symbols):
+    acc = 2166136261
+    for character in ",".join(symbols):
+        acc = ((acc ^ ord(character)) * 16777619) & 0xffffffff
+    return f"{acc:08x}"
+
+
+def _p_stock_now(raw, cfg):
+    obj = json.loads(raw)
+    quote_set = obj.get("initial_quote_set")
+    data = obj.get("snapshot", obj)
+    if not isinstance(quote_set, dict):
+        raise ValueError("現在値と同じ取得セットに初期気配（ajax_us_stock_init.json）が必要です")
+    tickers = quote_set.get("tickers")
+    values = data.get("v")
+    if data.get("f") != 2 or not isinstance(values, list) or not isinstance(tickers, list):
+        raise ValueError("対応する米国株の場中現在値形式（f=2）ではありません")
+    if (any(not isinstance(ticker, str) or not re.fullmatch(r"[A-Z0-9.^_-]+", ticker) for ticker in tickers)
+            or len(tickers) != len(set(tickers))):
+        raise ValueError("初期気配のティッカー集合が不正です")
+    expected = sorted(tickers)
+    if data.get("n") != len(expected) or len(values) != len(expected) or data.get("k") != _ticker_hash(expected):
+        raise ValueError("現在値の件数またはティッカー集合の照合値が初期気配と一致しません")
+    if data.get("m") != quote_set.get("market"):
+        raise ValueError("現在値と初期気配の市場状態が一致しません")
+    rows = [{"ticker": ticker, "price": value, "updated": data.get("u")}
+            for ticker, value in zip(expected, values)
+            if type(value) in (int, float) and math.isfinite(value) and value > 0]
+    return rows, {"updated": data.get("u"), "matched": len(expected), "missing": len(expected) - len(rows)}
+
+
 _PARSERS = {
     "idx_string": _p_idx_string, "var_array": _p_var_array, "var_object": _p_var_object,
     "ndy": _p_ndy, "nikkei_quote": _p_nikkei_quote, "ny_stocks": _p_ny_stocks, "gyo": _p_gyo,
+    "stock_init": _p_stock_init, "stock_chart": _p_stock_chart, "stock_now": _p_stock_now,
     "ranking": _p_ranking, "us_quotes": _p_us_quotes, "us_master": _p_us_master, "us_intraday": _p_us_intraday,
 }
 
@@ -374,18 +456,70 @@ def resolve_source(entry):
     return stem if stem in SOURCES else None
 
 
-def ingest_inspection_bundle(obj, store=None):
-    """Console出力の点検JSON（{"results":[{"name","raw","url","httpStatus",...}]}）を丸ごと取り込む。"""
-    results = obj.get("results") or []
-    out = []
-    for r in results:
-        name = resolve_source(r)
-        raw = r.get("raw")
-        if name is None or raw is None:
-            out.append({"name": r.get("name"), "rows": 0, "skipped": True, "reason": "対象外か生データ無し"})
+def _capture_entries(obj):
+    for response in obj["apiResponses"]:
+        if not isinstance(response, dict) or response.get("status") != 200:
             continue
-        out.append(ingest_raw(name, raw, url=r.get("url"), http_status=r.get("httpStatus", 200),
-                              content_type=r.get("contentType"), store=store))
+        url = response.get("url")
+        if not isinstance(url, str):
+            continue
+        base = url.split("?", 1)[0]
+        if base not in _BY_URL:
+            continue
+        body = response.get("body")
+        data = body.get("data") if isinstance(body, dict) else None
+        if not isinstance(data, (dict, list, str)):
+            continue
+        raw = data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+        yield {"name": _BY_URL[base], "url": url, "raw": raw, "httpStatus": 200,
+               "contentType": response.get("contentType")}
+
+
+def ingest_inspection_bundle(obj, store=None):
+    """旧・点検JSONまたはブラウザ一括保存JSONを、通信なしで取り込む。"""
+    if isinstance(obj, dict) and isinstance(obj.get("results"), list):
+        entries = obj["results"]
+    elif isinstance(obj, dict) and isinstance(obj.get("apiResponses"), list):
+        entries = list(_capture_entries(obj))
+    else:
+        raise ValueError("results または apiResponses の配列を持つ保存JSONを指定してください")
+
+    initial_sets = {}
+    for entry in entries:
+        if not isinstance(entry, dict) or resolve_source(entry) != "ajax_us_stock_init":
+            continue
+        if entry.get("httpStatus", 200) != 200:
+            continue
+        try:
+            quotes, items = _initial_quotes(json.loads(entry.get("raw")))
+            symbols = sorted(items)
+            initial_sets[(_ticker_hash(symbols), quotes.get("market"))] = symbols
+        except (TypeError, ValueError, AttributeError):
+            continue
+
+    out = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        name = resolve_source(entry)
+        raw = entry.get("raw")
+        if name is None or not isinstance(raw, str):
+            out.append({"name": entry.get("name"), "rows": 0, "skipped": True, "reason": "対象外か生データ無し"})
+            continue
+        status = entry.get("httpStatus", 200)
+        if name == "ajax_us_stock_now" and status == 200:
+            try:
+                obj = json.loads(raw)
+                symbols = initial_sets.get((obj.get("k"), obj.get("m")))
+                if symbols is not None:
+                    # Derive the order from the companion response. Keep the snapshot intact for replay.
+                    raw = json.dumps({"snapshot": obj, "initial_quote_set": {
+                        "tickers": symbols, "market": obj.get("m"),
+                    }}, ensure_ascii=False, separators=(",", ":"))
+            except (TypeError, ValueError, AttributeError):
+                pass
+        out.append(ingest_raw(name, raw, url=entry.get("url"), http_status=status,
+                              content_type=entry.get("contentType"), store=store))
     return out
 
 
