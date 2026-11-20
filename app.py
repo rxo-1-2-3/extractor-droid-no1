@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import threading
 
 import pandas as pd
@@ -67,16 +68,122 @@ def operations_page():
     return render_template("operations.html")
 
 
-@app.get("/api/operations")
-def api_operations():
-    from core.operations import dashboard, jst_now
+def _operations_day():
+    from core.utils import jst_now
+    today = jst_now().date()
+    raw = request.args.get("day")
+    day = date.fromisoformat(raw) if raw else today
+    if not 1900 <= day.year or day > today:
+        raise ValueError("今日までの日付を指定してください")
+    return day
+
+
+def _operations_response(handler):
     try:
-        day = date.fromisoformat(request.args["day"]) if "day" in request.args else jst_now().date()
-        if day.year < 1900 or day > jst_now().date():
-            raise ValueError
+        day = _operations_day()
     except ValueError:
         return jsonify({"error": "今日までの日付を指定してください"}), 400
-    return jsonify(dashboard(day))
+    result = handler(day)
+    if result is None:
+        return jsonify({"error": "該当する履歴がありません"}), 404
+    return jsonify(result)
+
+
+@app.get("/api/operations")
+def api_operations():
+    from core.operations import dashboard
+    return _operations_response(dashboard)
+
+
+@app.get("/api/operations/history/market/<source>")
+def api_operations_market_history(source):
+    from core.market225 import SOURCES
+    from core.operations_history import market_history
+    if source not in SOURCES:
+        return jsonify({"error": "ソースが見つかりません"}), 404
+    return _operations_response(lambda day: {"rows": market_history(source, day)})
+
+
+@app.get("/api/operations/history/market/<source>/<int:fetch_id>/original")
+def api_operations_market_original(source, fetch_id):
+    from core.market225 import SOURCES
+    from core.operations_history import market_original
+    body = market_original(source, fetch_id) if source in SOURCES else None
+    if body is None:
+        return jsonify({"error": "保存済み原本が見つかりません"}), 404
+    response = send_file(io.BytesIO(body), mimetype="application/octet-stream", as_attachment=True,
+                         download_name=f"market-original-{fetch_id}.txt")
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+@app.get("/api/operations/history/bulk")
+def api_operations_bulk_history():
+    from core.operations_history import bulk_history
+    return _operations_response(bulk_history)
+
+
+@app.get("/api/operations/history/jobs/<job_id>")
+def api_operations_job_history(job_id):
+    from core.operations_history import job_history
+    return _operations_response(lambda day: job_history(job_id, day))
+
+
+@app.get("/api/operations/report.xlsx")
+def api_operations_report():
+    from core.operations_history import daily_workbook
+    try:
+        day = _operations_day()
+    except ValueError:
+        return jsonify({"error": "今日までの日付を指定してください"}), 400
+    response = send_file(daily_workbook(day), as_attachment=True, download_name=f"operations-{day}.xlsx",
+                         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/api/operations/presets")
+def api_operations_presets():
+    from core.acquisition_presets import choices, public
+    return jsonify({"modes": choices(), "presets": [public(row) for row in store.acquisition_presets()]})
+
+
+@app.post("/api/operations/presets")
+@app.put("/api/operations/presets/<int:preset_id>")
+def api_operations_save_preset(preset_id=None):
+    from core.acquisition_presets import public, validate
+    try:
+        name, configuration = validate(request.get_json(silent=True))
+        saved = store.save_acquisition_preset(name, configuration, preset_id)
+    except sqlite3.IntegrityError:
+        return jsonify({"error": "同じ名前のプリセットがあります"}), 409
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    row = store.acquisition_preset(saved) if saved else None
+    if row is None:
+        return jsonify({"error": "プリセットが見つかりません"}), 404
+    return jsonify(public(row)), 201 if preset_id is None else 200
+
+
+@app.delete("/api/operations/presets/<int:preset_id>")
+def api_operations_delete_preset(preset_id):
+    if not store.delete_acquisition_preset(preset_id):
+        return jsonify({"error": "プリセットが見つかりません"}), 404
+    return jsonify({"ok": True})
+
+
+@app.post("/api/operations/presets/<int:preset_id>/run")
+def api_operations_run_preset(preset_id):
+    from core.acquisition_presets import public, validate
+    row = store.acquisition_preset(preset_id)
+    if row is None:
+        return jsonify({"error": "プリセットが見つかりません"}), 404
+    try:
+        _, config = validate(public(row))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return _start_job(config)
 
 
 _operations_import_lock = threading.Lock()
@@ -206,9 +313,15 @@ def _build_opts(body):
     return o
 
 
+_job_start_lock = threading.Lock()
+
+
 @app.post("/api/start")
 def api_start():
-    body = request.get_json(silent=True) or {}
+    return _start_job(request.get_json(silent=True) or {})
+
+
+def _start_job(body):
     mode = body.get("mode", "daily")
     if mode not in MODES:
         return jsonify({"error": f"未知のモードです: {mode}"}), 400
@@ -234,12 +347,12 @@ def api_start():
         opts["_start_date"] = parse_jp_date(opts.get("start_date") or "")
         opts["_end_date"] = parse_jp_date(opts.get("end_date") or "")
 
-    running = jobmod.running_job()
-    if running:
-        return jsonify({"error": "ほかのジョブが実行中です", "job_id": running.id}), 409
-
-    job = jobmod.create(mode, tickers, opts)
-    threading.Thread(target=run_job, args=(job,), daemon=True).start()
+    with _job_start_lock:
+        running = jobmod.running_job()
+        if running:
+            return jsonify({"error": "ほかのジョブが実行中です", "job_id": running.id}), 409
+        job = jobmod.create(mode, tickers, opts)
+        threading.Thread(target=run_job, args=(job,), daemon=True).start()
     return jsonify({"job_id": job.id, "count": len(tickers)})
 
 
@@ -308,15 +421,12 @@ def api_stop(job_id):
     return jsonify({"ok": True})
 
 
-_retry_lock = threading.Lock()
-
-
 @app.post("/api/retry-failed/<job_id>")
 def api_retry_failed(job_id):
     """元の設定で失敗銘柄を再取得する。旧画面では未処理の銘柄も含む。"""
     from core.operations import retry_codes
     failed_only = request.args.get("failed_only") == "1"
-    with _retry_lock:
+    with _job_start_lock:
         src = jobmod.get(job_id)
         if not src:
             return jsonify({"error": "ジョブが見つかりません"}), 404

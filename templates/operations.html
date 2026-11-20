@@ -6,12 +6,14 @@
   <title>取得・検品 | 抽出ロイド君1号</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='operations.css') }}">
   <script src="{{ url_for('static', filename='operations.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='operations-tools.js') }}" defer></script>
 </head>
 <body>
   <header>
     <nav class="wrap" aria-label="メインナビゲーション">
       <a href="/" class="brand">抽出ロイド君1号</a>
       <a href="/extract">一括抽出</a>
+      <a href="#presets">取得プリセット</a>
       <a href="#inspection">取り込み前の検品</a>
     </nav>
   </header>
@@ -21,6 +23,7 @@
       <div class="controls">
         <label for="day">確認日（JST）</label><input type="date" id="day">
         <button type="button" id="refresh">更新</button>
+        <a class="action-link" id="operations-report" href="/api/operations/report.xlsx">日次レポート（Excel）</a>
       </div>
     </div>
     <p id="activity" role="status" class="message"></p>
@@ -44,13 +47,57 @@
       </div>
     </section>
     <section aria-labelledby="jobs-title">
-      <div class="section-head"><div><h2 id="jobs-title">抽出ジョブ</h2><p>確認日までの直近50件。失敗分は元の設定で再取得します。</p></div></div>
+      <div class="section-head"><div><h2 id="jobs-title">抽出ジョブ</h2><p>確認日までの直近50件。失敗分は元の設定で再取得します。</p></div>
+        <button type="button" id="bulk-lineage">一括取得の原本履歴</button>
+      </div>
       <div class="scroll" tabindex="0" role="region" aria-label="抽出ジョブ一覧">
         <table>
           <thead><tr><th>モード</th><th>状態</th><th>開始（JST）</th><th class="number">出力</th><th class="number">失敗</th><th>操作</th></tr></thead>
           <tbody id="jobs"></tbody>
         </table>
       </div>
+    </section>
+    <section id="presets" aria-labelledby="presets-title">
+      <div class="section-head"><div><h2 id="presets-title">取得プリセット</h2>
+        <p>モード、銘柄、取得項目、出力形式を名前を付けて保存できます。</p></div></div>
+      <p id="preset-message" class="message" role="status"></p>
+      <ul id="preset-list" class="preset-list" aria-label="保存したプリセット"></ul>
+      <details id="preset-editor">
+        <summary id="preset-editor-title">新規プリセット</summary>
+        <form id="preset-form">
+          <div class="form-grid">
+            <label>名前<input type="text" id="preset-name" maxlength="60" required></label>
+            <label>取得モード<select id="preset-mode" required></select></label>
+            <label>出力形式<select id="preset-format">
+              <option value="xlsx">Excel</option><option value="csv">CSV</option><option value="parquet">Parquet</option>
+            </select></label>
+          </div>
+          <label id="preset-tickers-field" class="stack" hidden>証券コード（改行・空白・カンマ区切り）
+            <textarea id="preset-tickers" rows="3" maxlength="20000"></textarea>
+          </label>
+          <div class="form-grid" id="preset-period" hidden>
+            <label>開始日<input type="date" id="preset-from"></label>
+            <label>終了日<input type="date" id="preset-to"></label>
+          </div>
+          <fieldset id="preset-items-field" hidden>
+            <legend>取得項目</legend>
+            <div class="controls">
+              <button type="button" id="preset-select-all">すべて選択</button>
+              <button type="button" id="preset-select-none">すべて解除</button>
+            </div>
+            <div id="preset-items" class="preset-items"></div>
+          </fieldset>
+          <div class="controls preset-controls">
+            <label><input type="checkbox" id="preset-freshness" checked> 取得済みの最新データを省略</label>
+            <label><input type="checkbox" id="preset-incremental" checked> DBにある期間を省略</label>
+          </div>
+          <div class="controls preset-controls">
+            <button class="primary" type="submit" id="preset-save">保存</button>
+            <button type="button" id="preset-reset">新規入力に戻す</button>
+          </div>
+          <p class="hint">各ソースの有効化と認証情報はアプリの現在の設定を使います。</p>
+        </form>
+      </details>
     </section>
     <section aria-labelledby="inspection-title" id="inspection">
       <div class="section-head"><div><h2 id="inspection-title">取り込み前の検品</h2>
@@ -82,5 +129,13 @@
       </div>
     </section>
   </main>
+  <dialog id="history-dialog" aria-labelledby="history-title">
+    <div class="section-head">
+      <h2 id="history-title">来歴</h2>
+      <form method="dialog"><button>閉じる</button></form>
+    </div>
+    <p class="message" role="status" id="history-message"></p>
+    <div id="history-content"></div>
+  </dialog>
 </body>
 </html>
