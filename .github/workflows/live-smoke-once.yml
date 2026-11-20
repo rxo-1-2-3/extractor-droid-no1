@@ -1,0 +1,43 @@
+name: One-time read-only live source verification
+on:
+  push:
+    branches: ["codex/verify-live-feed-once"]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install 'pandas>=2.0,<3'
+      - name: Fetch JPX RSS and one market source
+        run: |
+          python - <<'PY'
+          import tempfile
+          from pathlib import Path
+          from core import bulk, market225, store, watch
+          try:
+              raw = bulk.fetch_public_url(watch.WATCH_URL, timeout=12)
+              rows = watch._parse_rss(raw.decode("utf-8", "replace"))
+              routed = sum(bool(watch.match_rule(item.get("title", ""))) for item in rows)
+              print(f"JPX_RSS: fetched={len(rows)}, matched={routed}")
+              jpx_ok = bool(rows)
+          except Exception as exc:
+              print(f"JPX_RSS failed: {type(exc).__name__}: {exc}")
+              jpx_ok = False
+          with tempfile.TemporaryDirectory() as temp:
+              store.DB_PATH = str(Path(temp) / "live-test.sqlite")
+              store.init_db()
+              source = "country_jp_nk225N"
+              result, = market225.fetch_live([source])
+              saved = len(store.market_records(source))
+              print(f"MARKET_225: source={source}, status={result.get('parse_status')}, saved={saved}, error={result.get('error')}")
+              market_ok = result.get("parse_status") == "ok" and saved > 0
+          raise SystemExit(0 if jpx_ok and market_ok else 1)
+          PY
