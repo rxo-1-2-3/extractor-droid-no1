@@ -239,10 +239,10 @@ def cmd_market(args):
                 obj = json.load(open(path, encoding="utf-8"))
             except Exception as e:
                 print(f"JSONを読めません: {e}"); return 1
-            if isinstance(obj, dict) and "results" in obj:
-                results = mk.ingest_inspection_bundle(obj, store=store)   # 点検バンドル
-            else:
-                print("点検JSON（results配列）ではありません。"); return 1
+            try:
+                results = mk.ingest_inspection_bundle(obj, store=store)
+            except ValueError as e:
+                print(e); return 1
         elif os.path.isdir(path):
             for fn in sorted(os.listdir(path)):                          # <ソース名>.js/.json を個別取り込み
                 name = mk.resolve_source({"name": fn, "url": fn})
@@ -284,7 +284,7 @@ def cmd_schedule(args):
     times = args.at.split(",") if args.at else cfg.get("schedule", ["15:20"])
 
     def job_fn():
-        if not is_business_day(date.today()):
+        if not is_business_day():
             print("営業日ではないためスキップします")
             return
         for m in modes:

@@ -32,6 +32,7 @@
   - 原本（取り込んだJSON）は core.bulk._save_raw で保存（既存を上書きしない）。
 """
 import json
+import math
 import os
 
 import pandas as pd
@@ -112,26 +113,49 @@ def _as_name(v):
     return str(v)
 
 
-def extract_quotes(data):
-    """Investing.comキャプチャ形式のdict/list から、quote 相当のオブジェクトを再帰で拾う。
-    quote の条件：symbol が有り、last/high/low が揃っている。重複はid or symbol+name で1件化。"""
-    seen, out = set(), []
+def quote_inputs(data, timeframe="intraday"):
+    """Inspect existing captures and the browser tool's versioned normalized export."""
+    candidates = []
+    if (isinstance(data, dict) and data.get("schemaVersion") == 1
+            and isinstance(data.get("groups"), list)):
+        for group in data["groups"]:
+            if not isinstance(group, dict) or group.get("type") != "quotes":
+                continue
+            records = group.get("records")
+            if not isinstance(records, list):
+                continue
+            for row in records:
+                if isinstance(row, dict) and (row.get("code") or row.get("name")) and "value" in row:
+                    candidates.append({**row, "symbol": row.get("code"), "last": row["value"]})
+    else:
+        pending = [data]
+        while pending:
+            entry = pending.pop()
+            if isinstance(entry, dict):
+                if entry.get("symbol") and any(key in entry for key in ("last", "high", "low")):
+                    candidates.append(entry)
+                else:
+                    pending.extend(reversed(list(entry.values())))
+            elif isinstance(entry, list):
+                pending.extend(reversed(entry))
 
-    def walk(o):
-        if isinstance(o, dict):
-            if ("symbol" in o and "last" in o and "high" in o and "low" in o):
-                key = str(o.get("id") or (str(o.get("symbol")) + "|" + str(o.get("name"))))
-                if key not in seen:
-                    seen.add(key)
-                    out.append(o)
-                return                                     # quoteの中はこれ以上潜らない
-            for v in o.values():
-                walk(v)
-        elif isinstance(o, list):
-            for v in o:
-                walk(v)
-    walk(data)
-    return out
+    ready = {}
+    excluded = {}
+    for index, quote in enumerate(candidates):
+        symbol = quote.get("symbol")
+        key = str(quote.get("id") or (f"{symbol}|{quote.get('name') or ''}" if symbol else f"row:{index}"))
+        last = _as_float(quote.get("last"))
+        high, low, _ = _swing(quote, timeframe)
+        if (type(symbol) not in (str, int) or not str(symbol).strip()
+                or any(value is None or not math.isfinite(value) for value in (last, high, low))):
+            excluded[key] = True
+            continue
+        ready.setdefault(key, quote)
+    return list(ready.values()), sum(key not in ready for key in excluded)
+
+
+def extract_quotes(data):
+    return quote_inputs(data)[0]
 
 
 # ── フィボナッチ水準の計算 ─────────────────────────────────────────────
@@ -319,7 +343,7 @@ def parse_sources_spec(spec):
     return out
 
 
-def load_sources(sources_spec, fallback_path=""):
+def load_sources(sources_spec, fallback_path="", timeframe="intraday"):
     """fibo_sources のパース結果に沿って各JSONを読み、[{asset_class, quotes, path}] を返す。
     読めなかったパスは errors に積む。fallback_path は fibo_json_path 用。"""
     out, errors = [], []
@@ -337,8 +361,8 @@ def load_sources(sources_spec, fallback_path=""):
             errors.append({"市場区分": e["asset_class"], "パス": p,
                            "エラー": f"JSON解析失敗: {str(ex)[:160]}"})
             continue
-        quotes = extract_quotes(data)
-        out.append({"asset_class": e["asset_class"], "quotes": quotes, "path": p})
+        quotes, excluded = quote_inputs(data, timeframe)
+        out.append({"asset_class": e["asset_class"], "quotes": quotes, "path": p, "excluded_inputs": excluded})
     return out, errors
 
 
@@ -385,7 +409,7 @@ def fetch_fibo(job):
             *[{"手順": f"市場ヒント：{a}", "やり方": h} for a, h in _ASSET_CLASS_HINTS],
         ])}
 
-    loaded, errors = load_sources(sources_spec, fallback_path=json_path)
+    loaded, errors = load_sources(sources_spec, fallback_path=json_path, timeframe=timeframe)
     for e in errors:
         job.log("error", f"[{e['市場区分']}] {e['パス']} : {e['エラー']}")
 
@@ -400,7 +424,7 @@ def fetch_fibo(job):
             _save_raw("fibo", f"{s['asset_class']}_{timeframe}", ".json", raw, 0)
         except Exception as e:
             job.log("warn", f"原本の保存に失敗（処理は続行・{s['asset_class']}）: {e}")
-        job.log("info", f"[{s['asset_class']}] quote {len(s['quotes'])} 件（{s['path']}）")
+        job.log("info", f"[{s['asset_class']}] 使用可能 {len(s['quotes'])} 件 / 計算用データ不足等 {s['excluded_inputs']} 件（{s['path']}）")
 
     job.log("info", f"分析：スイング範囲={timeframe} / 許容幅={tolerance}% / 最小レンジ={min_range}% / "
                     f"比率={[round(r,3) for r in ratios]}")

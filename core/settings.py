@@ -273,11 +273,14 @@ DEFAULT_SETTINGS = {
     "wait_switch_after": 5,    # 表待ちが何回続けてタイムアウトしたら固定待機に切り替えるか
     "extract_switch_after": 3, # 抽出方式が何回続けて失敗したら次の方式を優先するか
     "max_pages": 60,
+    "daily_split_xlsx": False,  # 最新データのExcelを「基本・指標」と「株価」に分ける
     "export_format": "xlsx",   # xlsx / csv / parquet
     "job_ttl_hours": 24,
     # 市場休業日。"2026-01-01" 形式。土日は自動で除外されるので祝日だけ入れる。
     # 正確な一覧は JPX のカレンダーで確認して追記する。
     "holidays": ["2026-09-21", "2026-09-22", "2026-09-23"],
+    "jlist_monthly_enabled": False,
+    "jlist_monthly_day": 1,      # この日以降の最初の稼働中の営業日（JST）
     "schedule": ["15:20", "16:50"],
     "schedule_modes": ["taisyaku", "jpx"],
     # 自動トリガー（アプリ内スケジューラ。python app.py を起動したままで動く）
@@ -304,6 +307,9 @@ DEFAULT_SETTINGS = {
     "regional_enabled": False,
     # 値幅制限（pricerange モード）の有効化。既定オフ＝ボタン非表示・実行不可
     "pricerange_enabled": False,
+    "price_limit_auto_news": False,       # JPXニュースRSSから対応形式の告示を確認
+    "price_limit_eligibility_path": "",   # 正規化した内国株の該当履歴CSV（任意）
+    "price_limit_notices_path": "",       # 確認済みのJPX告示値CSV（任意）
     # 取引所HTML統計（exstats モード）の有効化。既定オフ＝ボタン非表示・実行不可
     "exstats_enabled": False,
     # 特徴量生成（features モード）の有効化。既定オフ＝ボタン非表示・実行不可
