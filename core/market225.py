@@ -475,7 +475,7 @@ def _capture_entries(obj):
                "contentType": response.get("contentType")}
 
 
-def ingest_inspection_bundle(obj, store=None):
+def ingest_inspection_bundle(obj, store=None, *, inspect=None):
     """旧・点検JSONまたはブラウザ一括保存JSONを、通信なしで取り込む。"""
     if isinstance(obj, dict) and isinstance(obj.get("results"), list):
         entries = obj["results"]
@@ -484,6 +484,7 @@ def ingest_inspection_bundle(obj, store=None):
     else:
         raise ValueError("results または apiResponses の配列を持つ保存JSONを指定してください")
 
+    accept = inspect or ingest_raw
     initial_sets = {}
     for entry in entries:
         if not isinstance(entry, dict) or resolve_source(entry) != "ajax_us_stock_init":
@@ -518,7 +519,7 @@ def ingest_inspection_bundle(obj, store=None):
                     }}, ensure_ascii=False, separators=(",", ":"))
             except (TypeError, ValueError, AttributeError):
                 pass
-        out.append(ingest_raw(name, raw, url=entry.get("url"), http_status=status,
+        out.append(accept(name, raw, url=entry.get("url"), http_status=status,
                               content_type=entry.get("contentType"), store=store))
     return out
 
@@ -543,6 +544,8 @@ def fetch_live(names=None, logger=None, store=None):
             msg = str(e)
             out.append({"name": name, "error": msg})
             try:
+                store.market_log_fetch(name, cfg["region"], url, None, None, None,
+                                       None, "fetch_error", None, msg[:300])
                 store.record_fetch_error(None, url, name, msg, "market")   # 失敗URLを一覧に残す
             except Exception:
                 pass
@@ -556,6 +559,9 @@ def fetch_live(names=None, logger=None, store=None):
             res = ingest_raw(name, text, url=url, http_status=200, content_type=None, store=store)
         except Exception as e:                        # 保存失敗は記録して次へ（既コミット分は維持＝理念3）
             res = {"name": name, "rows": 0, "error": f"保存失敗: {type(e).__name__}: {e}"}
+        if res.get("skipped"):
+            store.market_log_fetch(name, cfg["region"], url, 200, None, res.get("sha"),
+                                   None, "duplicate", None, res.get("reason"))
         out.append(res)
         if logger:
             logger("info", f"{name}: {res.get('rows', 0)}件"

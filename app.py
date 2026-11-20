@@ -7,6 +7,8 @@
 """
 
 import io
+from datetime import date
+import hashlib
 import json
 import os
 import re
@@ -58,6 +60,59 @@ def extract_page():
     from core.bulk import MODE_ITEMS
     return render_template("index.html", modes=MODES, sleep_floor=SLEEP_FLOOR,
                            settings=load_settings(), mode_items=MODE_ITEMS)
+
+
+@app.get("/operations")
+def operations_page():
+    return render_template("operations.html")
+
+
+@app.get("/api/operations")
+def api_operations():
+    from core.operations import dashboard, jst_now
+    try:
+        day = date.fromisoformat(request.args["day"]) if "day" in request.args else jst_now().date()
+        if day.year < 1900 or day > jst_now().date():
+            raise ValueError
+    except ValueError:
+        return jsonify({"error": "今日までの日付を指定してください"}), 400
+    return jsonify(dashboard(day))
+
+
+_operations_import_lock = threading.Lock()
+
+
+@app.post("/api/operations/import")
+def api_operations_import():
+    from core.operations import UnsupportedImport, process_import
+    file = request.files.get("file")
+    policy = request.form.get("policy", "skip")
+    if not file or not file.filename or policy not in ("skip", "overwrite"):
+        return jsonify({"error": "ファイルを選び、取り込み方針を指定してください"}), 400
+    data = file.read()
+    if not data:
+        return jsonify({"error": "ファイルが空です"}), 400
+    token = request.form.get("preview_token", "")
+    with _operations_import_lock:
+        try:
+            report = process_import(data, file.filename, policy)
+            digest = hashlib.sha256(data)
+            digest.update(json.dumps([file.filename, policy, report], ensure_ascii=False,
+                                     sort_keys=True, default=str).encode())
+            report["preview_token"] = digest.hexdigest()
+            if not token:
+                return jsonify(report)
+            if token != report["preview_token"]:
+                return jsonify({"error": "ファイルまたは蓄積DBの状態が変わりました。もう一度検品してください"}), 409
+            if not (report["counts"]["new"] or report["counts"]["update"]):
+                return jsonify({"error": "追加・更新するデータがありません"}), 400
+            if jobmod.running_job():
+                return jsonify({"error": "取得ジョブの終了後に取り込んでください"}), 409
+            return jsonify(process_import(data, file.filename, policy, apply=True))
+        except UnsupportedImport as exc:
+            return jsonify({"error": str(exc)}), 400
+        except Exception as exc:
+            return jsonify({"error": f"読み込みまたは取り込みに失敗しました（{type(exc).__name__}）"}), 400
 
 
 @app.get("/catalog-dl")
@@ -253,24 +308,31 @@ def api_stop(job_id):
     return jsonify({"ok": True})
 
 
+_retry_lock = threading.Lock()
+
+
 @app.post("/api/retry-failed/<job_id>")
 def api_retry_failed(job_id):
-    """失敗した銘柄だけを同じ設定で再実行する。"""
-    src = jobmod.get(job_id)
-    if not src:
-        return jsonify({"error": "ジョブが見つかりません"}), 404
-    if not MODES[src.mode]["tickers"]:
-        return jsonify({"error": "このモードに再取得はありません"}), 400
-    codes = [f["code"] for f in src.failures] + list(src.remaining)
-    codes = normalize_list(codes)
-    if not codes:
-        return jsonify({"error": "再取得する銘柄がありません"}), 400
-    if jobmod.running_job():
-        return jsonify({"error": "ほかのジョブが実行中です"}), 409
-    job = jobmod.create(src.mode, codes, src.opts)
-    job.log("info", f"ジョブ {src.id} の未取得 {len(codes)} 件を再実行します")
-    threading.Thread(target=run_job, args=(job,), daemon=True).start()
-    return jsonify({"job_id": job.id, "count": len(codes)})
+    """元の設定で失敗銘柄を再取得する。旧画面では未処理の銘柄も含む。"""
+    from core.operations import retry_codes
+    failed_only = request.args.get("failed_only") == "1"
+    with _retry_lock:
+        src = jobmod.get(job_id)
+        if not src:
+            return jsonify({"error": "ジョブが見つかりません"}), 404
+        if failed_only and getattr(src, "failed_retry_id", None):
+            return jsonify({"error": "このジョブの失敗分は再取得に回しました。最新のジョブを確認してください"}), 409
+        codes = retry_codes(src, failed_only=failed_only)
+        if not codes:
+            return jsonify({"error": "再取得する銘柄がありません"}), 400
+        if jobmod.running_job():
+            return jsonify({"error": "ほかのジョブが実行中です"}), 409
+        job = jobmod.create(src.mode, codes, src.opts)
+        job.log("info", f"ジョブ {src.id} の未取得 {len(codes)} 件を再実行します")
+        threading.Thread(target=run_job, args=(job,), daemon=True).start()
+        if failed_only:
+            src.failed_retry_id = job.id
+        return jsonify({"job_id": job.id, "count": len(codes)})
 
 
 @app.get("/api/download/<job_id>")
@@ -1496,13 +1558,24 @@ def api_market_ingest():
                     "skipped": sum(1 for r in results if r.get("skipped"))})
 
 
-@app.post("/api/market/fetch")
-def api_market_fetch():
-    """確定URLのソースをサイトから直接取得（直列・1.5秒以上・403/429で全停止）。ローカルから実行。"""
-    from core import store, market225 as mk
+_market_fetch_lock = threading.Lock()
+
+
+@app.post("/api/operations/retry-source")
+def api_operations_retry_source():
+    from core.operations import dashboard, jst_now
+    body = request.get_json(silent=True)
+    source = body.get("source") if isinstance(body, dict) else None
+    with _market_fetch_lock:
+        entries = dashboard(jst_now().date())["sources"]
+        if not any(entry["name"] == source and entry["retry"] for entry in entries):
+            return jsonify({"error": "今日の失敗ソースから、直接取得できるものを選んでください"}), 409
+        return _fetch_market_sources([source])
+
+
+def _fetch_market_sources(names):
+    from core import market225 as mk
     store.market_register_sources(mk.SOURCES)
-    b = request.get_json(silent=True) or {}
-    names = b.get("sources") or None
     logs = []
     try:
         results = mk.fetch_live(names, logger=lambda lv, m: logs.append(f"[{lv}] {m}"), store=store)
@@ -1510,6 +1583,14 @@ def api_market_fetch():
         return jsonify({"error": f"取得に失敗（{type(e).__name__}: {e}）", "logs": logs}), 400
     return jsonify({"results": results, "logs": logs,
                     "fetched": sum(1 for r in results if r.get("rows"))})
+
+
+@app.post("/api/market/fetch")
+def api_market_fetch():
+    """確定URLのソースをサイトから直接取得（直列・1.5秒以上・403/429で全停止）。"""
+    body = request.get_json(silent=True) or {}
+    with _market_fetch_lock:
+        return _fetch_market_sources(body.get("sources") or None)
 
 
 @app.get("/api/market/records")
