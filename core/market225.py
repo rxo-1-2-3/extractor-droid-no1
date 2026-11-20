@@ -442,48 +442,63 @@ _BY_URL = {cfg["url"]: name for name, cfg in SOURCES.items() if cfg.get("url")}
 
 def resolve_source(entry):
     """点検JSONの1件（name/url を持つ dict）から SOURCES キーを特定する。URL優先。"""
-    url = (entry.get("url") or "").split("?")[0]
+    value = entry.get("url")
+    url = value.split("?")[0] if isinstance(value, str) else ""
     if url in _BY_URL:
         return _BY_URL[url]
     base = url.rsplit("/", 1)[-1]
     for name, cfg in SOURCES.items():
         if cfg.get("url", "").split("?")[0].rsplit("/", 1)[-1] == base and base:
             return name
-    name = entry.get("name") or ""
+    name = entry.get("name")
+    if not isinstance(name, str):
+        return None
     if name in _ALIAS:
         return _ALIAS[name]
     stem = re.sub(r"\.(js|json)$", "", name)
     return stem if stem in SOURCES else None
 
 
-def _capture_entries(obj):
-    for response in obj["apiResponses"]:
-        if not isinstance(response, dict) or response.get("status") != 200:
+def _capture_entries(obj, include_skipped=False):
+    for index, response in enumerate(obj["apiResponses"], 1):
+        if not isinstance(response, dict):
+            if include_skipped:
+                yield {"name": f"応答 {index}", "skip_reason": "応答形式が不正"}
             continue
         url = response.get("url")
-        if not isinstance(url, str):
+        base = url.split("?", 1)[0] if isinstance(url, str) else ""
+        name = _BY_URL.get(base)
+        if not name:
+            if include_skipped:
+                yield {"name": f"応答 {index}", "skip_reason": "対象外の取得元"}
             continue
-        base = url.split("?", 1)[0]
-        if base not in _BY_URL:
+        status = response.get("status")
+        if status != 200:
+            if include_skipped:
+                label = f"HTTP {status}" if isinstance(status, int) else "HTTP状態不明"
+                yield {"name": name, "skip_reason": label}
             continue
         body = response.get("body")
         data = body.get("data") if isinstance(body, dict) else None
         if not isinstance(data, (dict, list, str)):
+            if include_skipped:
+                yield {"name": name, "skip_reason": "生データ無し"}
             continue
         raw = data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-        yield {"name": _BY_URL[base], "url": url, "raw": raw, "httpStatus": 200,
+        yield {"name": name, "url": url, "raw": raw, "httpStatus": status,
                "contentType": response.get("contentType")}
 
 
-def ingest_inspection_bundle(obj, store=None):
+def ingest_inspection_bundle(obj, store=None, *, inspect=None):
     """旧・点検JSONまたはブラウザ一括保存JSONを、通信なしで取り込む。"""
     if isinstance(obj, dict) and isinstance(obj.get("results"), list):
         entries = obj["results"]
     elif isinstance(obj, dict) and isinstance(obj.get("apiResponses"), list):
-        entries = list(_capture_entries(obj))
+        entries = list(_capture_entries(obj, include_skipped=inspect is not None))
     else:
         raise ValueError("results または apiResponses の配列を持つ保存JSONを指定してください")
 
+    accept = inspect or ingest_raw
     initial_sets = {}
     for entry in entries:
         if not isinstance(entry, dict) or resolve_source(entry) != "ajax_us_stock_init":
@@ -498,13 +513,21 @@ def ingest_inspection_bundle(obj, store=None):
             continue
 
     out = []
-    for entry in entries:
+    for index, entry in enumerate(entries, 1):
         if not isinstance(entry, dict):
+            if inspect is not None:
+                out.append({"name": f"原本 {index}", "rows": 0, "skipped": True, "reason": "応答形式が不正"})
+            continue
+        if inspect is not None and entry.get("skip_reason"):
+            out.append({"name": entry["name"], "rows": 0, "skipped": True, "reason": entry["skip_reason"]})
             continue
         name = resolve_source(entry)
         raw = entry.get("raw")
         if name is None or not isinstance(raw, str):
-            out.append({"name": entry.get("name"), "rows": 0, "skipped": True, "reason": "対象外か生データ無し"})
+            label = entry.get("name")
+            if inspect is not None and not isinstance(label, str):
+                label = f"原本 {index}"
+            out.append({"name": label, "rows": 0, "skipped": True, "reason": "対象外か生データ無し"})
             continue
         status = entry.get("httpStatus", 200)
         if name == "ajax_us_stock_now" and status == 200:
@@ -518,7 +541,7 @@ def ingest_inspection_bundle(obj, store=None):
                     }}, ensure_ascii=False, separators=(",", ":"))
             except (TypeError, ValueError, AttributeError):
                 pass
-        out.append(ingest_raw(name, raw, url=entry.get("url"), http_status=status,
+        out.append(accept(name, raw, url=entry.get("url"), http_status=status,
                               content_type=entry.get("contentType"), store=store))
     return out
 
@@ -543,6 +566,8 @@ def fetch_live(names=None, logger=None, store=None):
             msg = str(e)
             out.append({"name": name, "error": msg})
             try:
+                store.market_log_fetch(name, cfg["region"], url, None, None, None,
+                                       None, "fetch_error", None, msg[:300])
                 store.record_fetch_error(None, url, name, msg, "market")   # 失敗URLを一覧に残す
             except Exception:
                 pass
@@ -556,6 +581,9 @@ def fetch_live(names=None, logger=None, store=None):
             res = ingest_raw(name, text, url=url, http_status=200, content_type=None, store=store)
         except Exception as e:                        # 保存失敗は記録して次へ（既コミット分は維持＝理念3）
             res = {"name": name, "rows": 0, "error": f"保存失敗: {type(e).__name__}: {e}"}
+        if res.get("skipped"):
+            store.market_log_fetch(name, cfg["region"], url, 200, None, res.get("sha"),
+                                   None, "duplicate", None, res.get("reason"))
         out.append(res)
         if logger:
             logger("info", f"{name}: {res.get('rows', 0)}件"
