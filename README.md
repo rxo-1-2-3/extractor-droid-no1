@@ -466,6 +466,12 @@ python tools/db_quarantine.py scan          # 休場日/壊れた行/欠損日�
 - **jobs**：実行履歴（開始・終了・状態・行数・出力）。**failures**：取得失敗の記録。**fetch_errors**：失敗したURL（画面の一覧の元）。**audit**：遠隔トリガーの監査ログ。**watch**：JPX更新の見張りで見つけた更新。
 - **market_source／market_fetch／market_raw／market_record**：市場データ225（既存株価DBとは別系統・混ざらない）。
 
+## オフラインの回帰テスト
+
+`python -m unittest discover -s tests -v` で、営業日、月次更新の記録、RSSの対象選択、値幅告示、保存データの取り込み、遠隔認証を検証します。テストは一時SQLiteとサンプルデータを使います。Flaskがあれば主要画面とAPIも確認します。
+
+READMEを編集したときは `python tools/build_manual.py` で `docs/manual.html` を再生成してください。
+
 ## 構成
 ```
 app.py              Flask本体（API）
