@@ -3305,6 +3305,34 @@ def fetch_pricerange(job):
     from . import pricerange as pr
     job.log("info", "値幅制限（制限値幅）を計算します（公式ルール表・ネット不要）")
     payload = {"値幅制限表": pd.DataFrame(pr.table_rows())}
+    opts = job.opts
+    holidays = opts.get("holidays")
+    evidence = opts.get("price_limit_eligibility_path")
+    notice = opts.get("price_limit_notices_path")
+    overrides = {}
+    if notice:
+        try:
+            overrides = pr.published_limits(notice)
+        except (ValueError, OSError) as exc:
+            job.log("error", f"値幅拡大の公式値CSVを読めません: {exc}")
+    if overrides:
+        payload["値幅拡大_JPX公式値"] = pd.DataFrame(
+            [{"適用日": day, "コード": code, **values} for (day, code), values in sorted(overrides.items())])
+    if evidence:
+        try:
+            entries = pr.read_limit_csv(evidence, ("日付", "コード", "種別"))
+            if entries:
+                from datetime import date
+                latest_day = max(date.fromisoformat(row["日付"]) for row in entries).isoformat()
+                candidates = pr.two_day_candidates(entries, latest_day, holidays)
+                for row in candidates:
+                    row["確認"] = "公式値あり" if (row["候補の適用日"], row["コード"]) in overrides else "公式告示の確認待ち"
+                if candidates:
+                    payload["内国株_2日連続の候補"] = pd.DataFrame(candidates)
+                job.log("info", f"内国株の2日連続候補 {len(candidates)} 件")
+        except (KeyError, ValueError, OSError) as exc:
+            job.log("error", f"値幅拡大の該当履歴CSVを読めません: {exc}")
+
 
     # 任意：opts["prices"] に基準値段のリスト/カンマ文字列を渡すと個別計算する
     raw_prices = job.opts.get("prices") if hasattr(job, "opts") else None
@@ -3325,14 +3353,27 @@ def fetch_pricerange(job):
         from . import store
         latest = store.latest_close_all() if hasattr(store, "latest_close_all") else None
         if latest:
+            from datetime import date as calendar_date, timedelta
+            from .utils import is_business_day
             rows = []
+            latest_day = max(d for d, _ in latest.values())
+            applicable = calendar_date.fromisoformat(latest_day) + timedelta(days=1)
+            while not is_business_day(applicable, holidays):
+                applicable += timedelta(days=1)
+            target_date = applicable.isoformat()
             for code, (date, close) in latest.items():
                 if close is None:
                     continue
                 r = pr.price_range(close)
+                official = overrides.get((target_date, str(code).upper())) if date == latest_day else None
+                bounds = official or r
                 rows.append({"コード": code, "基準日": date, "終値": close,
-                             "制限値幅": r["制限値幅"], "ストップ高": r["ストップ高"],
-                             "ストップ安": r["ストップ安"]})
+                             "適用日": target_date if date == latest_day else None,
+                             "価格の出典": "JPX公式告示" if official else "通常幅の参考値",
+                             "基準値段": bounds["基準値段"], "制限値幅": r["制限値幅"],
+                             "上限側値幅": round(bounds["ストップ高"] - bounds["基準値段"], 10),
+                             "下限側値幅": round(bounds["基準値段"] - bounds["ストップ安"], 10),
+                             "ストップ高": bounds["ストップ高"], "ストップ安": bounds["ストップ安"]})
             if rows:
                 payload["銘柄別ストップ高安"] = pd.DataFrame(rows)
                 job.log("success", f"DBの最新終値から {len(rows)} 銘柄のストップ高安を算出")

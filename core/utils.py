@@ -4,7 +4,7 @@
 import random
 import re
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from .settings import SLEEP_FLOOR, WAF_MARKERS, load_settings
 
@@ -122,13 +122,18 @@ def jp_date_to_iso(s):
     return d.isoformat() if d else None
 
 
+JST = timezone(timedelta(hours=9), "JST")
+
+
+def jst_now():
+    return datetime.now(JST)
+
+
 def is_business_day(d=None, holidays=None):
-    """土日と設定ファイルの休業日リストを除外。"""
-    d = d or date.today()
-    if d.weekday() >= 5:
-        return False
-    hs = holidays if holidays is not None else load_settings().get("holidays", [])
-    return d.isoformat() not in set(hs)
+    """東証カレンダーと追加休業日を使う。"""
+    from .jpcal import is_trading_day
+    overrides = holidays if holidays is not None else load_settings().get("holidays", [])
+    return is_trading_day(jst_now().date() if d is None else d, extra=overrides)
 
 
 def prev_business_day(d, holidays=None):
@@ -141,7 +146,7 @@ def prev_business_day(d, holidays=None):
 def expected_price_date(now=None, holidays=None, ready_hour=17):
     """今この時点でYahooに出ているはずの最新の株価の日付。
     営業日の ready_hour 時より前なら、前の営業日。"""
-    now = now or datetime.now()
+    now = now or jst_now()
     d = now.date()
     if not (is_business_day(d, holidays) and now.hour >= ready_hour):
         d = prev_business_day(d, holidays)
@@ -151,7 +156,7 @@ def expected_price_date(now=None, holidays=None, ready_hour=17):
 def expected_margin_date(now=None, ready_hour=18):
     """今この時点で出ているはずの最新の信用残の日付（金曜時点・翌週火曜に更新）。
     祝日で1〜2日ずれることがあるので、比べる側で2日の余裕を持たせること。"""
-    now = now or datetime.now()
+    now = now or jst_now()
     d = now.date()
     since_tue = (d.weekday() - 1) % 7            # 火曜=1
     tue = d - timedelta(days=since_tue)
