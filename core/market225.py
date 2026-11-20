@@ -400,35 +400,26 @@ def _hash(s):
 
 
 def ingest_raw(name, raw, url=None, http_status=200, content_type=None, store=None):
-    """原本テキストを保存→パース→新テーブルへ即コミット。既存の内容と同じハッシュなら再保存しない。
+    """原本を解析し、原本と整形行をまとめて保存する。同じ内容の保存済み原本は再登録しない。
     戻り値: {"name","rows","skipped","fetch_id","meta"}"""
     if store is None:
         from . import store as store
     cfg = SOURCES[name]
     sha = _hash(raw)
-    if store.market_seen(name, sha):
-        return {"name": name, "rows": 0, "skipped": True, "reason": "同一内容（ハッシュ一致）", "sha": sha}
-    try:
-        records, meta = parse(name, raw)
-        parse_status = "ok"
-        err = None
-    except Exception as e:
-        records, meta, parse_status, err = [], {}, "error", f"{type(e).__name__}: {e}"
-    byte_len = len(raw.encode("utf-8", "replace"))
-    # まず取得ログ（暫定）→ 原本を保存（理念3：パース/保存が後で失敗しても原本は残る）
-    fetch_id = store.market_log_fetch(name, cfg["region"], url or cfg.get("url"), http_status,
-                                      content_type, sha, byte_len, parse_status, len(records), err)
-    store.market_save_raw(fetch_id, name, raw)
-    # レコード投入（executemany＝1トランザクションで全件 or 0件）。失敗したら取得ログを実態に合わせて直す
-    if records:
+    records, meta, parse_status, error = [], {}, "ok", None
+    if http_status not in (None, 200):
+        parse_status, error = "fetch_error", f"HTTP {http_status}"
+    else:
         try:
-            store.market_insert_records(fetch_id, name, cfg["region"], cfg.get("session"), records)
-        except Exception as e:
-            store.market_update_fetch(fetch_id, "store_error", 0, f"{type(e).__name__}: {e}")
-            return {"name": name, "rows": 0, "skipped": False, "fetch_id": fetch_id,
-                    "meta": meta, "parse_status": "store_error", "error": f"{type(e).__name__}: {e}"}
-    return {"name": name, "rows": len(records), "skipped": False, "fetch_id": fetch_id,
-            "meta": meta, "parse_status": parse_status, "error": err}
+            records, meta = parse(name, raw)
+        except Exception as exc:
+            parse_status, error = "error", f"{type(exc).__name__}: {exc}"
+    saved = store.market_store_capture(
+        name, cfg["region"], cfg.get("session"), raw, sha, url or cfg.get("url"),
+        http_status, content_type, records, parse_status, error)
+    if saved is None:
+        return {"name": name, "rows": 0, "skipped": True, "reason": "同一内容（ハッシュ一致）", "sha": sha}
+    return {"name": name, "skipped": False, "meta": meta, **saved}
 
 
 # 点検JSONが使う別名（us.json は論理名、jp.json はファイル名）→ SOURCES キー
@@ -582,8 +573,12 @@ def fetch_live(names=None, logger=None, store=None):
         except Exception as e:                        # 保存失敗は記録して次へ（既コミット分は維持＝理念3）
             res = {"name": name, "rows": 0, "error": f"保存失敗: {type(e).__name__}: {e}"}
         if res.get("skipped"):
-            store.market_log_fetch(name, cfg["region"], url, 200, None, res.get("sha"),
-                                   None, "duplicate", None, res.get("reason"))
+            try:
+                store.market_log_fetch(name, cfg["region"], url, 200, None, res.get("sha"),
+                                       None, "duplicate", None, res.get("reason"))
+            except Exception as exc:
+                if logger:
+                    logger("warn", f"{name}: 重複取得の記録を保存できません: {type(exc).__name__}")
         out.append(res)
         if logger:
             logger("info", f"{name}: {res.get('rows', 0)}件"

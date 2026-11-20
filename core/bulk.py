@@ -243,7 +243,7 @@ def _decode_csv(raw):
     return raw.decode("cp932", errors="replace")
 
 
-def _save_raw(source, sheet, ext, raw, rows):
+def _save_raw(source, sheet, ext, raw, rows, *, source_url=None):
     """原本を保存する。P0-01：既存を上書きしない。
     同一内容なら再利用、内容が異なれば時刻+ハッシュで版を分けて両方残す。
     書き込みは tmp→fsync→rename の原子的確定で、途中停止でも壊れた原本を残さない。"""
@@ -256,7 +256,7 @@ def _save_raw(source, sheet, ext, raw, rows):
         try:
             with open(path, "rb") as f:
                 if f.read() == raw:                 # 同一内容＝再取得しただけ。参照のみ更新
-                    store.register_bulk_file(source, sheet, path, rows, on, sha256=digest)
+                    store.register_bulk_file(source, sheet, path, rows, on, sha256=digest, source_url=source_url)
                     return path
         except Exception:
             pass
@@ -268,7 +268,7 @@ def _save_raw(source, sheet, ext, raw, rows):
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, path)                           # 原子的に確定
-    store.register_bulk_file(source, sheet, path, rows, on, sha256=digest)
+    store.register_bulk_file(source, sheet, path, rows, on, sha256=digest, source_url=source_url)
     return path
 
 
@@ -436,7 +436,7 @@ def fetch_taisyaku(job):
             if url.lower().endswith(".zip"):
                 raw = _zip_safe_first_bytes(raw)        # 展開爆弾ガード付きで先頭エントリを読む
             df = _df_from_csv_text(_decode_csv(raw))
-            _save_raw("taisyaku", sheet, ".csv", raw, len(df))
+            _save_raw("taisyaku", sheet, ".csv", raw, len(df), source_url=url)
             payload[sheet] = df
             total += len(df)
             job.log("success", f"{sheet} — {len(df)} 行")
@@ -715,7 +715,7 @@ def _fetch_jpx_files(job, payload, page_cache, targets=None, source="jpx"):
                     job.log("warn", f"{sheet}: 申込日を特定できず、時系列蓄積はスキップ")
                 job.log("success", f"{sheet} — {len(special)} 行（整形）({fname})")
             else:
-                _save_raw(source, sheet, ext, raw, len(df))
+                _save_raw(source, sheet, ext, raw, len(df), source_url=url)
                 payload[sheet] = _promote_header(df)       # タイトル・注記行で見出しがずれるのを補正
                 job.log("success", f"{sheet} — {len(payload[sheet])} 行 ({fname})")
         except Exception as e:
@@ -916,7 +916,7 @@ def _fetch_jpx_json_files(job, payload, targets=None, source="jpx"):
             ext = os.path.splitext(urllib.parse.urlparse(url).path)[1].lower() or ".dat"
             df = (_df_from_csv_text(_decode_csv(fraw)) if ext == ".csv"
                   else _read_excel_bytes(fraw, ext))
-            _save_raw(source, sheet, ext, fraw, len(df))
+            _save_raw(source, sheet, ext, fraw, len(df), source_url=url)
             payload[sheet] = _promote_header(df)
             job.log("success", f"{sheet} — {len(payload[sheet])} 行 ({fname}／"
                                f"{d[:4]}-{d[4:6]}-{d[6:]} 分・全{len(cands)}日掲載)")
@@ -1056,7 +1056,7 @@ def _fetch_jpx_pdf(job, payload, page_cache):
                     job.log("info", f"{sheet}: 代替手法で取得（{method}）")
                 else:
                     job.log("info", f"{sheet} ← {fname}")
-            _save_raw("jpx", sheet, ".pdf", raw, 0)
+            _save_raw("jpx", sheet, ".pdf", raw, 0, source_url=url)
             df, used = _parse_pdf_best(raw, t["parser"])   # 読める可能性の高い順に試す
             if df.empty:
                 raise RuntimeError("PDFは取得できたが表として解釈できません"
@@ -1185,7 +1185,7 @@ def _fetch_jpx_index_files(job, payload, page_cache, cap=40):
             break
         try:
             raw = _get(u, timeout=60)
-            _save_raw("jpx", f"指数_{label[:24]}", "." + ext, raw, 0)
+            _save_raw("jpx", f"指数_{label[:24]}", "." + ext, raw, 0, source_url=u)
             if ext == "csv":
                 df = _df_from_csv_text(_decode_csv(raw))
             elif ext.startswith("xls"):
@@ -1401,7 +1401,7 @@ def fetch_jax(job):
             if df.empty:                              # 0件（売買停止なしの日など）は正常
                 job.log("info", f"{name}: 0件（本日該当なし）")
                 continue
-            _save_raw("jax", name, ".csv", raw, len(df))
+            _save_raw("jax", name, ".csv", raw, len(df), source_url=JAX_DOWNLOAD)
             payload[name] = df
             job.log("success", f"{name} — {len(df)} 行")
         except Exception as e:
@@ -1423,7 +1423,7 @@ def fetch_jax(job):
             tidy = _find_header(df)
             if tidy is not None and not tidy.empty:
                 df = tidy
-            _save_raw("jax", name, ".xlsx", raw, len(df))
+            _save_raw("jax", name, ".xlsx", raw, len(df), source_url=u)
             payload[name] = df.astype(str)
             job.log("success", f"{name} — {len(df)} 行（{u.rsplit('/', 1)[-1]}）")
         except Exception as e:
@@ -1768,7 +1768,7 @@ def fetch_odx(job):
             raw, url = _odx_get(cand)
             if raw is not None:
                 df, ext = _odx_parse(raw, path)
-                _save_raw("odx", f"ODX日報_{date_s}", ext, raw, len(df))
+                _save_raw("odx", f"ODX日報_{date_s}", ext, raw, len(df), source_url=url)
                 payload[f"ODX日報_{date_s}"] = df.astype(str)
                 total += len(df)
                 job.log("success", f"ODX日報_{date_s} — {len(df)} 行（{url.rsplit('/', 1)[-1]}）")
@@ -1799,7 +1799,7 @@ def fetch_odx(job):
                 continue
             df, ext = _odx_parse(raw, fname or furl)
             name = f"{sheet}_{fupd}" if fupd else sheet
-            _save_raw("odx", name, ext, raw, len(df))
+            _save_raw("odx", name, ext, raw, len(df), source_url=url)
             payload[sheet] = df.astype(str)
             total += len(df)
             cc = ""
@@ -2315,7 +2315,7 @@ def _fetch_fse_distribution(job, payload, wait):
         used.add(key)
         try:
             raw = _get(url, timeout=60)
-            _save_raw("fse", f"分布_{fn}", "." + ext, raw, 0)
+            _save_raw("fse", f"分布_{fn}", "." + ext, raw, 0, source_url=url)
             if ext in ("xlsx", "xls"):
                 df = _xlsx_all_concat(raw) if ext == "xlsx" else _read_excel_bytes(raw, "." + ext)
                 if df is not None and not df.empty:
@@ -2409,7 +2409,7 @@ def fetch_regional(job):
             ext = "." + kind
             src = ("fse" if label.startswith("福証")
                    else "nse" if label.startswith("名証") else "sse")
-            _save_raw(src, label, ext, raw, 0)
+            _save_raw(src, label, ext, raw, 0, source_url=url)
             if kind == "pdf":
                 _regional_add_pdf(job, payload, label, raw)
             elif kind == "csv":
