@@ -73,6 +73,15 @@ class OperationsTest(unittest.TestCase):
         self.assertEqual(len(store.market_records("ajax_us_stock_init")), 1)
         self.assertEqual(operations.process_import(body, "capture.json", "skip")["counts"]["same"], 1)
 
+    def test_browser_capture_explains_failed_and_unsupported_entries(self):
+        url = market225.SOURCES["ajax_us_stock_init"]["url"]
+        data = json.dumps({"apiResponses": [{"url": url, "status": 404},
+                                             {"url": "https://example.invalid/", "status": 200},
+                                             None]}).encode()
+        report = operations.process_import(data, "capture.json", "skip")
+        self.assertEqual(report["counts"]["held"], 3)
+        self.assertEqual(report["details"][0]["reason"], "HTTP 404")
+
     @unittest.skipUnless(find_spec("flask"), "Flask is required for HTTP smoke tests")
     def test_confirm_rejects_changed_database_and_preserves_valid_preview(self):
         from app import app

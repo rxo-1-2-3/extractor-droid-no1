@@ -442,36 +442,50 @@ _BY_URL = {cfg["url"]: name for name, cfg in SOURCES.items() if cfg.get("url")}
 
 def resolve_source(entry):
     """点検JSONの1件（name/url を持つ dict）から SOURCES キーを特定する。URL優先。"""
-    url = (entry.get("url") or "").split("?")[0]
+    value = entry.get("url")
+    url = value.split("?")[0] if isinstance(value, str) else ""
     if url in _BY_URL:
         return _BY_URL[url]
     base = url.rsplit("/", 1)[-1]
     for name, cfg in SOURCES.items():
         if cfg.get("url", "").split("?")[0].rsplit("/", 1)[-1] == base and base:
             return name
-    name = entry.get("name") or ""
+    name = entry.get("name")
+    if not isinstance(name, str):
+        return None
     if name in _ALIAS:
         return _ALIAS[name]
     stem = re.sub(r"\.(js|json)$", "", name)
     return stem if stem in SOURCES else None
 
 
-def _capture_entries(obj):
-    for response in obj["apiResponses"]:
-        if not isinstance(response, dict) or response.get("status") != 200:
+def _capture_entries(obj, include_skipped=False):
+    for index, response in enumerate(obj["apiResponses"], 1):
+        if not isinstance(response, dict):
+            if include_skipped:
+                yield {"name": f"応答 {index}", "skip_reason": "応答形式が不正"}
             continue
         url = response.get("url")
-        if not isinstance(url, str):
+        base = url.split("?", 1)[0] if isinstance(url, str) else ""
+        name = _BY_URL.get(base)
+        if not name:
+            if include_skipped:
+                yield {"name": f"応答 {index}", "skip_reason": "対象外の取得元"}
             continue
-        base = url.split("?", 1)[0]
-        if base not in _BY_URL:
+        status = response.get("status")
+        if status != 200:
+            if include_skipped:
+                label = f"HTTP {status}" if isinstance(status, int) else "HTTP状態不明"
+                yield {"name": name, "skip_reason": label}
             continue
         body = response.get("body")
         data = body.get("data") if isinstance(body, dict) else None
         if not isinstance(data, (dict, list, str)):
+            if include_skipped:
+                yield {"name": name, "skip_reason": "生データ無し"}
             continue
         raw = data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-        yield {"name": _BY_URL[base], "url": url, "raw": raw, "httpStatus": 200,
+        yield {"name": name, "url": url, "raw": raw, "httpStatus": status,
                "contentType": response.get("contentType")}
 
 
@@ -480,7 +494,7 @@ def ingest_inspection_bundle(obj, store=None, *, inspect=None):
     if isinstance(obj, dict) and isinstance(obj.get("results"), list):
         entries = obj["results"]
     elif isinstance(obj, dict) and isinstance(obj.get("apiResponses"), list):
-        entries = list(_capture_entries(obj))
+        entries = list(_capture_entries(obj, include_skipped=inspect is not None))
     else:
         raise ValueError("results または apiResponses の配列を持つ保存JSONを指定してください")
 
@@ -499,13 +513,21 @@ def ingest_inspection_bundle(obj, store=None, *, inspect=None):
             continue
 
     out = []
-    for entry in entries:
+    for index, entry in enumerate(entries, 1):
         if not isinstance(entry, dict):
+            if inspect is not None:
+                out.append({"name": f"原本 {index}", "rows": 0, "skipped": True, "reason": "応答形式が不正"})
+            continue
+        if inspect is not None and entry.get("skip_reason"):
+            out.append({"name": entry["name"], "rows": 0, "skipped": True, "reason": entry["skip_reason"]})
             continue
         name = resolve_source(entry)
         raw = entry.get("raw")
         if name is None or not isinstance(raw, str):
-            out.append({"name": entry.get("name"), "rows": 0, "skipped": True, "reason": "対象外か生データ無し"})
+            label = entry.get("name")
+            if inspect is not None and not isinstance(label, str):
+                label = f"原本 {index}"
+            out.append({"name": label, "rows": 0, "skipped": True, "reason": "対象外か生データ無し"})
             continue
         status = entry.get("httpStatus", 200)
         if name == "ajax_us_stock_now" and status == 200:

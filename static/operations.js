@@ -5,7 +5,7 @@ const labels = {
   ok: "取得済み", empty: "0件", duplicate: "同一内容", failed: "失敗",
   pending: "未実行", earlier: "過去の取得のみ", unavailable: "直接取得対象外",
   done: "完了", partial: "一部失敗", queued: "待機中", running: "実行中",
-  stopping: "停止処理中", blocked: "アクセス制限", error: "失敗",
+  stopping: "停止処理中", unknown: "当日時点の結果不明", blocked: "アクセス制限", error: "失敗",
   new: "追加", update: "更新", same: "同一", held: "保留",
 };
 const tableNames = {prices: "株価", margins: "信用残", margin_detail: "信用残内訳"};

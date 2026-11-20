@@ -86,7 +86,9 @@ def dashboard(day):
     for entry in history:
         for field in ("started_at", "finished_at"):
             entry[field] = _time_in_jst(entry[field])
-        live = jobs.get(entry["id"])
+        live = jobs.get(entry["id"]) if day == today else None
+        if entry["finished_at"] and entry["finished_at"][:10] > day.isoformat():
+            entry.update(state="unknown", rows=None, failed=None, finished_at=None, note="")
         if live:
             entry.update(state=live.state, rows=live.rows, failed=len(live.failures))
         entry["label"] = MODES.get(entry["mode"], {}).get("label", entry["mode"])
