@@ -1,0 +1,24 @@
+name: Offline regression
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-core.txt
+      - run: python -m pip install -r requirements-core.txt
+      - run: python -m unittest discover -s tests -v
+      - run: python tools/build_manual.py
+      - run: git diff --exit-code -- docs/manual.html
