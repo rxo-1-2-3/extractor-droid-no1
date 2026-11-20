@@ -39,12 +39,15 @@ def market_history(source, day):
         results = [dict(r) for r in conn.execute("""
             SELECT f.fetch_id, f.request_url, f.http_status, f.content_type, f.fetched_at,
                    f.content_sha256, f.byte_len, f.parse_status, f.rows, f.error,
+                   EXISTS (SELECT 1 FROM market_saved_fetches WHERE fetch_id=f.fetch_id) AS saved,
                    r.fetch_id IS NOT NULL AS has_raw, r.recorded_at,
                    (SELECT MAX(trade_date) FROM market_record WHERE fetch_id=f.fetch_id) AS data_date
             FROM market_fetch f LEFT JOIN market_raw r USING (fetch_id)
             WHERE f.source_id=? AND f.fetched_at<? ORDER BY f.fetch_id DESC LIMIT ?
         """, (source, _boundary(day + timedelta(days=1)), SOURCE_HISTORY_LIMIT))]
     for row in results:
+        if not row.pop("saved") and row["parse_status"] == "ok" and row["http_status"] in (None, 200):
+            row.update(parse_status="store_error", rows=None, error="原本または整形結果の保存が不完全です")
         row["request_url"] = public_url(row["request_url"])
         row["error"] = public_note(row["error"])
         row["fetched_at"] = _time_in_jst(row["fetched_at"])

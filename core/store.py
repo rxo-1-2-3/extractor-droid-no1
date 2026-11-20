@@ -112,6 +112,13 @@ CREATE INDEX IF NOT EXISTS ix_bulk_fetch_at ON bulk_files(fetched_at);
 CREATE INDEX IF NOT EXISTS ix_mfetch_sha   ON market_fetch(content_sha256);
 CREATE INDEX IF NOT EXISTS ix_ferr_job     ON fetch_errors(job_id);
 CREATE INDEX IF NOT EXISTS ix_ferr_at      ON fetch_errors(at);
+
+CREATE VIEW IF NOT EXISTS market_saved_fetches AS
+SELECT f.fetch_id, f.source_id, f.content_sha256, f.rows
+FROM market_fetch AS f JOIN market_raw AS raw USING (fetch_id)
+WHERE f.parse_status='ok' AND (f.http_status=200 OR f.http_status IS NULL)
+  AND raw.source_id=f.source_id AND raw.raw IS NOT NULL
+  AND f.rows=(SELECT COUNT(*) FROM market_record WHERE fetch_id=f.fetch_id);
 """
 
 
@@ -707,14 +714,8 @@ def market_register_sources(sources):
 
 
 def _market_seen(conn, source_id, sha256):
-    return conn.execute("""
-        SELECT 1 FROM market_fetch AS f JOIN market_raw AS raw USING (fetch_id)
-        WHERE f.source_id=? AND f.content_sha256=? AND f.parse_status='ok'
-          AND (f.http_status=200 OR f.http_status IS NULL)
-          AND raw.source_id=f.source_id AND raw.raw IS NOT NULL
-          AND f.rows=(SELECT COUNT(*) FROM market_record WHERE fetch_id=f.fetch_id)
-        LIMIT 1
-    """, (source_id, sha256)).fetchone() is not None
+    return conn.execute("SELECT 1 FROM market_saved_fetches WHERE source_id=? AND content_sha256=? LIMIT 1",
+                        (source_id, sha256)).fetchone() is not None
 
 
 def market_seen(source_id, sha256):
@@ -788,7 +789,7 @@ def market_records(source_id, latest_only=True):
         q = "SELECT * FROM market_record WHERE source_id=?"
         p = [source_id]
         if latest_only:
-            q += " AND fetch_id=(SELECT MAX(fetch_id) FROM market_fetch WHERE source_id=? AND parse_status='ok')"
+            q += " AND fetch_id=(SELECT MAX(fetch_id) FROM market_saved_fetches WHERE source_id=?)"
             p.append(source_id)
         rows = [dict(r) for r in c.execute(q + " ORDER BY id", p)]
     for d in rows:

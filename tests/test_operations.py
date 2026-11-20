@@ -33,8 +33,8 @@ class OperationsTest(unittest.TestCase):
     def test_dashboard_distinguishes_empty_failed_and_missing(self):
         today = operations.jst_now().date()
         names = list(market225.SOURCES)
-        for name, status, rows in [(names[0], "ok", 0), (names[1], "fetch_error", None)]:
-            store.market_log_fetch(name, "JP", "test", None, None, None, 0, status, rows, None)
+        store.market_store_capture(names[0], "JP", None, "[]", "hash", "test", 200, None, [], "ok", None)
+        store.market_log_fetch(names[1], "JP", "test", None, None, None, 0, "fetch_error", None, None)
         sources = {x["name"]: x for x in operations.dashboard(today)["sources"]}
         self.assertEqual((sources[names[0]]["status"], sources[names[0]]["rows"]), ("empty", 0))
         self.assertEqual((sources[names[1]]["status"], sources[names[1]]["rows"]), ("failed", None))

@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from core import bulk, market225, operations_history, store
+from core import bulk, market225, operations, operations_history, store
 from core.utils import jst_now
 
 
@@ -42,6 +42,8 @@ class CaptureIntegrityTest(unittest.TestCase):
         digest = sha256(raw.encode()).hexdigest()
         broken = store.market_log_fetch(source, "US", None, 200, None, digest, len(raw), "ok", 1, None)
         self.assertFalse(store.market_seen(source, digest))
+        row = next(row for row in operations.dashboard(jst_now().date())["sources"] if row["name"] == source)
+        self.assertEqual((row["status"], row["rows"]), ("failed", None))
         barrier = threading.Barrier(2)
         parser = market225.parse
 

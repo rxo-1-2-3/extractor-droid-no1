@@ -49,10 +49,11 @@ def dashboard(day, *, report=False):
     with closing(read_connection()) as conn:
         fetches = {r["source_id"]: dict(r) for r in conn.execute("""
             SELECT f.*,
+                EXISTS (SELECT 1 FROM market_saved_fetches WHERE fetch_id=f.fetch_id) AS saved,
                 (SELECT MAX(trade_date) FROM market_record WHERE fetch_id=(
-                    SELECT MAX(p.fetch_id) FROM market_fetch AS p
+                    SELECT MAX(p.fetch_id) FROM market_saved_fetches AS p
                     WHERE p.source_id=f.source_id AND p.fetch_id<=f.fetch_id
-                      AND p.parse_status='ok' AND p.rows>0
+                      AND p.rows>0
                 )) AS data_date
             FROM market_fetch AS f JOIN (
                 SELECT MAX(fetch_id) AS id FROM market_fetch WHERE fetched_at<=? GROUP BY source_id
@@ -73,6 +74,9 @@ def dashboard(day, *, report=False):
         fetched_at = _time_in_jst(entry.get("fetched_at"))
         state = entry.get("parse_status")
         rows = entry.get("rows")
+        error = entry.get("error")
+        if state == "ok" and entry.get("http_status") in (None, 200) and not entry["saved"]:
+            state, rows, error = "incomplete", None, "原本または整形結果の保存が不完全です"
         status = "unavailable" if not config.get("enabled") else "pending"
         if fetched_at and fetched_at[:10] != day.isoformat():
             status = "earlier"
@@ -88,7 +92,7 @@ def dashboard(day, *, report=False):
                                  and config.get("url_status") == "ok"
                                  and entry.get("http_status") not in (401, 403, 429)
                                  and not any(v in (entry.get("error") or "") for v in ("403", "401", "429"))),
-                       "note": (entry.get("error") or config.get("note") or "")[:300]})
+                       "note": (error or config.get("note") or "")[:300]})
     for entry in history:
         for field in ("started_at", "finished_at"):
             entry[field] = _time_in_jst(entry[field])
