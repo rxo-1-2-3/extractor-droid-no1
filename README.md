@@ -19,6 +19,9 @@
 - [市場データ225（/market・別枠）](#市場データ225market別枠)
 - [海外指数・ダウ平均（dow モード）](#海外指数ダウ平均dow-モード)
 - [フィボナッチ抽出（fibo モード）](#フィボナッチ抽出fibo-モード)
+- [Alpha Vantage API（alphav モード）](#alpha-vantage-apialphav-モード)
+- [Massive API（massive モード）](#massive-apimassive-モード)
+- [取得運用ダッシュボード（/operations）](#取得運用ダッシュボードoperations)
 - [予想台帳（/ledger）](#予想台帳ledgerストップ高安の予想記録)
 - [銘柄の見張り（watch）](#銘柄の見張りwatchjpx更新の自動取り直し)
 - [JPX最新更新ティッカー](#jpx最新更新ティッカー)
@@ -82,6 +85,8 @@
 | JPX クオート一括 | 直DL(公式JSON) | 全上場銘柄の当日スナップ（現在値・前日比・PER・PBR・ROE・市場・33業種） |
 | ダウ平均(S&P Global) ※既定オフ | 保存JSON取込/Cookie | ダウ平均ほか海外指数の構成銘柄・日次・リスク等（下記「海外指数」） |
 | フィボナッチ抽出 ※既定オフ | 保存JSON(通信なし) | 各銘柄のフィボナッチ水準を算出し、現在値が水準に乗っている銘柄を抽出（下記） |
+| Alpha Vantage API ※既定オフ | 直DL(公式API) | `alphavantage.co` の統一クエリAPIから130+のデータ（株価/指数/オプション/FX/仮想通貨/商品/経済指標/テクニカル指標/ニュース等）。要APIキー |
+| Massive API ※既定オフ | 直DL(公式API) | `api.massive.com` のREST APIから158+のエンドポイント（株50/オプション24/先物9/指数13/FX20/仮想通貨20/経済5/代替2/パートナー15）。要APIキー |
 | JPX 指数値 ※既定オフ | 直DL(公式JSON) | TOPIX系・JPX日経400等の準リアルタイム指数値（1回のみ） |
 | JPX 先物 ※既定オフ | 直DL(公式JSON) | 日経225/TOPIX等の先物を限月別に（日中/ナイト） |
 | ODX 日報 ※既定オフ | 直DL | 大阪デジタルエクスチェンジ(PTS)の日報・信用残・品貸料・市況概況 |
@@ -139,6 +144,8 @@ JPXクオートは `quote.jpx.co.jp` の公式JSON APIで全約4,400銘柄を1�
 ### 海外・特殊
 - **ダウ平均（dow）※既定オフ**：S&P Global のAPIから海外指数（構成銘柄・日次・リスク等）。詳細は[海外指数の節](#海外指数ダウ平均dow-モード)。
 - **フィボナッチ抽出（fibo）※既定オフ**：保存JSONから各銘柄のフィボ水準を算出し当たっている銘柄を抽出。詳細は[フィボの節](#フィボナッチ抽出fibo-モード)。
+- **Alpha Vantage API（alphav）※既定オフ**：`alphavantage.co` の統一クエリAPIから130+のデータ（株価/指数/オプション/FX/仮想通貨/商品/経済指標/テクニカル指標/ニュース等）を取得。詳細は[Alpha Vantageの節](#alpha-vantage-apialphav-モード)。
+- **Massive API（massive）※既定オフ**：`api.massive.com` のREST APIから158+のエンドポイント（株50/オプション24/先物9/指数13/FX20/仮想通貨20/経済5/代替2/パートナー15）を取得。詳細は[Massiveの節](#massive-apimassive-モード)。
 - **値幅制限（pricerange）※既定オフ**：東証の公式ルール表から制限値幅・ストップ高安を計算。任意でJPX告示をRSSから取得。
 - **取引所HTML統計（exstats）※既定オフ**：5取引所の公式HTMLページから表を総取り。
 - **サイト調査（sitescan）※既定オフ**：取引所サイト（既定:福証）を巡回し配布ファイルを自動発見・一覧化。
@@ -248,9 +255,34 @@ S&P Global（spglobal.com）の公式APIから、ダウ平均などの海外指�
 
 ## フィボナッチ抽出（fibo モード）
 Investing.com で保存したJSONから、各銘柄の**フィボナッチ・リトレースメント水準**（23.6 / 38.2 / 50 / 61.8 / 78.6%）を算出し、**現在値がどれかの水準に乗っている銘柄だけ**を抽出する一括抽出モード。**外部通信なし**（保存JSONを読むだけ＝1リクエスト換算0）、既存DBには書かない（出力xlsxのみ）。
-- **入力**：`fibo_sources`（複数ソース。1行1件で `ラベル=パス` または `パス`）、または単一の `fibo_json_path`。
-- **判定の調整**：`fibo_tolerance`＝許容幅%（既定0.5。現在値が水準±この幅に入れば「効いている」）、`fibo_timeframe`＝`intraday`(当日high/low・既定)/`month`/`year`、`fibo_min_range`＝スイング幅の最小比率%（小さすぎる値動きはノイズとして除外）、`fibo_ratios`＝使う比率をカンマ区切りで上書き。
-- **ヘッダのフィボナッチ計算器**：メイン画面ヘッダー直下に、スイング高値・安値を入れると各水準を自動計算する計算器（Investing.com 日本提供のiframe・折り畳み式）を常設。手計算なしで水準を確認できる。
+- **入力**：`fibo_sources`（複数ソース。1行1件で `ラベル=パス` または `パス`）、または単一の `fibo_json_path`。市場区分（JP株/米株/FX/先物/ETF/仮想通貨）ごとに保存JSONを並べて一括判定できる。
+- **判定の調整**：`fibo_tolerance`＝許容幅%（既定0.5。現在値が水準±この幅に入れば「効いている」）、`fibo_timeframe`＝`intraday`(当日high/low・既定)/`month`(現+1M推定の3点)/`year`(現+1M+1Y推定の3点)、`fibo_min_range`＝スイング幅の最小比率%（小さすぎる値動きはノイズとして除外）、`fibo_ratios`＝使う比率をカンマ区切りで上書き（例 `0.236,0.382,0.5,0.618,0.786,0.886`）。
+- **出力シート**：効いている銘柄／全銘柄一覧／市場別サマリ（市場×的中率）／水準の意味。
+- **ヘッダのフィボナッチ計算器＋対話プレビュー**：メイン画面ヘッダー直下に折り畳みパネル。左に Investing.com 日本提供の計算器iframe、右に **対話プレビュー**（範囲・許容幅・最小レンジ・比率を変えて `/api/fibo/preview` を叩き、効いている銘柄を即差し替え）。手計算なしで水準を確認できる。
+
+## Alpha Vantage API（alphav モード）
+`alphavantage.co` の統一クエリAPI（`https://www.alphavantage.co/query?function=<FUNCTION>&...`）に **function名を変えて** 130+のデータを取得する一括抽出モード。1モードで任意の関数を複数まとめて実行できる。
+- **要APIキー**（`alphavantage_api_key`。無料は25req/日・5req/分、プレミアムで最大1200req/分）。
+- **入力**：`alphav_requests` に 1行1リクエストで `ラベル=function=XXX&param=value...` の形式（`apikey`/`datatype` は自動付与、不要）。例：`IBM日足=function=TIME_SERIES_DAILY&symbol=IBM&outputsize=compact` / `USDJPY日足=function=FX_DAILY&from_symbol=USD&to_symbol=JPY` / `BTC日足=function=DIGITAL_CURRENCY_DAILY&symbol=BTC&market=USD` / `ニュース=function=NEWS_SENTIMENT&tickers=AAPL,MSFT` / `GDP=function=REAL_GDP&interval=annual` / `SMA=function=SMA&symbol=IBM&interval=daily&time_period=20&series_type=close`。コメントは `#` 始まり。
+- **自動DataFrame化**：レスポンス形式を9種類自動判別（時系列／GLOBAL_QUOTE／Technical Analysis／TOP_GAINERS_LOSERS＝3シート分割／NEWS_SENTIMENT feed／SYMBOL_SEARCH bestMatches／経済指標 data／MARKET_STATUS markets／ファンダ等）。
+- **浪費防止**：Alpha Vantage が制限時に返す `Note` / `Information` / `Error Message` を検知すると**その時点で停止**。1.5秒ゲート・429/403停止・原本JSON保存は既存の理念に準拠。
+- **MCP接続も可**：Alpha Vantage は公式MCPサーバーも提供しており、Claude本体・ChatGPT・Cursor・VS Code から直接ツールとして呼べる（本アプリ外の設定）。詳細は仕様書 §7-13 を参照。
+
+## Massive API（massive モード）
+`api.massive.com` のREST APIから、158+ エンドポイント（**株式50／オプション24／先物9／指数13／FX20／仮想通貨20／経済5／代替2／パートナー15**）を1つのモードで叩く。全エンドポイント共通で `{status, results[], count, next_url, request_id}` のJSON形式。
+- **要APIキー**（`massive_api_key`）。認証は **header モード**（既定・推奨：`Authorization: Bearer` でURLにキーを残さず済む＝ログ漏れ防止）／**query モード**（`?apiKey=` でレガシー互換）の切替可（`massive_auth_mode`）。
+- **入力**：`massive_requests` に 1行1リクエストで `ラベル=path=/vN/...?a=1&b=2` の形式（`apiKey` は書かない）。例：`配当=path=/v3/reference/dividends?ticker=AAPL&limit=50` / `AAPL日足=path=/v2/aggs/ticker/AAPL/range/1/day/2024-01-01/2024-12-31` / `取引所=path=/v3/reference/exchanges`。URL直書き（`https://api.massive.com/...`）も許容。
+- **ページ送り**：JSONの `next_url` と `Link: rel="next"` ヘッダの両方に対応。`massive_pages_max`（既定1＝追わない）で上限制御。複数ページは縦結合して1シートに。
+- **自動DataFrame化**：`results` 配列を素直に表化、`status/count/request_id/next_url` 等のメタ情報は `_meta` シートに分離。`status != "OK"` を検知したらそのリクエストのページ送りを停止。
+
+## 取得運用ダッシュボード（/operations）
+日次の取得状況を一画面で把握・リカバリするための画面。URLに `/operations` を開く（統合ポータル /suite の中からも）。
+- **ソース別の取得状況**：各市場データソース（JPX配布／市場データ225／各種API）について、その日の成否・件数・最終取得時刻・原本バイト数を表示。失敗しているソースは理由が出る。
+- **失敗ソースの再取得**：取り直せる失敗ソースを選んで直接取得をやり直せる（同時取得を抑止するロック付き）。
+- **取り込み前の確認**：ローカルのアップロードファイルを `skip`（重複スキップ）／`overwrite`（上書き）方針を指定してDB取り込み。フォーマット自動判別・未対応は415で拒否。
+- **取得プリセット**：よく使うモード＋opts の組合せを名前付きで保存（最大50件）、ワンクリックで実行。資格情報（APIキー等）は**保存対象から除外**されるので、プリセット経由で意図せず鍵が漏れる心配はない。
+- **履歴ダイアログ**：市場データソース別の原本履歴・bulk一括ジョブ履歴・特定ジョブの詳細を表示。原本バイト列はそのままダウンロードできる。
+- **日次運用レポート**：`/api/operations/report.xlsx` から当日の運用サマリを Excel 1冊で書き出し。
 
 ## JPX最新更新ティッカー
 メイン画面ヘッダー直下に、JPXの最新更新（見張り watch が拾ったRSS項目）を**右→左に流れるティッカー**で表示。項目クリックで該当ページを開く。マウスを乗せると停止。売買停止RSSなども自動取得の対象にできる（watch のフィード単位ルール）。
