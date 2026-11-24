@@ -148,7 +148,8 @@ quant_sniper/
 │   ├── jquote.py          JPXクオートAPI（全上場銘柄の当日スナップ）
 │   ├── dow.py             ダウ平均ほかS&P Global指数API(get-performance-data...dot)。ホルダー別にシート化＋657項目スキャン。既存テーブルに書かず出力のみ。保存JSON取込(dow_json_path)推奨/Cookie(dow_cookie)でライブ可/指数切替(dow_index)
 │   ├── fibo.py            フィボナッチ・リトレースメント抽出。Investing.com保存JSONから各銘柄の水準(既定 23.6/38.2/50/61.8/78.6%、fibo_ratiosで変更可)を計算し、現在値が±許容幅(fibo_tolerance)に乗る銘柄を抽出。スイング範囲は intraday/month/year(fibo_timeframe)。市場区分別に複数JSONを fibo_sources で一括取り込み(JP株/米株/FX/先物/ETF/仮想通貨)。外部通信なし
-│   ├── alphav.py          Alpha Vantage API統合(alphavantage.co)。130+エンドポイントを統一クエリAPIで叩く。alphav_requestsに1行1リクエストで指定(ラベル=function=XXX&...)。制限時のNote/Information/Error Messageを検知して自動停止。JSON/CSV両対応、時系列/Quote/Technical/News/Gainers/経済指標等の各レスポンス形式を自動でDataFrame化。要APIキー(alphavantage_api_key)
+│   ├── alphav.py          Alpha Vantage API統合(alphavantage.co)。130+エンドポイントを統一クエリAPIで叩く。alphav_requestsに1行1リクエストで指定(ラベル=function=XXX&...)。制相時のNote/Information/Error Messageを検知して自動停止。JSON/CSV両対応、時系列/Quote/Technical/News/Gainers/経済指標等の各レスポンス形式を自動でDataFrame化。要APIキー(alphavantage_api_key)
+│   ├── massive.py         Massive API統合(api.massive.com)。158+ RESTエンドポイント(株50/オプション24/先物9/指数13/FX20/仮想通貨20/経済5/代替2/パートナー15)。massive_requestsに1行1リクエストで指定(ラベル=path=/vN/...?a=1&b=2)。Bearer認証(既定・URLにキーを残さない)またはクエリ認証可。next_url/Linkヘッダのページ送りはmassive_pages_maxで制御(既定1)。results配列を自動DataFrame化、status!="OK"を検知。要APIキー(massive_api_key)
 │   ├── jpxsources.py      JPXの取得先一覧（1行足すと取得先が増える）
 │   ├── pdfparse.py        JPXの相場表PDFを表にする。相場表はコードの後ろの注記記号（D/#/N/C/V/T。意味は未確認）も「注記」列に残す
 │   ├── merge.py           証券コードで横につなぐ（マスター作成）
@@ -216,7 +217,7 @@ quant_sniper/
     ├── .gitkeep
     └── raw/               （空）
 ```
-Pythonファイルは合計 **46個**（`app.py`、`cli.py`、`tools/` の3個、`core/` の41個）。
+Pythonファイルは合計 **47個**（`app.py`、`cli.py`、`tools/` の3個、`core/` の42個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
@@ -266,6 +267,7 @@ quant_sniper/
 | `dow` | ダウ平均(S&P Global) | bulk | 不要 | なし | S&P Global(spglobal.com)の get-performance-data...dot(indexId+language_id=1)からダウ平均等の指数データを取得し、ホルダー別（指数基本情報・構成銘柄・日次指数・パフォーマンス・セクター・国別・リスク指標・QuickFacts等）にシート分割。657項目の全項目スキャンも添付。既存テーブルには書かず出力のみ。AkamaiのためCookie要＝既定は保存JSON取込(opts `dow_json_path`)推奨、`dow_cookie`でライブも可、`dow_index`で指数切替(dow/dow_tr/dow_ntr/sp500)。これらopts は `DEFAULT_SETTINGS` 非登録でjob.optsから直読み |
 | `fibo` | フィボナッチ抽出 | bulk | 不要 | なし | Investing.comの保存JSONから銘柄quote(symbol/last/high/low/changeOneMonth/changeOneYear)を再帰で拾い、各銘柄のスイング高値・安値からフィボナッチ水準(既定 23.6/38.2/50/61.8/78.6%、`fibo_ratios`で任意比率に差し替え可)を計算。現在値が水準±許容幅(`fibo_tolerance`、既定0.5%)に乗ったら「効いている」判定。スイング範囲は `fibo_timeframe` = intraday(既定・当日high/low) / month(現+1M推定の3点) / year(現+1M+1Y推定の3点)。レンジ幅が `fibo_min_range`(既定0.5%)未満の銘柄はノイズとして除外。**複数市場を一括取り込み**: `fibo_sources` に `ラベル=パス` を改行区切りで並べる（JP株/米株/FX/先物/ETF/仮想通貨 等）。単一ソースは従来通り `fibo_json_path`。シート4枚＝効いている銘柄／全銘柄一覧／市場別サマリ／水準の意味。外部通信なし。これらopts は `DEFAULT_SETTINGS` 非登録でjob.optsから直読み |
 | `alphav` | Alpha Vantage API | bulk | 不要 | 要APIキー | Alpha Vantage(alphavantage.co)の統一クエリAPI。`https://www.alphavantage.co/query?function=<FUNCTION>&...&apikey=<KEY>` に function名を変えて130+のデータ（時系列株価/指数/オプション/FX/仮想通貨/商品/経済指標/テクニカル指標/ニュース&センチメント/値上がり値下がり/インサイダー/議会取引/ファンダメンタル等）を取得。opts `alphavantage_api_key`(必須・settings.jsonに保存)、`alphav_requests`(行区切り「ラベル=function=XXX&...」で複数リクエスト。apikey/datatypeは不要)、`alphav_datatype`(json既定/csv)。制限時の `Note` / `Information` / `Error Message` を検知して以降の実行を停止（無料25req/日・5req/分の浪費を防ぐ）。レスポンス形式を自動判別して時系列/Quote/Technical/News feed/TopGainersLosers(3分割)/SymbolSearch/経済指標data/MarketStatus/ファンダ等を各シートに。原本JSON/CSVは `bulk._save_raw` に保存（既存を上書きしない）。1リクエスト=1シート（複数結果は `ラベル_subkey` で命名、31字制限対応） |
+| `massive` | Massive API | bulk | 不要 | 要APIキー | Massive(api.massive.com)のREST API。158+エンドポイント（株式50/オプション24/先物9/指数13/FX20/仮想通貨20/経済5/代替2/パートナー15）を一つのモードで叩く。opts `massive_api_key`(必須)、`massive_requests`(行区切り「ラベル=path=/vN/...?a=1&b=2」でpath+query。apikey不要)、`massive_auth_mode`(header既定/推奨：Authorization: Bearer で送信しURLにキーを残さない。query：URL末尾に?apiKey=でレガシー互換)、`massive_pages_max`(既定1＝next_url追わない。2以上で複数ページを縦結合)。レスポンスは全エンドポイント共通で `{status, results[], count, next_url, request_id}`。`results` 配列を自動DataFrame化（dictのlistはそのまま、単一dictは1行表、空は0件通知）、メタ情報は `_meta` シートに分離。`status != "OK"` を検知したらそのリクエストのページ送りを停止。原本JSONは `bulk._save_raw` に保存（既存を上書きしない）、1リクエスト=1シート＋`_meta`（31字制限対応） |
 | `jquote_detail` | JPX クオート詳細 | bulk | 必要 | なし | 指定銘柄のJPX公式詳細ページ（投資指標・決算・財務・CF・時系列OHLC）。時系列は prices へ JPX印(source=J)で格納し同日はJPX優先 |
 | `jlist` | JPX 上場銘柄一覧 | bulk | 不要 | なし | 公式検索(JJK010020)から全上場銘柄一覧（コード・銘柄名・市場区分・業種）を取得し銘柄マスター(stocks)を更新。標準UA・ホスト別1.5秒・429/403停止・ログイン無し（匿名セッションのみ）・生HTMLを全ページ保存 |
 | `ychart` | Yahoo日足(軽量) | bulk | 必要 | なし | Yahooチャート直JSON(query1.finance.yahoo.com/v8)で日足OHLCを取得（Playwright不要・自宅IP向け）。prices(Y印)。標準UA・1.5秒・429停止・生JSON保存。既定オフ（設定 `ychart_enabled`） |
@@ -418,6 +420,22 @@ CSV/Excel  ─┼→ 整形 → ジョブ作成 → 別スレッドで実行 →
 | F. 元データが消えた／配信終了 | `nikkei225jp.com/.../country_ny_pre.js` | 配信元が公開を止めた | `core/market225.py` で `url_status="verify" / enabled=False` に落として記録のみ |
 
 ログに404が並んでいても、**ほとんどはA〜Cで翌営業日に自然解消**する。DとFが残る場合だけ仕様書の該当表（9-3 JPX取得先一覧、9-4 PTS、9-5 地方取引所、15 市場指数）を手入れする。見張り(9-6)の `_fetch` は同一URLで**既にHTTP 404を受けたものは当日中は再試行しない**（理念1）。
+
+### 7-13 Alpha Vantage を MCP サーバーとして使う（本アプリ外の設定・参考）
+本アプリのモード `alphav` は REST API を叩いて xlsx 化する経路。一方 Alpha Vantage は**公式MCPサーバー**を提供しており、Claude 本体・ChatGPT・Cursor・VS Code 等の LLM クライアントから直接ツールとして呼べる（`tools/list` で検出、`tools/call` で実行）。本アプリの機能ではなく **クライアント側の設定**のため実装不要だが、ユーザーからよく聞かれるので手順を記録する。
+
+| 項目 | 値 |
+|---|---|
+| 推奨接続（OAuth） | `https://mcp.alphavantage.co/mcp`（接続時に認証ページでAPIキーを入力） |
+| レガシー接続 | `https://mcp.alphavantage.co/mcp?apikey=YOUR_API_KEY`（URLにキーが残るため非推奨） |
+| ローカル接続 | `uvx marketdata-mcp-server YOUR_API_KEY` |
+
+公開ツール（Alpha Vantage REST の 1:1 ラッピング・カテゴリ別）：
+- core_stock_apis / options_data_apis / alpha_intelligence / fundamental_data / forex /
+  cryptocurrencies / commodities / economic_indicators / technical_indicators /
+  congress（CONGRESS_TRADES, POLITICIAN_METADATA）/ ping
+
+**本アプリ側にコードは要らない**（REST版 `alphav` と機能面は同じ）。MCP版の利点は LLM からの対話操作で、REST版の利点は再現可能なバッチ・xlsx保存・1.5秒ゲート/429-403停止/原本保存といった理念準拠の運用。両者を目的に応じて使い分ける。
 
 ---
 
@@ -923,6 +941,10 @@ python cli.py schedule --at 15:20,16:50 --modes taisyaku,jpx
 | watch_autorun | true | 当たった更新のモードを自動実行する（オフなら記録だけ） |
 | alphavantage_api_key |  | Alpha Vantage API のキー（モード `alphav` 用。利用者のアカウントで発行。空ならモードは案内のみ返す） |
 | alphav_requests |  | Alpha Vantageに投げるリクエスト一覧。行区切りで「ラベル=function=XXX&param=value...」。コメントは `#` 始まり。例は `core/alphav.py` 冒頭参照 |
+| massive_api_key |  | Massive API のキー（モード `massive` 用。空ならモードは案内のみ返す） |
+| massive_requests |  | Massiveに投げるリクエスト一覧。行区切りで「ラベル=path=/vN/...?a=1&b=2」。コメントは `#` 始まり。例は `core/massive.py` 冒頭参照 |
+| massive_pages_max | 1 | 1リクエスト当たりの next_url 追跡の上限（1=追わない、2以上で複数ページを縦結合） |
+| massive_auth_mode | header | Massive認証方法：header(既定・Bearer送信でURLにキーを残さない) / query(URL末尾に?apiKey=) |
 
 ※ `freshness_skip` から `extract_switch_after` までの5つは、画面から変更できない（`settings.json` かAPIで変更）。
 
