@@ -124,6 +124,11 @@ MODES = {
         "desc": "alphavantage.coの統一クエリAPIから株価/指数/オプション/FX/仮想通貨/商品/経済指標/テクニカル指標/ニュース等を取得。alphav_requestsに1行1リクエストで指定。要APIキー(alphavantage_api_key)",
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
     },
+    "massive": {
+        "label": "Massive API",
+        "desc": "api.massive.comのRESTから株(50)/オプション(24)/先物(9)/指数(13)/FX(20)/仮想通貨(20)/経済(5)/代替(2)/パートナー(15)の計158+エンドポイント。massive_requestsに1行1リクエストで指定。要APIキー(massive_api_key)",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+    },
     "jquote_detail": {
         "label": "JPX クオート詳細",
         "desc": "指定銘柄の公式詳細(投資指標・決算・財務・CF・時系列OHLC)。時系列はJPX印でDB格納",
@@ -368,6 +373,11 @@ DEFAULT_SETTINGS = {
     # Alpha Vantage API（モード alphav）
     "alphavantage_api_key": "",          # APIキー（利用者のアカウント）。空なら alphav モードは案内のみ返す
     "alphav_requests": "",               # 行区切りで「ラベル=function=XXX&...」。例は core/alphav.py 参照
+    # Massive REST API（モード massive）
+    "massive_api_key": "",               # APIキー。空なら massive モードは案内のみ返す
+    "massive_requests": "",              # 行区切りで「ラベル=path=/vN/...?a=1&b=2」。例は core/massive.py 参照
+    "massive_pages_max": 1,              # 1リクエスト当たりの next_url 追跡の上限（既定1＝追わない）
+    "massive_auth_mode": "header",       # 認証方法：header(既定・URLにキーを残さない) / query
 }
 
 
