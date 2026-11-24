@@ -119,6 +119,11 @@ MODES = {
         "desc": "Investing.com保存JSONから各銘柄のフィボナッチ水準(23.6/38.2/50/61.8/78.6%)を算出し、現在値が水準±許容幅に乗っている銘柄を抽出",
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
     },
+    "alphav": {
+        "label": "Alpha Vantage API",
+        "desc": "alphavantage.coの統一クエリAPIから株価/指数/オプション/FX/仮想通貨/商品/経済指標/テクニカル指標/ニュース等を取得。alphav_requestsに1行1リクエストで指定。要APIキー(alphavantage_api_key)",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+    },
     "jquote_detail": {
         "label": "JPX クオート詳細",
         "desc": "指定銘柄の公式詳細(投資指標・決算・財務・CF・時系列OHLC)。時系列はJPX印でDB格納",
@@ -360,6 +365,9 @@ DEFAULT_SETTINGS = {
     "watch_interval_min": 20,            # 見に行く間隔（分）。10分より短くはならない
     "watch_url": "",                     # 空なら core/watch.py の既定（JPXサイト更新情報RSS）。別URL/HTMLページも可
     "watch_autorun": True,               # 当たった更新のモードを自動実行する（オフなら記録だけ）
+    # Alpha Vantage API（モード alphav）
+    "alphavantage_api_key": "",          # APIキー（利用者のアカウント）。空なら alphav モードは案内のみ返す
+    "alphav_requests": "",               # 行区切りで「ラベル=function=XXX&...」。例は core/alphav.py 参照
 }
 
 

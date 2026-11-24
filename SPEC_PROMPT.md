@@ -148,6 +148,7 @@ quant_sniper/
 │   ├── jquote.py          JPXクオートAPI（全上場銘柄の当日スナップ）
 │   ├── dow.py             ダウ平均ほかS&P Global指数API(get-performance-data...dot)。ホルダー別にシート化＋657項目スキャン。既存テーブルに書かず出力のみ。保存JSON取込(dow_json_path)推奨/Cookie(dow_cookie)でライブ可/指数切替(dow_index)
 │   ├── fibo.py            フィボナッチ・リトレースメント抽出。Investing.com保存JSONから各銘柄の水準(既定 23.6/38.2/50/61.8/78.6%、fibo_ratiosで変更可)を計算し、現在値が±許容幅(fibo_tolerance)に乗る銘柄を抽出。スイング範囲は intraday/month/year(fibo_timeframe)。市場区分別に複数JSONを fibo_sources で一括取り込み(JP株/米株/FX/先物/ETF/仮想通貨)。外部通信なし
+│   ├── alphav.py          Alpha Vantage API統合(alphavantage.co)。130+エンドポイントを統一クエリAPIで叩く。alphav_requestsに1行1リクエストで指定(ラベル=function=XXX&...)。制限時のNote/Information/Error Messageを検知して自動停止。JSON/CSV両対応、時系列/Quote/Technical/News/Gainers/経済指標等の各レスポンス形式を自動でDataFrame化。要APIキー(alphavantage_api_key)
 │   ├── jpxsources.py      JPXの取得先一覧（1行足すと取得先が増える）
 │   ├── pdfparse.py        JPXの相場表PDFを表にする。相場表はコードの後ろの注記記号（D/#/N/C/V/T。意味は未確認）も「注記」列に残す
 │   ├── merge.py           証券コードで横につなぐ（マスター作成）
@@ -215,7 +216,7 @@ quant_sniper/
     ├── .gitkeep
     └── raw/               （空）
 ```
-Pythonファイルは合計 **45個**（`app.py`、`cli.py`、`tools/` の3個、`core/` の40個）。
+Pythonファイルは合計 **46個**（`app.py`、`cli.py`、`tools/` の3個、`core/` の41個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
@@ -264,6 +265,7 @@ quant_sniper/
 | `jquote` | JPX クオート一括 | bulk | 不要 | なし | JPXクオートAPIから全上場銘柄の当日スナップ（現値・前日比・PER/PBR/ROE） |
 | `dow` | ダウ平均(S&P Global) | bulk | 不要 | なし | S&P Global(spglobal.com)の get-performance-data...dot(indexId+language_id=1)からダウ平均等の指数データを取得し、ホルダー別（指数基本情報・構成銘柄・日次指数・パフォーマンス・セクター・国別・リスク指標・QuickFacts等）にシート分割。657項目の全項目スキャンも添付。既存テーブルには書かず出力のみ。AkamaiのためCookie要＝既定は保存JSON取込(opts `dow_json_path`)推奨、`dow_cookie`でライブも可、`dow_index`で指数切替(dow/dow_tr/dow_ntr/sp500)。これらopts は `DEFAULT_SETTINGS` 非登録でjob.optsから直読み |
 | `fibo` | フィボナッチ抽出 | bulk | 不要 | なし | Investing.comの保存JSONから銘柄quote(symbol/last/high/low/changeOneMonth/changeOneYear)を再帰で拾い、各銘柄のスイング高値・安値からフィボナッチ水準(既定 23.6/38.2/50/61.8/78.6%、`fibo_ratios`で任意比率に差し替え可)を計算。現在値が水準±許容幅(`fibo_tolerance`、既定0.5%)に乗ったら「効いている」判定。スイング範囲は `fibo_timeframe` = intraday(既定・当日high/low) / month(現+1M推定の3点) / year(現+1M+1Y推定の3点)。レンジ幅が `fibo_min_range`(既定0.5%)未満の銘柄はノイズとして除外。**複数市場を一括取り込み**: `fibo_sources` に `ラベル=パス` を改行区切りで並べる（JP株/米株/FX/先物/ETF/仮想通貨 等）。単一ソースは従来通り `fibo_json_path`。シート4枚＝効いている銘柄／全銘柄一覧／市場別サマリ／水準の意味。外部通信なし。これらopts は `DEFAULT_SETTINGS` 非登録でjob.optsから直読み |
+| `alphav` | Alpha Vantage API | bulk | 不要 | 要APIキー | Alpha Vantage(alphavantage.co)の統一クエリAPI。`https://www.alphavantage.co/query?function=<FUNCTION>&...&apikey=<KEY>` に function名を変えて130+のデータ（時系列株価/指数/オプション/FX/仮想通貨/商品/経済指標/テクニカル指標/ニュース&センチメント/値上がり値下がり/インサイダー/議会取引/ファンダメンタル等）を取得。opts `alphavantage_api_key`(必須・settings.jsonに保存)、`alphav_requests`(行区切り「ラベル=function=XXX&...」で複数リクエスト。apikey/datatypeは不要)、`alphav_datatype`(json既定/csv)。制限時の `Note` / `Information` / `Error Message` を検知して以降の実行を停止（無料25req/日・5req/分の浪費を防ぐ）。レスポンス形式を自動判別して時系列/Quote/Technical/News feed/TopGainersLosers(3分割)/SymbolSearch/経済指標data/MarketStatus/ファンダ等を各シートに。原本JSON/CSVは `bulk._save_raw` に保存（既存を上書きしない）。1リクエスト=1シート（複数結果は `ラベル_subkey` で命名、31字制限対応） |
 | `jquote_detail` | JPX クオート詳細 | bulk | 必要 | なし | 指定銘柄のJPX公式詳細ページ（投資指標・決算・財務・CF・時系列OHLC）。時系列は prices へ JPX印(source=J)で格納し同日はJPX優先 |
 | `jlist` | JPX 上場銘柄一覧 | bulk | 不要 | なし | 公式検索(JJK010020)から全上場銘柄一覧（コード・銘柄名・市場区分・業種）を取得し銘柄マスター(stocks)を更新。標準UA・ホスト別1.5秒・429/403停止・ログイン無し（匿名セッションのみ）・生HTMLを全ページ保存 |
 | `ychart` | Yahoo日足(軽量) | bulk | 必要 | なし | Yahooチャート直JSON(query1.finance.yahoo.com/v8)で日足OHLCを取得（Playwright不要・自宅IP向け）。prices(Y印)。標準UA・1.5秒・429停止・生JSON保存。既定オフ（設定 `ychart_enabled`） |
@@ -919,6 +921,8 @@ python cli.py schedule --at 15:20,16:50 --modes taisyaku,jpx
 | watch_interval_min | 20 | 見に行く間隔（分）。10分より短くはならない |
 | watch_url |  | 監視先。空ならサイト更新情報（`core/watch.py` の既定）。RSSのXMLも可 |
 | watch_autorun | true | 当たった更新のモードを自動実行する（オフなら記録だけ） |
+| alphavantage_api_key |  | Alpha Vantage API のキー（モード `alphav` 用。利用者のアカウントで発行。空ならモードは案内のみ返す） |
+| alphav_requests |  | Alpha Vantageに投げるリクエスト一覧。行区切りで「ラベル=function=XXX&param=value...」。コメントは `#` 始まり。例は `core/alphav.py` 冒頭参照 |
 
 ※ `freshness_skip` から `extract_switch_after` までの5つは、画面から変更できない（`settings.json` かAPIで変更）。
 

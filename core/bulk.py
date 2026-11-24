@@ -3710,6 +3710,12 @@ def fetch_fibo(job):
     return fibo.fetch_fibo(job)
 
 
+def fetch_alphav(job):
+    """Alpha Vantage API（core/alphav.py）。遅延importで循環を避ける。"""
+    from . import alphav
+    return alphav.fetch_alphav(job)
+
+
 BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "jquote": fetch_jquote, "jquote_detail": fetch_jquote_detail,
         "jax": fetch_jax, "jindex": fetch_jindex,
@@ -3719,4 +3725,4 @@ BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "sitescan": fetch_sitescan, "jpxnews": fetch_jpxnews,
         "offexch": fetch_offexch, "jlist": fetch_jpx_listed,
         "ychart": fetch_ychart, "jquants": fetch_jquants,
-        "dow": fetch_dow, "fibo": fetch_fibo}
+        "dow": fetch_dow, "fibo": fetch_fibo, "alphav": fetch_alphav}
