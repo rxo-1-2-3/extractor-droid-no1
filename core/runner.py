@@ -21,31 +21,6 @@ def _rest(job, idx):
         sleep_interruptible(secs, job.stop_flag)
 
 
-
-def daily_excel_sheets(rows):
-    """元の列を保ちながら、コードを共通キーにしてExcelの用途別シートに分ける。"""
-    import pandas as pd
-
-    data = pd.DataFrame(rows)
-    keys = [name for name in ("証券コード", "銘柄名", "日付") if name in data]
-    price = [name for name in PRICE_JP.values() if name in data and name not in keys]
-    indicators = [name for name in data if name not in price and name not in keys]
-    sheets = {"基本・指標": data[keys + indicators], "株価": data[keys + price]}
-    metrics = [name for name in ("PER", "PBR", "配当利回り") if name in data]
-    if metrics and "33業種" in data and "日付" in data:
-        selected = data.loc[data["33業種"].notna() & data["日付"].notna(), keys + ["33業種", *metrics]].copy()
-        if "証券コード" in selected:
-            selected = selected.drop_duplicates(["証券コード", "日付"])
-        if not selected.empty:
-            for metric in metrics:
-                numeric = pd.to_numeric(selected[metric], errors="coerce")
-                group = numeric.groupby([selected["日付"], selected["33業種"]])
-                selected[metric + "_取得銘柄平均"] = group.transform("mean")
-                selected[metric + "_平均との差"] = numeric - selected[metric + "_取得銘柄平均"]
-                selected[metric + "_比較件数"] = group.transform("count")
-            sheets["取得銘柄の業種比較"] = selected
-    return sheets
-
 def _run_browser(job):
     from playwright.sync_api import sync_playwright
 
@@ -389,10 +364,7 @@ def _run_job_impl(job):
             if job.skipped:
                 job.log("info", f"{job.skipped} 銘柄は取得済みのためスキップしました")
 
-        file_payload = payload
-        if job.mode == "daily" and fmt == "xlsx" and job.opts.get("daily_split_xlsx") and payload:
-            file_payload = daily_excel_sheets(payload)
-        job.file = export(job.mode, file_payload, fmt)
+        job.file = export(job.mode, payload, fmt)
         job.log("success", f"{job.rows} 行を保存しました → {job.file}")
 
         if job.opts.get("gsave") and payload:          # S1: Google(Apps Script)へ任意シート送信

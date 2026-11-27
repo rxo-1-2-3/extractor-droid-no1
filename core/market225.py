@@ -14,7 +14,6 @@
 """
 
 import json
-import math
 import re
 
 # ── ソース登録（当初ok15本のうち2026-11-17にUS系4本＋data_updが404→verify降格。現状ok10本）──────────
@@ -22,12 +21,6 @@ import re
 #   enabled   : ライブ取得(fetch_live)の既定対象。verify のものは既定で取りに行かない。
 #   parser    : 下の _PARSERS のキー。
 SOURCES = {
-    "ajax_us_stock_init": dict(region="us", url="https://nikkei225jp.com/_data/_nfsDATA/json_us/ajax_us_stock_init.json",
-                               parser="stock_init", url_status="verify", enabled=False, note="米国株の初期気配。同梱の銘柄集合を照合に使用"),
-    "ajax_us_stock_chart": dict(region="us", url="https://nikkei225jp.com/_data/_nfsDATA/json_us/ajax_us_stock_chart.json",
-                                parser="stock_chart", url_status="verify", enabled=False, note="米国株チャート（f=3差分圧縮）"),
-    "ajax_us_stock_now": dict(region="us", url="https://nikkei225jp.com/_data/_nfsDATA/ajaxindex/ajax_us_stock_now.json",
-                              parser="stock_now", url_status="verify", enabled=False, note="米国株の場中現在値。同じ集合の初期気配が必要"),
     # 日本・追加7本（実添付HTTP200）
     "NK225_index_per_up": dict(region="jp", url="https://nikkei225jp.com/_data/_nfsDATA/data/NK225_index_per_up.js",
                                parser="idx_string", var="PERup", sep="_", url_status="ok", enabled=True,
@@ -163,20 +156,10 @@ def decode_series(series):
     if len(pairs) % 2:
         raise ValueError("f=1圧縮の要素数が奇数です")
     t = int(series["t"])
-    decimals = series.get("c", 0)
-    if type(decimals) is not int or not 0 <= decimals <= 10:
-        raise ValueError("価格の小数桁数が不正です")
-    acc = 0
     out = []
     for i in range(0, len(pairs), 2):
         t += int(pairs[i]) * 60_000
-        value = pairs[i + 1]
-        if decimals:
-            if type(value) is not int:
-                raise ValueError("f=3圧縮価格は整数である必要があります")
-            acc += value
-            value = acc / 10**decimals
-        out.append([t, value])
+        out.append([t, pairs[i + 1]])
     return out
 
 
@@ -313,74 +296,9 @@ def _p_us_intraday(raw, cfg):
                   "updated": obj.get("updated")}
 
 
-def _initial_quotes(obj):
-    quotes = obj.get("q")
-    items = quotes.get("items") if isinstance(quotes, dict) else None
-    if not isinstance(items, dict) or not items:
-        raise ValueError("初期気配の q.items がありません")
-    return quotes, items
-
-
-def _p_stock_init(raw, cfg):
-    obj = json.loads(raw)
-    quotes, items = _initial_quotes(obj)
-    rows = [{**quote, "ticker": sym} for sym, quote in items.items() if isinstance(quote, dict)]
-    return rows, {"updated": quotes.get("updated")}
-
-
-def _p_stock_chart(raw, cfg):
-    obj = json.loads(raw)
-    items = obj.get("items")
-    if obj.get("f") != 3 or not isinstance(items, dict) or not items:
-        raise ValueError("対応する米国株チャート形式（f=3）ではありません")
-    rows = []
-    for ticker, item in items.items():
-        series = {key: decode_series(item[key]) for key in ("d1", "d5", "p1", "pa") if key in item}
-        for key in ("e1", "e5"):
-            extended = item.get(key) or {}
-            for side in ("p", "a"):
-                if side in extended:
-                    series[f"{key}_{side}"] = decode_series(extended[side])
-        rows.append({"ticker": ticker, "series": series,
-                     **{f"{key}_points": len(points) for key, points in series.items()}})
-    return rows, {"day": obj.get("day"), "updated": obj.get("updated")}
-
-
-def _ticker_hash(symbols):
-    acc = 2166136261
-    for character in ",".join(symbols):
-        acc = ((acc ^ ord(character)) * 16777619) & 0xffffffff
-    return f"{acc:08x}"
-
-
-def _p_stock_now(raw, cfg):
-    obj = json.loads(raw)
-    quote_set = obj.get("initial_quote_set")
-    data = obj.get("snapshot", obj)
-    if not isinstance(quote_set, dict):
-        raise ValueError("現在値と同じ取得セットに初期気配（ajax_us_stock_init.json）が必要です")
-    tickers = quote_set.get("tickers")
-    values = data.get("v")
-    if data.get("f") != 2 or not isinstance(values, list) or not isinstance(tickers, list):
-        raise ValueError("対応する米国株の場中現在値形式（f=2）ではありません")
-    if (any(not isinstance(ticker, str) or not re.fullmatch(r"[A-Z0-9.^_-]+", ticker) for ticker in tickers)
-            or len(tickers) != len(set(tickers))):
-        raise ValueError("初期気配のティッカー集合が不正です")
-    expected = sorted(tickers)
-    if data.get("n") != len(expected) or len(values) != len(expected) or data.get("k") != _ticker_hash(expected):
-        raise ValueError("現在値の件数またはティッカー集合の照合値が初期気配と一致しません")
-    if data.get("m") != quote_set.get("market"):
-        raise ValueError("現在値と初期気配の市場状態が一致しません")
-    rows = [{"ticker": ticker, "price": value, "updated": data.get("u")}
-            for ticker, value in zip(expected, values)
-            if type(value) in (int, float) and math.isfinite(value) and value > 0]
-    return rows, {"updated": data.get("u"), "matched": len(expected), "missing": len(expected) - len(rows)}
-
-
 _PARSERS = {
     "idx_string": _p_idx_string, "var_array": _p_var_array, "var_object": _p_var_object,
     "ndy": _p_ndy, "nikkei_quote": _p_nikkei_quote, "ny_stocks": _p_ny_stocks, "gyo": _p_gyo,
-    "stock_init": _p_stock_init, "stock_chart": _p_stock_chart, "stock_now": _p_stock_now,
     "ranking": _p_ranking, "us_quotes": _p_us_quotes, "us_master": _p_us_master, "us_intraday": _p_us_intraday,
 }
 
@@ -400,26 +318,35 @@ def _hash(s):
 
 
 def ingest_raw(name, raw, url=None, http_status=200, content_type=None, store=None):
-    """原本を解析し、原本と整形行をまとめて保存する。同じ内容の保存済み原本は再登録しない。
+    """原本テキストを保存→パース→新テーブルへ即コミット。既存の内容と同じハッシュなら再保存しない。
     戻り値: {"name","rows","skipped","fetch_id","meta"}"""
     if store is None:
         from . import store as store
     cfg = SOURCES[name]
     sha = _hash(raw)
-    records, meta, parse_status, error = [], {}, "ok", None
-    if http_status not in (None, 200):
-        parse_status, error = "fetch_error", f"HTTP {http_status}"
-    else:
-        try:
-            records, meta = parse(name, raw)
-        except Exception as exc:
-            parse_status, error = "error", f"{type(exc).__name__}: {exc}"
-    saved = store.market_store_capture(
-        name, cfg["region"], cfg.get("session"), raw, sha, url or cfg.get("url"),
-        http_status, content_type, records, parse_status, error)
-    if saved is None:
+    if store.market_seen(name, sha):
         return {"name": name, "rows": 0, "skipped": True, "reason": "同一内容（ハッシュ一致）", "sha": sha}
-    return {"name": name, "skipped": False, "meta": meta, **saved}
+    try:
+        records, meta = parse(name, raw)
+        parse_status = "ok"
+        err = None
+    except Exception as e:
+        records, meta, parse_status, err = [], {}, "error", f"{type(e).__name__}: {e}"
+    byte_len = len(raw.encode("utf-8", "replace"))
+    # まず取得ログ（暫定）→ 原本を保存（理念3：パース/保存が後で失敗しても原本は残る）
+    fetch_id = store.market_log_fetch(name, cfg["region"], url or cfg.get("url"), http_status,
+                                      content_type, sha, byte_len, parse_status, len(records), err)
+    store.market_save_raw(fetch_id, name, raw)
+    # レコード投入（executemany＝1トランザクションで全件 or 0件）。失敗したら取得ログを実態に合わせて直す
+    if records:
+        try:
+            store.market_insert_records(fetch_id, name, cfg["region"], cfg.get("session"), records)
+        except Exception as e:
+            store.market_update_fetch(fetch_id, "store_error", 0, f"{type(e).__name__}: {e}")
+            return {"name": name, "rows": 0, "skipped": False, "fetch_id": fetch_id,
+                    "meta": meta, "parse_status": "store_error", "error": f"{type(e).__name__}: {e}"}
+    return {"name": name, "rows": len(records), "skipped": False, "fetch_id": fetch_id,
+            "meta": meta, "parse_status": parse_status, "error": err}
 
 
 # 点検JSONが使う別名（us.json は論理名、jp.json はファイル名）→ SOURCES キー
@@ -433,107 +360,32 @@ _BY_URL = {cfg["url"]: name for name, cfg in SOURCES.items() if cfg.get("url")}
 
 def resolve_source(entry):
     """点検JSONの1件（name/url を持つ dict）から SOURCES キーを特定する。URL優先。"""
-    value = entry.get("url")
-    url = value.split("?")[0] if isinstance(value, str) else ""
+    url = (entry.get("url") or "").split("?")[0]
     if url in _BY_URL:
         return _BY_URL[url]
     base = url.rsplit("/", 1)[-1]
     for name, cfg in SOURCES.items():
         if cfg.get("url", "").split("?")[0].rsplit("/", 1)[-1] == base and base:
             return name
-    name = entry.get("name")
-    if not isinstance(name, str):
-        return None
+    name = entry.get("name") or ""
     if name in _ALIAS:
         return _ALIAS[name]
     stem = re.sub(r"\.(js|json)$", "", name)
     return stem if stem in SOURCES else None
 
 
-def _capture_entries(obj, include_skipped=False):
-    for index, response in enumerate(obj["apiResponses"], 1):
-        if not isinstance(response, dict):
-            if include_skipped:
-                yield {"name": f"応答 {index}", "skip_reason": "応答形式が不正"}
-            continue
-        url = response.get("url")
-        base = url.split("?", 1)[0] if isinstance(url, str) else ""
-        name = _BY_URL.get(base)
-        if not name:
-            if include_skipped:
-                yield {"name": f"応答 {index}", "skip_reason": "対象外の取得元"}
-            continue
-        status = response.get("status")
-        if status != 200:
-            if include_skipped:
-                label = f"HTTP {status}" if isinstance(status, int) else "HTTP状態不明"
-                yield {"name": name, "skip_reason": label}
-            continue
-        body = response.get("body")
-        data = body.get("data") if isinstance(body, dict) else None
-        if not isinstance(data, (dict, list, str)):
-            if include_skipped:
-                yield {"name": name, "skip_reason": "生データ無し"}
-            continue
-        raw = data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-        yield {"name": name, "url": url, "raw": raw, "httpStatus": status,
-               "contentType": response.get("contentType")}
-
-
-def ingest_inspection_bundle(obj, store=None, *, inspect=None):
-    """旧・点検JSONまたはブラウザ一括保存JSONを、通信なしで取り込む。"""
-    if isinstance(obj, dict) and isinstance(obj.get("results"), list):
-        entries = obj["results"]
-    elif isinstance(obj, dict) and isinstance(obj.get("apiResponses"), list):
-        entries = list(_capture_entries(obj, include_skipped=inspect is not None))
-    else:
-        raise ValueError("results または apiResponses の配列を持つ保存JSONを指定してください")
-
-    accept = inspect or ingest_raw
-    initial_sets = {}
-    for entry in entries:
-        if not isinstance(entry, dict) or resolve_source(entry) != "ajax_us_stock_init":
-            continue
-        if entry.get("httpStatus", 200) != 200:
-            continue
-        try:
-            quotes, items = _initial_quotes(json.loads(entry.get("raw")))
-            symbols = sorted(items)
-            initial_sets[(_ticker_hash(symbols), quotes.get("market"))] = symbols
-        except (TypeError, ValueError, AttributeError):
-            continue
-
+def ingest_inspection_bundle(obj, store=None):
+    """Console出力の点検JSON（{"results":[{"name","raw","url","httpStatus",...}]}）を丸ごと取り込む。"""
+    results = obj.get("results") or []
     out = []
-    for index, entry in enumerate(entries, 1):
-        if not isinstance(entry, dict):
-            if inspect is not None:
-                out.append({"name": f"原本 {index}", "rows": 0, "skipped": True, "reason": "応答形式が不正"})
+    for r in results:
+        name = resolve_source(r)
+        raw = r.get("raw")
+        if name is None or raw is None:
+            out.append({"name": r.get("name"), "rows": 0, "skipped": True, "reason": "対象外か生データ無し"})
             continue
-        if inspect is not None and entry.get("skip_reason"):
-            out.append({"name": entry["name"], "rows": 0, "skipped": True, "reason": entry["skip_reason"]})
-            continue
-        name = resolve_source(entry)
-        raw = entry.get("raw")
-        if name is None or not isinstance(raw, str):
-            label = entry.get("name")
-            if inspect is not None and not isinstance(label, str):
-                label = f"原本 {index}"
-            out.append({"name": label, "rows": 0, "skipped": True, "reason": "対象外か生データ無し"})
-            continue
-        status = entry.get("httpStatus", 200)
-        if name == "ajax_us_stock_now" and status == 200:
-            try:
-                obj = json.loads(raw)
-                symbols = initial_sets.get((obj.get("k"), obj.get("m")))
-                if symbols is not None:
-                    # Derive the order from the companion response. Keep the snapshot intact for replay.
-                    raw = json.dumps({"snapshot": obj, "initial_quote_set": {
-                        "tickers": symbols, "market": obj.get("m"),
-                    }}, ensure_ascii=False, separators=(",", ":"))
-            except (TypeError, ValueError, AttributeError):
-                pass
-        out.append(accept(name, raw, url=entry.get("url"), http_status=status,
-                              content_type=entry.get("contentType"), store=store))
+        out.append(ingest_raw(name, raw, url=r.get("url"), http_status=r.get("httpStatus", 200),
+                              content_type=r.get("contentType"), store=store))
     return out
 
 
@@ -557,8 +409,6 @@ def fetch_live(names=None, logger=None, store=None):
             msg = str(e)
             out.append({"name": name, "error": msg})
             try:
-                store.market_log_fetch(name, cfg["region"], url, None, None, None,
-                                       None, "fetch_error", None, msg[:300])
                 store.record_fetch_error(None, url, name, msg, "market")   # 失敗URLを一覧に残す
             except Exception:
                 pass
@@ -572,13 +422,6 @@ def fetch_live(names=None, logger=None, store=None):
             res = ingest_raw(name, text, url=url, http_status=200, content_type=None, store=store)
         except Exception as e:                        # 保存失敗は記録して次へ（既コミット分は維持＝理念3）
             res = {"name": name, "rows": 0, "error": f"保存失敗: {type(e).__name__}: {e}"}
-        if res.get("skipped"):
-            try:
-                store.market_log_fetch(name, cfg["region"], url, 200, None, res.get("sha"),
-                                       None, "duplicate", None, res.get("reason"))
-            except Exception as exc:
-                if logger:
-                    logger("warn", f"{name}: 重複取得の記録を保存できません: {type(exc).__name__}")
         out.append(res)
         if logger:
             logger("info", f"{name}: {res.get('rows', 0)}件"

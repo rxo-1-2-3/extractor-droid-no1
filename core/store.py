@@ -59,10 +59,6 @@ CREATE TABLE IF NOT EXISTS jobs(
   total INTEGER, done INTEGER, rows INTEGER,
   started_at TEXT, finished_at TEXT, file TEXT, note TEXT);
 
-CREATE TABLE IF NOT EXISTS acquisition_presets(
-  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
-  configuration TEXT NOT NULL, updated_at TEXT NOT NULL);
-
 CREATE TABLE IF NOT EXISTS failures(
   job_id TEXT, code TEXT, reason TEXT, at TEXT);
 
@@ -105,20 +101,9 @@ CREATE INDEX IF NOT EXISTS ix_margins_date ON margins(date);
 CREATE INDEX IF NOT EXISTS ix_bulk_on      ON bulk_files(fetched_on);
 CREATE INDEX IF NOT EXISTS ix_mrec_src     ON market_record(source_id);
 CREATE INDEX IF NOT EXISTS ix_mrec_code    ON market_record(code);
-CREATE INDEX IF NOT EXISTS ix_mfetch_source_id ON market_fetch(source_id, fetch_id);
-CREATE INDEX IF NOT EXISTS ix_mrec_fetch ON market_record(fetch_id);
-CREATE INDEX IF NOT EXISTS ix_failure_job ON failures(job_id);
-CREATE INDEX IF NOT EXISTS ix_bulk_fetch_at ON bulk_files(fetched_at);
 CREATE INDEX IF NOT EXISTS ix_mfetch_sha   ON market_fetch(content_sha256);
 CREATE INDEX IF NOT EXISTS ix_ferr_job     ON fetch_errors(job_id);
 CREATE INDEX IF NOT EXISTS ix_ferr_at      ON fetch_errors(at);
-
-CREATE VIEW IF NOT EXISTS market_saved_fetches AS
-SELECT f.fetch_id, f.source_id, f.content_sha256, f.rows
-FROM market_fetch AS f JOIN market_raw AS raw USING (fetch_id)
-WHERE f.parse_status='ok' AND (f.http_status=200 OR f.http_status IS NULL)
-  AND raw.source_id=f.source_id AND raw.raw IS NOT NULL
-  AND f.rows=(SELECT COUNT(*) FROM market_record WHERE fetch_id=f.fetch_id);
 """
 
 
@@ -280,7 +265,7 @@ def merge_database(path, overwrite=False):
     try:
         src = sqlite3.connect(f"{p.as_uri()}?mode=ro", uri=True)
     except sqlite3.OperationalError:
-        raise ValueError(f"取り込み元DBを読み取り専用で開けません: {p.name}") from None
+        src = sqlite3.connect(str(p))
     try:
         head = src.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
     except sqlite3.DatabaseError:
@@ -289,10 +274,9 @@ def merge_database(path, overwrite=False):
 
     have = {r[0] for r in head}
     plan = {
-        "prices": "code,date,open,high,low,close,volume,adj_close,updated_at,source",
+        "prices": "code,date,open,high,low,close,volume,adj_close,updated_at",
         "margins": "code,date,sell,buy,sell_wow,buy_wow,ratio,updated_at",
-        "indicators": "code,date,name,payload,updated_at,source",
-        "margin_detail": "code,date,payload,updated_at",
+        "indicators": "code,date,name,payload,updated_at",
         "stocks": "code,name,market,sector33,sector17,scale,listed_on,updated_at",
     }
     verb = "INSERT OR REPLACE" if overwrite else "INSERT OR IGNORE"
@@ -304,21 +288,12 @@ def merge_database(path, overwrite=False):
                     continue
                 src_cols = {r[1] for r in src.execute(f"PRAGMA table_info({table})")}
                 use = [x for x in cols.split(",") if x in src_cols]
-                keys = ("code",) if table == "stocks" else ("code", "date")
-                if not all(key in use for key in keys):
+                if "code" not in use:
                     continue
                 rows = src.execute(f"SELECT {','.join(use)} FROM {table}").fetchall()
                 before = c.total_changes
-                values = f"({','.join(use)}) VALUES({','.join('?' * len(use))})"
-                if table == "prices" and overwrite:
-                    fields = [name for name in use if name not in keys]
-                    if "source" not in fields:
-                        fields.append("source")
-                    updates = ",".join(f"{name}=excluded.{name}" for name in fields)
-                    c.executemany(f"INSERT INTO prices{values} ON CONFLICT(code,date) DO UPDATE SET {updates}"
-                                  " WHERE prices.source IS NOT 'J' OR excluded.source='J'", rows)
-                else:
-                    c.executemany(f"{verb} INTO {table}{values}", rows)
+                c.executemany(f"{verb} INTO {table}({','.join(use)}) "
+                              f"VALUES({','.join('?' * len(use))})", rows)
                 result[table] = c.total_changes - before
     finally:
         src.close()
@@ -713,63 +688,49 @@ def market_register_sources(sources):
                        1 if cfg.get("enabled") else 0, cfg.get("note"), now))
 
 
-def _market_seen(conn, source_id, sha256):
-    return conn.execute("SELECT 1 FROM market_saved_fetches WHERE source_id=? AND content_sha256=? LIMIT 1",
-                        (source_id, sha256)).fetchone() is not None
-
-
 def market_seen(source_id, sha256):
-    """旧版の中断でログだけ残った取得は、重複とみなさない。"""
-    with _LOCK, _conn() as conn:
-        return _market_seen(conn, source_id, sha256)
-
-
-def _market_log(conn, source_id, region, url, http_status, content_type, sha256, byte_len, parse_status, rows, error):
-    return conn.execute(
-        "INSERT INTO market_fetch(source_id,region,request_url,http_status,content_type,"
-        "fetched_at,content_sha256,byte_len,parse_status,rows,error) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-        (source_id, region, url, http_status, content_type, _now(), sha256, byte_len, parse_status, rows, error)
-    ).lastrowid
+    """同一内容（source_id×ハッシュ）を取り込み済みか（理念4：重複書込回避）。"""
+    with _LOCK, _conn() as c:
+        return c.execute("SELECT 1 FROM market_fetch WHERE source_id=? AND content_sha256=? AND parse_status='ok'",
+                         (source_id, sha256)).fetchone() is not None
 
 
 def market_log_fetch(source_id, region, url, http_status, content_type, sha256, byte_len, parse_status, rows, error):
-    with _LOCK, _conn() as conn:
-        return _market_log(conn, source_id, region, url, http_status, content_type, sha256,
-                           byte_len, parse_status, rows, error)
+    with _LOCK, _conn() as c:
+        cur = c.execute("INSERT INTO market_fetch(source_id,region,request_url,http_status,content_type,"
+                        "fetched_at,content_sha256,byte_len,parse_status,rows,error) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                        (source_id, region, url, http_status, content_type, _now(), sha256, byte_len,
+                         parse_status, rows, error))
+        return cur.lastrowid
 
 
-def market_store_capture(source_id, region, session, raw, sha256, url, http_status, content_type,
-                         records, parse_status, error):
-    """同時取込を直列化し、ログ・原本・整形行を一緒に確定する。行の挿入失敗時も原本は保存する。"""
-    with _LOCK, _conn() as conn:
-        conn.execute("BEGIN IMMEDIATE")
-        if parse_status == "ok" and _market_seen(conn, source_id, sha256):
-            return None
-        count = len(records)
-        fetch_id = _market_log(conn, source_id, region, url, http_status, content_type,
-                               sha256, len(raw.encode("utf-8", "replace")), parse_status, count, error)
-        now = _now()
-        conn.execute("INSERT INTO market_raw(fetch_id,source_id,raw,recorded_at) VALUES(?,?,?,?)",
-                     (fetch_id, source_id, raw, now))
-        if records:
-            conn.execute("SAVEPOINT market_rows")
-            try:
-                rows = []
-                for record in records:
-                    code = record.get("code") or record.get("ticker") or record.get("S") or record.get("key")
-                    rows.append((fetch_id, source_id, region, record.get("session") or session,
-                                 record.get("trade_date"), str(code) if code is not None else None,
-                                 record.get("idx"), json.dumps(record, ensure_ascii=False, default=str), now))
-                conn.executemany(
-                    "INSERT INTO market_record(fetch_id,source_id,region,session,trade_date,code,idx,payload,recorded_at)"
-                    " VALUES(?,?,?,?,?,?,?,?,?)", rows)
-            except (sqlite3.Error, TypeError, ValueError, OverflowError) as exc:
-                conn.execute("ROLLBACK TO market_rows")
-                parse_status, count, error = "store_error", 0, f"{type(exc).__name__}: {exc}"
-                conn.execute("UPDATE market_fetch SET parse_status=?, rows=?, error=? WHERE fetch_id=?",
-                             (parse_status, count, error, fetch_id))
-            conn.execute("RELEASE market_rows")
-        return {"fetch_id": fetch_id, "rows": count, "parse_status": parse_status, "error": error}
+def market_update_fetch(fetch_id, parse_status, rows, error):
+    """取得ログの結果を後から実態に合わせて直す（レコード投入が失敗したとき等）。"""
+    with _LOCK, _conn() as c:
+        c.execute("UPDATE market_fetch SET parse_status=?, rows=?, error=? WHERE fetch_id=?",
+                  (parse_status, rows, error, fetch_id))
+
+
+def market_save_raw(fetch_id, source_id, raw):
+    with _LOCK, _conn() as c:
+        c.execute("INSERT OR REPLACE INTO market_raw(fetch_id,source_id,raw,recorded_at) VALUES(?,?,?,?)",
+                  (fetch_id, source_id, raw, _now()))
+
+
+def market_insert_records(fetch_id, source_id, region, session, records):
+    """パース済みレコードを市場テーブルへ即コミット（理念3）。1件=1 payload(JSON)で列名を確定させない。"""
+    now = _now()
+    rows = []
+    for r in records:
+        code = r.get("code") or r.get("ticker") or r.get("S") or r.get("key")
+        td = r.get("trade_date")
+        rows.append((fetch_id, source_id, region, r.get("session") or session, td,
+                     str(code) if code is not None else None, r.get("idx"),
+                     json.dumps(r, ensure_ascii=False, default=str), now))
+    with _LOCK, _conn() as c:
+        c.executemany("INSERT INTO market_record(fetch_id,source_id,region,session,trade_date,code,idx,payload,recorded_at)"
+                      " VALUES(?,?,?,?,?,?,?,?,?)", rows)
+    return len(rows)
 
 
 def market_datasets():
@@ -789,7 +750,7 @@ def market_records(source_id, latest_only=True):
         q = "SELECT * FROM market_record WHERE source_id=?"
         p = [source_id]
         if latest_only:
-            q += " AND fetch_id=(SELECT MAX(fetch_id) FROM market_saved_fetches WHERE source_id=?)"
+            q += " AND fetch_id=(SELECT MAX(fetch_id) FROM market_fetch WHERE source_id=? AND parse_status='ok')"
             p.append(source_id)
         rows = [dict(r) for r in c.execute(q + " ORDER BY id", p)]
     for d in rows:
@@ -881,15 +842,6 @@ def record_failures(job_id, failures):
                       [(job_id, f["code"], f["reason"], _now()) for f in failures])
 
 
-def completed_mode_since(mode, start):
-    """指定時刻以降に行を保存した正常終了ジョブがあるか。"""
-    with _LOCK, _conn() as c:
-        return c.execute(
-            "SELECT 1 FROM jobs WHERE mode=? AND state='done' AND rows>0 AND finished_at>=? LIMIT 1",
-            (mode, start.isoformat(timespec="seconds")),
-        ).fetchone() is not None
-
-
 def recent_jobs(limit=20):
     with _LOCK, _conn() as c:
         return [dict(r) for r in c.execute(
@@ -960,42 +912,3 @@ def recent_watch(limit=200):
     with _LOCK, _conn() as c:
         return [dict(r) for r in c.execute(
             "SELECT * FROM watch ORDER BY seen_at DESC, rowid DESC LIMIT ?", (int(limit),))]
-
-
-def pending_watch():
-    """Auto-run requests waiting for the execution slot, oldest first."""
-    with _LOCK, _conn() as c:
-        return [dict(row) for row in c.execute(
-            "SELECT * FROM watch WHERE fired = '待機中' ORDER BY seen_at, rowid")]
-
-
-# ── 取得プリセット ──────────────────────────────────────────────────────
-def acquisition_presets():
-    with _LOCK, _conn() as c:
-        return [dict(r) for r in c.execute(
-            "SELECT * FROM acquisition_presets ORDER BY updated_at DESC, id DESC")]
-
-
-def acquisition_preset(preset_id):
-    with _LOCK, _conn() as c:
-        row = c.execute("SELECT * FROM acquisition_presets WHERE id=?", (preset_id,)).fetchone()
-        return dict(row) if row else None
-
-
-def save_acquisition_preset(name, configuration, preset_id=None):
-    encoded = json.dumps(configuration, ensure_ascii=False)
-    with _LOCK, _conn() as c:
-        c.execute("BEGIN IMMEDIATE")
-        if preset_id is None:
-            if c.execute("SELECT COUNT(*) FROM acquisition_presets").fetchone()[0] >= 50:
-                raise ValueError("取得プリセットは50件まで保存できます")
-            return c.execute("INSERT INTO acquisition_presets(name,configuration,updated_at) VALUES(?,?,?)",
-                             (name, encoded, _now())).lastrowid
-        changed = c.execute("UPDATE acquisition_presets SET name=?,configuration=?,updated_at=? WHERE id=?",
-                            (name, encoded, _now(), preset_id)).rowcount
-        return preset_id if changed else None
-
-
-def delete_acquisition_preset(preset_id):
-    with _LOCK, _conn() as c:
-        return bool(c.execute("DELETE FROM acquisition_presets WHERE id=?", (preset_id,)).rowcount)

@@ -278,25 +278,8 @@ def _summary_df(data):
     return pd.DataFrame(rows or [{"項目": "(概要項目なし)", "値": ""}])
 
 
-def unwrap_response(data):
-    """Accept the raw response, saved capture originalResponse, and indexData envelope."""
-    if not isinstance(data, dict):
-        raise ValueError("S&P GlobalのレスポンスはJSONオブジェクトである必要があります")
-    for key in ("originalResponse", "indexData"):
-        box = data.get(key)
-        if isinstance(box, dict):
-            try:
-                return unwrap_response(box)
-            except ValueError:
-                continue
-    if any(key in data for key in HOLDER_SHEETS):
-        return data
-    raise ValueError("S&P Globalの指数ホルダーがありません。APIレスポンスを指定してください")
-
-
 def build_sheets(data):
     """実レスポンス(dict)を {シート名: DataFrame} にする。"""
-    data = unwrap_response(data)
     sheets = {"_概要": _summary_df(data)}
     for holder, sheet in HOLDER_SHEETS.items():
         if holder in data and data[holder] not in (None, {}, []):
@@ -326,8 +309,7 @@ def fetch_dow(job):
             job.log("error", f"保存JSONが見つかりません: {json_path}")
             return {"案内": pd.DataFrame([{"必要": "dow_json_path のパスが存在しません", "指定値": json_path}])}
         job.log("info", f"保存JSONから取り込みます（{preset['label']}）: {json_path}")
-        with open(json_path, "rb") as source:
-            raw = source.read()
+        raw = open(json_path, "rb").read()
     elif cookie:
         job.log("info", f"ライブ取得します（{preset['label']} / indexId={preset['indexId']}）…")
         raw = fetch_live(preset["indexId"], cookie)
@@ -357,11 +339,7 @@ def fetch_dow(job):
         job.log("warn", f"原本の保存に失敗（処理は続行）: {e}")
 
     # 4) シート化
-    try:
-        sheets = build_sheets(data)
-    except ValueError as exc:
-        job.log("error", str(exc))
-        return {"案内": pd.DataFrame([{"エラー": str(exc)}])}
+    sheets = build_sheets(data)
     total = 0
     for name, df in sheets.items():
         n = len(df)

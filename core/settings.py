@@ -119,16 +119,6 @@ MODES = {
         "desc": "Investing.com保存JSONから各銘柄のフィボナッチ水準(23.6/38.2/50/61.8/78.6%)を算出し、現在値が水準±許容幅に乗っている銘柄を抽出",
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
     },
-    "alphav": {
-        "label": "Alpha Vantage API",
-        "desc": "alphavantage.coの統一クエリAPIから株価/指数/オプション/FX/仮想通貨/商品/経済指標/テクニカル指標/ニュース等を取得。alphav_requestsに1行1リクエストで指定。要APIキー(alphavantage_api_key)",
-        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
-    },
-    "massive": {
-        "label": "Massive API",
-        "desc": "api.massive.comのRESTから株(50)/オプション(24)/先物(9)/指数(13)/FX(20)/仮想通貨(20)/経済(5)/代替(2)/パートナー(15)の計158+エンドポイント。massive_requestsに1行1リクエストで指定。要APIキー(massive_api_key)",
-        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
-    },
     "jquote_detail": {
         "label": "JPX クオート詳細",
         "desc": "指定銘柄の公式詳細(投資指標・決算・財務・CF・時系列OHLC)。時系列はJPX印でDB格納",
@@ -283,14 +273,11 @@ DEFAULT_SETTINGS = {
     "wait_switch_after": 5,    # 表待ちが何回続けてタイムアウトしたら固定待機に切り替えるか
     "extract_switch_after": 3, # 抽出方式が何回続けて失敗したら次の方式を優先するか
     "max_pages": 60,
-    "daily_split_xlsx": False,  # 最新データのExcelを「基本・指標」と「株価」に分ける
     "export_format": "xlsx",   # xlsx / csv / parquet
     "job_ttl_hours": 24,
     # 市場休業日。"2026-01-01" 形式。土日は自動で除外されるので祝日だけ入れる。
     # 正確な一覧は JPX のカレンダーで確認して追記する。
     "holidays": ["2026-09-21", "2026-09-22", "2026-09-23"],
-    "jlist_monthly_enabled": False,
-    "jlist_monthly_day": 1,      # この日以降の最初の稼働中の営業日（JST）
     "schedule": ["15:20", "16:50"],
     "schedule_modes": ["taisyaku", "jpx"],
     # 自動トリガー（アプリ内スケジューラ。python app.py を起動したままで動く）
@@ -317,9 +304,6 @@ DEFAULT_SETTINGS = {
     "regional_enabled": False,
     # 値幅制限（pricerange モード）の有効化。既定オフ＝ボタン非表示・実行不可
     "pricerange_enabled": False,
-    "price_limit_auto_news": False,       # JPXニュースRSSから対応形式の告示を確認
-    "price_limit_eligibility_path": "",   # 正規化した内国株の該当履歴CSV（任意）
-    "price_limit_notices_path": "",       # 確認済みのJPX告示値CSV（任意）
     # 取引所HTML統計（exstats モード）の有効化。既定オフ＝ボタン非表示・実行不可
     "exstats_enabled": False,
     # 特徴量生成（features モード）の有効化。既定オフ＝ボタン非表示・実行不可
@@ -370,14 +354,6 @@ DEFAULT_SETTINGS = {
     "watch_interval_min": 20,            # 見に行く間隔（分）。10分より短くはならない
     "watch_url": "",                     # 空なら core/watch.py の既定（JPXサイト更新情報RSS）。別URL/HTMLページも可
     "watch_autorun": True,               # 当たった更新のモードを自動実行する（オフなら記録だけ）
-    # Alpha Vantage API（モード alphav）
-    "alphavantage_api_key": "",          # APIキー（利用者のアカウント）。空なら alphav モードは案内のみ返す
-    "alphav_requests": "",               # 行区切りで「ラベル=function=XXX&...」。例は core/alphav.py 参照
-    # Massive REST API（モード massive）
-    "massive_api_key": "",               # APIキー。空なら massive モードは案内のみ返す
-    "massive_requests": "",              # 行区切りで「ラベル=path=/vN/...?a=1&b=2」。例は core/massive.py 参照
-    "massive_pages_max": 1,              # 1リクエスト当たりの next_url 追跡の上限（既定1＝追わない）
-    "massive_auth_mode": "header",       # 認証方法：header(既定・URLにキーを残さない) / query
 }
 
 

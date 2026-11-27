@@ -12,7 +12,6 @@
 """
 
 import io
-import math
 import re
 
 import pandas as pd
@@ -100,15 +99,14 @@ def _to_records(df, mapping):
         rec = {"date": d}
         for k, c in fields.items():
             v = to_num(r[c]) if c is not None else None
-            rec[k] = v if isinstance(v, (int, float)) and math.isfinite(v) else None
+            rec[k] = v if isinstance(v, (int, float)) else None
         out.setdefault(code, []).append(rec)
     return out, bad
 
 
 def _date_fallback(v):
     try:
-        parsed = pd.to_datetime(v)
-        return None if pd.isna(parsed) else parsed.date().isoformat()
+        return pd.to_datetime(v).date().isoformat()
     except Exception:
         return None
 
@@ -138,7 +136,7 @@ def _frames_from_bytes(data, filename):
     raise ValueError("文字コードを判別できません")
 
 
-def import_bytes(data, filename, policy="skip", *, target=store):
+def import_bytes(data, filename, policy="skip"):
     """戻り値: {"sheets": [...], "prices": n, "margins": n, "skipped_rows": n, "codes": n}"""
     frames = _frames_from_bytes(data, filename)
     report = {"sheets": [], "prices": 0, "margins": 0, "margin_detail": 0,
@@ -159,7 +157,7 @@ def import_bytes(data, filename, policy="skip", *, target=store):
                 code = rec.get("証券コード")
                 if not code:
                     continue
-                target.upsert_margin_detail(code, mdate, {k: v for k, v in rec.items()
+                store.upsert_margin_detail(code, mdate, {k: v for k, v in rec.items()
                                                          if k != "証券コード"})
                 report["codes"].add(code)
                 n += 1
@@ -180,9 +178,9 @@ def import_bytes(data, filename, policy="skip", *, target=store):
         for code, rows in by_code.items():
             ow = policy == "overwrite"
             if kind == "prices":
-                n += target.upsert_prices(code, rows, overwrite=ow)
+                n += store.upsert_prices(code, rows, overwrite=ow)
             else:
-                n += target.upsert_margins(code, rows, overwrite=ow)
+                n += store.upsert_margins(code, rows, overwrite=ow)
             report["codes"].add(code)
             ds = [r["date"] for r in rows]
             lo, hi = report["range"].get(kind, (None, None))

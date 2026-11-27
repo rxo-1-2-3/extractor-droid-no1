@@ -148,8 +148,6 @@ quant_sniper/
 │   ├── jquote.py          JPXクオートAPI（全上場銘柄の当日スナップ）
 │   ├── dow.py             ダウ平均ほかS&P Global指数API(get-performance-data...dot)。ホルダー別にシート化＋657項目スキャン。既存テーブルに書かず出力のみ。保存JSON取込(dow_json_path)推奨/Cookie(dow_cookie)でライブ可/指数切替(dow_index)
 │   ├── fibo.py            フィボナッチ・リトレースメント抽出。Investing.com保存JSONから各銘柄の水準(既定 23.6/38.2/50/61.8/78.6%、fibo_ratiosで変更可)を計算し、現在値が±許容幅(fibo_tolerance)に乗る銘柄を抽出。スイング範囲は intraday/month/year(fibo_timeframe)。市場区分別に複数JSONを fibo_sources で一括取り込み(JP株/米株/FX/先物/ETF/仮想通貨)。外部通信なし
-│   ├── alphav.py          Alpha Vantage API統合(alphavantage.co)。130+エンドポイントを統一クエリAPIで叩く。alphav_requestsに1行1リクエストで指定(ラベル=function=XXX&...)。制相時のNote/Information/Error Messageを検知して自動停止。JSON/CSV両対応、時系列/Quote/Technical/News/Gainers/経済指標等の各レスポンス形式を自動でDataFrame化。要APIキー(alphavantage_api_key)
-│   ├── massive.py         Massive API統合(api.massive.com)。158+ RESTエンドポイント(株50/オプション24/先物9/指数13/FX20/仮想通貨20/経済5/代替2/パートナー15)。massive_requestsに1行1リクエストで指定(ラベル=path=/vN/...?a=1&b=2)。Bearer認証(既定・URLにキーを残さない)またはクエリ認証可。next_url/Linkヘッダのページ送りはmassive_pages_maxで制御(既定1)。results配列を自動DataFrame化、status!="OK"を検知。要APIキー(massive_api_key)
 │   ├── jpxsources.py      JPXの取得先一覧（1行足すと取得先が増える）
 │   ├── pdfparse.py        JPXの相場表PDFを表にする。相場表はコードの後ろの注記記号（D/#/N/C/V/T。意味は未確認）も「注記」列に残す
 │   ├── merge.py           証券コードで横につなぐ（マスター作成）
@@ -177,11 +175,6 @@ quant_sniper/
 │   ├── explore.py         データ目録と銘柄別ステータス（読み取りのみ。bulk_filesの原本＋DB4表を「ファイル×シート」に並べ、見出しは原本の先頭25行から判定。選択（AND）と期間で抽出しoutputへxlsx。見出し・本文はoutput/.explore_cacheにキャッシュ）
 │   ├── bysite.py          取得先（サイト）別のDBを作る（本番quantsniper.dbは読み取りのみ。data/by_source/<取得先>.dbを新規作成。prices/indicatorsはsource列で振り分け＝不明はunknownへ、margins等は分けられずその旨を明記）
 │   ├── market225.py       nikkei225jp.com（日本・米国市場＝独立ソース）の取得・解析・保存。5形式のJS文字列をevalせず括弧深度走査で読む＋f=1差分圧縮の復元。確定URL10本＋URL要検証（2026-11時点、404分を含む）を登録。既存のprices/margins/indicatorsには一切書かず market_* テーブルへ。意味未確定の列は c00.. / payload(JSON) で保持
-│   ├── operations.py      取得状況のダッシュボード・取り込み前の確認・取り込み処理。日次の取得状況を market/raw データから集約（ソース別の成否・件数・最終取得時刻）、アップロードされたファイルを skip/overwrite 方針で取り込む
-│   ├── operations_history.py  DB記録済み原本・失敗の来歴参照と、日次運用レポート（Excel）の組み立て。bulk一括ジョブと通常ジョブの履歴を切り分けて返す
-│   ├── acquisition_presets.py 取得設定（opts群）の保存用検証。資格情報（APIキー等）は保存対象の項目に含めない安全網
-│   ├── jpx_limit_news.py  JPXニュースRSSから対応形式の値幅告示を読み取る（価格の推定はしない。公表された値のみ）
-│   ├── web_auth.py        HTTPSリバースプロキシ配備用の任意の単一オーナー認証（ローカル起動では使わない）
 │   └── data/
 │       └── jpx_catalog.csv  JPX配布ファイルの目録（日付指定DLの索引。公式URL・更新日時・内容説明）
 ├── templates/
@@ -204,35 +197,17 @@ quant_sniper/
 │   ├── explore_dl.html     データ目録（/explore-dl。ポータルのデータ目録タブが埋め込み。全ファイル名・シートタブ名・ヘッダー項目の一覧→選んだものを期間指定で抽出）
 │   ├── stock_dl.html       銘柄別ステータス（/stock-dl。ポータルの銘柄ステータスタブが埋め込み。銘柄検索→DB全表＋一括DL原本のその銘柄の行。`?code=7203`で直接開ける）
 │   ├── market_dl.html      市場データ225（/market-dl。ポータルの市場データタブが埋め込み＝別枠。点検JSON取り込み・サイト直接取得・レコード閲覧）
-│   ├── operations.html     取得運用ダッシュボード（/operations。日次のソース別取得状況・失敗ソースの再取得・取り込み前の確認・プリセット管理・履歴ダイアログ）
 │   └── suite.html         11機能統合ポータル（各機能をタブで切替。中央枠の幅は右端の取っ手をドラッグで可変＝localStorage保存。クライアントサイドで各APIを呼ぶ）
 ├── setup/
 │   └── launch.ps1         起動.bat の実体（PowerShell）。使えるPython(3.10〜3.14)を探し、無ければwinget導入を試み、.venvが壊れていれば作り直し、requirements-core.txt を入れて app.py を起動
 ├── static/
-│   ├── anim.css           アニメ各ページ用にローカルビルドしたTailwind（CDN非依存＝オフラインでも確実に表示。/static/anim.css で配信）
-│   ├── operations.css     取得運用ダッシュボードの外観（ダークテーマ・パネル・バッジ等）
-│   ├── operations.js      取得運用ダッシュボードのメイン（ソース別取得状況のレンダリングと再取得・取り込み発火）
-│   ├── operations-tools.js プリセット一覧・保存・実行と、履歴ダイアログの描画
-│   ├── watch-panel.js     JPX見張り手動実行・結果バッジ更新のUI補助
-│   ├── frame-width.css    中央枠の幅調整グリップの外観（枠の右端にドラッグできる取っ手を描く）
-│   └── frame-width.js     中央枠の幅をドラッグで調整し `localStorage` に保存（iframe内では無効化）
+│   └── anim.css           アニメ各ページ用にローカルビルドしたTailwind（CDN非依存＝オフラインでも確実に表示。/static/anim.css で配信）
 ├── docs/
-│   ├── manual.html        HTML版の取扱説明書。README.md から tools/build_manual.py で生成（手では編集しない）
-│   └── market-sources.md  市場データ取得元（S&P Global/nikkei225jp/Investing/Yahoo/Bloomberg/世界の株価/株探/225225/w-index）の検証結果メモ（画面・保存形式・取り込み可否）
+│   └── manual.html        HTML版の取扱説明書。README.md から tools/build_manual.py で生成（手では編集しない）
 ├── tools/
 │   ├── factcheck.py       仕様書とコードの食い違いを機械的に探す（第18章）
 │   ├── build_manual.py    README.md から HTML版取説（docs/manual.html）を生成する（外部ライブラリ不要）
 │   └── db_quarantine.py   pricesの不正な行（休場日の埋め草・壊れた行・取引日の欠損日）を「scan→判定列で承認→check→--applyでバックアップ後に隔離→restoreで戻す」で片付ける保守ツール（隔離した行は _prices_quarantine 表に全列JSONで残す）
-├── tests/
-│   ├── test_app_smoke.py          Flaskアプリの最小起動・主要ルート応答確認
-│   ├── test_capture_integrity.py  点検JSONの取り込み完全性（中断・レガシー形式・途中失敗）の確認
-│   ├── test_market_regressions.py 市場データAPIの回帰（独立したreadonlyライブ疎通含む）
-│   ├── test_operations.py         `core/operations` の集計・取り込み方針・エラー境界の単体テスト
-│   ├── test_operations_browser.py `/operations` 画面経路のブラウザ側テスト（整形・空集合・失敗表示）
-│   └── test_operations_tools.py   プリセット保存・履歴 API の単体テスト
-├── .github/workflows/
-│   ├── regression.yml             PR/push 時の pytest 回帰
-│   └── live-smoke-once.yml        隔離環境でのライブ市場データ最小疎通（手動・1回きり）
 ├── data/
 │   ├── .gitkeep           空フォルダを残すための空ファイル
 │   └── stocks_seed.xlsx   JPXの上場銘柄一覧。初めて起動したとき自動で取り込む
@@ -240,7 +215,7 @@ quant_sniper/
     ├── .gitkeep
     └── raw/               （空）
 ```
-Pythonファイルは合計 **58個**（`app.py`、`cli.py`、`tools/` の3個、`core/` の47個、`tests/` の6個）。
+Pythonファイルは合計 **45個**（`app.py`、`cli.py`、`tools/` の3個、`core/` の40個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
@@ -289,8 +264,6 @@ quant_sniper/
 | `jquote` | JPX クオート一括 | bulk | 不要 | なし | JPXクオートAPIから全上場銘柄の当日スナップ（現値・前日比・PER/PBR/ROE） |
 | `dow` | ダウ平均(S&P Global) | bulk | 不要 | なし | S&P Global(spglobal.com)の get-performance-data...dot(indexId+language_id=1)からダウ平均等の指数データを取得し、ホルダー別（指数基本情報・構成銘柄・日次指数・パフォーマンス・セクター・国別・リスク指標・QuickFacts等）にシート分割。657項目の全項目スキャンも添付。既存テーブルには書かず出力のみ。AkamaiのためCookie要＝既定は保存JSON取込(opts `dow_json_path`)推奨、`dow_cookie`でライブも可、`dow_index`で指数切替(dow/dow_tr/dow_ntr/sp500)。これらopts は `DEFAULT_SETTINGS` 非登録でjob.optsから直読み |
 | `fibo` | フィボナッチ抽出 | bulk | 不要 | なし | Investing.comの保存JSONから銘柄quote(symbol/last/high/low/changeOneMonth/changeOneYear)を再帰で拾い、各銘柄のスイング高値・安値からフィボナッチ水準(既定 23.6/38.2/50/61.8/78.6%、`fibo_ratios`で任意比率に差し替え可)を計算。現在値が水準±許容幅(`fibo_tolerance`、既定0.5%)に乗ったら「効いている」判定。スイング範囲は `fibo_timeframe` = intraday(既定・当日high/low) / month(現+1M推定の3点) / year(現+1M+1Y推定の3点)。レンジ幅が `fibo_min_range`(既定0.5%)未満の銘柄はノイズとして除外。**複数市場を一括取り込み**: `fibo_sources` に `ラベル=パス` を改行区切りで並べる（JP株/米株/FX/先物/ETF/仮想通貨 等）。単一ソースは従来通り `fibo_json_path`。シート4枚＝効いている銘柄／全銘柄一覧／市場別サマリ／水準の意味。外部通信なし。これらopts は `DEFAULT_SETTINGS` 非登録でjob.optsから直読み |
-| `alphav` | Alpha Vantage API | bulk | 不要 | 要APIキー | Alpha Vantage(alphavantage.co)の統一クエリAPI。`https://www.alphavantage.co/query?function=<FUNCTION>&...&apikey=<KEY>` に function名を変えて130+のデータ（時系列株価/指数/オプション/FX/仮想通貨/商品/経済指標/テクニカル指標/ニュース&センチメント/値上がり値下がり/インサイダー/議会取引/ファンダメンタル等）を取得。opts `alphavantage_api_key`(必須・settings.jsonに保存)、`alphav_requests`(行区切り「ラベル=function=XXX&...」で複数リクエスト。apikey/datatypeは不要)、`alphav_datatype`(json既定/csv)。制限時の `Note` / `Information` / `Error Message` を検知して以降の実行を停止（無料25req/日・5req/分の浪費を防ぐ）。レスポンス形式を自動判別して時系列/Quote/Technical/News feed/TopGainersLosers(3分割)/SymbolSearch/経済指標data/MarketStatus/ファンダ等を各シートに。原本JSON/CSVは `bulk._save_raw` に保存（既存を上書きしない）。1リクエスト=1シート（複数結果は `ラベル_subkey` で命名、31字制限対応） |
-| `massive` | Massive API | bulk | 不要 | 要APIキー | Massive(api.massive.com)のREST API。158+エンドポイント（株式50/オプション24/先物9/指数13/FX20/仮想通貨20/経済5/代替2/パートナー15）を一つのモードで叩く。opts `massive_api_key`(必須)、`massive_requests`(行区切り「ラベル=path=/vN/...?a=1&b=2」でpath+query。apikey不要)、`massive_auth_mode`(header既定/推奨：Authorization: Bearer で送信しURLにキーを残さない。query：URL末尾に?apiKey=でレガシー互換)、`massive_pages_max`(既定1＝next_url追わない。2以上で複数ページを縦結合)。レスポンスは全エンドポイント共通で `{status, results[], count, next_url, request_id}`。`results` 配列を自動DataFrame化（dictのlistはそのまま、単一dictは1行表、空は0件通知）、メタ情報は `_meta` シートに分離。`status != "OK"` を検知したらそのリクエストのページ送りを停止。原本JSONは `bulk._save_raw` に保存（既存を上書きしない）、1リクエスト=1シート＋`_meta`（31字制限対応） |
 | `jquote_detail` | JPX クオート詳細 | bulk | 必要 | なし | 指定銘柄のJPX公式詳細ページ（投資指標・決算・財務・CF・時系列OHLC）。時系列は prices へ JPX印(source=J)で格納し同日はJPX優先 |
 | `jlist` | JPX 上場銘柄一覧 | bulk | 不要 | なし | 公式検索(JJK010020)から全上場銘柄一覧（コード・銘柄名・市場区分・業種）を取得し銘柄マスター(stocks)を更新。標準UA・ホスト別1.5秒・429/403停止・ログイン無し（匿名セッションのみ）・生HTMLを全ページ保存 |
 | `ychart` | Yahoo日足(軽量) | bulk | 必要 | なし | Yahooチャート直JSON(query1.finance.yahoo.com/v8)で日足OHLCを取得（Playwright不要・自宅IP向け）。prices(Y印)。標準UA・1.5秒・429停止・生JSON保存。既定オフ（設定 `ychart_enabled`） |
@@ -444,22 +417,6 @@ CSV/Excel  ─┼→ 整形 → ジョブ作成 → 別スレッドで実行 →
 
 ログに404が並んでいても、**ほとんどはA〜Cで翌営業日に自然解消**する。DとFが残る場合だけ仕様書の該当表（9-3 JPX取得先一覧、9-4 PTS、9-5 地方取引所、15 市場指数）を手入れする。見張り(9-6)の `_fetch` は同一URLで**既にHTTP 404を受けたものは当日中は再試行しない**（理念1）。
 
-### 7-13 Alpha Vantage を MCP サーバーとして使う（本アプリ外の設定・参考）
-本アプリのモード `alphav` は REST API を叩いて xlsx 化する経路。一方 Alpha Vantage は**公式MCPサーバー**を提供しており、Claude 本体・ChatGPT・Cursor・VS Code 等の LLM クライアントから直接ツールとして呼べる（`tools/list` で検出、`tools/call` で実行）。本アプリの機能ではなく **クライアント側の設定**のため実装不要だが、ユーザーからよく聞かれるので手順を記録する。
-
-| 項目 | 値 |
-|---|---|
-| 推奨接続（OAuth） | `https://mcp.alphavantage.co/mcp`（接続時に認証ページでAPIキーを入力） |
-| レガシー接続 | `https://mcp.alphavantage.co/mcp?apikey=YOUR_API_KEY`（URLにキーが残るため非推奨） |
-| ローカル接続 | `uvx marketdata-mcp-server YOUR_API_KEY` |
-
-公開ツール（Alpha Vantage REST の 1:1 ラッピング・カテゴリ別）：
-- core_stock_apis / options_data_apis / alpha_intelligence / fundamental_data / forex /
-  cryptocurrencies / commodities / economic_indicators / technical_indicators /
-  congress（CONGRESS_TRADES, POLITICIAN_METADATA）/ ping
-
-**本アプリ側にコードは要らない**（REST版 `alphav` と機能面は同じ）。MCP版の利点は LLM からの対話操作で、REST版の利点は再現可能なバッチ・xlsx保存・1.5秒ゲート/429-403停止/原本保存といった理念準拠の運用。両者を目的に応じて使い分ける。
-
 ---
 
 ## 第8章 データベース（`data/quantsniper.db`）
@@ -473,7 +430,6 @@ CSV/Excel  ─┼→ 整形 → ジョブ作成 → 別スレッドで実行 →
 | `stocks` | code | name, market（市場）, sector33, sector17, scale（規模）, listed_on（基準日）, updated_at |
 | `bulk_files` | id | source, sheet, path, rows, fetched_on, fetched_at, sha256, source_url |
 | `jobs` | id | mode, state, total, done, rows, started_at, finished_at, file, note |
-| `acquisition_presets` | id | name（一意）, configuration（JSON。資格情報は保存されない）, updated_at |
 | `failures` | なし | job_id, code, reason, at |
 | `audit` | id | ts, email, dataset（汎用ID）, mode（実モード）, ip, ua, platform, lang, tz, screen, fp（簡易指紋）, nonce, job_id, verdict（受理/拒否理由）, flags |
 | `watch` | key | seen_at, date, category, title, url, rule（当たったルール）, label, mode（取り直すモード）, fired（実行/未実行の理由）, job_id, note |
@@ -565,7 +521,7 @@ CSV/Excel  ─┼→ 整形 → ジョブ作成 → 別スレッドで実行 →
 ※ **`{year}` の約束**：このページは同じ場所に今年分と来年分を並べて載せる【実物確認：2026/10/27 のHTMLに12本＝2026年分8本・2027年分4本】。年を取り違えると限月がまるごとズレるので、`pattern` に `{year}` と書き、`bulk._resolve_pattern` が実行時の「今年」に置き換える。置き換えた結果が無ければ素直に失敗させる（別の年のファイルで代用しない）。仕様書の表では `<年>` と書き、factcheck が今年に置き換えて突き合わせる。
 
 ※ 旧「信用取引現在高_一般制度別(03.html)」「同_週次(06.html)」は 2026-09-25 に mtcurrent(04.html) へ一本化され配信停止のため削除。
-※ 制限値幅の該当銘柄CSVは「本日拡大要件に該当した銘柄」。2営業日連続で該当すると翌営業日から値幅が拡大する＝ストップ値段が変わる。種別は 1:ストップ高 2:ストップ安 3:ストップ高気配 4:ストップ安気配。正規化した保存CSVから内国株の2営業日連続の候補を判定できる。上下限には適用日を確認できた公式告示を使う（第14章参照）。
+※ 制限値幅の該当銘柄CSVは「本日拡大要件に該当した銘柄」。2営業日連続で該当すると翌営業日から値幅が拡大する＝ストップ値段が変わる。種別は 1:ストップ高 2:ストップ安 3:ストップ高気配 4:ストップ安気配。**【未実装】「2営業日連続」の判定**。本機能は取得・保存までで、連続判定はしていない。
 ※ 制限値幅CSVのファイル名は `MMDD`（4桁）で年が入らないため、最新日付の自動選択は効かない。同ページに該当CSVは2本だけなので正規表現だけで特定する（実HTMLで確認済み）。
 ※ 貸借猶予期間_ETF一覧のファイル名は公表のたび変わる固定IDなので、ページ内の唯一の xlsx として拾う。
 
@@ -777,7 +733,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 
 ---
 
-## 第10章 API一覧（`app.py`、全85本）
+## 第10章 API一覧（`app.py`、全73本）
 
 | パス | 方法 | 送るもの | 返るもの |
 |---|---|---|---|
@@ -840,18 +796,6 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 | `/api/watch/log` | GET | `?limit=`（既定200・最大1000） | 見張りが見つけた更新の履歴とルール一覧・既定の監視先・間隔の下限 |
 | `/api/watch/latest` | GET | （なし） | ヘッダー直下ティッカー表示用。複数のJPX RSS（site-updates/markets_news/equities-suspended/jpx-news）の新着をまとめて新しい順で返す。サーバ側で5分キャッシュ（相手を叩かない）。`{items:[{date,title,url,feed}], cached_at}` |
 | `/api/fibo/preview` | GET | `?tf=&tol=&min=&ratios=&sources=`（全て省略可、未指定は設定値） | フィボナッチ抽出の対話プレビュー。保存JSONを読み、パラメータに応じたヒット一覧（頭200件）を返す。外部通信しない。`{hits:[{市場,コード,名前,現在値,水準,水準の価格,距離(%),向き}], summary:[{市場区分,全銘柄数,効いている銘柄数,的中率(%)}], total_all, total_hit, ratios, timeframe, tolerance, min_range, errors}` |
-| `/operations` | GET | （なし） | 取得運用ダッシュボード画面（`templates/operations.html`）を返す |
-| `/api/operations` | GET | `?day=YYYY-MM-DD`（省略時は今日・JST） | 日次の取得状況。各ソースの成否・件数・最終取得時刻・再取得可否などを `core/operations.dashboard()` で集約。`{day, sources:[{name, status, count, last_at, retry, ...}], summary:{...}}` |
-| `/api/operations/history/market/<source>` | GET | `?day=` | 1市場データソースの原本履歴。`{day, rows:[{fetch_id, saved_at, bytes, status, ...}]}` |
-| `/api/operations/history/market/<source>/<int:fetch_id>/original` | GET | （なし） | 指定 fetch_id の原本バイト列をそのまま返す（Content-Type は保存時のもの）。見つからなければ 404 |
-| `/api/operations/history/bulk` | GET | `?day=` | bulk一括ジョブの履歴。`{day, rows:[...]}` |
-| `/api/operations/history/jobs/<job_id>` | GET | `?day=` | 指定 job_id の詳細履歴（ステップ・失敗・原本など）。`{day, rows:[...]}` |
-| `/api/operations/report.xlsx` | GET | `?day=` | 日次運用レポート（Excel）をストリーム。`core/operations_history.daily_workbook()` が組み立て |
-| `/api/operations/presets` | GET | （なし） | 保存済み取得プリセット一覧とモード選択肢。`{modes, presets:[{id, name, configuration, updated_at}]}` |
-| `/api/operations/presets` | POST | `{name, configuration}` | プリセット新規保存（最大50件）。資格情報は `core/acquisition_presets.validate()` が除外。`{ok, preset:{id,name,...}}` 。同名は409 |
-| `/api/operations/presets/<int:preset_id>/run` | POST | （なし） | 保存済みプリセットでジョブを起動。`{ok, job_id, mode}` 。見つからなければ 404 |
-| `/api/operations/import` | POST | `multipart/form-data`: `file` と `policy` (`skip`/`overwrite`) | アップロードファイルを取り込む。`core/operations.process_import()` がフォーマット判別。`{ok, inserted, skipped, ...}` 。未対応形式は415 |
-| `/api/operations/retry-source` | POST | `{source}` | 今日の失敗ソースから1つを選んで直接取得をやり直す。並列抑止ロック付き。取り直しできないソース指定は409 |
 
 **フィボナッチ計算器＋対話プレビュー・パネル（`#fiboPanel`）**：ティッカー直下に折り畳みパネルで表示（`templates/suite.html` / `templates/index.html`。既定は閉）。左に Investing.com 日本提供のフィボナッチ計算器 iframe（`https://ssltools.investing.com/fibonacci-calculator/index.php?force_lang=11`、幅545px×高650px、`loading="lazy"`、クレジット表示付き）、右に **対話プレビュー**（範囲・許容幅・最小レンジ・比率を変えて `/api/fibo/preview` を叩き、効いている銘柄を即差し替え）。計算はサーバ側で保存JSONを読むだけ＝**外部通信なし**。
 | `/explore-dl` | GET | なし | データ目録（explore_dl.html。ポータルのデータ目録タブに埋め込み） |
@@ -975,18 +919,6 @@ python cli.py schedule --at 15:20,16:50 --modes taisyaku,jpx
 | watch_interval_min | 20 | 見に行く間隔（分）。10分より短くはならない |
 | watch_url |  | 監視先。空ならサイト更新情報（`core/watch.py` の既定）。RSSのXMLも可 |
 | watch_autorun | true | 当たった更新のモードを自動実行する（オフなら記録だけ） |
-| alphavantage_api_key |  | Alpha Vantage API のキー（モード `alphav` 用。利用者のアカウントで発行。空ならモードは案内のみ返す） |
-| alphav_requests |  | Alpha Vantageに投げるリクエスト一覧。行区切りで「ラベル=function=XXX&param=value...」。コメントは `#` 始まり。例は `core/alphav.py` 冒頭参照 |
-| massive_api_key |  | Massive API のキー（モード `massive` 用。空ならモードは案内のみ返す） |
-| massive_requests |  | Massiveに投げるリクエスト一覧。行区切りで「ラベル=path=/vN/...?a=1&b=2」。コメントは `#` 始まり。例は `core/massive.py` 冒頭参照 |
-| massive_pages_max | 1 | 1リクエスト当たりの next_url 追跡の上限（1=追わない、2以上で複数ページを縦結合） |
-| massive_auth_mode | header | Massive認証方法：header(既定・Bearer送信でURLにキーを残さない) / query(URL末尾に?apiKey=) |
-| daily_split_xlsx | false | 「最新データ」モード(`daily`)のExcelを「基本・指標」シートと「株価」シートの2枚に分けて出力する |
-| jlist_monthly_enabled | false | JPX上場銘柄一覧(`jlist`)の月次自動取得を有効化する |
-| jlist_monthly_day | 1 | `jlist` の月次自動取得日。この日以降の最初の営業日（JST）に走る |
-| price_limit_auto_news | false | JPXニュースRSS(`core/jpx_limit_news.py`)から対応形式の値幅告示を自動で取り込む |
-| price_limit_eligibility_path |  | 正規化した内国株の該当履歴CSVのパス（任意・空なら読み込まない） |
-| price_limit_notices_path |  | 確認済みのJPX告示値CSVのパス（任意・空なら読み込まない） |
 
 ※ `freshness_skip` から `extract_switch_after` までの5つは、画面から変更できない（`settings.json` かAPIで変更）。
 
@@ -1013,21 +945,19 @@ python cli.py schedule --at 15:20,16:50 --modes taisyaku,jpx
 
 ---
 
-## 第14章 実装状況と残りの検証
+## 第14章 作成途中（まだできていないこと）
 
 | # | 内容 | 状態 |
 |---|---|---|
-| 1 | 年間の市場休業日 | 東証カレンダーと設定の追加休業日を自動実行に適用。境界日をローカルで検証済み |
-| 2 | 取得の詳細設定 | 最新分スキップ、連続失敗、ブラウザ作り直し、待機切替、抽出方式切替を画面で設定可能 |
-| 3 | JPX上場銘柄一覧の月次更新 | 設定した日以降の営業日に更新。同月の正常終了データを確認して重複を防止。ライブ取得は未検証 |
-| 3b | ToSTNeT超大口約定情報 | URL登録と取得処理あり。取得したExcelの列は未確認 |
-| 3c | 制限値幅の拡大 | 保存CSVで内国株の2営業日連続候補を表示。確認済みCSVと対応形式のJPX告示から、適用日が明記された上下限を採用。アプリからのライブRSS取得は未検証 |
-| 4 | 業種平均との比較 | 最新データのExcel分割をオンにすると、同日に取得した銘柄を業種別に比較 |
-| 5 | dailyのシート分割 | Excelの「基本・指標」「株価」「取得銘柄の業種比較」出力を選択可能 |
-| 6 | exe化（PyInstaller） | 配布の必要が生じたときの検討項目 |
-| 7 | 旧型フォルダの再取り込み | 旧環境の原本を用いた再実行は未確認 |
-
-保存データの対象と検証件数は[市場データの取得元一覧](docs/market-sources.md)、ライブ取得の残りは第16章を参照。
+| 1 | 年間の市場休業日 | 2026-09-21〜23 の3日しか入っていない。JPXのカレンダーを見て `holidays` に足す必要がある |
+| 2 | 新しい設定5つ（freshness_skip など）の画面 | 画面に入力欄がない。`settings.json` で変える |
+| 3 | JPX上場銘柄一覧（月1更新）の自動取り込み | 無い。今は手で `data_j.xls` を取り込む |
+| 3b | ToSTNeT超大口約定情報 | **対応済**。実HTMLでURLを確認し `jpxsources.py` に追加（9-3）。ただし取得したExcelの中身の列は【未確認】 |
+| 3c | 制限値幅の「2営業日連続で該当」判定 | 該当銘柄CSVの取得までは実装（9-3）。連続判定とストップ値段への反映は未実装 |
+| 4 | 分析機能（業種平均との比較など） | 無い。`analysis.py` を作る案のみ |
+| 5 | daily の出力を「基本・指標」「株価」などのシートに分ける | 無い（1シート） |
+| 6 | exe化（PyInstaller） | 作らない方針。他人に配る必要が出たら検討 |
+| 7 | 旧型フォルダのデータ取り込み | 修正版を作ったが、作者の環境で再実行していない。旧型にDBが無い可能性が高い |
 
 ---
 

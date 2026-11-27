@@ -22,13 +22,7 @@ def _inline(s):
     s = html.escape(s)
     s = re.sub(r"`([^`]+)`", lambda m: "<code>" + m.group(1) + "</code>", s)
     s = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", s)
-    def link(match):
-        label, url = match.groups()
-        if not re.match(r"^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|[/#?])", url):
-            url = "../" + url  # README.md is in the repository root; manual.html is in docs/.
-        return f'<a href="{url}" target="_blank" rel="noopener">{label}</a>'
-
-    s = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", link, s)
+    s = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r'<a href="\2" target="_blank" rel="noopener">\1</a>', s)
     return s
 
 
