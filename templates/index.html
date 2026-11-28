@@ -640,6 +640,7 @@ table.mini th{color:var(--muted);font-weight:500}
         <label class="switch"><input type="checkbox" id="jaxEnabled">JapanAlternativeX(PTS)を有効化（実証前・既定オフ。ボタンが現れます）</label>
         <label class="switch"><input type="checkbox" id="jindexEnabled">JPX指数値を有効化（TOPIX等の準リアルタイム値。1回のみ取得・既定オフ）</label>
         <label class="switch"><input type="checkbox" id="odxEnabled">ODX日報を有効化（大阪デジタルエクスチェンジPTSの公式日報・既定オフ）</label>
+        <label class="switch"><input type="checkbox" id="kabutanEnabled">株探PTSナイトを有効化（株探のPTS夜間 騰落率ランキング・遅延の公開値・既定オフ）</label>
         <label class="switch"><input type="checkbox" id="jfutEnabled">JPX先物を有効化（日経225/TOPIX等の先物・日中/ナイト・既定オフ）</label>
         <label class="switch"><input type="checkbox" id="jptsEnabled">Japannext詳細を有効化（公式CSV/JSON/信用残高xlsxを網羅・既定オフ）</label>
         <label class="switch"><input type="checkbox" id="regionalEnabled">地方取引所を有効化（福証・札証・名証の日報/空売り/相場表・既定オフ）</label>
@@ -1028,7 +1029,7 @@ document.querySelectorAll(".chip").forEach(c => c.onclick = () => {
 
 /* ---------- 設定の保持 ---------- */
 const NUM_IDS = ["smin","smax","bevery","bsleep","waf"];
-const CHK_IDS = ["incremental","headless","autodl","notify","jpxOptional","jaxEnabled","jindexEnabled","odxEnabled","jfutEnabled","jptsEnabled","regionalEnabled","pricerangeEnabled","exstatsEnabled","featuresEnabled","yahooEnabled","jpxnewsEnabled","offexchEnabled","sitescanEnabled","ychartEnabled","jquantsEnabled","skipFetched"];
+const CHK_IDS = ["incremental","headless","autodl","notify","jpxOptional","jaxEnabled","jindexEnabled","odxEnabled","jfutEnabled","jptsEnabled","regionalEnabled","pricerangeEnabled","exstatsEnabled","featuresEnabled","yahooEnabled","jpxnewsEnabled","offexchEnabled","sitescanEnabled","ychartEnabled","jquantsEnabled","kabutanEnabled","skipFetched"];
 const TXT_IDS = ["jqRefresh","jqMail","jqPass","ychartRange","dowIndex","dowJson","dowCookie","fiboLiveSrc"];   // APIキー等（localStorageに保持）
 function saveCfg(){
   const o = {mode, tickers:$("tickers").value, from:$("from").value, to:$("to").value, fmt:$("fmt").value};
@@ -1060,6 +1061,7 @@ CHK_IDS.forEach(i => $(i).addEventListener("change", saveCfg));
 $("jaxEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("jindexEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("odxEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("kabutanEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("jptsEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("ychartEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("jquantsEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
@@ -1243,6 +1245,7 @@ function collectOptions(){
     jax_enabled: $("jaxEnabled").checked,
     jindex_enabled: $("jindexEnabled").checked,
     odx_enabled: $("odxEnabled").checked,
+    kabutan_enabled: $("kabutanEnabled").checked,
     jfut_enabled: $("jfutEnabled").checked,
     jpts_enabled: $("jptsEnabled").checked,
     regional_enabled: $("regionalEnabled").checked,

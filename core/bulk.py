@@ -3647,6 +3647,92 @@ def fetch_fibo(job):
     return fibo.fetch_fibo(job)
 
 
+# ── 株探 PTSナイトタイムセッション 騰落率ランキング（第三者サイト・遅延版の公開ページ）──
+# 理念1：fetch_public_url（ホスト別1.5秒ゲート・429/403停止・受信上限）で直列取得。
+# 理念2：公式配布は無いので公開HTMLのみ。ログイン/リアルタイムには一切触れない（遅延の公開ランキングだけ）。
+# 既存の株価DB等には書かず、出力ファイルのみ。
+KABUTAN_NIGHT = {
+    "値上がり率": "https://kabutan.jp/warning/pts_night_price_increase",
+    "値下がり率": "https://kabutan.jp/warning/pts_night_price_decrease",
+}
+_KABUTAN_CODE = re.compile(r"^[0-9]{4}$|^[0-9]{3}[A-Z]$")
+KABUTAN_MAX_PAGES = 30
+
+
+def _kabutan_parse_page(html):
+    """ランキング表の1ページ分を行dictの配列にする。コード行のみ拾う。"""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "html.parser")
+    target = None
+    for t in soup.find_all("table"):
+        heads = [th.get_text(strip=True) for th in t.find_all("th")]
+        if any("コード" in h for h in heads):
+            target = t
+            break
+    if target is None:
+        return []
+    rows = []
+    for tr in target.find_all("tr"):
+        cells = [td.get_text(strip=True) for td in tr.find_all("td")]
+        cells = [c for c in cells if c != ""]          # チャートアイコン等の空セルを捨てる
+        if len(cells) < 11 or not _KABUTAN_CODE.match(cells[0]):
+            continue
+        # 列順: コード, 銘柄名, 市場, 通常終値, PTS株価, 前日比, 前日比%, 出来高, PER, PBR, 利回り
+        rows.append({
+            "証券コード": cells[0],
+            "銘柄名": cells[1],
+            "市場": cells[2],
+            "通常終値": _f(cells[3]),
+            "PTS株価": _f(cells[4]),
+            "前日終値比": _f(cells[5]),
+            "前日終値比(%)": _f(cells[6].replace("%", "").replace("+", "")),
+            "出来高": _f(cells[7]),
+            "PER": _f(cells[8]),
+            "PBR": _f(cells[9]),
+            "利回り": _f(cells[10]),
+        })
+    return rows
+
+
+def fetch_kabutan_night(job):
+    """株探 PTSナイトタイムセッションの騰落率ランキング（全銘柄・遅延版）を取得する。"""
+    payload = {}
+    total = 0
+    for sheet, base in KABUTAN_NIGHT.items():
+        all_rows, seen = [], set()
+        for page in range(1, KABUTAN_MAX_PAGES + 1):
+            url = base + ("?page=%d" % page if page > 1 else "")
+            try:
+                html = fetch_public_url(url).decode("utf-8", errors="ignore")
+            except Exception as e:
+                job.log("warn", "%s %dページ目で停止: %s" % (sheet, page, e))
+                break
+            rows = _kabutan_parse_page(html)
+            if not rows:
+                break
+            new = [r for r in rows if r["証券コード"] not in seen]
+            if not new:                                # 同じ内容が返る＝最終ページ
+                break
+            for r in new:
+                seen.add(r["証券コード"])
+            all_rows.extend(new)
+        if all_rows:
+            df = pd.DataFrame(all_rows)
+            payload[sheet] = df
+            total += len(df)
+            raw = df.to_csv(index=False).encode("utf-8-sig")
+            _save_raw("kabutan", sheet, ".csv", raw, len(df))
+            job.log("info", "%s: %d 銘柄" % (sheet, len(df)))
+        else:
+            payload[sheet] = pd.DataFrame([{"Message": "データなし（夜間取引時間外か休場の可能性）"}])
+    job.rows = total
+    if total:
+        job.log("success", "株探ナイトランキングを %d 行取得（遅延の公開値。騰落率は通常取引終値比）" % total)
+    else:
+        job.log("warn", "株探ナイトランキングにデータがありませんでした")
+    return payload
+
+
 BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "jquote": fetch_jquote, "jquote_detail": fetch_jquote_detail,
         "jax": fetch_jax, "jindex": fetch_jindex,
@@ -3656,4 +3742,5 @@ BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "sitescan": fetch_sitescan, "jpxnews": fetch_jpxnews,
         "offexch": fetch_offexch, "jlist": fetch_jpx_listed,
         "ychart": fetch_ychart, "jquants": fetch_jquants,
-        "dow": fetch_dow, "fibo": fetch_fibo}
+        "dow": fetch_dow, "fibo": fetch_fibo,
+        "kabutan_night": fetch_kabutan_night}
