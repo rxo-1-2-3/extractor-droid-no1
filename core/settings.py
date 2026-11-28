@@ -167,6 +167,11 @@ MODES = {
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
         "gate": "kabutan_enabled",
     },
+    "kabutan_info": {
+        "label": "株探 情報系", "desc": "株探の適時開示・決算速報・日本の大株主ディレクトリを取得（公開値のみ・既定オフ）",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "gate": "kabutan_info_enabled",
+    },
     "merge": {
         "label": "横結合マスター", "desc": "証券コードで全データを1枚に（最新値）",
         "tickers": False, "engine": "local", "period": False, "sec_per_item": 0,
@@ -304,6 +309,8 @@ DEFAULT_SETTINGS = {
     # ODX日報（odx モード）の有効化。既定オフ＝ボタン非表示・実行不可
     "odx_enabled": False,
     "kabutan_enabled": False,
+    # 株探 情報系（kabutan_info モード）の有効化。既定オフ＝ボタン非表示・実行不可
+    "kabutan_info_enabled": False,
     # Japannext 詳細（jpts モード）の有効化。既定オフ＝ボタン非表示・実行不可
     "jpts_enabled": False,
     # 地方取引所（regional モード）の有効化。既定オフ＝ボタン非表示・実行不可

@@ -3765,6 +3765,119 @@ def fetch_kabutan_night(job):
     return payload
 
 
+# ── 株探 情報系（適時開示・決算速報・日本の大株主）──────────────
+# 理念は株探ランキングと同じ：公開HTMLのみ・遅延/公開値のみ・ホスト別1.5秒・既存DB非書込・既定オフ。
+KABUTAN_DISCLOSURES_URL = "https://kabutan.jp/disclosures/"
+KABUTAN_NEWS_URL = "https://kabutan.jp/news/"
+KABUTAN_HOLDER_URL = "https://kabutan.jp/holder/"
+_DATE_RE = re.compile(r"\d{1,2}/\d{1,2}\s+\d{1,2}:\d{2}")
+
+
+def _kabutan_find_table(soup, head_keyword):
+    """ヘッダーに head_keyword を含むテーブルを返す。"""
+    for t in soup.find_all("table"):
+        heads = [th.get_text(strip=True) for th in t.find_all("th")]
+        if any(head_keyword in h for h in heads):
+            return t
+    return None
+
+
+def _kabutan_parse_disclosures(html):
+    """適時開示一覧：コード/会社名/市場/情報種別/タイトル/開示日時(+PDF)。"""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "html.parser")
+    target = _kabutan_find_table(soup, "開示日時") or _kabutan_find_table(soup, "情報種別")
+    if target is None:
+        return []
+    rows = []
+    for tr in target.find_all("tr"):
+        # 適時開示は固定6列（コード/会社名/市場/情報種別/タイトル/開示日時）でチャート列なし。
+        # 会社名・市場が空の行があるため、空セルは捨てず raw の位置で対応付ける。
+        cells = [td.get_text(strip=True) for td in tr.find_all("td")]
+        if len(cells) < 6 or not _KABUTAN_CODE.match(cells[0]):
+            continue
+        pdf = ""
+        for a in tr.find_all("a", href=True):
+            if "/disclosures/pdf/" in a["href"]:
+                pdf = a["href"]
+                break
+        rows.append({"証券コード": cells[0], "会社名": cells[1], "市場": cells[2],
+                     "情報種別": cells[3], "タイトル": cells[4], "開示日時": cells[5],
+                     "PDF": pdf})
+    return rows
+
+
+def _kabutan_parse_news(html):
+    """決算速報/ニュース一覧：日時/種別/見出し(+記事リンク)。証券コードは無い。"""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "html.parser")
+    rows = []
+    for t in soup.find_all("table"):
+        body_rows = t.find_all("tr")
+        hit = False
+        for tr in body_rows:
+            cells = [td.get_text(strip=True) for td in tr.find_all("td")]
+            cells = [c for c in cells if c != ""]
+            if len(cells) < 2 or not _DATE_RE.search(cells[0]):
+                continue
+            link = ""
+            for a in tr.find_all("a", href=True):
+                if "/news/" in a["href"]:
+                    link = a["href"]
+                    break
+            rows.append({"日時": cells[0], "種別": cells[1] if len(cells) >= 3 else "",
+                         "見出し": cells[-1], "リンク": link})
+            hit = True
+        if hit:
+            break
+    return rows
+
+
+def _kabutan_parse_holder(html):
+    """日本の大株主：見出し(カテゴリ)配下の投資家名ディレクトリを拾う。"""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "html.parser")
+    rows, cat = [], ""
+    for el in soup.find_all(["h2", "h3", "h4", "a"]):
+        if el.name in ("h2", "h3", "h4"):
+            cat = el.get_text(strip=True)
+        elif el.name == "a" and el.get("href", "").rstrip("/").endswith("/holder/lists"):
+            name = el.get_text(strip=True)
+            if name:
+                rows.append({"カテゴリ": cat, "投資家・大株主名": name})
+    return rows
+
+
+def fetch_kabutan_info(job):
+    """株探の情報系3種（適時開示・決算速報・日本の大株主ディレクトリ）を取得する。"""
+    payload = {}
+    total = 0
+    jobs = [("適時開示", KABUTAN_DISCLOSURES_URL, _kabutan_parse_disclosures),
+            ("決算速報", KABUTAN_NEWS_URL, _kabutan_parse_news),
+            ("大株主ディレクトリ", KABUTAN_HOLDER_URL, _kabutan_parse_holder)]
+    for sheet, url, parser in jobs:
+        try:
+            html = fetch_public_url(url).decode("utf-8", errors="ignore")
+            rows = parser(html)
+        except Exception as e:
+            job.log("warn", "%s 取得で停止: %s" % (sheet, e))
+            rows = []
+        if rows:
+            df = pd.DataFrame(rows)
+            payload[sheet] = df
+            total += len(df)
+            _save_raw("kabutan", sheet, ".csv", df.to_csv(index=False).encode("utf-8-sig"), len(df))
+            job.log("info", "%s: %d 件" % (sheet, len(df)))
+        else:
+            payload[sheet] = pd.DataFrame([{"Message": "データなし（時間外か構成変更の可能性）"}])
+    job.rows = total
+    if total:
+        job.log("success", "株探 情報系（適時開示/決算速報/大株主）を %d 件取得（公開値のみ）" % total)
+    else:
+        job.log("warn", "株探 情報系にデータがありませんでした")
+    return payload
+
+
 BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "jquote": fetch_jquote, "jquote_detail": fetch_jquote_detail,
         "jax": fetch_jax, "jindex": fetch_jindex,
@@ -3775,4 +3888,5 @@ BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "offexch": fetch_offexch, "jlist": fetch_jpx_listed,
         "ychart": fetch_ychart, "jquants": fetch_jquants,
         "dow": fetch_dow, "fibo": fetch_fibo,
-        "kabutan_night": fetch_kabutan_night}
+        "kabutan_night": fetch_kabutan_night,
+        "kabutan_info": fetch_kabutan_info}
