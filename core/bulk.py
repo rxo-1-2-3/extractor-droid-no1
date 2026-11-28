@@ -3653,19 +3653,27 @@ def fetch_fibo(job):
 # 既存の株価DB等には書かず、出力ファイルのみ。
 # 確認済みの /warning/ ランキング12種（添付サイトマップのアンカーで実在を確認したスラッグのみ）。
 # ストップ高安・信用残・年初来高安等はスラッグ未確認のため推測追加しない（理念2：公式/確認済みのみ）。
+# PTS表は「前日比」が絶対値＋%の2セルに分かれ、かつヘッダーが2段で colspan を持つため
+# <th>の線形並びと<td>が1個ずれる。実データで確認済みのPTS 8表は固定スキーマで位置対応付けする。
+# （スキーマ None の非PTS/52週表は _kabutan_parse_page が動的ヘッダーで自動処理する。）
+_PTS_PRICE = ["証券コード", "銘柄名", "市場", "通常取引終値", "PTS株価",
+              "前日比", "前日比(%)", "出来高", "PER", "PBR", "利回り"]
+_PTS_VALUE = ["証券コード", "銘柄名", "市場", "通常取引終値", "PTS株価",
+              "前日比", "前日比(%)", "売買代金", "PER", "PBR", "利回り"]
+# 各ランキング: (URL, 固定スキーマ or None)
 KABUTAN_RANKINGS = {
-    "売買代金ランキング":  "https://kabutan.jp/warning/trading_value_ranking",
-    "出来高ランキング":    "https://kabutan.jp/warning/volume_ranking",
-    "52週高値更新":        "https://kabutan.jp/warning/record_w52_high_price",
-    "52週安値更新":        "https://kabutan.jp/warning/record_w52_low_price",
-    "PTS昼_値上がり率":    "https://kabutan.jp/warning/pts_day_price_increase",
-    "PTS昼_値下がり率":    "https://kabutan.jp/warning/pts_day_price_decrease",
-    "PTS昼_売買代金":      "https://kabutan.jp/warning/pts_day_trading_value_ranking",
-    "PTS昼_出来高":        "https://kabutan.jp/warning/pts_day_volume_ranking",
-    "PTS夜_値上がり率":    "https://kabutan.jp/warning/pts_night_price_increase",
-    "PTS夜_値下がり率":    "https://kabutan.jp/warning/pts_night_price_decrease",
-    "PTS夜_売買代金":      "https://kabutan.jp/warning/pts_night_trading_value_ranking",
-    "PTS夜_出来高":        "https://kabutan.jp/warning/pts_night_volume_ranking",
+    "売買代金ランキング":  ("https://kabutan.jp/warning/trading_value_ranking", None),
+    "出来高ランキング":    ("https://kabutan.jp/warning/volume_ranking", None),
+    "52週高値更新":        ("https://kabutan.jp/warning/record_w52_high_price", None),
+    "52週安値更新":        ("https://kabutan.jp/warning/record_w52_low_price", None),
+    "PTS昼_値上がり率":    ("https://kabutan.jp/warning/pts_day_price_increase", _PTS_PRICE),
+    "PTS昼_値下がり率":    ("https://kabutan.jp/warning/pts_day_price_decrease", _PTS_PRICE),
+    "PTS昼_売買代金":      ("https://kabutan.jp/warning/pts_day_trading_value_ranking", _PTS_VALUE),
+    "PTS昼_出来高":        ("https://kabutan.jp/warning/pts_day_volume_ranking", _PTS_PRICE),
+    "PTS夜_値上がり率":    ("https://kabutan.jp/warning/pts_night_price_increase", _PTS_PRICE),
+    "PTS夜_値下がり率":    ("https://kabutan.jp/warning/pts_night_price_decrease", _PTS_PRICE),
+    "PTS夜_売買代金":      ("https://kabutan.jp/warning/pts_night_trading_value_ranking", _PTS_VALUE),
+    "PTS夜_出来高":        ("https://kabutan.jp/warning/pts_night_volume_ranking", _PTS_PRICE),
 }
 _KABUTAN_CODE = re.compile(r"^[0-9]{4}$|^[0-9]{3}[A-Z]$")
 _KABUTAN_NUM = re.compile(r"^[-+]?[0-9]+(\.[0-9]+)?$")
@@ -3691,10 +3699,11 @@ def _kabutan_cell(v):
     return v
 
 
-def _kabutan_parse_page(html):
+def _kabutan_parse_page(html, schema=None):
     """ランキング表の1ページ分を行dictの配列にする。
-    列ラベルは表の<th>から動的に読み取り、レイアウト差（売買代金/52週高安/PTS昼夜など）に追従する。
-    先頭2列は常に証券コード・銘柄名として固定し、残りはヘッダーラベルに対応付ける。"""
+    schema（列名リスト）が与えられ、行の非空セル数と一致すればその固定スキーマで位置対応付け
+    （PTS表の前日比2セル・2段ヘッダーのズレを正確に処理）。合わなければ<th>からの動的対応付け。
+    先頭2列は常に証券コード・銘柄名として固定する。"""
     from bs4 import BeautifulSoup
     soup = BeautifulSoup(html, "html.parser")
     target = None
@@ -3713,8 +3722,14 @@ def _kabutan_parse_page(html):
         cells = [c for c in cells if c != ""]          # チャートアイコン等の空セルを捨てる
         if len(cells) < 2 or not _KABUTAN_CODE.match(cells[0]):
             continue
+        if schema and len(cells) == len(schema):       # 確認済みレイアウト：固定スキーマで正確に
+            rec = {}
+            for label, v in zip(schema, cells):
+                rec[label] = v if label in ("証券コード", "銘柄名", "市場") else _kabutan_cell(v)
+            rows.append(rec)
+            continue
         rec = {"証券コード": cells[0], "銘柄名": cells[1]}
-        for i, v in enumerate(cells[2:]):
+        for i, v in enumerate(cells[2:]):              # 動的フォールバック
             label = hrest[i] if i < len(hrest) else ("列%02d" % (i + 3))
             key, n = label, 2
             while key in rec:                          # 同名ヘッダーの衝突回避
@@ -3730,7 +3745,7 @@ def fetch_kabutan_night(job):
     モードキーは互換のため kabutan_night のまま（PTS夜間に加えPTS昼・売買代金・出来高・52週高安も収集）。"""
     payload = {}
     total = 0
-    for sheet, base in KABUTAN_RANKINGS.items():
+    for sheet, (base, schema) in KABUTAN_RANKINGS.items():
         all_rows, seen = [], set()
         for page in range(1, KABUTAN_MAX_PAGES + 1):
             url = base + ("?page=%d" % page if page > 1 else "")
@@ -3739,7 +3754,7 @@ def fetch_kabutan_night(job):
             except Exception as e:
                 job.log("warn", "%s %dページ目で停止: %s" % (sheet, page, e))
                 break
-            rows = _kabutan_parse_page(html)
+            rows = _kabutan_parse_page(html, schema)
             if not rows:
                 break
             new = [r for r in rows if r["証券コード"] not in seen]
