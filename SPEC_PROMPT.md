@@ -284,7 +284,7 @@ quant_sniper/
 | `offexch` | 立会外取引 | bulk | 不要 | なし | JSDA（off-exchange.jp）の立会外取引 月間報告。`findMonthReportEnter`のフォーム項目を読み取り（年月・`_OSIAToken`等は継承）、`inDto.transactionTime`を全19時間帯で差し替えて`monthReportSearch`へPOST→各結果表を解析→改ページ(POST)も追って1枚に連結（`fetch_offexch`）。公式のみ・1.5秒待ち。`opts.offexch_fields`でフォーム項目を上書き（銘柄コード指定時は時間帯スイープせず1回）、`offexch_times`/`offexch_max_pages`。既定オフ。設定 `offexch_enabled` |
 | `features` | 特徴量生成 | bulk | 不要 | なし | DBの株価（`prices`）だけから `core/features.py` で調整後終値・多期間リターン(1/5/20/60日)・対数リターン・ボラ(20/60)・移動平均乖離・出来高比・売買代金・日中値幅・ギャップ・監理/権利落ちフラグ・翌日リターン(目的変数)・日内ランクを計算し、AutoML用の表＋説明＋参考Sharpeを出力。ネット不要。既定オフ。設定 `features_enabled` |
 | `odx` | ODX 日報 | bulk | 不要 | なし | 大阪デジタルエクスチェンジ(PTS)の公式配布を直DL：日報＋信用残高/日々公表/信用現在高＋品貸料率（既定オフ。設定 `odx_enabled`） |
-| `kabutan_night` | 株探 PTSナイト | bulk | 不要 | なし | 株探(kabutan.jp)のPTSナイトタイムセッション騰落率ランキング（値上がり率/値下がり率の全銘柄）を `fetch_public_url`（ホスト別1.5秒・429/403停止・受信上限）で全ページ巡回し取得。各行=証券コード/銘柄名/市場/通常終値/PTS株価/前日終値比/前日終値比(%)/出来高/PER/PBR/利回り。**遅延の公開値のみ**（ログイン/リアルタイムには触れない）。既存テーブルには書かず出力のみ・生CSV保存。既定オフ。設定 `kabutan_enabled` |
+| `kabutan_night` | 株探ランキング | bulk | 不要 | なし | 株探(kabutan.jp)の `/warning/` 公開ランキング12種（売買代金・出来高・52週高値/安値更新・PTS昼/夜の値上がり率/値下がり率/売買代金/出来高）を `fetch_public_url`（ホスト別1.5秒・429/403停止・受信上限）で全ページ巡回し取得。各ランキングを1シートに出力。列ラベルは表の`<th>`から動的に読み取り、先頭2列（証券コード/銘柄名）を固定、残りをヘッダーに対応付けてレイアウト差に追従。**遅延の公開値のみ**（ログイン/リアルタイムには触れない）。確認済みスラッグのみ使用（未確認ランキングは推測追加しない）。既存テーブルには書かず出力のみ・生CSV保存。既定オフ。設定 `kabutan_enabled` |
 | `catalog` | 日付指定DL | catalog | 不要 | なし | JPX配布ファイル目録(`core/data/jpx_catalog.csv`)を索引に、ほしい日付・期間・種類を選んで実在ファイルを直DL（公式のみ・1.5秒厳守・取得済みスキップ）。専用ページ `/catalog` で操作 |
 
 `engine` の意味：`browser`＝Playwrightでブラウザを動かす（遅い）／`bulk`＝ファイルを直接ダウンロード（速い）／`local`＝データベースの中だけで処理／`custom`＝任意URLの構造を調べて取得／`batch`＝複数モードを順番に自動実行。
@@ -895,7 +895,7 @@ python cli.py schedule --at 15:20,16:50 --modes taisyaku,jpx
 | jindex_enabled | false | JPX指数値モードを有効化するか（オフ＝ボタン非表示・実行不可） |
 | jfut_enabled | false | JPX先物モードを有効化するか（オフ＝ボタン非表示・実行不可） |
 | odx_enabled | false | ODX日報モードを有効化するか（オフ＝ボタン非表示・実行不可） |
-| kabutan_enabled | false | 株探PTSナイトモードを有効化するか（オフ＝ボタン非表示・実行不可） |
+| kabutan_enabled | false | 株探ランキングモードを有効化するか（オフ＝ボタン非表示・実行不可） |
 | jpts_enabled | false | Japannext詳細モードを有効化するか（オフ＝ボタン非表示・実行不可） |
 | regional_enabled | false | 地方取引所モード（福証・札証）を有効化するか（オフ＝ボタン非表示・実行不可） |
 | pricerange_enabled | false | 値幅制限モードを有効化するか（オフ＝ボタン非表示・実行不可） |

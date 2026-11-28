@@ -163,7 +163,7 @@ MODES = {
         "gate": "odx_enabled",
     },
     "kabutan_night": {
-        "label": "株探 PTSナイト", "desc": "株探のPTSナイトタイム騰落率ランキング（遅延の公開値・既定オフ）",
+        "label": "株探ランキング", "desc": "株探の警告ランキング12種（売買代金・出来高・52週高安・PTS昼夜の騰落/代金/出来高）を全ページ取得。遅延の公開値のみ・既定オフ",
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
         "gate": "kabutan_enabled",
     },
