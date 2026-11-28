@@ -3651,16 +3651,50 @@ def fetch_fibo(job):
 # 理念1：fetch_public_url（ホスト別1.5秒ゲート・429/403停止・受信上限）で直列取得。
 # 理念2：公式配布は無いので公開HTMLのみ。ログイン/リアルタイムには一切触れない（遅延の公開ランキングだけ）。
 # 既存の株価DB等には書かず、出力ファイルのみ。
-KABUTAN_NIGHT = {
-    "値上がり率": "https://kabutan.jp/warning/pts_night_price_increase",
-    "値下がり率": "https://kabutan.jp/warning/pts_night_price_decrease",
+# 確認済みの /warning/ ランキング12種（添付サイトマップのアンカーで実在を確認したスラッグのみ）。
+# ストップ高安・信用残・年初来高安等はスラッグ未確認のため推測追加しない（理念2：公式/確認済みのみ）。
+KABUTAN_RANKINGS = {
+    "売買代金ランキング":  "https://kabutan.jp/warning/trading_value_ranking",
+    "出来高ランキング":    "https://kabutan.jp/warning/volume_ranking",
+    "52週高値更新":        "https://kabutan.jp/warning/record_w52_high_price",
+    "52週安値更新":        "https://kabutan.jp/warning/record_w52_low_price",
+    "PTS昼_値上がり率":    "https://kabutan.jp/warning/pts_day_price_increase",
+    "PTS昼_値下がり率":    "https://kabutan.jp/warning/pts_day_price_decrease",
+    "PTS昼_売買代金":      "https://kabutan.jp/warning/pts_day_trading_value_ranking",
+    "PTS昼_出来高":        "https://kabutan.jp/warning/pts_day_volume_ranking",
+    "PTS夜_値上がり率":    "https://kabutan.jp/warning/pts_night_price_increase",
+    "PTS夜_値下がり率":    "https://kabutan.jp/warning/pts_night_price_decrease",
+    "PTS夜_売買代金":      "https://kabutan.jp/warning/pts_night_trading_value_ranking",
+    "PTS夜_出来高":        "https://kabutan.jp/warning/pts_night_volume_ranking",
 }
 _KABUTAN_CODE = re.compile(r"^[0-9]{4}$|^[0-9]{3}[A-Z]$")
+_KABUTAN_NUM = re.compile(r"^[-+]?[0-9]+(\.[0-9]+)?$")
 KABUTAN_MAX_PAGES = 30
 
 
+def _kabutan_headers(table):
+    """表のヘッダー行ラベルを拾う（th最多の行を採用。チャート等の装飾ラベルは除外）。"""
+    best = []
+    for tr in table.find_all("tr"):
+        ths = [th.get_text(strip=True) for th in tr.find_all("th")]
+        ths = [h for h in ths if h and "チャート" not in h]
+        if len(ths) > len(best):
+            best = ths
+    return best
+
+
+def _kabutan_cell(v):
+    """数値セルは数値化、日付・市場名等の文字列はそのまま残す（情報を落とさない）。"""
+    c = v.replace(",", "").replace("%", "").replace("+", "")
+    if _KABUTAN_NUM.match(c):
+        return _f(v)
+    return v
+
+
 def _kabutan_parse_page(html):
-    """ランキング表の1ページ分を行dictの配列にする。コード行のみ拾う。"""
+    """ランキング表の1ページ分を行dictの配列にする。
+    列ラベルは表の<th>から動的に読み取り、レイアウト差（売買代金/52週高安/PTS昼夜など）に追従する。
+    先頭2列は常に証券コード・銘柄名として固定し、残りはヘッダーラベルに対応付ける。"""
     from bs4 import BeautifulSoup
     soup = BeautifulSoup(html, "html.parser")
     target = None
@@ -3671,34 +3705,32 @@ def _kabutan_parse_page(html):
             break
     if target is None:
         return []
+    headers = _kabutan_headers(target)
+    hrest = [h for h in headers if h not in ("コード", "銘柄名")]
     rows = []
     for tr in target.find_all("tr"):
         cells = [td.get_text(strip=True) for td in tr.find_all("td")]
         cells = [c for c in cells if c != ""]          # チャートアイコン等の空セルを捨てる
-        if len(cells) < 11 or not _KABUTAN_CODE.match(cells[0]):
+        if len(cells) < 2 or not _KABUTAN_CODE.match(cells[0]):
             continue
-        # 列順: コード, 銘柄名, 市場, 通常終値, PTS株価, 前日比, 前日比%, 出来高, PER, PBR, 利回り
-        rows.append({
-            "証券コード": cells[0],
-            "銘柄名": cells[1],
-            "市場": cells[2],
-            "通常終値": _f(cells[3]),
-            "PTS株価": _f(cells[4]),
-            "前日終値比": _f(cells[5]),
-            "前日終値比(%)": _f(cells[6].replace("%", "").replace("+", "")),
-            "出来高": _f(cells[7]),
-            "PER": _f(cells[8]),
-            "PBR": _f(cells[9]),
-            "利回り": _f(cells[10]),
-        })
+        rec = {"証券コード": cells[0], "銘柄名": cells[1]}
+        for i, v in enumerate(cells[2:]):
+            label = hrest[i] if i < len(hrest) else ("列%02d" % (i + 3))
+            key, n = label, 2
+            while key in rec:                          # 同名ヘッダーの衝突回避
+                key = "%s_%d" % (label, n)
+                n += 1
+            rec[key] = _kabutan_cell(v)
+        rows.append(rec)
     return rows
 
 
 def fetch_kabutan_night(job):
-    """株探 PTSナイトタイムセッションの騰落率ランキング（全銘柄・遅延版）を取得する。"""
+    """株探の /warning/ ランキング12種（全銘柄・遅延版の公開ページ）を取得する。
+    モードキーは互換のため kabutan_night のまま（PTS夜間に加えPTS昼・売買代金・出来高・52週高安も収集）。"""
     payload = {}
     total = 0
-    for sheet, base in KABUTAN_NIGHT.items():
+    for sheet, base in KABUTAN_RANKINGS.items():
         all_rows, seen = [], set()
         for page in range(1, KABUTAN_MAX_PAGES + 1):
             url = base + ("?page=%d" % page if page > 1 else "")
@@ -3724,12 +3756,12 @@ def fetch_kabutan_night(job):
             _save_raw("kabutan", sheet, ".csv", raw, len(df))
             job.log("info", "%s: %d 銘柄" % (sheet, len(df)))
         else:
-            payload[sheet] = pd.DataFrame([{"Message": "データなし（夜間取引時間外か休場の可能性）"}])
+            payload[sheet] = pd.DataFrame([{"Message": "データなし（取引時間外か休場の可能性）"}])
     job.rows = total
     if total:
-        job.log("success", "株探ナイトランキングを %d 行取得（遅延の公開値。騰落率は通常取引終値比）" % total)
+        job.log("success", "株探ランキング（12種）を %d 行取得（遅延の公開値のみ）" % total)
     else:
-        job.log("warn", "株探ナイトランキングにデータがありませんでした")
+        job.log("warn", "株探ランキングにデータがありませんでした")
     return payload
 
 
