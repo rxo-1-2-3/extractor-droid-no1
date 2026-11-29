@@ -151,6 +151,7 @@ quant_sniper/
 │   ├── jpxsources.py      JPXの取得先一覧（1行足すと取得先が増える）
 │   ├── pdfparse.py        JPXの相場表PDFを表にする。相場表はコードの後ろの注記記号（D/#/N/C/V/T。意味は未確認）も「注記」列に残す
 │   ├── merge.py           証券コードで横につなぐ（マスター作成）
+│   ├── unified.py         統合マスター。全ソースを正準スキーマ(約74列・同義語統合)1枚に突き合わせ。固定信用度優先表で機械裁定しJPX由来は上書き保護・JPX印セル着色。Excel年別シート出力。DB読取のみ・既存DB不変
 │   ├── gsink.py           Google送信シンク（S1）。抽出結果をApps Script経由で抽出_<グループ>の同名タブへHMAC署名POST
 │   ├── remote.py          遠隔トリガー(B層)。/api/trigger のHMAC検証・許可リスト・レート・監査・dataset→実モード対応（手法は持たない）
 │   ├── ychart.py          Yahooチャート直JSONの軽量日足取得（Playwright不要。prices Y印。2y以上・maxは約1年ずつ分割取得、maxの起点は2000-01-01以降。JST基準。返却周期が1d以外／約1か月間隔の連続は保存拒否。東証の休場日の行（Yahooの埋め草）は保存しない）
@@ -215,7 +216,7 @@ quant_sniper/
     ├── .gitkeep
     └── raw/               （空）
 ```
-Pythonファイルは合計 **45個**（`app.py`、`cli.py`、`tools/` の3個、`core/` の40個）。
+Pythonファイルは合計 **46個**（`app.py`、`cli.py`、`tools/` の3個、`core/` の41個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
@@ -274,6 +275,7 @@ quant_sniper/
 | `merge_ts` | 時系列マスター | local | 不要 | あり | 証券コード×日付で株価・信用残・指標を並べる（ネットにアクセスしない） |
 | `merge_margin` | 信用残まとめ | local | 不要 | なし | 全ソースの信用残を証券コードで1枚に横結合（Yahoo週次・JPX制度/一般・日証金貸借残・ODX信用残） |
 | `merge_pts` | PTSまとめ | local | 不要 | なし | 各PTSの取得データを証券コードで1枚に横結合（Japannext・ODX・JapanAlternativeX） |
+| `master_unified` | 統合マスター | unified | 不要 | あり | 全銘柄×全期間を正準スキーマ(約74列・同義語は1列に統合)1枚に統合。情報源の固定信用度優先表で機械裁定し、JPX由来値は非JPXで上書きしない。JPX由来セルはブックで淡い青(JPX印)を付ける。出力はExcel(年ごとにシートタブ)。板情報/VWAP等は遅延公開値に無いため常に空。ネットにアクセスせずDBを読むだけ・既存DB不変 |
 | `jax` | JapanAlternativeX | bulk | 不要 | なし | PTS規制・公表リストのCSV（既定オフ。設定 `jax_enabled` がオンのときだけ表示・実行） |
 | `jpts` | Japannext 詳細 | bulk | 不要 | なし | Japannext公式のCSV/JSON/信用残高xlsxを網羅取得（銘柄マスター・売買代金/シェア/ランキング・歩み値・空売り規制・信用情報/規制・FSA日報/四本値・信用残高）。既定オフ。設定 `jpts_enabled` |
 | `regional` | 地方取引所 | bulk | 不要 | なし | 福証・札証・名証の公式配布（福証=日報PDF/空売り規制翌日CSV/トリガーxls/気配PDF/月次相場表xlsx＋空売り価格規制PDF(`mar_stp/{ymd}kakui.pdf`・`kakui1.pdf`)/信用取引残高週次xls(`tru_bas/{ymd}shintai_weekly.xls`)/気配標準xls(`mar_std/kehai.xls`・静的)/品貸料資料PDF(`tru_bas/sinagasiryou.pdf`・静的)、札証=日報PDF索引から最新/前場気配PDF/週末信用残高PDF `wp-content/uploads/{YYYY}/{MM}/shinyou-m|z{ymd2}.pdf`（公開月フォルダのズレは当月＋翌月で吸収）、名証=日報PDF `condition/report/files/{ymd}.pdf`/空売り日次 `statistics/files/karahibi{ymd2}.pdf`/月報PDF `statistics/monthly/files/gepo_kabu|saiken|sanko_{ym2}.pdf`）。PDFは自動表化。既定オフ。設定 `regional_enabled` |

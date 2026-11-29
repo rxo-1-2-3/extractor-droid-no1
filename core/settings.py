@@ -198,6 +198,10 @@ MODES = {
         "label": "PTSまとめ", "desc": "各PTSの取得データを証券コードで1枚に（Japannext/ODX/JapanAlternativeX）",
         "tickers": False, "engine": "local", "period": False, "sec_per_item": 0,
     },
+    "master_unified": {
+        "label": "統合マスター", "desc": "全銘柄×全期間を正準スキーマ1枚に統合。JPX最優先・JPX印・年別シート（DB読取のみ）",
+        "tickers": False, "engine": "unified", "period": True, "sec_per_item": 0,
+    },
     # 日付指定ダウンロード：JPX配布ファイル目録(core/data/jpx_catalog.csv)を索引に、
     # ほしい日付・範囲・種類を選んで実在ファイルを直DLする。専用ページ /catalog から使う
     "catalog": {
