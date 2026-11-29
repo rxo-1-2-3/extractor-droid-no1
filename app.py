@@ -49,6 +49,15 @@ def index():
     return render_template("suite.html")
 
 
+@app.get("/manual")
+def manual_page():
+    """取扱説明書（docs/manual.html）を表示。READMEから tools/build_manual.py で生成した自己完結HTML。"""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "docs", "manual.html")
+    if not os.path.exists(path):
+        return ("取説(docs/manual.html)が見つかりません。`python tools/build_manual.py` で生成してください。", 404)
+    return send_file(path)
+
+
 @app.get("/extract")
 def extract_page():
     """モード選択＋項目チェック＋一括実行のフル抽出UI（旧メイン）。細かい絞り込みはこちら。"""
