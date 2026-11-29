@@ -439,6 +439,7 @@ CSV/Excel  ─┼→ 整形 → ジョブ作成 → 別スレッドで実行 →
 | `margins` | code, date | sell（売残）, buy（買残）, sell_wow, buy_wow, ratio（倍率）, updated_at |
 | `indicators` | code, date | name, payload（JSON）, source（取得元 Y/J）, updated_at |
 | `margin_detail` | code, date | payload（JSON。制度/一般の内訳）, updated_at |
+| `tv_screener` | code, date | payload（JSON・TradingViewスクリーナー取得値・統合マスター連結用の専用テーブル・既存テーブルは不変）, updated_at |
 | `stocks` | code | name, market（市場）, sector33, sector17, scale（規模）, listed_on（基準日）, updated_at |
 | `bulk_files` | id | source, sheet, path, rows, fetched_on, fetched_at, sha256, source_url |
 | `jobs` | id | mode, state, total, done, rows, started_at, finished_at, file, note |

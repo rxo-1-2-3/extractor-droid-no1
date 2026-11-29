@@ -135,6 +135,21 @@ def fetch_tvscan(job):
         job.log("warn", "該当データなし（列名が不正だと全体が空になります。tvscan_columns を見直してください）")
         return {"TradingView": pd.DataFrame([{"Message": f"データなし（totalCount={total}）"}])}
     df = _to_frame(columns, data)
+    # 統合マスター連結：生の列名→値 を専用テーブル tv_screener に蓄積（既存テーブルは不変）
+    try:
+        from . import store
+        today = time.strftime("%Y-%m-%d")
+        saved = 0
+        for item in data:
+            mkt, code = _bare_code(item.get("s", ""))
+            if not code:
+                continue
+            d = item.get("d", []) or []
+            payload = {col: _cell(d[j]) for j, col in enumerate(columns) if j < len(d)}
+            saved += store.upsert_tv(code, today, payload)
+        job.log("info", f"統合マスター連結用に {saved} 銘柄を tv_screener に保存")
+    except Exception as e:
+        job.log("warn", f"tv_screener保存をスキップ: {e}")
     job.rows = len(df)
     job.log("success", f"{len(df)} 銘柄を取得（totalCount={total}）")
     return {"TradingView": df}
