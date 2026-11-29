@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script>try{var _t=localStorage.getItem("qs.theme");if(_t==="light"||_t==="dark")document.documentElement.setAttribute("data-theme",_t);}catch(e){}</script>
+<script>try{if(new URLSearchParams(location.search).get("embed")==="1")document.documentElement.classList.add("embed");}catch(e){}</script>
+<style>/* ポータルに埋め込み時（?embed=1）は重複するヘッダ/JPXバーを隠し、窓枠感をなくす */
+html.embed .topbar,html.embed .jpx-ticker{display:none!important}
+html.embed body{padding-top:0!important}</style>
 <title>抽出ロイド君1号</title>
 <style>
 :root{
