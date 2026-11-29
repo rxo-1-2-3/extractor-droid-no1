@@ -3893,6 +3893,113 @@ def fetch_kabutan_info(job):
     return payload
 
 
+# ── JPX 株価検索（quote.jpx.co.jp・公式の全銘柄一覧表）────────────
+# 公式サイトの公開一覧ページ。現在値/前日比/売買高/ROE/PER/PBR を全銘柄で取得できる。
+# fetch_public_url（ホスト別1.5秒・429/403停止・受信上限）で取得、既存DBには書かず出力のみ。
+JPXQUOTE_URL = "https://quote.jpx.co.jp/jpxhp/main/index.aspx"
+_JPX_PAGE_MARK = re.compile(r"^[◇□☆★◆]+")
+
+
+def _jpxq_num(v):
+    """数値化（カンマ・%・符号前の◇□等の気配マーク・括弧を除去）。'-'等はそのまま。"""
+    s = _JPX_PAGE_MARK.sub("", v).replace(",", "").replace("%", "").strip()
+    if _KABUTAN_NUM.match(s):
+        return _f(s)
+    return s or v.strip()
+
+
+def _jpxquote_parse(html):
+    """JPX株価検索の一覧表を行dictにする。
+    列: コード/銘柄名/所属部/業種/現在値/時刻/前日比/前日比(%)/売買高(千株)/ROE(%)/PER(倍)/PBR(倍)。"""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "html.parser")
+    target = None
+    for t in soup.find_all("table"):
+        heads = "".join(th.get_text(strip=True) for th in t.find_all("th"))
+        if "コード" in heads and ("現在値" in heads or "前日比" in heads):
+            target = t
+            break
+    if target is None:
+        return []
+    rows = []
+    for tr in target.find_all("tr"):
+        tds = [td.get_text("\n", strip=True) for td in tr.find_all("td")]
+        if len(tds) < 9:
+            continue
+        cn = [x for x in tds[0].split("\n") if x != ""]
+        if not cn or not _KABUTAN_CODE.match(cn[0]):
+            continue
+        price = [x for x in tds[3].split("\n") if x != ""]
+        chg = [x for x in tds[4].split("\n") if x != ""]
+        rows.append({
+            "証券コード": cn[0],
+            "銘柄名": cn[1] if len(cn) > 1 else "",
+            "所属部": tds[1].replace("\n", " ").strip(),      # 整理/監理フラグが付く場合あり
+            "業種": tds[2].strip(),
+            "現在値": _jpxq_num(price[0]) if price else "",
+            "時刻": price[1].strip("()") if len(price) > 1 else "",
+            "前日比": _jpxq_num(chg[0]) if chg else "",
+            "前日比(%)": _jpxq_num(chg[1].strip("()")) if len(chg) > 1 else "",
+            "売買高(千株)": _jpxq_num(tds[5]),
+            "ROE(%)": _jpxq_num(tds[6]),
+            "PER(倍)": _jpxq_num(tds[7]),
+            "PBR(倍)": _jpxq_num(tds[8]),
+        })
+    return rows
+
+
+def fetch_jpxquote(job):
+    """JPX株価検索（quote.jpx.co.jp）の公開一覧を取得する。
+    注：当ページはASP.NETのフォーム/JSページングのため、GETで得られる既定の表示範囲を取得する。
+    全ページ巡回には実リクエスト（POST/パラメータ）の確認が必要で、確認でき次第ページングを拡張する。"""
+    try:
+        html = fetch_public_url(JPXQUOTE_URL).decode("utf-8", errors="ignore")
+    except Exception as e:
+        job.log("warn", "JPX株価検索の取得で停止: %s" % e)
+        return {"JPX株価検索": pd.DataFrame([{"Message": "取得失敗: %s" % e}])}
+    rows = _jpxquote_parse(html)
+    if rows:
+        df = pd.DataFrame(rows)
+        job.rows = len(df)
+        _save_raw("jpxquote", "JPX株価検索", ".csv", df.to_csv(index=False).encode("utf-8-sig"), len(df))
+        job.log("success", "JPX株価検索を %d 件取得（公式・公開値。既定の表示範囲）" % len(df))
+        return {"JPX株価検索": df}
+    job.log("warn", "JPX株価検索の表が見つかりませんでした（ページ構成変更の可能性）")
+    return {"JPX株価検索": pd.DataFrame([{"Message": "データなし"}])}
+
+
+# ── 株探チャートAPI（機能枠・未検証）────────────────────────────
+# funit.api.kabutan.jp/jp/chart のパラメータ/レスポンス仕様が未確認のため、
+# 「機能の枠」だけ用意する。既定オフ。job.opts['chart_codes']（カンマ区切り）の各コードで
+# GET し、返ってきた本文(JSON想定)を生保存するのみ（整形はスキーマ確認後に対応）。
+KABUTAN_CHART_API = "https://funit.api.kabutan.jp/jp/chart"
+
+
+def fetch_kabutan_chart(job):
+    """[実験的・未検証] 株探チャートAPIの機能枠。コードごとに生レスポンスを保存するだけ。
+    パラメータ仕様が未確認のため、実URL/スキーマ確認後に整形を実装する。"""
+    codes = [c.strip() for c in str(job.opts.get("chart_codes", "")).replace("、", ",").split(",") if c.strip()]
+    if not codes:
+        job.log("warn", "chart_codes が空です（例: 7203,6758）。未検証機能のため既定オフ")
+        return {"株探チャートAPI": pd.DataFrame([{"Message": "chart_codes を指定してください（未検証機能）"}])}
+    recs, total = [], 0
+    for code in codes[:50]:
+        url = "%s?code=%s" % (KABUTAN_CHART_API, code)       # パラメータ名は仮（要確認）
+        try:
+            raw = fetch_public_url(url)
+            body = raw.decode("utf-8", errors="ignore")
+            _save_raw("kabutan_chart", code, ".json", raw, 1)
+            recs.append({"証券コード": code, "ステータス": "取得", "バイト数": len(raw),
+                         "先頭": body[:120]})
+            total += 1
+        except Exception as e:
+            recs.append({"証券コード": code, "ステータス": "失敗", "バイト数": 0, "先頭": str(e)[:120]})
+    job.rows = total
+    job.log("warn", "株探チャートAPI（未検証）: %d/%d 件の生レスポンスを保存。スキーマ確認後に整形予定"
+            % (total, len(codes)))
+    return {"株探チャートAPI": pd.DataFrame(recs)}
+
+
 BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "jquote": fetch_jquote, "jquote_detail": fetch_jquote_detail,
         "jax": fetch_jax, "jindex": fetch_jindex,
@@ -3904,4 +4011,6 @@ BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "ychart": fetch_ychart, "jquants": fetch_jquants,
         "dow": fetch_dow, "fibo": fetch_fibo,
         "kabutan_night": fetch_kabutan_night,
-        "kabutan_info": fetch_kabutan_info}
+        "kabutan_info": fetch_kabutan_info,
+        "jpxquote": fetch_jpxquote,
+        "kabutan_chart": fetch_kabutan_chart}
