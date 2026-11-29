@@ -28,6 +28,7 @@ SOURCE_PRIORITY = {
     "japannext": 62,   # Japannext PTS
     "odx":       58,   # 大阪デジタルエクスチェンジ PTS
     "jax":       55,   # JapanAlternativeX PTS
+    "tv":        50,   # TradingViewスクリーナー（公開値・時価総額/PER/配当利回り等）
     "yahoo":     45,   # Yahoo（四本値・週次信用残）
     "other":     30,   # その他・不明
 }
@@ -35,7 +36,7 @@ SOURCE_PRIORITY = {
 _JPX_SRCS = {"jpx"}
 
 # prices/indicators テーブルの source 列コード → 上の src タグ
-_SRCCODE = {"J": "jpx", "Y": "yahoo", None: "other", "": "other"}
+_SRCCODE = {"J": "jpx", "Y": "yahoo", "T": "tv", None: "other", "": "other"}
 
 
 def _src_tag(code):
@@ -78,12 +79,12 @@ _KIND = dict(CANON)
 
 # 指標payload（JSON）のゆらぎキー → 正準列。英語/日本語どちらでも拾う。
 SYN = {
-    "現在値": ["現在値", "株価", "価格", "last", "lastPrice", "price", "current", "終値"],
+    "現在値": ["現在値", "株価", "価格", "last", "lastPrice", "price", "current", "終値", "close"],
     "前日終値": ["前日終値", "previousClose", "prevClose", "前日", "prev_close"],
-    "前日比": ["前日比", "change", "前日比(円)", "diff"],
-    "前日比率": ["前日比率", "前日比(%)", "changePercent", "changePct", "騰落率", "pct"],
+    "前日比": ["前日比", "change", "前日比(円)", "diff", "change_abs"],
+    "前日比率": ["前日比率", "前日比(%)", "changePercent", "changePct", "騰落率", "pct", "change"],
     "売買代金": ["売買代金", "turnover", "代金"],
-    "時価総額": ["時価総額", "marketCap", "時価総額(百万円)"],
+    "時価総額": ["時価総額", "marketCap", "時価総額(百万円)", "market_cap_basic"],
     "年初来高値": ["年初来高値", "ytdHigh", "年初来高"],
     "年初来安値": ["年初来安値", "ytdLow", "年初来安"],
     "52週高値": ["52週高値", "week52High", "52週高"],
@@ -109,14 +110,14 @@ SYN = {
     "総資産": ["総資産", "totalAssets"],
     "純資産": ["純資産", "netAssets"],
     "自己資本比率": ["自己資本比率", "equityRatio"],
-    "PER": ["PER", "per", "株価収益率", "PER(倍)"],
-    "PBR": ["PBR", "pbr", "株価純資産倍率", "PBR(倍)"],
-    "EPS": ["EPS", "eps", "1株当たり利益", "1株益"],
+    "PER": ["PER", "per", "株価収益率", "PER(倍)", "price_earnings_ttm"],
+    "PBR": ["PBR", "pbr", "株価純資産倍率", "PBR(倍)", "price_book_fq"],
+    "EPS": ["EPS", "eps", "1株当たり利益", "1株益", "earnings_per_share_basic_ttm"],
     "BPS": ["BPS", "bps", "1株当たり純資産"],
     "ROE": ["ROE", "roe", "自己資本利益率", "ROE(%)"],
     "ROA": ["ROA", "roa", "総資産利益率", "ROA(%)"],
     "配当金": ["配当金", "dividend", "配当"],
-    "配当利回り": ["配当利回り", "dividendYield", "利回り", "配当利回り(%)"],
+    "配当利回り": ["配当利回り", "dividendYield", "利回り", "配当利回り(%)", "dividends_yield_current"],
     "株式分割": ["株式分割", "stockSplit"],
     "自社株買い": ["自社株買い", "shareBuyback"],
     "適時開示": ["適時開示", "disclosure"],
@@ -129,10 +130,18 @@ SYN = {
     "市場営業日": ["市場営業日", "tradingCalendar"],
     "市場休業日": ["市場休業日", "marketHoliday"],
     "取引時間": ["取引時間", "tradingHours"],
-    "銘柄名": ["銘柄名", "companyName", "会社名", "name", "symbolName"],
+    "銘柄名": ["銘柄名", "companyName", "会社名", "name", "symbolName", "description"],
     "市場区分": ["市場区分", "marketSegment", "市場", "market"],
-    "業種": ["業種", "sector", "業種33", "33業種"],
+    "業種": ["業種", "sector", "業種33", "33業種", "industry"],
+    "出来高": ["出来高", "volume", "出来高(株)"],
 }
+
+
+# TradingViewスクリーナーで埋める正準列（指標系のみ。OHLC/出来高はpricesが所有し上書きしない）
+_TV_FIELDS = [
+    "銘柄名", "業種", "現在値", "前日比", "前日比率", "売買代金", "時価総額",
+    "PER", "PBR", "EPS", "配当利回り",
+]
 
 
 def _pick_syn(payload, canon):
@@ -224,6 +233,21 @@ def build_rows(job, start=None, end=None):
                 if v is not None:
                     _offer(c, canon, v, src)
         _offer(c, "データ更新日時", r["updated_at"], src)
+
+    # TradingViewスクリーナー（tv_screener）→ 指標系の空列を補完（OHLC/出来高はpricesに任せ上書きしない）
+    for r in _range(f"SELECT code,date,payload,updated_at FROM tv_screener WHERE 1=1{cond}", args):
+        try:
+            pl = json.loads(r["payload"] or "{}")
+        except Exception:
+            pl = {}
+        if not isinstance(pl, dict):
+            continue
+        c = R(r["code"], r["date"])
+        for canon in _TV_FIELDS:
+            v = _pick_syn(pl, canon)
+            if v is not None:
+                _offer(c, canon, v, "tv")
+        _offer(c, "データ更新日時", r["updated_at"], "tv")
 
     con.close()
 

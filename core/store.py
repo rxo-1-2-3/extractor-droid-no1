@@ -41,6 +41,11 @@ CREATE TABLE IF NOT EXISTS margin_detail(
   code TEXT NOT NULL, date TEXT NOT NULL,
   payload TEXT, updated_at TEXT, PRIMARY KEY(code, date));
 
+-- TradingViewスクリーナー取得値（統合マスター連結用の専用テーブル。既存テーブルは汚さない）
+CREATE TABLE IF NOT EXISTS tv_screener(
+  code TEXT NOT NULL, date TEXT NOT NULL,
+  payload TEXT, updated_at TEXT, PRIMARY KEY(code, date));
+
 CREATE TABLE IF NOT EXISTS stocks(
   code TEXT PRIMARY KEY, name TEXT,
   market TEXT, sector33 TEXT, sector17 TEXT, scale TEXT,
@@ -226,6 +231,30 @@ def upsert_margin_detail(code, d, payload):
             " payload=excluded.payload,updated_at=excluded.updated_at",
             (code, d, json.dumps(payload, ensure_ascii=False), _now()))
     return 1
+
+
+def upsert_tv(code, d, payload):
+    """TradingViewスクリーナーの1銘柄ぶんを tv_screener に蓄積（専用テーブル・既存を汚さない）。"""
+    if not d:
+        return 0
+    with _LOCK, _conn() as c:
+        c.execute(
+            "INSERT INTO tv_screener(code,date,payload,updated_at) VALUES(?,?,?,?)"
+            " ON CONFLICT(code,date) DO UPDATE SET"
+            " payload=excluded.payload,updated_at=excluded.updated_at",
+            (code, d, json.dumps(payload, ensure_ascii=False), _now()))
+    return 1
+
+
+def fetch_tv(codes=None, start=None, end=None):
+    q, p = "SELECT * FROM tv_screener WHERE 1=1", []
+    if start:
+        q += " AND date>=?"; p.append(start)
+    if end:
+        q += " AND date<=?"; p.append(end)
+    with _conn() as c:
+        c.row_factory = sqlite3.Row
+        return [dict(r) for r in c.execute(q, p)]
 
 
 def fetch_margin_detail(codes=None, start=None, end=None):
