@@ -152,6 +152,8 @@ quant_sniper/
 │   ├── pdfparse.py        JPXの相場表PDFを表にする。相場表はコードの後ろの注記記号（D/#/N/C/V/T。意味は未確認）も「注記」列に残す
 │   ├── merge.py           証券コードで横につなぐ（マスター作成）
 │   ├── unified.py         統合マスター。全ソースを正準スキーマ(約74列・同義語統合)1枚に突き合わせ。固定信用度優先表で機械裁定しJPX由来は上書き保護・JPX印セル着色。Excel年別シート出力。DB読取のみ・既存DB不変
+│   ├── alphav.py          Alpha Vantage API（alphav）。統一クエリAPIをfunction名で叩き9系統レスポンスを自動DataFrame化。Note/Information/Error検知で停止。要APIキー
+│   ├── massive.py         Massive API（massive）。api.massive.comのREST（158+）。header/query認証・next_urlページ送り・results表化とmetaシート分離。要APIキー
 │   ├── gsink.py           Google送信シンク（S1）。抽出結果をApps Script経由で抽出_<グループ>の同名タブへHMAC署名POST
 │   ├── remote.py          遠隔トリガー(B層)。/api/trigger のHMAC検証・許可リスト・レート・監査・dataset→実モード対応（手法は持たない）
 │   ├── ychart.py          Yahooチャート直JSONの軽量日足取得（Playwright不要。prices Y印。2y以上・maxは約1年ずつ分割取得、maxの起点は2000-01-01以降。JST基準。返却周期が1d以外／約1か月間隔の連続は保存拒否。東証の休場日の行（Yahooの埋め草）は保存しない）
@@ -216,7 +218,7 @@ quant_sniper/
     ├── .gitkeep
     └── raw/               （空）
 ```
-Pythonファイルは合計 **46個**（`app.py`、`cli.py`、`tools/` の3個、`core/` の41個）。
+Pythonファイルは合計 **48個**（`app.py`、`cli.py`、`tools/` の3個、`core/` の43個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
@@ -290,6 +292,8 @@ quant_sniper/
 | `kabutan_info` | 株探 情報系 | bulk | 不要 | なし | 株探(kabutan.jp)の情報系3種を取得し各1シートに出力：適時開示 `/disclosures/`（証券コード/会社名/市場/情報種別/タイトル/開示日時＋PDF）、決算速報 `/news/`（日時/種別/見出し＋記事リンク）、日本の大株主 `/holder/`（カテゴリ別の投資家・大株主名ディレクトリ）。`fetch_public_url`（ホスト別1.5秒・429/403停止・受信上限）で各1ページ取得。**公開値のみ**（ログイン/リアルタイム非接触）。既存テーブルには書かず出力のみ・生CSV保存。既定オフ。設定 `kabutan_info_enabled` |
 | `jpxquote` | JPX株価検索 | bulk | 不要 | なし | JPX公式(quote.jpx.co.jp)の公開一覧を `fetch_public_url` で取得し1シート出力。列=証券コード/銘柄名/所属部/業種/現在値/時刻/前日比/前日比(%)/売買高(千株)/ROE(%)/PER(倍)/PBR(倍)。◇□等の気配マークは除去し数値化、未約定は`-`。注：当ページはASP.NETフォーム/JSページングのためGETで得られる既定の表示範囲を取得（全ページ巡回は実リクエスト確認後に拡張）。既存DB非書込・出力のみ。既定オフ。設定 `jpxquote_enabled` |
 | `kabutan_chart` | 株探チャートAPI(未検証) | bulk | 不要 | なし | **機能枠のみ・未検証**。`funit.api.kabutan.jp/jp/chart` のパラメータ/スキーマ未確認のため、`chart_codes`（カンマ区切り）の各コードで GET し生レスポンス(JSON想定)を生保存するのみ（整形はスキーマ確認後）。既定オフ。設定 `kabutan_chart_enabled`・`chart_codes` |
+| `alphav` | Alpha Vantage API | bulk | 不要 | なし | `alphavantage.co` の統一クエリAPIを function 名を変えて叩き130+データを取得。`alphav_requests`（1行1件 `ラベル=function=XXX&param=...`、apikey/datatype自動付与、#コメント）。時系列/GLOBAL_QUOTE/テクニカル/TOP_GAINERS_LOSERS(3分割)/NEWS feed/SYMBOL_SEARCH/経済data/MARKET_STATUS/ファンダの9系統を自動DataFrame化。Note/Information/Error Message検知で即停止。原本JSON保存・1.5秒ゲート・429/403停止。要APIキー `alphavantage_api_key`。既定オフ。設定 `alphav_enabled`・`alphavantage_api_key`・`alphav_requests` |
+| `massive` | Massive API | bulk | 不要 | なし | `api.massive.com` のREST（158+エンドポイント・全共通JSON `{status,results,count,next_url,request_id}`）。`massive_requests`（1行1件 `ラベル=path=/vN/...?a=1`、URL直書き可、#コメント）。認証は header(既定・Bearer)/query(`?apiKey=`) を `massive_auth_mode` で切替。`next_url` を `massive_pages_max`（既定1＝追わない）まで辿り縦結合。`results` を表化、メタは `_meta` シートに分離。`status!=OK` でページ送り停止。要APIキー `massive_api_key`。既定オフ。設定 `massive_enabled`・`massive_api_key`・`massive_requests`・`massive_auth_mode`・`massive_pages_max` |
 | `catalog` | 日付指定DL | catalog | 不要 | なし | JPX配布ファイル目録(`core/data/jpx_catalog.csv`)を索引に、ほしい日付・期間・種類を選んで実在ファイルを直DL（公式のみ・1.5秒厳守・取得済みスキップ）。専用ページ `/catalog` で操作 |
 
 `engine` の意味：`browser`＝Playwrightでブラウザを動かす（遅い）／`bulk`＝ファイルを直接ダウンロード（速い）／`local`＝データベースの中だけで処理／`custom`＝任意URLの構造を調べて取得／`batch`＝複数モードを順番に自動実行。
@@ -905,6 +909,14 @@ python cli.py schedule --at 15:20,16:50 --modes taisyaku,jpx
 | jpxquote_enabled | false | JPX株価検索モードを有効化するか（オフ＝ボタン非表示・実行不可） |
 | kabutan_chart_enabled | false | 株探チャートAPIモード（未検証・機能枠）を有効化するか（オフ＝ボタン非表示・実行不可） |
 | chart_codes |  | 株探チャートAPIで取得する証券コード（カンマ区切り。例 7203,6758） |
+| alphav_enabled | false | Alpha Vantage APIモードを有効化するか（オフ＝ボタン非表示・実行不可） |
+| alphavantage_api_key |  | Alpha Vantage APIキー（公式サイトで無料取得可。ログ・プリセットには残さない） |
+| alphav_requests |  | Alpha Vantage リクエスト（1行1件 `ラベル=function=XXX&param=value...`。#はコメント） |
+| massive_enabled | false | Massive APIモードを有効化するか（オフ＝ボタン非表示・実行不可） |
+| massive_api_key |  | Massive APIキー（ログ・プリセットには残さない） |
+| massive_requests |  | Massive リクエスト（1行1件 `ラベル=path=/vN/...?a=1`。#はコメント） |
+| massive_auth_mode | header | Massive 認証モード（header＝Bearer推奨／query＝?apiKey= レガシー互換） |
+| massive_pages_max | 1 | Massive ページ送り上限（既定1＝next_urlを追わない） |
 | jpts_enabled | false | Japannext詳細モードを有効化するか（オフ＝ボタン非表示・実行不可） |
 | regional_enabled | false | 地方取引所モード（福証・札証）を有効化するか（オフ＝ボタン非表示・実行不可） |
 | pricerange_enabled | false | 値幅制限モードを有効化するか（オフ＝ボタン非表示・実行不可） |
