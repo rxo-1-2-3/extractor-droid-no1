@@ -162,6 +162,26 @@ MODES = {
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
         "gate": "odx_enabled",
     },
+    "kabutan_night": {
+        "label": "株探ランキング", "desc": "株探の警告ランキング12種（売買代金・出来高・52週高安・PTS昼夜の騰落/代金/出来高）を全ページ取得。遅延の公開値のみ・既定オフ",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "gate": "kabutan_enabled",
+    },
+    "kabutan_info": {
+        "label": "株探 情報系", "desc": "株探の適時開示・決算速報・日本の大株主ディレクトリを取得（公開値のみ・既定オフ）",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "gate": "kabutan_info_enabled",
+    },
+    "jpxquote": {
+        "label": "JPX株価検索", "desc": "JPX公式(quote.jpx.co.jp)の一覧を取得。現在値/前日比/売買高/ROE/PER/PBR。既定オフ",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "gate": "jpxquote_enabled",
+    },
+    "kabutan_chart": {
+        "label": "株探チャートAPI(未検証)", "desc": "株探チャートAPIの機能枠。chart_codesの各コードで生レスポンス保存のみ。未検証・既定オフ",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "gate": "kabutan_chart_enabled",
+    },
     "merge": {
         "label": "横結合マスター", "desc": "証券コードで全データを1枚に（最新値）",
         "tickers": False, "engine": "local", "period": False, "sec_per_item": 0,
@@ -298,6 +318,15 @@ DEFAULT_SETTINGS = {
     "jfut_enabled": False,
     # ODX日報（odx モード）の有効化。既定オフ＝ボタン非表示・実行不可
     "odx_enabled": False,
+    "kabutan_enabled": False,
+    # 株探 情報系（kabutan_info モード）の有効化。既定オフ＝ボタン非表示・実行不可
+    "kabutan_info_enabled": False,
+    # JPX株価検索（jpxquote モード）の有効化。既定オフ＝ボタン非表示・実行不可
+    "jpxquote_enabled": False,
+    # 株探チャートAPI（kabutan_chart モード・未検証）の有効化。既定オフ
+    "kabutan_chart_enabled": False,
+    # 株探チャートAPIで取得する証券コード（カンマ区切り。例: 7203,6758）
+    "chart_codes": "",
     # Japannext 詳細（jpts モード）の有効化。既定オフ＝ボタン非表示・実行不可
     "jpts_enabled": False,
     # 地方取引所（regional モード）の有効化。既定オフ＝ボタン非表示・実行不可

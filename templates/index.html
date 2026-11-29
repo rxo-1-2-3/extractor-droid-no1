@@ -133,6 +133,14 @@ input:focus,textarea:focus,select:focus{border-color:var(--rim-hot);background:r
   border:1px solid var(--line);background:rgba(255,255,255,.04)}
 .chip:hover{border-color:var(--rim-hot);color:var(--gold-lit)}
 details.adv{margin:14px 0 2px;border-top:1px solid var(--line);padding-top:12px}
+.optgrp{margin:16px 0 4px;padding:9px 12px;border:1px solid var(--line);border-left:3px solid var(--gold);
+  border-radius:8px;background:rgba(255,255,255,.015)}
+.optgrp>.ghead{font-size:11.5px;font-weight:700;letter-spacing:.04em;color:var(--gold);margin:0 0 4px;display:flex;align-items:center;gap:7px}
+.optgrp>.ghead small{font-weight:400;color:var(--muted);letter-spacing:0}
+.optgrp .switch{margin-top:9px}
+.optgrp .codein{margin:9px 0 2px;font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:5px}
+.optgrp .codein input{padding:7px 9px;border:1px solid var(--line);border-radius:6px;background:transparent;color:inherit;font-size:12.5px}
+.exp-tag{font-size:10px;font-weight:700;color:#e5484d;border:1px solid #e5484d55;border-radius:4px;padding:1px 5px;letter-spacing:.03em}
 details.adv summary{cursor:pointer;font-size:12.5px;color:var(--muted);list-style:none}
 details.adv summary::-webkit-details-marker{display:none}
 details.adv summary::before{content:"＋ ";color:var(--gold)}
@@ -381,6 +389,10 @@ table.mini th{color:var(--muted);font-weight:500}
             <input type="text" name="ratios" value="0.236,0.382,0.5,0.618,0.786"
                    placeholder="例: 0.236,0.382,0.5,0.618,0.786,0.886">
           </label>
+          <label class="fibo-live__ratios">保存JSONのパス（1行1件・空なら設定値）
+            <input type="text" name="sources" id="fiboLiveSrc"
+                   placeholder="例: C:\Users\me\Downloads\fibo_jp.json  または  ラベル=パス">
+          </label>
           <button type="button" class="fibo-live__go" id="fiboLiveGo">再抽出</button>
         </form>
         <div class="fibo-live__summary" id="fiboLiveSummary">—</div>
@@ -456,7 +468,7 @@ table.mini th{color:var(--muted);font-weight:500}
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
   function run(){
     var p=new URLSearchParams();
-    ['tf','tol','min','ratios'].forEach(function(n){
+    ['tf','tol','min','ratios','sources'].forEach(function(n){
       var v=form.elements[n] && form.elements[n].value;
       if(v!==undefined && v!=='') p.set(n,v);
     });
@@ -628,26 +640,30 @@ table.mini th{color:var(--muted);font-weight:500}
           <div><label class="f" for="gmode">Google書込</label>
             <select id="gmode"><option value="append">追記（履歴を積む・AI向き）</option><option value="replace">置換</option></select></div>
         </div>
-        <label class="switch"><input type="checkbox" id="incremental">取得済みの日付はスキップする（差分取得）</label>
-        <label class="switch"><input type="checkbox" id="headless">ブラウザを画面に表示しない</label>
-        <label class="switch"><input type="checkbox" id="autodl">完了したら自動で保存する</label>
-        <label class="switch"><input type="checkbox" id="notify">完了時にデスクトップ通知を出す</label>
-        <label class="switch"><input type="checkbox" id="jpxOptional">JPX一括DLの任意項目も取得（信用現在高の一般制度別/週次。既定オフ）</label>
-        <label class="switch"><input type="checkbox" id="jaxEnabled">JapanAlternativeX(PTS)を有効化（実証前・既定オフ。ボタンが現れます）</label>
-        <label class="switch"><input type="checkbox" id="jindexEnabled">JPX指数値を有効化（TOPIX等の準リアルタイム値。1回のみ取得・既定オフ）</label>
-        <label class="switch"><input type="checkbox" id="odxEnabled">ODX日報を有効化（大阪デジタルエクスチェンジPTSの公式日報・既定オフ）</label>
-        <label class="switch"><input type="checkbox" id="jfutEnabled">JPX先物を有効化（日経225/TOPIX等の先物・日中/ナイト・既定オフ）</label>
-        <label class="switch"><input type="checkbox" id="jptsEnabled">Japannext詳細を有効化（公式CSV/JSON/信用残高xlsxを網羅・既定オフ）</label>
-        <label class="switch"><input type="checkbox" id="regionalEnabled">地方取引所を有効化（福証・札証・名証の日報/空売り/相場表・既定オフ）</label>
-        <label class="switch"><input type="checkbox" id="pricerangeEnabled">値幅制限を有効化（東証公式ルールで制限値幅・ストップ高安を計算・ネット不要・既定オフ）</label>
-        <label class="switch"><input type="checkbox" id="exstatsEnabled">取引所HTML統計を有効化（東京・名古屋・大阪・札幌・福岡の公式ページから表を総取り・既定オフ）</label>
-        <label class="switch"><input type="checkbox" id="featuresEnabled">特徴量生成を有効化（DBの株価から調整後終値・リターン・ボラ等を計算しAutoML用に出力・既定オフ）</label>
-        <label class="switch"><input type="checkbox" id="yahooEnabled">Yahoo系を有効化（最新データ/株価時系列/信用残高履歴。SPA化で不安定・既定オフ）</label>
-        <label class="switch"><input type="checkbox" id="jpxnewsEnabled">JPXニュースを有効化（JPX公式のお知らせJSONを月別に取得・既定オフ）</label>
-        <label class="switch"><input type="checkbox" id="offexchEnabled">立会外取引を有効化（JSDAの月間報告を全時間帯スイープで取得・既定オフ）</label>
-        <label class="switch"><input type="checkbox" id="sitescanEnabled">サイト調査を有効化（取引所サイトを巡回し配布ファイルを自動発見・既定オフ）</label>
-        <label class="switch"><input type="checkbox" id="ychartEnabled">Yahoo日足(軽量)を有効化（チャートAPI直JSON・Playwright不要・要コード・既定オフ）</label>
-        <label class="switch"><input type="checkbox" id="jquantsEnabled">J-Quants(JPX公式API)を有効化（日足OHLC・要コード＋認証キー・既定オフ）</label>
+        <div class="optgrp">
+          <p class="ghead">⚙ 動作設定</p>
+          <label class="switch"><input type="checkbox" id="incremental">取得済みの日付はスキップする（差分取得）</label>
+          <label class="switch"><input type="checkbox" id="headless">ブラウザを画面に表示しない</label>
+          <label class="switch"><input type="checkbox" id="autodl">完了したら自動で保存する</label>
+          <label class="switch"><input type="checkbox" id="notify">完了時にデスクトップ通知を出す</label>
+        </div>
+
+        <div class="optgrp">
+          <p class="ghead">📊 株探（kabutan）<small>公開値・遅延</small></p>
+          <label class="switch"><input type="checkbox" id="kabutanEnabled">株探ランキングを有効化（/warning/公開12種：売買代金・出来高・52週高安・PTS昼夜の騰落/代金/出来高）</label>
+          <label class="switch"><input type="checkbox" id="kabutanInfoEnabled">株探 情報系を有効化（適時開示・決算速報・日本の大株主ディレクトリ）</label>
+          <label class="switch"><input type="checkbox" id="kabutanChartEnabled">株探チャートAPIを有効化 <span class="exp-tag">未検証</span>（機能枠のみ）</label>
+          <label class="codein">株探チャートのコード（カンマ区切り・例 7203,6758）<input type="text" id="chartCodes" placeholder="7203,6758"></label>
+        </div>
+
+        <div class="optgrp">
+          <p class="ghead">🏛 JPX公式</p>
+          <label class="switch"><input type="checkbox" id="jpxquoteEnabled">JPX株価検索を有効化（公式quote.jpx・現在値/前日比/売買高/ROE/PER/PBR）</label>
+          <label class="switch"><input type="checkbox" id="jindexEnabled">JPX指数値を有効化（TOPIX等の準リアルタイム値・1回のみ取得）</label>
+          <label class="switch"><input type="checkbox" id="jpxnewsEnabled">JPXニュースを有効化（JPX公式のお知らせJSONを月別に取得）</label>
+          <label class="switch"><input type="checkbox" id="jfutEnabled">JPX先物を有効化（日経225/TOPIX等の先物・日中/ナイト）</label>
+          <label class="switch"><input type="checkbox" id="jpxOptional">JPX一括DLの任意項目も取得（信用現在高の一般制度別/週次）</label>
+          <label class="switch"><input type="checkbox" id="jquantsEnabled">J-Quants(JPX公式API)を有効化（日足OHLC・要コード＋認証キー）</label>
         <div id="jqOpts" class="scanopts">
           <label class="f">J-Quants 認証（どちらか：リフレッシュトークン推奨／またはメール＋パスワード）</label>
           <input type="text" id="jqRefresh" placeholder="リフレッシュトークン" autocomplete="off" style="width:100%">
@@ -658,6 +674,49 @@ table.mini th{color:var(--muted);font-weight:500}
           <div style="margin-top:6px"><label class="f" for="ychartRange">Yahoo日足の期間</label>
             <select id="ychartRange"><option value="1y">1年</option><option value="2y">2年</option><option value="5y">5年</option><option value="6mo">6ヶ月</option><option value="max">最大</option></select></div>
           <div style="font-size:11.5px;color:var(--muted);margin-top:6px">キーはこのブラウザ(localStorage)に保存され、取得時にローカルのツール経由でJ-Quants公式へのみ送信されます。</div>
+        </div>
+        </div><!-- /JPX公式 -->
+
+        <div class="optgrp">
+          <p class="ghead">🌐 PTS・代替市場</p>
+          <label class="switch"><input type="checkbox" id="odxEnabled">ODX日報を有効化（大阪デジタルエクスチェンジPTSの公式日報）</label>
+          <label class="switch"><input type="checkbox" id="jptsEnabled">Japannext詳細を有効化（公式CSV/JSON/信用残高xlsxを網羅）</label>
+          <label class="switch"><input type="checkbox" id="jaxEnabled">JapanAlternativeX(PTS)を有効化（実証前・ボタンが現れます）</label>
+        </div>
+
+        <div class="optgrp">
+          <p class="ghead">🗾 地方取引所・公式統計</p>
+          <label class="switch"><input type="checkbox" id="regionalEnabled">地方取引所を有効化（福証・札証・名証の日報/空売り/相場表）</label>
+          <label class="switch"><input type="checkbox" id="exstatsEnabled">取引所HTML統計を有効化（東京・名古屋・大阪・札幌・福岡の公式ページから表を総取り）</label>
+          <label class="switch"><input type="checkbox" id="offexchEnabled">立会外取引を有効化（JSDAの月間報告を全時間帯スイープで取得）</label>
+          <label class="switch"><input type="checkbox" id="sitescanEnabled">サイト調査を有効化（取引所サイトを巡回し配布ファイルを自動発見）</label>
+        </div>
+
+        <div class="optgrp">
+          <p class="ghead">📈 Yahoo系（要・証券コード）</p>
+          <label class="switch"><input type="checkbox" id="yahooEnabled">Yahoo系を有効化（最新データ/株価時系列/信用残高履歴・SPA化で不安定）</label>
+          <label class="switch"><input type="checkbox" id="ychartEnabled">Yahoo日足(軽量)を有効化（チャートAPI直JSON・Playwright不要・要コード）</label>
+        </div>
+
+        <div class="optgrp">
+          <p class="ghead">🧮 計算・加工（ネット不要）</p>
+          <label class="switch"><input type="checkbox" id="pricerangeEnabled">値幅制限を有効化（東証公式ルールで制限値幅・ストップ高安を計算）</label>
+          <label class="switch"><input type="checkbox" id="featuresEnabled">特徴量生成を有効化（DBの株価から調整後終値・リターン・ボラ等を計算しAutoML用に出力）</label>
+        </div>
+
+        <div id="dowOpts" class="scanopts">
+          <label class="f" for="dowIndex">ダウ平均(S&amp;P Global)の設定 ― 指数</label>
+          <select id="dowIndex" style="width:100%">
+            <option value="dow">ダウ平均 DJI（Price Return・既定）</option>
+            <option value="dow_tr">ダウ平均 DJITR（Total Return）</option>
+            <option value="dow_ntr">ダウ平均 DJINR（Net Total Return）</option>
+            <option value="sp500">S&amp;P 500（Net TR）</option>
+          </select>
+          <div style="margin-top:6px"><label class="f" for="dowJson">保存JSONのパス（推奨・Cookie不要・確実）</label>
+            <input type="text" id="dowJson" placeholder="例: C:\Users\me\Downloads\dow.json" style="width:100%"></div>
+          <div style="margin-top:6px"><label class="f" for="dowCookie">ライブ取得用Cookie（任意・cURLの -b の中身。失効に注意）</label>
+            <input type="text" id="dowCookie" placeholder="bm_sz=...; ak_bmsc=...（空でJSON取込を使用）" autocomplete="off" style="width:100%"></div>
+          <div style="font-size:11.5px;color:var(--muted);margin-top:6px">どちらも空なら、ブラウザでの保存手順の案内だけを返します（ボット対策のため保存JSON取込が既定）。</div>
         </div>
         <div id="scanOpts" class="scanopts">
           <label class="f">サイト調査の設定</label>
@@ -881,7 +940,7 @@ const uniq = a => [...new Set(a)];
 function gateOn(v){
   // ゲート付きモードは、対応する設定チェックがオンの時だけ表示する
   if(!v.gate) return true;
-  const id = v.gate.replace(/_enabled$/,"Enabled");   // jax_enabled → jaxEnabled
+  const id = v.gate.replace(/_enabled$/,"").replace(/_([a-z])/g,(m,c)=>c.toUpperCase())+"Enabled";  // jax_enabled → jaxEnabled, kabutan_info_enabled → kabutanInfoEnabled
   const el = $(id);
   return el ? el.checked : !!SAVED[v.gate];
 }
@@ -1010,8 +1069,8 @@ document.querySelectorAll(".chip").forEach(c => c.onclick = () => {
 
 /* ---------- 設定の保持 ---------- */
 const NUM_IDS = ["smin","smax","bevery","bsleep","waf"];
-const CHK_IDS = ["incremental","headless","autodl","notify","jpxOptional","jaxEnabled","jindexEnabled","odxEnabled","jfutEnabled","jptsEnabled","regionalEnabled","pricerangeEnabled","exstatsEnabled","featuresEnabled","yahooEnabled","jpxnewsEnabled","offexchEnabled","sitescanEnabled","ychartEnabled","jquantsEnabled","skipFetched"];
-const TXT_IDS = ["jqRefresh","jqMail","jqPass","ychartRange"];   // APIキー等（localStorageに保持）
+const CHK_IDS = ["incremental","headless","autodl","notify","jpxOptional","jaxEnabled","jindexEnabled","odxEnabled","jfutEnabled","jptsEnabled","regionalEnabled","pricerangeEnabled","exstatsEnabled","featuresEnabled","yahooEnabled","jpxnewsEnabled","offexchEnabled","sitescanEnabled","ychartEnabled","jquantsEnabled","kabutanEnabled","kabutanInfoEnabled","jpxquoteEnabled","kabutanChartEnabled","skipFetched"];
+const TXT_IDS = ["jqRefresh","jqMail","jqPass","ychartRange","dowIndex","dowJson","dowCookie","fiboLiveSrc"];   // APIキー等（localStorageに保持）
 function saveCfg(){
   const o = {mode, tickers:$("tickers").value, from:$("from").value, to:$("to").value, fmt:$("fmt").value};
   NUM_IDS.forEach(i => o[i] = $(i).value);
@@ -1042,6 +1101,10 @@ CHK_IDS.forEach(i => $(i).addEventListener("change", saveCfg));
 $("jaxEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("jindexEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("odxEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("kabutanEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("kabutanInfoEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("jpxquoteEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("kabutanChartEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("jptsEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("ychartEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("jquantsEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
@@ -1225,6 +1288,11 @@ function collectOptions(){
     jax_enabled: $("jaxEnabled").checked,
     jindex_enabled: $("jindexEnabled").checked,
     odx_enabled: $("odxEnabled").checked,
+    kabutan_enabled: $("kabutanEnabled").checked,
+    kabutan_info_enabled: $("kabutanInfoEnabled").checked,
+    jpxquote_enabled: $("jpxquoteEnabled").checked,
+    kabutan_chart_enabled: $("kabutanChartEnabled").checked,
+    chart_codes: $("chartCodes") ? $("chartCodes").value : "",
     jfut_enabled: $("jfutEnabled").checked,
     jpts_enabled: $("jptsEnabled").checked,
     regional_enabled: $("regionalEnabled").checked,
@@ -1241,6 +1309,10 @@ function collectOptions(){
     jquants_refresh_token: $("jqRefresh") ? $("jqRefresh").value.trim() : "",
     jquants_mailaddress: $("jqMail") ? $("jqMail").value.trim() : "",
     jquants_password: $("jqPass") ? $("jqPass").value : "",
+    dow_index: $("dowIndex") ? $("dowIndex").value : undefined,
+    dow_json_path: ($("dowJson") && $("dowJson").value.trim()) || undefined,
+    dow_cookie: ($("dowCookie") && $("dowCookie").value.trim()) || undefined,
+    fibo_sources: ($("fiboLiveSrc") && $("fiboLiveSrc").value.trim()) || undefined,
     scan_base: $("scanBase").value.trim() || undefined,
     scan_js: $("scanJs").checked,
     scan_max_pages: +$("scanMaxPages").value || 80,

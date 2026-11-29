@@ -3647,6 +3647,359 @@ def fetch_fibo(job):
     return fibo.fetch_fibo(job)
 
 
+# ── 株探 PTSナイトタイムセッション 騰落率ランキング（第三者サイト・遅延版の公開ページ）──
+# 理念1：fetch_public_url（ホスト別1.5秒ゲート・429/403停止・受信上限）で直列取得。
+# 理念2：公式配布は無いので公開HTMLのみ。ログイン/リアルタイムには一切触れない（遅延の公開ランキングだけ）。
+# 既存の株価DB等には書かず、出力ファイルのみ。
+# 確認済みの /warning/ ランキング12種（添付サイトマップのアンカーで実在を確認したスラッグのみ）。
+# ストップ高安・信用残・年初来高安等はスラッグ未確認のため推測追加しない（理念2：公式/確認済みのみ）。
+# PTS表は「前日比」が絶対値＋%の2セルに分かれ、かつヘッダーが2段で colspan を持つため
+# <th>の線形並びと<td>が1個ずれる。実データで確認済みのPTS 8表は固定スキーマで位置対応付けする。
+# （スキーマ None の非PTS/52週表は _kabutan_parse_page が動的ヘッダーで自動処理する。）
+_PTS_PRICE = ["証券コード", "銘柄名", "市場", "通常取引終値", "PTS株価",
+              "前日比", "前日比(%)", "出来高", "PER", "PBR", "利回り"]
+_PTS_VALUE = ["証券コード", "銘柄名", "市場", "通常取引終値", "PTS株価",
+              "前日比", "前日比(%)", "売買代金", "PER", "PBR", "利回り"]
+# 各ランキング: (URL, 固定スキーマ or None)
+KABUTAN_RANKINGS = {
+    "売買代金ランキング":  ("https://kabutan.jp/warning/trading_value_ranking", None),
+    "出来高ランキング":    ("https://kabutan.jp/warning/volume_ranking", None),
+    "52週高値更新":        ("https://kabutan.jp/warning/record_w52_high_price", None),
+    "52週安値更新":        ("https://kabutan.jp/warning/record_w52_low_price", None),
+    "PTS昼_値上がり率":    ("https://kabutan.jp/warning/pts_day_price_increase", _PTS_PRICE),
+    "PTS昼_値下がり率":    ("https://kabutan.jp/warning/pts_day_price_decrease", _PTS_PRICE),
+    "PTS昼_売買代金":      ("https://kabutan.jp/warning/pts_day_trading_value_ranking", _PTS_VALUE),
+    "PTS昼_出来高":        ("https://kabutan.jp/warning/pts_day_volume_ranking", _PTS_PRICE),
+    "PTS夜_値上がり率":    ("https://kabutan.jp/warning/pts_night_price_increase", _PTS_PRICE),
+    "PTS夜_値下がり率":    ("https://kabutan.jp/warning/pts_night_price_decrease", _PTS_PRICE),
+    "PTS夜_売買代金":      ("https://kabutan.jp/warning/pts_night_trading_value_ranking", _PTS_VALUE),
+    "PTS夜_出来高":        ("https://kabutan.jp/warning/pts_night_volume_ranking", _PTS_PRICE),
+}
+_KABUTAN_CODE = re.compile(r"^[0-9]{4}$|^[0-9]{3}[A-Z]$")
+_KABUTAN_NUM = re.compile(r"^[-+]?[0-9]+(\.[0-9]+)?$")
+KABUTAN_MAX_PAGES = 30
+
+
+def _kabutan_headers(table):
+    """表のヘッダー行ラベルを拾う（th最多の行を採用。チャート等の装飾ラベルは除外）。"""
+    best = []
+    for tr in table.find_all("tr"):
+        ths = [th.get_text(strip=True) for th in tr.find_all("th")]
+        ths = [h for h in ths if h and "チャート" not in h]
+        if len(ths) > len(best):
+            best = ths
+    return best
+
+
+def _kabutan_cell(v):
+    """数値セルは数値化、日付・市場名等の文字列はそのまま残す（情報を落とさない）。"""
+    c = v.replace(",", "").replace("%", "").replace("+", "")
+    if _KABUTAN_NUM.match(c):
+        return _f(v)
+    return v
+
+
+def _kabutan_parse_page(html, schema=None):
+    """ランキング表の1ページ分を行dictの配列にする。
+    schema（列名リスト）が与えられ、行の非空セル数と一致すればその固定スキーマで位置対応付け
+    （PTS表の前日比2セル・2段ヘッダーのズレを正確に処理）。合わなければ<th>からの動的対応付け。
+    先頭2列は常に証券コード・銘柄名として固定する。"""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "html.parser")
+    target = None
+    for t in soup.find_all("table"):
+        heads = [th.get_text(strip=True) for th in t.find_all("th")]
+        if any("コード" in h for h in heads):
+            target = t
+            break
+    if target is None:
+        return []
+    headers = _kabutan_headers(target)
+    hrest = [h for h in headers if h not in ("コード", "銘柄名")]
+    rows = []
+    for tr in target.find_all("tr"):
+        cells = [td.get_text(strip=True) for td in tr.find_all("td")]
+        cells = [c for c in cells if c != ""]          # チャートアイコン等の空セルを捨てる
+        if len(cells) < 2 or not _KABUTAN_CODE.match(cells[0]):
+            continue
+        if schema and len(cells) == len(schema):       # 確認済みレイアウト：固定スキーマで正確に
+            rec = {}
+            for label, v in zip(schema, cells):
+                rec[label] = v if label in ("証券コード", "銘柄名", "市場") else _kabutan_cell(v)
+            rows.append(rec)
+            continue
+        rec = {"証券コード": cells[0], "銘柄名": cells[1]}
+        for i, v in enumerate(cells[2:]):              # 動的フォールバック
+            label = hrest[i] if i < len(hrest) else ("列%02d" % (i + 3))
+            key, n = label, 2
+            while key in rec:                          # 同名ヘッダーの衝突回避
+                key = "%s_%d" % (label, n)
+                n += 1
+            rec[key] = _kabutan_cell(v)
+        rows.append(rec)
+    return rows
+
+
+def fetch_kabutan_night(job):
+    """株探の /warning/ ランキング12種（全銘柄・遅延版の公開ページ）を取得する。
+    モードキーは互換のため kabutan_night のまま（PTS夜間に加えPTS昼・売買代金・出来高・52週高安も収集）。"""
+    payload = {}
+    total = 0
+    for sheet, (base, schema) in KABUTAN_RANKINGS.items():
+        all_rows, seen = [], set()
+        for page in range(1, KABUTAN_MAX_PAGES + 1):
+            url = base + ("?page=%d" % page if page > 1 else "")
+            try:
+                html = fetch_public_url(url).decode("utf-8", errors="ignore")
+            except Exception as e:
+                job.log("warn", "%s %dページ目で停止: %s" % (sheet, page, e))
+                break
+            rows = _kabutan_parse_page(html, schema)
+            if not rows:
+                break
+            new = [r for r in rows if r["証券コード"] not in seen]
+            if not new:                                # 同じ内容が返る＝最終ページ
+                break
+            for r in new:
+                seen.add(r["証券コード"])
+            all_rows.extend(new)
+        if all_rows:
+            df = pd.DataFrame(all_rows)
+            payload[sheet] = df
+            total += len(df)
+            raw = df.to_csv(index=False).encode("utf-8-sig")
+            _save_raw("kabutan", sheet, ".csv", raw, len(df))
+            job.log("info", "%s: %d 銘柄" % (sheet, len(df)))
+        else:
+            payload[sheet] = pd.DataFrame([{"Message": "データなし（取引時間外か休場の可能性）"}])
+    job.rows = total
+    if total:
+        job.log("success", "株探ランキング（12種）を %d 行取得（遅延の公開値のみ）" % total)
+    else:
+        job.log("warn", "株探ランキングにデータがありませんでした")
+    return payload
+
+
+# ── 株探 情報系（適時開示・決算速報・日本の大株主）──────────────
+# 理念は株探ランキングと同じ：公開HTMLのみ・遅延/公開値のみ・ホスト別1.5秒・既存DB非書込・既定オフ。
+KABUTAN_DISCLOSURES_URL = "https://kabutan.jp/disclosures/"
+KABUTAN_NEWS_URL = "https://kabutan.jp/news/"
+KABUTAN_HOLDER_URL = "https://kabutan.jp/holder/"
+_DATE_RE = re.compile(r"\d{1,2}/\d{1,2}\s+\d{1,2}:\d{2}")
+
+
+def _kabutan_find_table(soup, head_keyword):
+    """ヘッダーに head_keyword を含むテーブルを返す。"""
+    for t in soup.find_all("table"):
+        heads = [th.get_text(strip=True) for th in t.find_all("th")]
+        if any(head_keyword in h for h in heads):
+            return t
+    return None
+
+
+def _kabutan_parse_disclosures(html):
+    """適時開示一覧：コード/会社名/市場/情報種別/タイトル/開示日時(+PDF)。"""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "html.parser")
+    target = _kabutan_find_table(soup, "開示日時") or _kabutan_find_table(soup, "情報種別")
+    if target is None:
+        return []
+    rows = []
+    for tr in target.find_all("tr"):
+        # 適時開示は固定6列（コード/会社名/市場/情報種別/タイトル/開示日時）でチャート列なし。
+        # 会社名・市場が空の行があるため、空セルは捨てず raw の位置で対応付ける。
+        cells = [td.get_text(strip=True) for td in tr.find_all("td")]
+        if len(cells) < 6 or not _KABUTAN_CODE.match(cells[0]):
+            continue
+        pdf = ""
+        for a in tr.find_all("a", href=True):
+            if "/disclosures/pdf/" in a["href"]:
+                pdf = a["href"]
+                break
+        rows.append({"証券コード": cells[0], "会社名": cells[1], "市場": cells[2],
+                     "情報種別": cells[3], "タイトル": cells[4], "開示日時": cells[5],
+                     "PDF": pdf})
+    return rows
+
+
+def _kabutan_parse_news(html):
+    """決算速報/ニュース一覧：日時/種別/見出し(+記事リンク)。証券コードは無い。"""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "html.parser")
+    rows = []
+    for t in soup.find_all("table"):
+        body_rows = t.find_all("tr")
+        hit = False
+        for tr in body_rows:
+            cells = [td.get_text(strip=True) for td in tr.find_all("td")]
+            cells = [c for c in cells if c != ""]
+            if len(cells) < 2 or not _DATE_RE.search(cells[0]):
+                continue
+            link = ""
+            for a in tr.find_all("a", href=True):
+                if "/news/" in a["href"]:
+                    link = a["href"]
+                    break
+            rows.append({"日時": cells[0], "種別": cells[1] if len(cells) >= 3 else "",
+                         "見出し": cells[-1], "リンク": link})
+            hit = True
+        if hit:
+            break
+    return rows
+
+
+def _kabutan_parse_holder(html):
+    """日本の大株主：見出し(カテゴリ)配下の投資家名ディレクトリを拾う。"""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "html.parser")
+    rows, cat = [], ""
+    for el in soup.find_all(["h2", "h3", "h4", "a"]):
+        if el.name in ("h2", "h3", "h4"):
+            cat = el.get_text(strip=True)
+        elif el.name == "a" and el.get("href", "").rstrip("/").endswith("/holder/lists"):
+            name = el.get_text(strip=True)
+            if name:
+                rows.append({"カテゴリ": cat, "投資家・大株主名": name})
+    return rows
+
+
+def fetch_kabutan_info(job):
+    """株探の情報系3種（適時開示・決算速報・日本の大株主ディレクトリ）を取得する。"""
+    payload = {}
+    total = 0
+    jobs = [("適時開示", KABUTAN_DISCLOSURES_URL, _kabutan_parse_disclosures),
+            ("決算速報", KABUTAN_NEWS_URL, _kabutan_parse_news),
+            ("大株主ディレクトリ", KABUTAN_HOLDER_URL, _kabutan_parse_holder)]
+    for sheet, url, parser in jobs:
+        try:
+            html = fetch_public_url(url).decode("utf-8", errors="ignore")
+            rows = parser(html)
+        except Exception as e:
+            job.log("warn", "%s 取得で停止: %s" % (sheet, e))
+            rows = []
+        if rows:
+            df = pd.DataFrame(rows)
+            payload[sheet] = df
+            total += len(df)
+            _save_raw("kabutan", sheet, ".csv", df.to_csv(index=False).encode("utf-8-sig"), len(df))
+            job.log("info", "%s: %d 件" % (sheet, len(df)))
+        else:
+            payload[sheet] = pd.DataFrame([{"Message": "データなし（時間外か構成変更の可能性）"}])
+    job.rows = total
+    if total:
+        job.log("success", "株探 情報系（適時開示/決算速報/大株主）を %d 件取得（公開値のみ）" % total)
+    else:
+        job.log("warn", "株探 情報系にデータがありませんでした")
+    return payload
+
+
+# ── JPX 株価検索（quote.jpx.co.jp・公式の全銘柄一覧表）────────────
+# 公式サイトの公開一覧ページ。現在値/前日比/売買高/ROE/PER/PBR を全銘柄で取得できる。
+# fetch_public_url（ホスト別1.5秒・429/403停止・受信上限）で取得、既存DBには書かず出力のみ。
+JPXQUOTE_URL = "https://quote.jpx.co.jp/jpxhp/main/index.aspx"
+_JPX_PAGE_MARK = re.compile(r"^[◇□☆★◆]+")
+
+
+def _jpxq_num(v):
+    """数値化（カンマ・%・符号前の◇□等の気配マーク・括弧を除去）。'-'等はそのまま。"""
+    s = _JPX_PAGE_MARK.sub("", v).replace(",", "").replace("%", "").strip()
+    if _KABUTAN_NUM.match(s):
+        return _f(s)
+    return s or v.strip()
+
+
+def _jpxquote_parse(html):
+    """JPX株価検索の一覧表を行dictにする。
+    列: コード/銘柄名/所属部/業種/現在値/時刻/前日比/前日比(%)/売買高(千株)/ROE(%)/PER(倍)/PBR(倍)。"""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "html.parser")
+    target = None
+    for t in soup.find_all("table"):
+        heads = "".join(th.get_text(strip=True) for th in t.find_all("th"))
+        if "コード" in heads and ("現在値" in heads or "前日比" in heads):
+            target = t
+            break
+    if target is None:
+        return []
+    rows = []
+    for tr in target.find_all("tr"):
+        tds = [td.get_text("\n", strip=True) for td in tr.find_all("td")]
+        if len(tds) < 9:
+            continue
+        cn = [x for x in tds[0].split("\n") if x != ""]
+        if not cn or not _KABUTAN_CODE.match(cn[0]):
+            continue
+        price = [x for x in tds[3].split("\n") if x != ""]
+        chg = [x for x in tds[4].split("\n") if x != ""]
+        rows.append({
+            "証券コード": cn[0],
+            "銘柄名": cn[1] if len(cn) > 1 else "",
+            "所属部": tds[1].replace("\n", " ").strip(),      # 整理/監理フラグが付く場合あり
+            "業種": tds[2].strip(),
+            "現在値": _jpxq_num(price[0]) if price else "",
+            "時刻": price[1].strip("()") if len(price) > 1 else "",
+            "前日比": _jpxq_num(chg[0]) if chg else "",
+            "前日比(%)": _jpxq_num(chg[1].strip("()")) if len(chg) > 1 else "",
+            "売買高(千株)": _jpxq_num(tds[5]),
+            "ROE(%)": _jpxq_num(tds[6]),
+            "PER(倍)": _jpxq_num(tds[7]),
+            "PBR(倍)": _jpxq_num(tds[8]),
+        })
+    return rows
+
+
+def fetch_jpxquote(job):
+    """JPX株価検索（quote.jpx.co.jp）の公開一覧を取得する。
+    注：当ページはASP.NETのフォーム/JSページングのため、GETで得られる既定の表示範囲を取得する。
+    全ページ巡回には実リクエスト（POST/パラメータ）の確認が必要で、確認でき次第ページングを拡張する。"""
+    try:
+        html = fetch_public_url(JPXQUOTE_URL).decode("utf-8", errors="ignore")
+    except Exception as e:
+        job.log("warn", "JPX株価検索の取得で停止: %s" % e)
+        return {"JPX株価検索": pd.DataFrame([{"Message": "取得失敗: %s" % e}])}
+    rows = _jpxquote_parse(html)
+    if rows:
+        df = pd.DataFrame(rows)
+        job.rows = len(df)
+        _save_raw("jpxquote", "JPX株価検索", ".csv", df.to_csv(index=False).encode("utf-8-sig"), len(df))
+        job.log("success", "JPX株価検索を %d 件取得（公式・公開値。既定の表示範囲）" % len(df))
+        return {"JPX株価検索": df}
+    job.log("warn", "JPX株価検索の表が見つかりませんでした（ページ構成変更の可能性）")
+    return {"JPX株価検索": pd.DataFrame([{"Message": "データなし"}])}
+
+
+# ── 株探チャートAPI（機能枠・未検証）────────────────────────────
+# funit.api.kabutan.jp/jp/chart のパラメータ/レスポンス仕様が未確認のため、
+# 「機能の枠」だけ用意する。既定オフ。job.opts['chart_codes']（カンマ区切り）の各コードで
+# GET し、返ってきた本文(JSON想定)を生保存するのみ（整形はスキーマ確認後に対応）。
+KABUTAN_CHART_API = "https://funit.api.kabutan.jp/jp/chart"
+
+
+def fetch_kabutan_chart(job):
+    """[実験的・未検証] 株探チャートAPIの機能枠。コードごとに生レスポンスを保存するだけ。
+    パラメータ仕様が未確認のため、実URL/スキーマ確認後に整形を実装する。"""
+    codes = [c.strip() for c in str(job.opts.get("chart_codes", "")).replace("、", ",").split(",") if c.strip()]
+    if not codes:
+        job.log("warn", "chart_codes が空です（例: 7203,6758）。未検証機能のため既定オフ")
+        return {"株探チャートAPI": pd.DataFrame([{"Message": "chart_codes を指定してください（未検証機能）"}])}
+    recs, total = [], 0
+    for code in codes[:50]:
+        url = "%s?code=%s" % (KABUTAN_CHART_API, code)       # パラメータ名は仮（要確認）
+        try:
+            raw = fetch_public_url(url)
+            body = raw.decode("utf-8", errors="ignore")
+            _save_raw("kabutan_chart", code, ".json", raw, 1)
+            recs.append({"証券コード": code, "ステータス": "取得", "バイト数": len(raw),
+                         "先頭": body[:120]})
+            total += 1
+        except Exception as e:
+            recs.append({"証券コード": code, "ステータス": "失敗", "バイト数": 0, "先頭": str(e)[:120]})
+    job.rows = total
+    job.log("warn", "株探チャートAPI（未検証）: %d/%d 件の生レスポンスを保存。スキーマ確認後に整形予定"
+            % (total, len(codes)))
+    return {"株探チャートAPI": pd.DataFrame(recs)}
+
+
 BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "jquote": fetch_jquote, "jquote_detail": fetch_jquote_detail,
         "jax": fetch_jax, "jindex": fetch_jindex,
@@ -3656,4 +4009,8 @@ BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "sitescan": fetch_sitescan, "jpxnews": fetch_jpxnews,
         "offexch": fetch_offexch, "jlist": fetch_jpx_listed,
         "ychart": fetch_ychart, "jquants": fetch_jquants,
-        "dow": fetch_dow, "fibo": fetch_fibo}
+        "dow": fetch_dow, "fibo": fetch_fibo,
+        "kabutan_night": fetch_kabutan_night,
+        "kabutan_info": fetch_kabutan_info,
+        "jpxquote": fetch_jpxquote,
+        "kabutan_chart": fetch_kabutan_chart}
