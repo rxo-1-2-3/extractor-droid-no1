@@ -223,6 +223,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* ---------- COMMON UI ELEMENTS ---------- */
 .sec-card { margin: 18px 0; }
+/* 埋め込みツール画面（iframe）の「窓枠」を外してフラット表示。iframeを直接包むカードのみ対象（:has）。 */
+.tab-pane .gb.sec-card:has(> .gb-in > iframe) { margin: 0; padding: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.tab-pane .gb.sec-card:has(> .gb-in > iframe) > .gb-in { padding: 0; border-radius: 0; background: transparent; }
+.tab-pane .gb.sec-card > .gb-in > iframe { border-radius: 0 !important; height: 88vh !important; }
 h2.sec-ttl { font-size: 17px; font-weight: 900; margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid rgba(var(--line), 0.22); color: var(--hi); display: flex; align-items: center; gap: 10px; }
 h2.sec-ttl::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--a1); box-shadow: 0 0 10px var(--a1); }
 label.fld { display: block; font-size: 12px; color: var(--muted); margin: 0 0 5px; font-weight: 700; }
