@@ -3659,6 +3659,12 @@ def fetch_massive(job):
     return massive.fetch_massive(job)
 
 
+def fetch_tvscan(job):
+    """TradingView スクリーナー（core/tvscan.py）。遅延importで循環を避ける。"""
+    from . import tvscan
+    return tvscan.fetch_tvscan(job)
+
+
 # ── 株探 PTSナイトタイムセッション 騰落率ランキング（第三者サイト・遅延版の公開ページ）──
 # 理念1：fetch_public_url（ホスト別1.5秒ゲート・429/403停止・受信上限）で直列取得。
 # 理念2：公式配布は無いので公開HTMLのみ。ログイン/リアルタイムには一切触れない（遅延の公開ランキングだけ）。
@@ -4026,4 +4032,4 @@ BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "kabutan_info": fetch_kabutan_info,
         "jpxquote": fetch_jpxquote,
         "kabutan_chart": fetch_kabutan_chart,
-        "alphav": fetch_alphav, "massive": fetch_massive}
+        "alphav": fetch_alphav, "massive": fetch_massive, "tvscan": fetch_tvscan}

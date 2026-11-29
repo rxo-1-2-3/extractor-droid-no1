@@ -192,6 +192,11 @@ MODES = {
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
         "gate": "massive_enabled",
     },
+    "tvscan": {
+        "label": "TradingViewスクリーナー", "desc": "scanner.tradingview.com の公開スクリーナーに対象市場の全銘柄×任意指標をPOST取得（遅延・公開値）。キー不要・既定オフ",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "gate": "tvscan_enabled",
+    },
     "merge": {
         "label": "横結合マスター", "desc": "証券コードで全データを1枚に（最新値）",
         "tickers": False, "engine": "local", "period": False, "sec_per_item": 0,
@@ -357,6 +362,14 @@ DEFAULT_SETTINGS = {
     "massive_auth_mode": "header",
     # Massive ページ送り上限（既定1＝next_urlを追わない）
     "massive_pages_max": 1,
+    # TradingViewスクリーナー（tvscan モード）の有効化。既定オフ＝ボタン非表示・実行不可
+    "tvscan_enabled": False,
+    # tvscan 対象市場（japan/america/... scanner.tradingview.com の市場スラッグ）
+    "tvscan_market": "japan",
+    # tvscan 取得列（カンマ区切り。空＝既定列。TradingViewのスクリーナー列名）
+    "tvscan_columns": "",
+    # tvscan 取得上限件数（0＝全件／上限1万）
+    "tvscan_limit": 0,
     # Japannext 詳細（jpts モード）の有効化。既定オフ＝ボタン非表示・実行不可
     "jpts_enabled": False,
     # 地方取引所（regional モード）の有効化。既定オフ＝ボタン非表示・実行不可

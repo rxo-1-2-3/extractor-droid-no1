@@ -111,6 +111,7 @@
 | 信用残まとめ | DB内 | 全ソースの信用残を1枚に（Yahoo/JPX/日証金/ODX） |
 | PTSまとめ | DB内 | 各PTSの取得データを1枚に（Japannext/ODX/JapanAlternativeX） |
 | 統合マスター | DB内 | 全銘柄×全期間を正準スキーマ1枚に統合。JPX最優先・JPX印・年別シート（下記） |
+| TradingViewスクリーナー | scanner.tradingview.com | 対象市場の全銘柄×任意指標を公開スクリーナーから一括JSON取得。キー不要（下記） |
 | 任意URL | /sources | 任意URLの表/CSV/JSONを取得（「データソース一覧」画面から） |
 | 日付指定DL | /catalog | JPX配布ファイル目録から日付・種類を選んで実在ファイルを直DL（専用画面） |
 
@@ -177,6 +178,14 @@ JPXクオートは `quote.jpx.co.jp` の公式JSON APIで全約4,400銘柄を1�
 - **構造的に取得不可の列**：買い/売り気配・注文数量・スプレッド・VWAPは、遅延公開値（理念5）にリアルタイム板が存在しないため列は残すが**常に空**。
 - **期間指定可**：`start_date`/`end_date` で範囲を絞れる。年をまたぐと自動で複数シートに分割。
 - サイト独占情報（ISIN=JPX上場銘柄一覧、貸借倍率=日証金、適時開示/大株主=株探 等）は各ソースを取得しDBに入れておけば、この統合マスターに合流する。
+
+## TradingViewスクリーナー（tvscan）
+`scanner.tradingview.com/<市場>/scan` の**公開スクリーナーAPI**にJSON POSTし、対象市場の**全銘柄×任意指標**を一括取得する。キー不要・遅延/公開値のみ。
+- **リクエスト**：`{columns, range:[0,上限], sort}` を送信。レスポンス `{"data":[{"s":"TSE:7203","d":[列値...]}],"totalCount":N}` を列と位置対応で表化。
+- **列は自由**：`tvscan_columns`（カンマ区切り）でTradingViewのスクリーナー列名を指定。空なら既定13列（`name,description,close,change,change_abs,volume,market_cap_basic,price_earnings_ttm,price_book_fq,earnings_per_share_basic_ttm,dividends_yield_current,sector,industry`）で日本語ヘッダ付き。
+- **市場**：`tvscan_market`（既定 `japan`。`america` 等に変更可）。`TSE:`接頭辞は証券コード/市場に自動分解。
+- **上限**：`tvscan_limit`（0＝全件・上限1万）。SSRF検証・ホスト別1.5秒ゲート・429/403停止・原本JSON保存。
+- 列名が不正だと全体が空になるため、空結果時は列指定を見直す。
 
 ## 一括抽出のしくみ
 画面先頭の「一括抽出」で、次を1つずつ順に自動実行する（並列化なし＝理念1）。各ステップは個別の出力ファイルを作り、最後に成否サマリーを出す。

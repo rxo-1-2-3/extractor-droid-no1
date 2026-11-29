@@ -669,6 +669,11 @@ table.mini th{color:var(--muted);font-weight:500}
           <label class="codein">Massive 認証モード
             <select id="massiveAuthMode"><option value="header">header（推奨・Bearer）</option><option value="query">query（?apiKey= 互換）</option></select></label>
           <label class="codein">Massive ページ送り上限（既定1＝next_urlを追わない）<input type="number" id="massivePagesMax" min="1" max="50" value="1"></label>
+          <label class="switch"><input type="checkbox" id="tvscanEnabled">TradingViewスクリーナーを有効化（公開値・キー不要・対象市場の全銘柄×指標）</label>
+          <label class="codein">対象市場（scanner市場スラッグ・例 japan / america）<input type="text" id="tvscanMarket" placeholder="japan"></label>
+          <label class="codein">取得列（カンマ区切り・空＝既定列。例 name,close,change,market_cap_basic,price_earnings_ttm）
+            <input type="text" id="tvscanColumns" placeholder="空＝既定列"></label>
+          <label class="codein">取得上限件数（0＝全件／上限1万）<input type="number" id="tvscanLimit" min="0" max="10000" value="0"></label>
         </div>
 
         <div class="optgrp">
@@ -1084,8 +1089,8 @@ document.querySelectorAll(".chip").forEach(c => c.onclick = () => {
 
 /* ---------- 設定の保持 ---------- */
 const NUM_IDS = ["smin","smax","bevery","bsleep","waf"];
-const CHK_IDS = ["incremental","headless","autodl","notify","jpxOptional","jaxEnabled","jindexEnabled","odxEnabled","jfutEnabled","jptsEnabled","regionalEnabled","pricerangeEnabled","exstatsEnabled","featuresEnabled","yahooEnabled","jpxnewsEnabled","offexchEnabled","sitescanEnabled","ychartEnabled","jquantsEnabled","kabutanEnabled","kabutanInfoEnabled","jpxquoteEnabled","kabutanChartEnabled","alphavEnabled","massiveEnabled","skipFetched"];
-const TXT_IDS = ["jqRefresh","jqMail","jqPass","ychartRange","dowIndex","dowJson","dowCookie","fiboLiveSrc","chartCodes","alphavantageApiKey","alphavRequests","massiveApiKey","massiveRequests","massiveAuthMode","massivePagesMax"];   // APIキー・リクエスト等（localStorageに保持）
+const CHK_IDS = ["incremental","headless","autodl","notify","jpxOptional","jaxEnabled","jindexEnabled","odxEnabled","jfutEnabled","jptsEnabled","regionalEnabled","pricerangeEnabled","exstatsEnabled","featuresEnabled","yahooEnabled","jpxnewsEnabled","offexchEnabled","sitescanEnabled","ychartEnabled","jquantsEnabled","kabutanEnabled","kabutanInfoEnabled","jpxquoteEnabled","kabutanChartEnabled","alphavEnabled","massiveEnabled","tvscanEnabled","skipFetched"];
+const TXT_IDS = ["jqRefresh","jqMail","jqPass","ychartRange","dowIndex","dowJson","dowCookie","fiboLiveSrc","chartCodes","alphavantageApiKey","alphavRequests","massiveApiKey","massiveRequests","massiveAuthMode","massivePagesMax","tvscanMarket","tvscanColumns","tvscanLimit"];   // APIキー・リクエスト等（localStorageに保持）
 function saveCfg(){
   const o = {mode, tickers:$("tickers").value, from:$("from").value, to:$("to").value, fmt:$("fmt").value};
   NUM_IDS.forEach(i => o[i] = $(i).value);
@@ -1122,6 +1127,7 @@ $("jpxquoteEnabled").addEventListener("change", () => { buildModes(); applyMode(
 $("kabutanChartEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("alphavEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("massiveEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("tvscanEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("jptsEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("ychartEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("jquantsEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
@@ -1318,6 +1324,10 @@ function collectOptions(){
     massive_requests: $("massiveRequests") ? $("massiveRequests").value : "",
     massive_auth_mode: $("massiveAuthMode") ? $("massiveAuthMode").value : "header",
     massive_pages_max: $("massivePagesMax") ? Number($("massivePagesMax").value) : 1,
+    tvscan_enabled: $("tvscanEnabled").checked,
+    tvscan_market: $("tvscanMarket") ? $("tvscanMarket").value : "japan",
+    tvscan_columns: $("tvscanColumns") ? $("tvscanColumns").value : "",
+    tvscan_limit: $("tvscanLimit") ? Number($("tvscanLimit").value) : 0,
     jfut_enabled: $("jfutEnabled").checked,
     jpts_enabled: $("jptsEnabled").checked,
     regional_enabled: $("regionalEnabled").checked,
