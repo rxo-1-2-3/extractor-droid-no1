@@ -642,6 +642,9 @@ table.mini th{color:var(--muted);font-weight:500}
         <label class="switch"><input type="checkbox" id="odxEnabled">ODX日報を有効化（大阪デジタルエクスチェンジPTSの公式日報・既定オフ）</label>
         <label class="switch"><input type="checkbox" id="kabutanEnabled">株探ランキングを有効化（/warning/公開ランキング12種：売買代金・出来高・52週高安・PTS昼夜の騰落/代金/出来高・遅延の公開値・既定オフ）</label>
         <label class="switch"><input type="checkbox" id="kabutanInfoEnabled">株探 情報系を有効化（適時開示・決算速報・日本の大株主ディレクトリ・公開値のみ・既定オフ）</label>
+        <label class="switch"><input type="checkbox" id="jpxquoteEnabled">JPX株価検索を有効化（公式quote.jpx・現在値/前日比/売買高/ROE/PER/PBR・既定オフ）</label>
+        <label class="switch"><input type="checkbox" id="kabutanChartEnabled">株探チャートAPIを有効化（未検証・機能枠のみ・既定オフ）</label>
+        <label>株探チャートのコード（カンマ区切り・例 7203,6758）<input type="text" id="chartCodes" placeholder="7203,6758"></label>
         <label class="switch"><input type="checkbox" id="jfutEnabled">JPX先物を有効化（日経225/TOPIX等の先物・日中/ナイト・既定オフ）</label>
         <label class="switch"><input type="checkbox" id="jptsEnabled">Japannext詳細を有効化（公式CSV/JSON/信用残高xlsxを網羅・既定オフ）</label>
         <label class="switch"><input type="checkbox" id="regionalEnabled">地方取引所を有効化（福証・札証・名証の日報/空売り/相場表・既定オフ）</label>
@@ -1030,7 +1033,7 @@ document.querySelectorAll(".chip").forEach(c => c.onclick = () => {
 
 /* ---------- 設定の保持 ---------- */
 const NUM_IDS = ["smin","smax","bevery","bsleep","waf"];
-const CHK_IDS = ["incremental","headless","autodl","notify","jpxOptional","jaxEnabled","jindexEnabled","odxEnabled","jfutEnabled","jptsEnabled","regionalEnabled","pricerangeEnabled","exstatsEnabled","featuresEnabled","yahooEnabled","jpxnewsEnabled","offexchEnabled","sitescanEnabled","ychartEnabled","jquantsEnabled","kabutanEnabled","kabutanInfoEnabled","skipFetched"];
+const CHK_IDS = ["incremental","headless","autodl","notify","jpxOptional","jaxEnabled","jindexEnabled","odxEnabled","jfutEnabled","jptsEnabled","regionalEnabled","pricerangeEnabled","exstatsEnabled","featuresEnabled","yahooEnabled","jpxnewsEnabled","offexchEnabled","sitescanEnabled","ychartEnabled","jquantsEnabled","kabutanEnabled","kabutanInfoEnabled","jpxquoteEnabled","kabutanChartEnabled","skipFetched"];
 const TXT_IDS = ["jqRefresh","jqMail","jqPass","ychartRange","dowIndex","dowJson","dowCookie","fiboLiveSrc"];   // APIキー等（localStorageに保持）
 function saveCfg(){
   const o = {mode, tickers:$("tickers").value, from:$("from").value, to:$("to").value, fmt:$("fmt").value};
@@ -1064,6 +1067,8 @@ $("jindexEnabled").addEventListener("change", () => { buildModes(); applyMode();
 $("odxEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("kabutanEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("kabutanInfoEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("jpxquoteEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("kabutanChartEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("jptsEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("ychartEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("jquantsEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
@@ -1249,6 +1254,9 @@ function collectOptions(){
     odx_enabled: $("odxEnabled").checked,
     kabutan_enabled: $("kabutanEnabled").checked,
     kabutan_info_enabled: $("kabutanInfoEnabled").checked,
+    jpxquote_enabled: $("jpxquoteEnabled").checked,
+    kabutan_chart_enabled: $("kabutanChartEnabled").checked,
+    chart_codes: $("chartCodes") ? $("chartCodes").value : "",
     jfut_enabled: $("jfutEnabled").checked,
     jpts_enabled: $("jptsEnabled").checked,
     regional_enabled: $("regionalEnabled").checked,
