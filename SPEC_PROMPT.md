@@ -284,6 +284,10 @@ quant_sniper/
 | `offexch` | 立会外取引 | bulk | 不要 | なし | JSDA（off-exchange.jp）の立会外取引 月間報告。`findMonthReportEnter`のフォーム項目を読み取り（年月・`_OSIAToken`等は継承）、`inDto.transactionTime`を全19時間帯で差し替えて`monthReportSearch`へPOST→各結果表を解析→改ページ(POST)も追って1枚に連結（`fetch_offexch`）。公式のみ・1.5秒待ち。`opts.offexch_fields`でフォーム項目を上書き（銘柄コード指定時は時間帯スイープせず1回）、`offexch_times`/`offexch_max_pages`。既定オフ。設定 `offexch_enabled` |
 | `features` | 特徴量生成 | bulk | 不要 | なし | DBの株価（`prices`）だけから `core/features.py` で調整後終値・多期間リターン(1/5/20/60日)・対数リターン・ボラ(20/60)・移動平均乖離・出来高比・売買代金・日中値幅・ギャップ・監理/権利落ちフラグ・翌日リターン(目的変数)・日内ランクを計算し、AutoML用の表＋説明＋参考Sharpeを出力。ネット不要。既定オフ。設定 `features_enabled` |
 | `odx` | ODX 日報 | bulk | 不要 | なし | 大阪デジタルエクスチェンジ(PTS)の公式配布を直DL：日報＋信用残高/日々公表/信用現在高＋品貸料率（既定オフ。設定 `odx_enabled`） |
+| `kabutan_night` | 株探ランキング | bulk | 不要 | なし | 株探(kabutan.jp)の `/warning/` 公開ランキング12種（売買代金・出来高・52週高値/安値更新・PTS昼/夜の値上がり率/値下がり率/売買代金/出来高）を `fetch_public_url`（ホスト別1.5秒・429/403停止・受信上限）で全ページ巡回し取得。各ランキングを1シートに出力。PTS 8表（昼/夜×値上がり率/値下がり率/売買代金/出来高）は前日比が絶対値＋%の2セル＋2段ヘッダーでズレるため**確認済み固定スキーマ**で位置対応（通常取引終値/PTS株価/前日比/前日比(%)/出来高or売買代金/PER/PBR/利回り）。非PTS/52週表は`<th>`からの**動的対応付けに自動フォールバック**。先頭2列（証券コード/銘柄名）は常に固定。**遅延の公開値のみ**（ログイン/リアルタイムには触れない）。確認済みスラッグのみ使用（未確認ランキングは推測追加しない）。既存テーブルには書かず出力のみ・生CSV保存。既定オフ。設定 `kabutan_enabled` |
+| `kabutan_info` | 株探 情報系 | bulk | 不要 | なし | 株探(kabutan.jp)の情報系3種を取得し各1シートに出力：適時開示 `/disclosures/`（証券コード/会社名/市場/情報種別/タイトル/開示日時＋PDF）、決算速報 `/news/`（日時/種別/見出し＋記事リンク）、日本の大株主 `/holder/`（カテゴリ別の投資家・大株主名ディレクトリ）。`fetch_public_url`（ホスト別1.5秒・429/403停止・受信上限）で各1ページ取得。**公開値のみ**（ログイン/リアルタイム非接触）。既存テーブルには書かず出力のみ・生CSV保存。既定オフ。設定 `kabutan_info_enabled` |
+| `jpxquote` | JPX株価検索 | bulk | 不要 | なし | JPX公式(quote.jpx.co.jp)の公開一覧を `fetch_public_url` で取得し1シート出力。列=証券コード/銘柄名/所属部/業種/現在値/時刻/前日比/前日比(%)/売買高(千株)/ROE(%)/PER(倍)/PBR(倍)。◇□等の気配マークは除去し数値化、未約定は`-`。注：当ページはASP.NETフォーム/JSページングのためGETで得られる既定の表示範囲を取得（全ページ巡回は実リクエスト確認後に拡張）。既存DB非書込・出力のみ。既定オフ。設定 `jpxquote_enabled` |
+| `kabutan_chart` | 株探チャートAPI(未検証) | bulk | 不要 | なし | **機能枠のみ・未検証**。`funit.api.kabutan.jp/jp/chart` のパラメータ/スキーマ未確認のため、`chart_codes`（カンマ区切り）の各コードで GET し生レスポンス(JSON想定)を生保存するのみ（整形はスキーマ確認後）。既定オフ。設定 `kabutan_chart_enabled`・`chart_codes` |
 | `catalog` | 日付指定DL | catalog | 不要 | なし | JPX配布ファイル目録(`core/data/jpx_catalog.csv`)を索引に、ほしい日付・期間・種類を選んで実在ファイルを直DL（公式のみ・1.5秒厳守・取得済みスキップ）。専用ページ `/catalog` で操作 |
 
 `engine` の意味：`browser`＝Playwrightでブラウザを動かす（遅い）／`bulk`＝ファイルを直接ダウンロード（速い）／`local`＝データベースの中だけで処理／`custom`＝任意URLの構造を調べて取得／`batch`＝複数モードを順番に自動実行。
@@ -894,6 +898,11 @@ python cli.py schedule --at 15:20,16:50 --modes taisyaku,jpx
 | jindex_enabled | false | JPX指数値モードを有効化するか（オフ＝ボタン非表示・実行不可） |
 | jfut_enabled | false | JPX先物モードを有効化するか（オフ＝ボタン非表示・実行不可） |
 | odx_enabled | false | ODX日報モードを有効化するか（オフ＝ボタン非表示・実行不可） |
+| kabutan_enabled | false | 株探ランキングモードを有効化するか（オフ＝ボタン非表示・実行不可） |
+| kabutan_info_enabled | false | 株探 情報系モード（適時開示/決算速報/大株主）を有効化するか（オフ＝ボタン非表示・実行不可） |
+| jpxquote_enabled | false | JPX株価検索モードを有効化するか（オフ＝ボタン非表示・実行不可） |
+| kabutan_chart_enabled | false | 株探チャートAPIモード（未検証・機能枠）を有効化するか（オフ＝ボタン非表示・実行不可） |
+| chart_codes |  | 株探チャートAPIで取得する証券コード（カンマ区切り。例 7203,6758） |
 | jpts_enabled | false | Japannext詳細モードを有効化するか（オフ＝ボタン非表示・実行不可） |
 | regional_enabled | false | 地方取引所モード（福証・札証）を有効化するか（オフ＝ボタン非表示・実行不可） |
 | pricerange_enabled | false | 値幅制限モードを有効化するか（オフ＝ボタン非表示・実行不可） |
