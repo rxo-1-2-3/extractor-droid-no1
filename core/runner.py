@@ -324,6 +324,10 @@ def _run_job_impl(job):
         if meta["engine"] == "catalog":
             run_catalog(job, fmt)
             return
+        if meta["engine"] == "unified":
+            from . import unified
+            unified.run(job, fmt)
+            return
         if meta["engine"] == "bulk":
             payload = bulk.BULK[job.mode](job)
             job.done = job.total = 1
