@@ -182,6 +182,16 @@ MODES = {
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
         "gate": "kabutan_chart_enabled",
     },
+    "alphav": {
+        "label": "Alpha Vantage API", "desc": "alphavantage.co の統一クエリAPIから130+のデータ（株価/指数/FX/仮想通貨/経済/テクニカル/ニュース等）。要APIキー・既定オフ",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "gate": "alphav_enabled",
+    },
+    "massive": {
+        "label": "Massive API", "desc": "api.massive.com のREST APIから158+エンドポイント。全共通JSON。要APIキー・既定オフ",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "gate": "massive_enabled",
+    },
     "merge": {
         "label": "横結合マスター", "desc": "証券コードで全データを1枚に（最新値）",
         "tickers": False, "engine": "local", "period": False, "sec_per_item": 0,
@@ -331,6 +341,22 @@ DEFAULT_SETTINGS = {
     "kabutan_chart_enabled": False,
     # 株探チャートAPIで取得する証券コード（カンマ区切り。例: 7203,6758）
     "chart_codes": "",
+    # Alpha Vantage API（alphav モード）の有効化。既定オフ＝ボタン非表示・実行不可
+    "alphav_enabled": False,
+    # Alpha Vantage APIキー（公式サイトで無料取得可。ログ・プリセットには残さない）
+    "alphavantage_api_key": "",
+    # Alpha Vantage リクエスト（1行1件 `ラベル=function=XXX&param=value...`。#はコメント）
+    "alphav_requests": "",
+    # Massive API（massive モード）の有効化。既定オフ＝ボタン非表示・実行不可
+    "massive_enabled": False,
+    # Massive APIキー（ログ・プリセットには残さない）
+    "massive_api_key": "",
+    # Massive リクエスト（1行1件 `ラベル=path=/vN/...?a=1`。#はコメント）
+    "massive_requests": "",
+    # Massive 認証モード: header（既定・推奨＝Bearer）/ query（?apiKey= レガシー互換）
+    "massive_auth_mode": "header",
+    # Massive ページ送り上限（既定1＝next_urlを追わない）
+    "massive_pages_max": 1,
     # Japannext 詳細（jpts モード）の有効化。既定オフ＝ボタン非表示・実行不可
     "jpts_enabled": False,
     # 地方取引所（regional モード）の有効化。既定オフ＝ボタン非表示・実行不可

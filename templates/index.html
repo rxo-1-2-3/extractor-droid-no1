@@ -657,6 +657,21 @@ table.mini th{color:var(--muted);font-weight:500}
         </div>
 
         <div class="optgrp">
+          <p class="ghead">🌐 海外API<small>公式API・要キー</small></p>
+          <label class="switch"><input type="checkbox" id="alphavEnabled">Alpha Vantage APIを有効化（130+データ：株価/指数/FX/仮想通貨/経済/テクニカル/ニュース）</label>
+          <label class="codein">Alpha Vantage APIキー<input type="password" id="alphavantageApiKey" placeholder="公式サイトで無料取得"></label>
+          <label class="codein">Alpha Vantage リクエスト（1行1件 <code>ラベル=function=XXX&amp;param=value</code>、#はコメント）
+            <textarea id="alphavRequests" rows="3" placeholder="IBM日足=function=TIME_SERIES_DAILY&symbol=IBM&outputsize=compact"></textarea></label>
+          <label class="switch"><input type="checkbox" id="massiveEnabled">Massive APIを有効化（158+エンドポイント・全共通JSON）</label>
+          <label class="codein">Massive APIキー<input type="password" id="massiveApiKey" placeholder="api.massive.com のキー"></label>
+          <label class="codein">Massive リクエスト（1行1件 <code>ラベル=path=/vN/...?a=1</code>、#はコメント）
+            <textarea id="massiveRequests" rows="3" placeholder="配当=path=/v3/reference/dividends?ticker=AAPL&limit=50"></textarea></label>
+          <label class="codein">Massive 認証モード
+            <select id="massiveAuthMode"><option value="header">header（推奨・Bearer）</option><option value="query">query（?apiKey= 互換）</option></select></label>
+          <label class="codein">Massive ページ送り上限（既定1＝next_urlを追わない）<input type="number" id="massivePagesMax" min="1" max="50" value="1"></label>
+        </div>
+
+        <div class="optgrp">
           <p class="ghead">🏛 JPX公式</p>
           <label class="switch"><input type="checkbox" id="jpxquoteEnabled">JPX株価検索を有効化（公式quote.jpx・現在値/前日比/売買高/ROE/PER/PBR）</label>
           <label class="switch"><input type="checkbox" id="jindexEnabled">JPX指数値を有効化（TOPIX等の準リアルタイム値・1回のみ取得）</label>
@@ -1069,8 +1084,8 @@ document.querySelectorAll(".chip").forEach(c => c.onclick = () => {
 
 /* ---------- 設定の保持 ---------- */
 const NUM_IDS = ["smin","smax","bevery","bsleep","waf"];
-const CHK_IDS = ["incremental","headless","autodl","notify","jpxOptional","jaxEnabled","jindexEnabled","odxEnabled","jfutEnabled","jptsEnabled","regionalEnabled","pricerangeEnabled","exstatsEnabled","featuresEnabled","yahooEnabled","jpxnewsEnabled","offexchEnabled","sitescanEnabled","ychartEnabled","jquantsEnabled","kabutanEnabled","kabutanInfoEnabled","jpxquoteEnabled","kabutanChartEnabled","skipFetched"];
-const TXT_IDS = ["jqRefresh","jqMail","jqPass","ychartRange","dowIndex","dowJson","dowCookie","fiboLiveSrc"];   // APIキー等（localStorageに保持）
+const CHK_IDS = ["incremental","headless","autodl","notify","jpxOptional","jaxEnabled","jindexEnabled","odxEnabled","jfutEnabled","jptsEnabled","regionalEnabled","pricerangeEnabled","exstatsEnabled","featuresEnabled","yahooEnabled","jpxnewsEnabled","offexchEnabled","sitescanEnabled","ychartEnabled","jquantsEnabled","kabutanEnabled","kabutanInfoEnabled","jpxquoteEnabled","kabutanChartEnabled","alphavEnabled","massiveEnabled","skipFetched"];
+const TXT_IDS = ["jqRefresh","jqMail","jqPass","ychartRange","dowIndex","dowJson","dowCookie","fiboLiveSrc","chartCodes","alphavantageApiKey","alphavRequests","massiveApiKey","massiveRequests","massiveAuthMode","massivePagesMax"];   // APIキー・リクエスト等（localStorageに保持）
 function saveCfg(){
   const o = {mode, tickers:$("tickers").value, from:$("from").value, to:$("to").value, fmt:$("fmt").value};
   NUM_IDS.forEach(i => o[i] = $(i).value);
@@ -1105,6 +1120,8 @@ $("kabutanEnabled").addEventListener("change", () => { buildModes(); applyMode()
 $("kabutanInfoEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("jpxquoteEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("kabutanChartEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("alphavEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("massiveEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("jptsEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("ychartEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("jquantsEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
@@ -1293,6 +1310,14 @@ function collectOptions(){
     jpxquote_enabled: $("jpxquoteEnabled").checked,
     kabutan_chart_enabled: $("kabutanChartEnabled").checked,
     chart_codes: $("chartCodes") ? $("chartCodes").value : "",
+    alphav_enabled: $("alphavEnabled").checked,
+    alphavantage_api_key: $("alphavantageApiKey") ? $("alphavantageApiKey").value : "",
+    alphav_requests: $("alphavRequests") ? $("alphavRequests").value : "",
+    massive_enabled: $("massiveEnabled").checked,
+    massive_api_key: $("massiveApiKey") ? $("massiveApiKey").value : "",
+    massive_requests: $("massiveRequests") ? $("massiveRequests").value : "",
+    massive_auth_mode: $("massiveAuthMode") ? $("massiveAuthMode").value : "header",
+    massive_pages_max: $("massivePagesMax") ? Number($("massivePagesMax").value) : 1,
     jfut_enabled: $("jfutEnabled").checked,
     jpts_enabled: $("jptsEnabled").checked,
     regional_enabled: $("regionalEnabled").checked,

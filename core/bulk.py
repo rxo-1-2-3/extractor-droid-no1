@@ -142,7 +142,7 @@ def _pin_ip(ips):
     return v4[0] if v4 else sorted(ips)[0]
 
 
-def fetch_public_url(url, timeout=30, max_hops=4):
+def fetch_public_url(url, timeout=30, max_hops=4, headers=None):
     """任意URLを安全に1回取得する。SSRF対策を『検証したIPに実際に接続する』ところまで徹底する。
     - http(s)のみ・解決先IP(v4/v6)が全てグローバルであることを検証（_assert_public_url）
     - 検証で得たIPへ**ピン留め接続**（検証後に別IPへ化けるDNSリバインディングを無効化）
@@ -168,7 +168,7 @@ def fetch_public_url(url, timeout=30, max_hops=4):
                 sock = ctx.wrap_socket(sock, server_hostname=host)    # 証明書は元ホスト名で検証
             conn = http.client.HTTPConnection(host, port, timeout=timeout)
             conn.sock = sock                  # ピン留め済みソケットを使わせる（再解決させない）
-            conn.request("GET", path, headers={**HEADERS, "Host": host})
+            conn.request("GET", path, headers={**HEADERS, **(headers or {}), "Host": host})
             res = conn.getresponse()
             status = res.status
             if status in (301, 302, 303, 307, 308):
@@ -3647,6 +3647,18 @@ def fetch_fibo(job):
     return fibo.fetch_fibo(job)
 
 
+def fetch_alphav(job):
+    """Alpha Vantage API（core/alphav.py）。遅延importで循環を避ける。"""
+    from . import alphav
+    return alphav.fetch_alphav(job)
+
+
+def fetch_massive(job):
+    """Massive API（core/massive.py）。遅延importで循環を避ける。"""
+    from . import massive
+    return massive.fetch_massive(job)
+
+
 # ── 株探 PTSナイトタイムセッション 騰落率ランキング（第三者サイト・遅延版の公開ページ）──
 # 理念1：fetch_public_url（ホスト別1.5秒ゲート・429/403停止・受信上限）で直列取得。
 # 理念2：公式配布は無いので公開HTMLのみ。ログイン/リアルタイムには一切触れない（遅延の公開ランキングだけ）。
@@ -4013,4 +4025,5 @@ BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "kabutan_night": fetch_kabutan_night,
         "kabutan_info": fetch_kabutan_info,
         "jpxquote": fetch_jpxquote,
-        "kabutan_chart": fetch_kabutan_chart}
+        "kabutan_chart": fetch_kabutan_chart,
+        "alphav": fetch_alphav, "massive": fetch_massive}
