@@ -172,6 +172,11 @@ MODES = {
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
         "gate": "kabutan_info_enabled",
     },
+    "karauri": {
+        "label": "空売り機関(karauri.net)", "desc": "karauri.netの機関別空売り（新規/増加/返済/解消）を証券コード×機関で取得。遅延の公開値のみ・既定オフ",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "gate": "karauri_enabled",
+    },
     "jpxquote": {
         "label": "JPX株価検索", "desc": "JPX公式(quote.jpx.co.jp)の一覧を取得。現在値/前日比/売買高/ROE/PER/PBR。既定オフ",
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
@@ -340,6 +345,8 @@ DEFAULT_SETTINGS = {
     "kabutan_enabled": False,
     # 株探 情報系（kabutan_info モード）の有効化。既定オフ＝ボタン非表示・実行不可
     "kabutan_info_enabled": False,
+    # 空売り機関 karauri.net（karauri モード）の有効化。既定オフ＝ボタン非表示・実行不可
+    "karauri_enabled": False,
     # JPX株価検索（jpxquote モード）の有効化。既定オフ＝ボタン非表示・実行不可
     "jpxquote_enabled": False,
     # 株探チャートAPI（kabutan_chart モード・未検証）の有効化。既定オフ
