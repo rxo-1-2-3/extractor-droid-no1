@@ -354,6 +354,7 @@ quant_sniper/
 | `jscc_disclosure` | JSCC 定量開示 | bulk | 不要 | なし | JSCC公式ページの公開情報。初期オフ |
 | `jscc_certificates` | JSCC 残高証明様式 | bulk | 不要 | なし | JSCC公式ページの公開情報。初期オフ |
 | `jscc_notices` | JSCC お知らせ | bulk | 不要 | なし | JSCC公式ページの公開情報。初期オフ |
+| `jpxdata_issues` | JPxData 銘柄情報カタログ | bulk | 不要 | なし | 保存済みJSONから商品名・料金・収録期間を整理。通信なし・初期オフ |
 
 ### モードを追加する手順
 1. `core/settings.py` の `MODES` に1件足す
@@ -1099,6 +1100,8 @@ python cli.py schedule --at 15:20,16:50 --modes taisyaku,jpx
 | jscc_disclosure_enabled | false | JSCC 定量開示 |
 | jscc_certificates_enabled | false | JSCC 残高証明様式 |
 | jscc_notices_enabled | false | JSCC お知らせ |
+| jpxdata_issues_enabled | false | JPxData銘柄情報カタログの取込 |
+| jpxdata_catalog_path |  | 銘柄情報ページから保存したPageDataExtractor JSONのパス |
 
 ※ 全利用者設定は `/settings` で編集できます。認証情報の値は設定APIの応答とバックアップから除きます。
 

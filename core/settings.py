@@ -285,7 +285,8 @@ MODES = {
 # 追加の公開ページは一括でも明示的に有効化した取得元だけを実行する。
 for _mode, (_label, _url, _kind) in JPX_REFERENCE_SOURCES.items():
     MODES[_mode] = {
-        "label": _label, "desc": "公開ページの一覧・資料リンクを取得",
+        "label": _label, "desc": ("保存JSONの銘柄情報カタログを整理（通信なし）"
+                                  if _kind == "portal_snapshot" else "公開ページの一覧・資料リンクを取得"),
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
         "gate": f"{_mode}_enabled", "respect_batch_gate": True,
     }
@@ -352,6 +353,7 @@ DEFAULT_SETTINGS = {
     "price_limit_auto_news": False,
     "price_limit_eligibility_path": "",
     "price_limit_notices_path": "",
+    "jpxdata_catalog_path": "",
     "fibo_sources": "",
     "fibo_json_path": "",
     "fibo_tolerance": 0.5,

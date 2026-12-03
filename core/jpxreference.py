@@ -1,7 +1,9 @@
 """公開ページの一覧・資料リンクを取得し、既存のJPX一括とは別に保存する。"""
 
 import io
-from pathlib import PurePosixPath
+import json
+from datetime import datetime
+from pathlib import Path, PurePosixPath
 from urllib.parse import urljoin, urlsplit
 
 import pandas as pd
@@ -143,10 +145,49 @@ def _save_jscc_latest(job, frame, fetch_bytes, save_raw):
     frame["原本"] = frame["URL"].map(saved).fillna("")
 
 
+_ISSUE_COLUMNS = ("カテゴリ", "データ名", "内容", "掲載料金", "収録期間")
+
+
+def _parse_portal_snapshot(raw, url):
+    capture = json.loads(raw)
+    data = capture.get("data", {}) if isinstance(capture, dict) else {}
+    if not isinstance(data, dict) or not isinstance(data.get("basic"), dict) or not isinstance(data.get("dom"), dict):
+        raise ValueError("PageDataExtractorのJSONを指定してください")
+    page_url = urlsplit(data.get("basic", {}).get("url", ""))
+    expected = urlsplit(url)
+    if (page_url.scheme, page_url.netloc, page_url.path.rstrip("/")) != (
+        expected.scheme, expected.netloc, expected.path
+    ):
+        raise ValueError("JPxData Portalの銘柄情報ページから保存したJSONを指定してください")
+    try:
+        captured_at = datetime.fromisoformat(capture.get("at", "")).isoformat()
+    except (ValueError, TypeError):
+        captured_at = ""
+    records = []
+    for table in data.get("dom", {}).get("tables", []):
+        if not table or len(table[0]) != 12:
+            continue
+        header = table[0]
+        if not all(isinstance(header[i], str) and token in header[i] for i, token in
+                   enumerate(("Category", "DataName", "Contents", "Price", "HistoricalData"), 1)):
+            continue
+        for row in table[1:]:
+            if len(row) != len(header) or not all(isinstance(cell, str) for cell in row[1:6]):
+                continue
+            values = [cell.strip() for cell in row[1:6]]
+            if not values[0] or not values[1]:
+                continue
+            values = ["'" + value if value.startswith(("=", "+", "-", "@")) else value for value in values]
+            records.append({**dict(zip(_ISSUE_COLUMNS, values)), "記録日時": captured_at})
+    return pd.DataFrame(records).drop_duplicates()
+
+
 def parse(raw, mode):
     label, url, kind = JPX_REFERENCE_SOURCES[mode]
     if kind == "menu":
         return {label: _parse_site_menu(raw, url)}
+    if kind == "portal_snapshot":
+        return {label: _parse_portal_snapshot(raw, url)}
     page = BeautifulSoup(raw, "html.parser", from_encoding="utf-8")
     if kind.startswith("jscc_"):
         return {label: _parse_jscc(page, url, kind)}
@@ -193,22 +234,34 @@ def parse(raw, mode):
 
 
 def fetch(job):
-    from .bulk import _get, _save_raw
+    from .bulk import _GET_MAX_BYTES, _get, _save_raw
 
     label, url, kind = JPX_REFERENCE_SOURCES[job.mode]
     extension = ".xml" if kind == "menu" else ".html"
     if job.stop_flag.is_set():
         return {}
-    raw = _get(url)
-    try:
+    snapshot = kind == "portal_snapshot"
+    if snapshot:
+        path = job.opts.get("jpxdata_catalog_path", "").strip()
+        if not path:
+            raise ValueError("設定で jpxdata_catalog_path に保存JSONのパスを指定してください")
+        with Path(path).open("rb") as source:
+            raw = source.read(_GET_MAX_BYTES + 1)
+        if len(raw) > _GET_MAX_BYTES:
+            raise ValueError("保存JSONが読み込み上限を超えています")
         payload = {name: df for name, df in parse(raw, job.mode).items() if not df.empty}
-    except Exception:
-        _save_raw(job.mode, label, extension, raw, 0)
-        raise
+    else:
+        raw = _get(url)
+        try:
+            payload = {name: df for name, df in parse(raw, job.mode).items() if not df.empty}
+        except Exception:
+            _save_raw(job.mode, label, extension, raw, 0)
+            raise
     job.rows = sum(len(df) for df in payload.values())
-    _save_raw(job.mode, label, extension, raw, job.rows)
+    if not snapshot:
+        _save_raw(job.mode, label, extension, raw, job.rows)
     if not payload:
-        raise ValueError(f"{label}: 公開ページから対象データを抽出できませんでした")
+        raise ValueError(f"{label}: 対象データを抽出できませんでした")
     for name, frame in payload.items():
         if kind == "jscc_files":
             try:

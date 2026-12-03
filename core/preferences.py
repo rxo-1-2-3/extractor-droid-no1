@@ -56,6 +56,7 @@ LABELS = {
     "alert_enabled": "条件に一致したらWebhookへ通知", "alert_webhook": "通知のWebhook URL",
     "alert_rules": "通知条件", "watch_enabled": "JPXの更新監視", "watch_interval_min": "監視間隔（分）",
     "watch_url": "監視するRSSまたは公開ページ", "watch_autorun": "更新時に再取得",
+    "jpxdata_catalog_path": "JPxData 銘柄情報カタログの保存JSONパス",
     "custom_sources": "任意URLの取得先", "fibo_sources": "フィボナッチの保存JSON（複数）",
     "fibo_json_path": "フィボナッチの保存JSON（単一）", "fibo_timeframe": "スイング範囲",
     "fibo_tolerance": "許容幅（%）", "fibo_min_range": "最小レンジ（%）", "fibo_ratios": "比率",

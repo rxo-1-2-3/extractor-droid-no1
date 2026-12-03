@@ -258,6 +258,8 @@ JSDA_FILE_TARGETS = [
 JPX = "https://www.jpx.co.jp"
 REVISE = f"{JPX}/rules-participants/rules/revise"
 JPX_REFERENCE_SOURCES = {
+    "jpxdata_issues": ("JPxData 銘柄情報カタログ",
+                      "https://clientportal.jpx.co.jp/ClientPortal/s/Issue", "portal_snapshot"),
     "jscc_exchange": ("JSCC 取引所取引統計", f"{JPX}/jscc/torihikijyo.html", "jscc_files"),
     "jscc_jgb": ("JSCC 国債店頭取引統計", f"{JPX}/jscc/tentou.html", "jscc_files"),
     "jscc_irs": ("JSCC 金利スワップ", f"{JPX}/jscc/toukei_irs.html", "jscc_files"),
