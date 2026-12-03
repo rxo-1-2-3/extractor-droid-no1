@@ -4089,6 +4089,101 @@ def fetch_karauri(job):
     return payload
 
 
+# ── 外国人保有制限銘柄 期中公表 JASDEC（証券保管振替機構）──────────────
+# 公開HTMLからCSVリンクを自己発見→CSV本体を取得・解析。固定URL決め打ちを避ける。
+# 放送/航空/通信など法定で外国人保有上限がある銘柄の確定情報。公開値のみ・既定オフ。
+JASDEC_FOL_PAGE = "https://www.jasdec.com/description/less/publication_fol/publication_fol.html"
+
+
+def _jasdec_find_csv_url(html, base):
+    """ページHTMLから外国人保有制限銘柄CSVのURLを探す（a[href]優先、無ければ本文中の.csv）。"""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "html.parser")
+    cands = []
+    for a in soup.find_all("a", href=True):
+        h = a["href"]
+        if re.search(r"\.csv(\?|#|$)", h, re.I):
+            cands.append(h)
+    if not cands:
+        cands = re.findall(r'["\']([^"\']+?\.csv(?:\?[^"\']*)?)["\']', html, re.I)
+    for h in cands:
+        try:
+            return urllib.parse.urljoin(base, h)
+        except Exception:
+            continue
+    return ""
+
+
+def _jasdec_parse_csv(raw):
+    """JASDEC CSV（通常Shift_JIS）をヘッダ基準で行dict化する。列名は原本に従う（動的）。"""
+    import csv
+    import io
+    text = None
+    for enc in ("cp932", "utf-8-sig", "utf-8"):
+        try:
+            text = raw.decode(enc)
+            break
+        except Exception:
+            continue
+    if text is None:
+        text = raw.decode("utf-8", errors="ignore")
+    reader = list(csv.reader(io.StringIO(text)))
+    reader = [r for r in reader if any(c.strip() for c in r)]   # 空行除去
+    if len(reader) < 2:
+        return []
+    # ヘッダは「コード/銘柄/会社/ISIN/比率」を含む最初の行を採用（前段に注記行がある場合に対応）
+    hi = 0
+    for i, row in enumerate(reader[:5]):
+        joined = "".join(row)
+        if re.search(r"コード|銘柄|会社|ISIN|比率", joined):
+            hi = i
+            break
+    header = [c.strip() for c in reader[hi]]
+    rows = []
+    for row in reader[hi + 1:]:
+        if not any(c.strip() for c in row):
+            continue
+        rec = {}
+        for i, key in enumerate(header):
+            rec[key or ("col%d" % i)] = (row[i].strip() if i < len(row) else "")
+        rows.append(rec)
+    return rows
+
+
+def fetch_jasdec_fol(job):
+    """JASDEC 外国人保有制限銘柄 期中公表CSVを取得する。"""
+    payload = {}
+    try:
+        html = fetch_public_url(JASDEC_FOL_PAGE).decode("utf-8", errors="ignore")
+    except Exception as e:
+        job.log("warn", "JASDECページ取得で停止: %s" % e)
+        job.rows = 0
+        return {"外国人保有制限銘柄": pd.DataFrame([{"Message": "ページ取得失敗: %s" % e}])}
+    csv_url = _jasdec_find_csv_url(html, JASDEC_FOL_PAGE)
+    if not csv_url:
+        job.log("warn", "JASDEC: CSVリンクを検出できませんでした（構成変更の可能性）")
+        job.rows = 0
+        return {"外国人保有制限銘柄": pd.DataFrame([{"Message": "CSVリンク未検出"}])}
+    try:
+        raw = fetch_public_url(csv_url)
+        rows = _jasdec_parse_csv(raw)
+    except Exception as e:
+        job.log("warn", "JASDEC CSV取得で停止: %s" % e)
+        job.rows = 0
+        return {"外国人保有制限銘柄": pd.DataFrame([{"Message": "CSV取得失敗: %s" % e}])}
+    if rows:
+        df = pd.DataFrame(rows)
+        payload["外国人保有制限銘柄"] = df
+        job.rows = len(df)
+        _save_raw("jasdec", "外国人保有制限銘柄", ".csv", df.to_csv(index=False).encode("utf-8-sig"), len(df))
+        job.log("success", "JASDEC 外国人保有制限銘柄を %d 件取得（%s）" % (len(df), csv_url))
+    else:
+        payload["外国人保有制限銘柄"] = pd.DataFrame([{"Message": "CSVにデータがありませんでした"}])
+        job.rows = 0
+        job.log("warn", "JASDEC CSVにデータがありませんでした（%s）" % csv_url)
+    return payload
+
+
 BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "jquote": fetch_jquote, "jquote_detail": fetch_jquote_detail,
         "jax": fetch_jax, "jindex": fetch_jindex,
@@ -4104,4 +4199,4 @@ BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "jpxquote": fetch_jpxquote,
         "kabutan_chart": fetch_kabutan_chart,
         "alphav": fetch_alphav, "massive": fetch_massive, "tvscan": fetch_tvscan,
-        "karauri": fetch_karauri}
+        "karauri": fetch_karauri, "jasdec_fol": fetch_jasdec_fol}
