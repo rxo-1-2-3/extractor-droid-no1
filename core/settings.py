@@ -177,6 +177,11 @@ MODES = {
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
         "gate": "karauri_enabled",
     },
+    "jasdec_fol": {
+        "label": "外国人保有制限銘柄(JASDEC)", "desc": "証券保管振替機構(JASDEC)の外国人保有制限銘柄 期中公表CSVを取得（放送/航空/通信等の法定上限銘柄・公開値のみ・既定オフ）",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "gate": "jasdec_fol_enabled",
+    },
     "jpxquote": {
         "label": "JPX株価検索", "desc": "JPX公式(quote.jpx.co.jp)の一覧を取得。現在値/前日比/売買高/ROE/PER/PBR。既定オフ",
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
@@ -347,6 +352,8 @@ DEFAULT_SETTINGS = {
     "kabutan_info_enabled": False,
     # 空売り機関 karauri.net（karauri モード）の有効化。既定オフ＝ボタン非表示・実行不可
     "karauri_enabled": False,
+    # 外国人保有制限銘柄 JASDEC（jasdec_fol モード）の有効化。既定オフ＝ボタン非表示・実行不可
+    "jasdec_fol_enabled": False,
     # JPX株価検索（jpxquote モード）の有効化。既定オフ＝ボタン非表示・実行不可
     "jpxquote_enabled": False,
     # 株探チャートAPI（kabutan_chart モード・未検証）の有効化。既定オフ
