@@ -4075,6 +4075,77 @@ def fetch_kabutan_chart(job):
     return {"株探チャートAPI": pd.DataFrame(recs)}
 
 
+# ── 空売り機関 karauri.net（新規/増加/返済/解消）──────────────
+# 公開HTML(PC版 <table id="sort">)のみ・遅延/公開値のみ・ホスト別待機・既存DB非書込・既定オフ。
+# 金融庁の空売り残高報告を銘柄×機関で再集計した日次データ。SP版は<dl>で表が崩れるためPC版UAで取得する。
+KARAURI_PAGES = [
+    ("新規", "https://karauri.net/new/"),
+    ("増加", "https://karauri.net/up/"),
+    ("返済", "https://karauri.net/down/"),
+    ("解消", "https://karauri.net/lost/"),
+]
+
+
+def _karauri_parse(html):
+    """karauri.net のPC版一覧表(<table id="sort">)をヘッダ基準で行dict化する。
+    列はページで異なる（例 増加/返済=コード/業種/銘柄名/残高割合/増減率/残高数量/増減量/機関、
+    新規/解消=コード/業種/銘柄名/残高割合/残高数量/機関[/備考]）ため、thヘッダで動的に対応付ける。"""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "html.parser")
+    target = soup.find("table", id="sort")
+    if target is None:
+        for t in soup.find_all("table"):
+            heads = "".join(th.get_text(strip=True) for th in t.find_all("th"))
+            if "残高割合" in heads and ("空売り機関" in heads or "残高数量" in heads):
+                target = t
+                break
+    if target is None:
+        return []
+    header = [th.get_text(strip=True) for th in target.find_all("th")]
+    if not header:
+        return []
+    rows = []
+    for tr in target.find_all("tr"):
+        tds = tr.find_all("td")
+        if not tds:
+            continue
+        cells = [td.get_text(" ", strip=True) for td in tds]
+        if not _KABUTAN_CODE.match(cells[0]):   # 証券コード(4桁 or 3桁+英字)で始まる行だけ
+            continue
+        rec = {}
+        for i, key in enumerate(header):
+            rec[key or ("col%d" % i)] = cells[i] if i < len(cells) else ""
+        rows.append(rec)
+    return rows
+
+
+def fetch_karauri(job):
+    """karauri.net 機関別空売り（新規/増加/返済/解消）を取得する。"""
+    payload = {}
+    total = 0
+    for sheet, url in KARAURI_PAGES:
+        try:
+            html = fetch_public_url(url).decode("utf-8", errors="ignore")
+            rows = _karauri_parse(html)
+        except Exception as e:
+            job.log("warn", "%s 取得で停止: %s" % (sheet, e))
+            rows = []
+        if rows:
+            df = pd.DataFrame(rows)
+            payload["空売り_" + sheet] = df
+            total += len(df)
+            _save_raw("karauri", sheet, ".csv", df.to_csv(index=False).encode("utf-8-sig"), len(df))
+            job.log("info", "%s: %d 件" % (sheet, len(df)))
+        else:
+            payload["空売り_" + sheet] = pd.DataFrame([{"Message": "データなし（時間外か構成変更の可能性）"}])
+    job.rows = total
+    if total:
+        job.log("success", "karauri.net 機関別空売りを %d 件取得（公開値のみ）" % total)
+    else:
+        job.log("warn", "karauri.net にデータがありませんでした")
+    return payload
+
+
 BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "jquote": fetch_jquote, "jquote_detail": fetch_jquote_detail,
         "jax": fetch_jax, "jindex": fetch_jindex,
@@ -4089,6 +4160,7 @@ BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "kabutan_info": fetch_kabutan_info,
         "jpxquote": fetch_jpxquote,
         "kabutan_chart": fetch_kabutan_chart,
-        "alphav": fetch_alphav, "massive": fetch_massive, "tvscan": fetch_tvscan}
+        "alphav": fetch_alphav, "massive": fetch_massive, "tvscan": fetch_tvscan,
+        "karauri": fetch_karauri}
 
 BULK.update(dict.fromkeys(jpxreference.JPX_REFERENCE_SOURCES, jpxreference.fetch))
