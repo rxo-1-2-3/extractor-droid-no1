@@ -1,0 +1,22 @@
+:host { display: block; min-width: 0; }
+.tool-body.tool-body {
+  position: relative;
+  isolation: isolate;
+  min-height: 0;
+  padding-top: 0;
+  overflow: visible;
+  background: transparent;
+}
+.tool-body > header,
+.tool-body > .jpx-ticker { display: none; }
+.tool-body > .statusbar { position: sticky; }
+.tool-body > header:has(#soundBtn) {
+  display: block;
+  position: static;
+  background: transparent;
+  border: 0;
+  backdrop-filter: none;
+}
+.tool-body > header:has(#soundBtn) > div { height: auto; justify-content: flex-end; }
+.tool-body > header:has(#soundBtn) > div > div,
+.tool-body > header:has(#soundBtn) nav > a { display: none; }

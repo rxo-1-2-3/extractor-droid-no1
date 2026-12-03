@@ -43,10 +43,17 @@ def _too_large(e):
                             f"ファイルを分けるか settings.json の max_upload_mb を上げてください。"}), 413
 
 
+def render_suite():
+    from core.bulk import MODE_ITEMS
+    return render_template("suite.html", modes=MODES, sleep_floor=SLEEP_FLOOR,
+                           settings=load_settings(), mode_items=MODE_ITEMS)
+
+
 @app.get("/")
+@app.get("/suite")
 def index():
-    # メイン画面は7機能統合ポータル（themed）。フルの一括抽出UIは /extract に退避（機能は残す）。
-    return render_template("suite.html")
+    # 各ツールを同じページに表示する統合ポータル。
+    return render_suite()
 
 
 @app.get("/manual")
@@ -69,49 +76,49 @@ def extract_page():
 @app.get("/catalog-dl")
 def catalog_dl_page():
     """日付指定ダウンロードの動的アニメーション版（ポータルの「日付指定DL」タブに埋め込み）。"""
-    return render_template("catalog_dl.html")
+    return render_template("tools/catalog.html")
 
 
 @app.get("/sources-dl")
 def sources_dl_page():
     """データソース一覧の動的アニメーション版（ポータルの「Sources」タブに埋め込み）。"""
-    return render_template("sources_dl.html")
+    return render_template("tools/sources.html")
 
 
 @app.get("/convert-dl")
 def convert_dl_page():
     """PDF解析投入の動的アニメーション版（ポータルの「Convert」タブに埋め込み）。"""
-    return render_template("convert_dl.html")
+    return render_template("tools/convert.html")
 
 
 @app.get("/combine-dl")
 def combine_dl_page():
     """シート結合の動的アニメーション版（ポータルの「Combine」タブに埋め込み）。"""
-    return render_template("combine_dl.html")
+    return render_template("tools/combine.html")
 
 
 @app.get("/viz-dl")
 def viz_dl_page():
     """自動グラフ（ダッシュボード生成）の動的アニメーション版（ポータルの「Viz」タブに埋め込み）。"""
-    return render_template("viz_dl.html")
+    return render_template("tools/viz.html")
 
 
 @app.get("/ml-dl")
 def ml_dl_page():
     """ホワイトボックスAutoMLの動的アニメーション版（ポータルの「ML」タブに埋め込み）。"""
-    return render_template("ml_dl.html")
+    return render_template("tools/ml.html")
 
 
 @app.get("/assoc-dl")
 def assoc_dl_page():
     """3色アソシエーションの動的アニメーション版（ポータルの「Assoc」タブに埋め込み）。"""
-    return render_template("assoc_dl.html")
+    return render_template("tools/assoc.html")
 
 
 @app.get("/ledger-dl")
 def ledger_dl_page():
     """予想台帳の動的アニメーション版（ポータルの「台帳」タブに埋め込み）。"""
-    return render_template("ledger_dl.html")
+    return render_template("tools/ledger.html")
 
 
 # ── 銘柄リストの取り込み ──────────────────────────────────────────────────
@@ -435,13 +442,13 @@ def api_post_settings():
 @app.get("/sources")
 def sources():
     """データソース一覧ページ。サイト名・取得できる情報を並べ、その場で取得する。"""
-    return render_template("suite.html", modes=MODES, settings=load_settings())
+    return render_suite()
 
 
 @app.get("/catalog")
 def catalog_page():
     """日付指定ダウンロード：JPX配布ファイル目録から日付・種類を選んで直DLする。"""
-    return render_template("suite.html", settings=load_settings())
+    return render_suite()
 
 
 @app.post("/api/alert/test")
@@ -553,7 +560,7 @@ def api_fetch_url():
 @app.get("/convert")
 def convert_page():
     """PDF解析投入：PDFを入れると自動で表を組み立て、Excel(xlsx)に変換する。"""
-    return render_template("suite.html")
+    return render_suite()
 
 
 @app.post("/api/convert-pdf")
@@ -700,7 +707,7 @@ def api_outputs():
 # ── 自動グラフ（ダッシュボード） ─────────────────────────────────────────
 @app.get("/viz")
 def viz_page():
-    return render_template("suite.html")
+    return render_suite()
 
 
 @app.post("/api/viz")
@@ -727,7 +734,7 @@ def api_viz():
 # ── 3色アソシエーション ─────────────────────────────────────────────────
 @app.get("/assoc")
 def assoc_page():
-    return render_template("suite.html")
+    return render_suite()
 
 
 @app.get("/api/assoc/dims")
@@ -746,7 +753,7 @@ def api_assoc_eval():
 # ── ホワイトボックスAutoML ──────────────────────────────────────────────
 @app.get("/ml")
 def ml_page():
-    return render_template("suite.html")
+    return render_suite()
 
 
 def _data_profile(df, target=None):
@@ -916,7 +923,7 @@ def api_ml_run():
 # ── シート結合（複数ファイル→1冊・ファイルごとにタブ） ────────────────────
 @app.get("/combine")
 def combine_page():
-    return render_template("suite.html")
+    return render_suite()
 
 
 @app.post("/api/combine-sheets")
@@ -974,7 +981,7 @@ def api_combine_sheets():
 # ── 予想台帳（ストップ高/安 予想の取り込み・的中率・損益） ───────────────────
 @app.get("/ledger")
 def ledger_page():
-    return render_template("suite.html")
+    return render_suite()
 
 
 def _req_params():
@@ -1375,13 +1382,13 @@ def api_fibo_preview():
 @app.get("/explore-dl")
 def explore_dl_page():
     """データ目録（ポータルの「データ目録」タブに埋め込み）。"""
-    return render_template("explore_dl.html")
+    return render_template("tools/explore.html")
 
 
 @app.get("/stock-dl")
 def stock_dl_page():
     """銘柄別ステータス（ポータルの「銘柄ステータス」タブに埋め込み）。"""
-    return render_template("stock_dl.html")
+    return render_template("tools/stock.html")
 
 
 @app.get("/api/explore/catalog")
@@ -1465,7 +1472,7 @@ def api_market_status():
 @app.get("/market-dl")
 def market_dl_page():
     """市場データ225（別枠。ポータルの市場データタブに埋め込み）。"""
-    return render_template("market_dl.html")
+    return render_template("tools/market.html")
 
 
 @app.post("/api/market/ingest")

@@ -1,9 +1,14 @@
+{% set css_root = ':host' if portal_tool else ':root' %}
+{% set css_body = '.tool-body' if portal_tool else 'body' %}
+{% if not portal_tool %}
 <!DOCTYPE html>
 <html lang="ja">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>日付指定ダウンロード - QUANTUM VIP EDITION</title>
+{% endif %}
+
 <!-- Tailwind CSS CDN -->
 <link rel="stylesheet" href="/static/anim.css">
 <!-- Webフォント（Orbitron / JetBrains Mono / Noto Sans JP） -->
@@ -14,13 +19,13 @@
 <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
 
 <style>
-  :root {
+  {{ css_root }} {
     --neon-cyan: #06b6d4;
     --neon-gold: #f59e0b;
     --neon-emerald: #10b981;
     --neon-purple: #8b5cf6;
   }
-  body {
+  {{ css_body }} {
     font-family: 'Noto Sans JP', sans-serif;
     background-color: #030712;
     color: #f8fafc;
@@ -121,9 +126,12 @@
   ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 4px; }
   ::-webkit-scrollbar-thumb:hover { background: #06b6d4; }
 </style>
+{% if portal_tool %}
+<div class="tool-body min-h-screen relative overflow-x-hidden hologram-grid selection:bg-cyan-500/30 selection:text-cyan-200">
+{% else %}
 </head>
-
 <body class="min-h-screen relative overflow-x-hidden hologram-grid selection:bg-cyan-500/30 selection:text-cyan-200">
+{% endif %}
 
 <!-- 1. メッシュグラデーション背景 Canvas -->
 <canvas id="meshCanvas" class="fixed inset-0 pointer-events-none -z-20 filter blur-[50px] opacity-75"></canvas>
@@ -150,7 +158,7 @@
       <a href="/" class="text-slate-400 hover:text-cyan-400 transition-colors">← メイン画面</a>
       <a href="/sources" class="text-slate-400 hover:text-cyan-400 transition-colors">データソース</a>
       <a href="/convert" class="text-slate-400 hover:text-cyan-400 transition-colors">PDF変換</a>
-      <button id="soundBtn" onclick="toggleSound()" class="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-900/80 text-slate-300 text-[11px] font-mono-tech hover:border-cyan-500/50">
+      <button id="soundBtn" class="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-900/80 text-slate-300 text-[11px] font-mono-tech hover:border-cyan-500/50">
         🔊 AUDIO: ON
       </button>
     </nav>
@@ -219,11 +227,11 @@
 
       <!-- プリセットボタン -->
       <div class="flex flex-wrap gap-2 pt-1">
-        <button onclick="preset(7)" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-cyan-950/40 border border-slate-700 hover:border-cyan-500/50 text-xs text-slate-300 hover:text-cyan-300 font-mono-tech transition-all active:scale-95">直近7日</button>
-        <button onclick="preset(30)" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-cyan-950/40 border border-slate-700 hover:border-cyan-500/50 text-xs text-slate-300 hover:text-cyan-300 font-mono-tech transition-all active:scale-95">直近30日</button>
-        <button onclick="preset(90)" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-cyan-950/40 border border-slate-700 hover:border-cyan-500/50 text-xs text-slate-300 hover:text-cyan-300 font-mono-tech transition-all active:scale-95">直近90日</button>
-        <button onclick="preset(0)" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-cyan-950/40 border border-slate-700 hover:border-cyan-500/50 text-xs text-slate-300 hover:text-cyan-300 font-mono-tech transition-all active:scale-95">今日</button>
-        <button onclick="clearDates()" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-rose-950/40 border border-slate-700 hover:border-rose-500/50 text-xs text-slate-400 hover:text-rose-300 transition-all active:scale-95">期間なし(全期間)</button>
+        <button data-action="catalog-action-0" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-cyan-950/40 border border-slate-700 hover:border-cyan-500/50 text-xs text-slate-300 hover:text-cyan-300 font-mono-tech transition-all active:scale-95">直近7日</button>
+        <button data-action="catalog-action-1" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-cyan-950/40 border border-slate-700 hover:border-cyan-500/50 text-xs text-slate-300 hover:text-cyan-300 font-mono-tech transition-all active:scale-95">直近30日</button>
+        <button data-action="catalog-action-2" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-cyan-950/40 border border-slate-700 hover:border-cyan-500/50 text-xs text-slate-300 hover:text-cyan-300 font-mono-tech transition-all active:scale-95">直近90日</button>
+        <button data-action="catalog-action-3" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-cyan-950/40 border border-slate-700 hover:border-cyan-500/50 text-xs text-slate-300 hover:text-cyan-300 font-mono-tech transition-all active:scale-95">今日</button>
+        <button data-action="catalog-action-4" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-rose-950/40 border border-slate-700 hover:border-rose-500/50 text-xs text-slate-400 hover:text-rose-300 transition-all active:scale-95">期間なし(全期間)</button>
       </div>
 
       <div class="flex items-center gap-2.5 pt-2 border-t border-white/5 text-xs text-slate-300">
@@ -246,8 +254,8 @@
           <p class="text-xs text-slate-400 mt-0.5">※チェックした分類のみ取得します。<b class="text-cyan-300">1つもチェックしなければ全分類</b>が対象です。</p>
         </div>
         <div class="flex items-center gap-2">
-          <button onclick="allCats(true)" class="px-2.5 py-1 rounded bg-slate-900 border border-slate-700 hover:border-cyan-500 text-xs text-slate-300 hover:text-cyan-300 transition-all">全選択</button>
-          <button onclick="allCats(false)" class="px-2.5 py-1 rounded bg-slate-900 border border-slate-700 hover:border-cyan-500 text-xs text-slate-300 hover:text-cyan-300 transition-all">全解除</button>
+          <button data-action="catalog-action-5" class="px-2.5 py-1 rounded bg-slate-900 border border-slate-700 hover:border-cyan-500 text-xs text-slate-300 hover:text-cyan-300 transition-all">全選択</button>
+          <button data-action="catalog-action-6" class="px-2.5 py-1 rounded bg-slate-900 border border-slate-700 hover:border-cyan-500 text-xs text-slate-300 hover:text-cyan-300 transition-all">全解除</button>
           <span id="catcount" class="text-[11px] font-mono-tech text-cyan-400 ml-1"></span>
         </div>
       </div>
@@ -272,10 +280,10 @@
       </div>
 
       <div class="flex flex-wrap items-center gap-3">
-        <button onclick="survey()" class="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-cyan-500/50 hover:border-cyan-400 text-cyan-300 text-xs sm:text-sm font-bold tracking-wide transition-all shadow-[0_0_15px_rgba(6,182,212,0.15)] active:scale-95 flex items-center gap-2">
+        <button data-action="catalog-action-7" class="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-cyan-500/50 hover:border-cyan-400 text-cyan-300 text-xs sm:text-sm font-bold tracking-wide transition-all shadow-[0_0_15px_rgba(6,182,212,0.15)] active:scale-95 flex items-center gap-2">
           <span>🔍</span> ① 調べる（下見・通信なし）
         </button>
-        <button onclick="download()" id="dlbtn" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 via-sky-400 to-indigo-500 text-slate-950 text-xs sm:text-sm font-extrabold tracking-wide hover:brightness-110 transition-all shadow-[0_0_20px_rgba(6,182,212,0.4)] active:scale-95 flex items-center gap-2">
+        <button data-action="catalog-action-8" id="dlbtn" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 via-sky-400 to-indigo-500 text-slate-950 text-xs sm:text-sm font-extrabold tracking-wide hover:brightness-110 transition-all shadow-[0_0_20px_rgba(6,182,212,0.4)] active:scale-95 flex items-center gap-2">
           <span>⚡</span> ② ダウンロード開始
         </button>
       </div>
@@ -291,7 +299,10 @@
 </main>
 
 <script>
-const $ = id => document.getElementById(id);
+{
+const toolRoot = {{ "panelRoot" if portal_tool else "document" }};
+
+const $ = id => toolRoot.getElementById(id);
 const esc = s => String(s == null ? "" : s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 let CATS = [], busy = false;
 
@@ -348,6 +359,7 @@ class SoundSystem {
   }
 }
 const sound = new SoundSystem();
+$("soundBtn").addEventListener("click", toggleSound);
 function toggleSound() {
   sound.enabled = !sound.enabled;
   $("soundBtn").textContent = sound.enabled ? "🔊 AUDIO: ON" : "🔇 AUDIO: OFF";
@@ -397,10 +409,10 @@ async function loadCats(){
 }
 function allCats(on){
   sound.playClick();
-  document.querySelectorAll(".catck").forEach(c => c.checked = on);
+  toolRoot.querySelectorAll(".catck").forEach(c => c.checked = on);
 }
 function pickedCats(){
-  return [...document.querySelectorAll(".catck:checked")].map(c => c.value);
+  return [...toolRoot.querySelectorAll(".catck:checked")].map(c => c.value);
 }
 function params(){
   const p = new URLSearchParams();
@@ -699,7 +711,22 @@ function poll(id){
   render();
 })();
 
+toolRoot.querySelector('[data-action="catalog-action-0"]').onclick = () => preset(7);
+toolRoot.querySelector('[data-action="catalog-action-1"]').onclick = () => preset(30);
+toolRoot.querySelector('[data-action="catalog-action-2"]').onclick = () => preset(90);
+toolRoot.querySelector('[data-action="catalog-action-3"]').onclick = () => preset(0);
+toolRoot.querySelector('[data-action="catalog-action-4"]').onclick = () => clearDates();
+toolRoot.querySelector('[data-action="catalog-action-5"]').onclick = () => allCats(true);
+toolRoot.querySelector('[data-action="catalog-action-6"]').onclick = () => allCats(false);
+toolRoot.querySelector('[data-action="catalog-action-7"]').onclick = () => survey();
+toolRoot.querySelector('[data-action="catalog-action-8"]').onclick = () => download();
 loadCats();
+
+}
 </script>
+{% if portal_tool %}
+</div>
+{% else %}
 </body>
 </html>
+{% endif %}

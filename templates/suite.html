@@ -223,10 +223,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* ---------- COMMON UI ELEMENTS ---------- */
 .sec-card { margin: 18px 0; }
-/* 埋め込みツール画面（iframe）の「窓枠」を外してフラット表示。iframeを直接包むカードのみ対象（:has）。 */
-.tab-pane .gb.sec-card:has(> .gb-in > iframe) { margin: 0; padding: 0; border-radius: 0; background: transparent; box-shadow: none; }
-.tab-pane .gb.sec-card:has(> .gb-in > iframe) > .gb-in { padding: 0; border-radius: 0; background: transparent; }
-.tab-pane .gb.sec-card > .gb-in > iframe { border-radius: 0 !important; height: 88vh !important; }
+
 h2.sec-ttl { font-size: 17px; font-weight: 900; margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid rgba(var(--line), 0.22); color: var(--hi); display: flex; align-items: center; gap: 10px; }
 h2.sec-ttl::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--a1); box-shadow: 0 0 10px var(--a1); }
 label.fld { display: block; font-size: 12px; color: var(--muted); margin: 0 0 5px; font-weight: 700; }
@@ -431,7 +428,7 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
     @media (prefers-reduced-motion: reduce){.jpx-ticker__track{animation:none}}
   </style>
 
-  <!-- フィボナッチ計算器（Investing.com 日本提供のiframe・折り畳み可）
+  <!-- フィボナッチ計算器（折り畳み可）
        ティッカー直下に配置。既定は閉じた状態で、ボタンで開閉。 -->
   <div id="fiboPanel" class="fibo-panel">
     <button type="button" class="fibo-panel__toggle" id="fiboToggle"
@@ -442,18 +439,8 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
     </button>
     <div class="fibo-panel__body" id="fiboBody" hidden>
       <div class="fibo-panel__layout">
-        <div class="fibo-panel__iframe-col">
-          <iframe class="fibo-panel__iframe" loading="lazy" title="フィボナッチ計算器"
-                  src="https://ssltools.investing.com/fibonacci-calculator/index.php?force_lang=11"
-                  frameborder="0" scrolling="auto"
-                  marginwidth="0" marginheight="0" allowtransparency="true"
-                  referrerpolicy="no-referrer"></iframe>
-          <div class="fibo-panel__credit">
-            フィボナッチ計算器は
-            <a href="https://jp.investing.com/" rel="nofollow noopener" target="_blank">Investing.com 日本</a>
-            によって機能されている
-          </div>
-        </div>
+        <a class="pill-link" href="https://ssltools.investing.com/fibonacci-calculator/index.php?force_lang=11"
+           target="_blank" rel="noopener noreferrer">Investing.com の計算器を開く ↗</a>
         <div class="fibo-panel__live">
           <div class="fibo-live__title">フィボが効いている銘柄（対話プレビュー）</div>
           <form class="fibo-live__form" id="fiboLiveForm" onsubmit="return false;">
@@ -499,13 +486,11 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
     .fibo-panel__hint{color:#9fb3d9;font-size:11px}
     .fibo-panel__body{padding:10px;display:flex;flex-direction:column;align-items:center;
       background:#fff}
-    .fibo-panel__iframe{width:545px;max-width:100%;height:650px;border:0;background:#fff}
     .fibo-panel__credit{font-size:11px;color:#333;margin-top:4px}
     .fibo-panel__credit a{color:#06529D;font-weight:700;text-decoration:none}
     .fibo-panel__credit a:hover{text-decoration:underline}
     /* 対話プレビュー */
     .fibo-panel__layout{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start;width:100%}
-    .fibo-panel__iframe-col{flex:0 0 auto}
     .fibo-panel__live{flex:1 1 420px;background:#0f1f3d;color:#dfe8fb;border-radius:8px;padding:12px}
     .fibo-live__title{font-weight:700;color:#e8eefc;margin-bottom:8px}
     .fibo-live__form{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px}
@@ -689,155 +674,23 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
       </div>
     </div>
 
-    <!-- =========================================================================
-         TAB 1: 日付指定ダウンロード (Catalog.html)
-         ========================================================================= -->
-    <!-- TAB 0: 一括抽出（フル抽出UI /extract を埋め込み。いつものモード選択＋項目チェック＋実行） -->
-    <section id="sec-extract" class="tab-pane">
-      <div class="gb d1 sec-card">
-        <div class="gb-in" style="padding:6px;overflow:hidden">
-          <iframe id="extractFrame" title="一括抽出" loading="lazy"
-                  style="width:100%;height:84vh;border:0;border-radius:16px;background:var(--bg)"></iframe>
-        </div>
+    {% set portal_tool = true %}
+    {% for key, template in [
+      ('extract', 'index.html'), ('catalog', 'tools/catalog.html'),
+      ('sources', 'tools/sources.html'), ('convert', 'tools/convert.html'),
+      ('combine', 'tools/combine.html'), ('assoc', 'tools/assoc.html'),
+      ('viz', 'tools/viz.html'), ('ml', 'tools/ml.html'), ('ledger', 'tools/ledger.html'),
+      ('explore', 'tools/explore.html'), ('stock', 'tools/stock.html'), ('market', 'tools/market.html')
+    ] %}
+    <section id="sec-{{ key }}" class="tab-pane" hidden>
+      <div class="tool-panel">
+        <template>
+          <link rel="stylesheet" href="{{ url_for('static', filename='portal-tool.css') }}">
+          {% include template %}
+        </template>
       </div>
     </section>
-
-    <section id="sec-catalog" class="tab-pane" hidden>
-      <!-- 日付指定DLは動的アニメーション版（独立ページ /catalog-dl）を埋め込み -->
-      <div class="gb d1 sec-card">
-        <div class="gb-in" style="padding:6px;overflow:hidden">
-          <iframe id="catalogFrame" title="日付指定ダウンロード" loading="lazy"
-                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
-        </div>
-      </div>
-    </section>
-
-    <!-- =========================================================================
-         TAB 2: データソース一覧 (Sources.html)
-         ========================================================================= -->
-    <section id="sec-sources" class="tab-pane" hidden>
-      <!-- データソース一覧は動的アニメーション版（独立ページ /sources-dl）を埋め込み -->
-      <div class="gb d1 sec-card">
-        <div class="gb-in" style="padding:6px;overflow:hidden">
-          <iframe id="sourcesFrame" title="データソース一覧" loading="lazy"
-                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
-        </div>
-      </div>
-    </section>
-
-    <!-- =========================================================================
-         TAB 3: PDF解析投入 (Convert.html)
-         ========================================================================= -->
-    <section id="sec-convert" class="tab-pane" hidden>
-      <!-- PDF解析投入は動的アニメーション版（独立ページ /convert-dl）を埋め込み -->
-      <div class="gb d1 sec-card">
-        <div class="gb-in" style="padding:6px;overflow:hidden">
-          <iframe id="convertFrame" title="PDF解析投入" loading="lazy"
-                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
-        </div>
-      </div>
-    </section>
-
-    <!-- =========================================================================
-         TAB 4: シート結合 (Combine.html)
-         ========================================================================= -->
-    <section id="sec-combine" class="tab-pane" hidden>
-      <!-- シート結合は動的アニメーション版（独立ページ /combine-dl）を埋め込み -->
-      <div class="gb d2 sec-card">
-        <div class="gb-in" style="padding:6px;overflow:hidden">
-          <iframe id="combineFrame" title="シート結合" loading="lazy"
-                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
-        </div>
-      </div>
-    </section>
-
-    <!-- =========================================================================
-         TAB 5: 3色アソシエーション (Assoc.html)
-         ========================================================================= -->
-    <section id="sec-assoc" class="tab-pane" hidden>
-      <!-- 3色アソシエーションは動的アニメーション版（独立ページ /assoc-dl）を埋め込み -->
-      <div class="gb d1 sec-card">
-        <div class="gb-in" style="padding:6px;overflow:hidden">
-          <iframe id="assocFrame" title="3色アソシエーション" loading="lazy"
-                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
-        </div>
-      </div>
-    </section>
-
-    <!-- =========================================================================
-         TAB 6: 自動グラフ (Viz.html)
-         ========================================================================= -->
-    <section id="sec-viz" class="tab-pane" hidden>
-      <!-- 自動グラフは動的アニメーション版（独立ページ /viz-dl）を埋め込み -->
-      <div class="gb d2 sec-card">
-        <div class="gb-in" style="padding:6px;overflow:hidden">
-          <iframe id="vizFrame" title="自動グラフ" loading="lazy"
-                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
-        </div>
-      </div>
-    </section>
-
-    <!-- =========================================================================
-         TAB 7: ホワイトボックスAutoML (Ml.html)
-         ========================================================================= -->
-    <section id="sec-ml" class="tab-pane" hidden>
-      <!-- ホワイトボックスAutoMLは動的アニメーション版（独立ページ /ml-dl）を埋め込み -->
-      <div class="gb d1 sec-card">
-        <div class="gb-in" style="padding:6px;overflow:hidden">
-          <iframe id="mlFrame" title="ホワイトボックスAutoML" loading="lazy"
-                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
-        </div>
-      </div>
-    </section>
-
-    <!-- =========================================================================
-         TAB 8: 予想台帳 (ledger_dl.html)
-         ========================================================================= -->
-    <section id="sec-ledger" class="tab-pane" hidden>
-      <!-- 予想台帳は動的アニメーション版（独立ページ /ledger-dl）を埋め込み -->
-      <div class="gb d1 sec-card">
-        <div class="gb-in" style="padding:6px;overflow:hidden">
-          <iframe id="ledgerFrame" title="予想台帳" loading="lazy"
-                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
-        </div>
-      </div>
-    </section>
-
-    <!-- =========================================================================
-         TAB 9: データ目録 (explore_dl.html)
-         ========================================================================= -->
-    <section id="sec-explore" class="tab-pane" hidden>
-      <div class="gb d1 sec-card">
-        <div class="gb-in" style="padding:6px;overflow:hidden">
-          <iframe id="exploreFrame" title="データ目録" loading="lazy"
-                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
-        </div>
-      </div>
-    </section>
-
-    <!-- =========================================================================
-         TAB 10: 銘柄ステータス (stock_dl.html)
-         ========================================================================= -->
-    <section id="sec-stock" class="tab-pane" hidden>
-      <div class="gb d1 sec-card">
-        <div class="gb-in" style="padding:6px;overflow:hidden">
-          <iframe id="stockFrame" title="銘柄ステータス" loading="lazy"
-                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
-        </div>
-      </div>
-    </section>
-
-    <!-- =========================================================================
-         TAB 11: 市場データ225 (market_dl.html)
-         ========================================================================= -->
-    <section id="sec-market" class="tab-pane" hidden>
-      <div class="gb d1 sec-card">
-        <div class="gb-in" style="padding:6px;overflow:hidden">
-          <iframe id="marketFrame" title="市場データ225" loading="lazy"
-                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
-        </div>
-      </div>
-    </section>
+    {% endfor %}
 
   </main>
 </div>
@@ -962,6 +815,36 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
     market:  { kicker: "MODULE 11 // MARKET 225", title: "市場データ225", sub: "日経225・米国株（独立ソース）", badge: "MARKET", foot: "nikkei225jp", desc: "nikkei225jp.com の日本・米国市場データ（別枠）。点検JSONの取り込み、サイトからの直接取得、取り込んだレコードの閲覧を行います。既存の株価DBとは別テーブルです。" }
   };
 
+  const toolDependencies = new Map();
+
+  function mountTool(section) {
+    const host = section.querySelector(".tool-panel");
+    if (host.shadowRoot) return;
+    const root = host.attachShadow({mode: "open"});
+    const content = host.querySelector("template").content.cloneNode(true);
+    // Keep executable scripts inert until the scoped panel has been mounted.
+    const scripts = [...content.querySelectorAll("script:not([type])")];
+    scripts.forEach(script => script.remove());
+    content.querySelectorAll("#meshCanvas, #circuitCanvas").forEach(canvas => canvas.remove());
+    root.append(content);
+    for (const original of scripts) {
+      const script = document.createElement("script");
+      if (original.src) {
+        if (!toolDependencies.has(original.src)) {
+          script.src = original.src;
+          document.head.append(script);
+          toolDependencies.set(original.src, script);
+        }
+      } else {
+        script.panelRoot = root;
+        script.textContent = "(function (panelRoot) {\n" + original.textContent +
+          "\n})(document.currentScript.panelRoot);";
+        document.head.append(script);
+        script.remove();
+      }
+    }
+  }
+
   function switchTab(tabKey, pushUrl = true) {
     if (!TAB_META[tabKey]) tabKey = "catalog";
     document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tabKey));
@@ -977,54 +860,7 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
     $("holoFoot").textContent = m.foot;
     document.title = `${m.title}｜抽出ロイド君1号`;
 
-    if (tabKey === "extract") {                 // フル抽出UIは初回表示時に遅延ロード
-      const f = $("extractFrame");
-      if (f && !f.src) f.src = "/extract?embed=1";
-    }
-    if (tabKey === "catalog") {                 // 日付指定DL（動的アニメ版）を遅延ロード
-      const f = $("catalogFrame");
-      if (f && !f.src) f.src = "/catalog-dl?embed=1";
-    }
-    if (tabKey === "sources") {                 // データソース一覧（動的アニメ版）を遅延ロード
-      const f = $("sourcesFrame");
-      if (f && !f.src) f.src = "/sources-dl?embed=1";
-    }
-    if (tabKey === "convert") {                 // PDF解析投入（動的アニメ版）を遅延ロード
-      const f = $("convertFrame");
-      if (f && !f.src) f.src = "/convert-dl?embed=1";
-    }
-    if (tabKey === "combine") {                 // シート結合（動的アニメ版）を遅延ロード
-      const f = $("combineFrame");
-      if (f && !f.src) f.src = "/combine-dl?embed=1";
-    }
-    if (tabKey === "viz") {                      // 自動グラフ（動的アニメ版）を遅延ロード
-      const f = $("vizFrame");
-      if (f && !f.src) f.src = "/viz-dl?embed=1";
-    }
-    if (tabKey === "ml") {                        // ホワイトボックスAutoML（動的アニメ版）を遅延ロード
-      const f = $("mlFrame");
-      if (f && !f.src) f.src = "/ml-dl?embed=1";
-    }
-    if (tabKey === "assoc") {                      // 3色アソシエーション（動的アニメ版）を遅延ロード
-      const f = $("assocFrame");
-      if (f && !f.src) f.src = "/assoc-dl?embed=1";
-    }
-    if (tabKey === "ledger") {                     // 予想台帳（動的アニメ版）を遅延ロード
-      const f = $("ledgerFrame");
-      if (f && !f.src) f.src = "/ledger-dl?embed=1";
-    }
-    if (tabKey === "explore") {                    // データ目録を遅延ロード
-      const f = $("exploreFrame");
-      if (f && !f.src) f.src = "/explore-dl?embed=1";
-    }
-    if (tabKey === "stock") {                      // 銘柄ステータスを遅延ロード
-      const f = $("stockFrame");
-      if (f && !f.src) f.src = "/stock-dl?embed=1";
-    }
-    if (tabKey === "market") {                     // 市場データ225（別枠）を遅延ロード
-      const f = $("marketFrame");
-      if (f && !f.src) f.src = "/market-dl?embed=1";
-    }
+    mountTool($("sec-" + tabKey));
 
     if (pushUrl && history.replaceState) {
       try { history.replaceState(null, "", "#" + tabKey); } catch(e) {}

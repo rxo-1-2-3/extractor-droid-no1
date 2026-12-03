@@ -1,16 +1,24 @@
+{% set css_root = ':host' if portal_tool else ':root' %}
+{% set css_body = '.tool-body' if portal_tool else 'body' %}
+{% set light_root = ':host([data-theme="light"])' if portal_tool else ':root[data-theme="light"]' %}
+{% if not portal_tool %}
 <!DOCTYPE html>
 <html lang="ja">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<script>try{var _t=localStorage.getItem("qs.theme");if(_t==="light"||_t==="dark")document.documentElement.setAttribute("data-theme",_t);}catch(e){}</script>
-<script>try{if(new URLSearchParams(location.search).get("embed")==="1")document.documentElement.classList.add("embed");}catch(e){}</script>
+<title>抽出ロイド君1号</title>
+{% endif %}
+<script>
+const toolElement = {{ "panelRoot.host" if portal_tool else "document.documentElement" }};
+try{var _t=localStorage.getItem("qs.theme");if(_t==="light"||_t==="dark")toolElement.setAttribute("data-theme",_t);}catch(e){}</script>
+{% if not portal_tool %}<script>try{if(new URLSearchParams(location.search).get("embed")==="1")toolElement.classList.add("embed");}catch(e){}</script>
 <style>/* ポータルに埋め込み時（?embed=1）は重複するヘッダ/JPXバーを隠し、窓枠感をなくす */
 html.embed .topbar,html.embed .jpx-ticker{display:none!important}
-html.embed body{padding-top:0!important}</style>
-<title>抽出ロイド君1号</title>
+html.embed {{ css_body }}{padding-top:0!important}</style>{% endif %}
+
 <style>
-:root{
+{{ css_root }}{
   --ink:#070d18; --app:#0b1322; --hull:#111b2e; --hull2:#0d1526;
   --rim:rgba(201,162,39,.20); --rim-hot:rgba(201,162,39,.55);
   --line:rgba(255,255,255,.08); --line2:rgba(255,255,255,.05); --off:rgba(255,255,255,.05);
@@ -22,8 +30,8 @@ html.embed body{padding-top:0!important}</style>
   --mono:"SFMono-Regular",Consolas,"Courier New",monospace;
 }
 *{box-sizing:border-box}
-html,body{margin:0;padding:0}
-body{min-height:100vh;color:var(--text);font-family:var(--sans);font-size:14.5px;line-height:1.6;
+html,{{ css_body }}{margin:0;padding:0}
+{{ css_body }}{min-height:100vh;color:var(--text);font-family:var(--sans);font-size:14.5px;line-height:1.6;
   padding-bottom:40px;
   background:
     radial-gradient(1100px 620px at 80% -10%,rgba(201,162,39,.10),transparent 60%),
@@ -254,7 +262,7 @@ table.mini th{color:var(--muted);font-weight:500}
 .statusbar b{color:var(--text);font-weight:600}
 
 /* ===== ライトモード（白モード）。既定はダーク、data-theme="light" で切替 ===== */
-:root[data-theme="light"]{
+{{ light_root }}{
   color-scheme:light;
   --ink:#eceae3; --app:#f4f2ea; --hull:#ffffff; --hull2:#f7f5ef;
   --rim:rgba(201,162,39,.38); --rim-hot:rgba(201,162,39,.7);
@@ -263,55 +271,59 @@ table.mini th{color:var(--muted);font-weight:500}
   --bar:linear-gradient(#fbf9f3,#efece3);
   --sh:0 1px 0 rgba(255,255,255,.7) inset,0 8px 24px rgba(20,25,40,.10);
 }
-:root[data-theme="light"] body{
+{{ light_root }} {{ css_body }}{
   background:
     radial-gradient(1100px 620px at 80% -10%,rgba(201,162,39,.12),transparent 60%),
     radial-gradient(900px 700px at 0% 110%,rgba(38,74,130,.08),transparent 58%),
     var(--ink);
 }
-:root[data-theme="light"] .topbar{box-shadow:0 1px 0 rgba(255,255,255,.6) inset,0 4px 16px rgba(20,25,40,.08)}
-:root[data-theme="light"] .mark::after{color:#fff}
-:root[data-theme="light"] .pill{background:#ffffff}
-:root[data-theme="light"] .navlink:hover{background:rgba(20,25,40,.06)}
-:root[data-theme="light"] .panel h2,
-:root[data-theme="light"] .loghead{background:#f2efe7}
-:root[data-theme="light"] .btn{background:linear-gradient(180deg,#ffffff,#f1eee7)}
-:root[data-theme="light"] .btn:hover{background:linear-gradient(180deg,rgba(201,162,39,.18),rgba(201,162,39,.06))}
-:root[data-theme="light"] .btn.danger{background:linear-gradient(180deg,rgba(192,57,43,.1),rgba(192,57,43,.03));color:#b4342a}
-:root[data-theme="light"] textarea,
-:root[data-theme="light"] input[type=text],
-:root[data-theme="light"] input[type=date],
-:root[data-theme="light"] input[type=number],
-:root[data-theme="light"] select{background:#ffffff}
-:root[data-theme="light"] input:focus,
-:root[data-theme="light"] textarea:focus,
-:root[data-theme="light"] select:focus{background:#fffdf7}
-:root[data-theme="light"] textarea::placeholder{color:#9aa6bb}
-:root[data-theme="light"] .mode{background:#faf8f2}
-:root[data-theme="light"] .mode.on{background:linear-gradient(160deg,rgba(201,162,39,.22),#ffffff)}
-:root[data-theme="light"] .mode.on strong{color:#9a7b16}
-:root[data-theme="light"] .mode.on::after{color:#9a7b16}
-:root[data-theme="light"] .modegroup,
-:root[data-theme="light"] .count b,
-:root[data-theme="light"] .floor b,
-:root[data-theme="light"] .bignum,
-:root[data-theme="light"] .qres b,
-:root[data-theme="light"] .banner b{color:#9a7b16}
-:root[data-theme="light"] .bignum{text-shadow:none}
-:root[data-theme="light"] .drop{background:#f7f5ee}
-:root[data-theme="light"] .kpi{background:#f7f5ee}
-:root[data-theme="light"] .qres{background:#ffffff}
-:root[data-theme="light"] .chip{background:#f2efe7}
-:root[data-theme="light"] .bar{background:rgba(20,25,40,.1)}
-:root[data-theme="light"] .scanopts{background:#f7f5ee}
-:root[data-theme="light"] .switch input[type=checkbox]{background:rgba(20,25,40,.18)}
-:root[data-theme="light"] .banner{background:linear-gradient(120deg,rgba(201,162,39,.18),rgba(255,255,255,.85))}
-:root[data-theme="light"] .empty,
-:root[data-theme="light"] .log time{color:#9aa6bb}
+{{ light_root }} .topbar{box-shadow:0 1px 0 rgba(255,255,255,.6) inset,0 4px 16px rgba(20,25,40,.08)}
+{{ light_root }} .mark::after{color:#fff}
+{{ light_root }} .pill{background:#ffffff}
+{{ light_root }} .navlink:hover{background:rgba(20,25,40,.06)}
+{{ light_root }} .panel h2,
+{{ light_root }} .loghead{background:#f2efe7}
+{{ light_root }} .btn{background:linear-gradient(180deg,#ffffff,#f1eee7)}
+{{ light_root }} .btn:hover{background:linear-gradient(180deg,rgba(201,162,39,.18),rgba(201,162,39,.06))}
+{{ light_root }} .btn.danger{background:linear-gradient(180deg,rgba(192,57,43,.1),rgba(192,57,43,.03));color:#b4342a}
+{{ light_root }} textarea,
+{{ light_root }} input[type=text],
+{{ light_root }} input[type=date],
+{{ light_root }} input[type=number],
+{{ light_root }} select{background:#ffffff}
+{{ light_root }} input:focus,
+{{ light_root }} textarea:focus,
+{{ light_root }} select:focus{background:#fffdf7}
+{{ light_root }} textarea::placeholder{color:#9aa6bb}
+{{ light_root }} .mode{background:#faf8f2}
+{{ light_root }} .mode.on{background:linear-gradient(160deg,rgba(201,162,39,.22),#ffffff)}
+{{ light_root }} .mode.on strong{color:#9a7b16}
+{{ light_root }} .mode.on::after{color:#9a7b16}
+{{ light_root }} .modegroup,
+{{ light_root }} .count b,
+{{ light_root }} .floor b,
+{{ light_root }} .bignum,
+{{ light_root }} .qres b,
+{{ light_root }} .banner b{color:#9a7b16}
+{{ light_root }} .bignum{text-shadow:none}
+{{ light_root }} .drop{background:#f7f5ee}
+{{ light_root }} .kpi{background:#f7f5ee}
+{{ light_root }} .qres{background:#ffffff}
+{{ light_root }} .chip{background:#f2efe7}
+{{ light_root }} .bar{background:rgba(20,25,40,.1)}
+{{ light_root }} .scanopts{background:#f7f5ee}
+{{ light_root }} .switch input[type=checkbox]{background:rgba(20,25,40,.18)}
+{{ light_root }} .banner{background:linear-gradient(120deg,rgba(201,162,39,.18),rgba(255,255,255,.85))}
+{{ light_root }} .empty,
+{{ light_root }} .log time{color:#9aa6bb}
 /* ログはライトでもターミナル調（暗）のまま。読みやすさ優先 */
 </style>
+{% if portal_tool %}
+<div class="tool-body">
+{% else %}
 </head>
 <body>
+{% endif %}
 
 <header class="topbar">
   <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -365,6 +377,7 @@ table.mini th{color:var(--muted);font-weight:500}
   </button>
   <div class="fibo-panel__body" id="fiboBody" hidden>
     <div class="fibo-panel__layout">
+{% if not portal_tool %}
       <div class="fibo-panel__iframe-col">
         <iframe class="fibo-panel__iframe" loading="lazy" title="フィボナッチ計算器"
                 src="https://ssltools.investing.com/fibonacci-calculator/index.php?force_lang=11"
@@ -377,6 +390,7 @@ table.mini th{color:var(--muted);font-weight:500}
           によって機能されている
         </div>
       </div>
+{% endif %}
       <div class="fibo-panel__live">
         <div class="fibo-live__title">フィボが効いている銘柄（対話プレビュー）</div>
         <form class="fibo-live__form" id="fiboLiveForm" onsubmit="return false;">
@@ -454,8 +468,11 @@ table.mini th{color:var(--muted);font-weight:500}
   .fibo-live__hint code{background:#0b1830;padding:1px 4px;border-radius:3px;color:#8ab4ff}
 </style>
 <script>
+{
+const toolRoot = {{ "panelRoot" if portal_tool else "document" }};
+
 (function(){
-  var btn=document.getElementById('fiboToggle'),body=document.getElementById('fiboBody');
+  var btn=toolRoot.getElementById('fiboToggle'),body=toolRoot.getElementById('fiboBody');
   if(!btn||!body) return;
   btn.addEventListener('click',function(){
     var open=btn.getAttribute('aria-expanded')==='true';
@@ -464,9 +481,9 @@ table.mini th{color:var(--muted);font-weight:500}
   });
 })();
 (function(){
-  var go=document.getElementById('fiboLiveGo'),form=document.getElementById('fiboLiveForm'),
-      sumEl=document.getElementById('fiboLiveSummary'),
-      table=document.getElementById('fiboLiveTable');
+  var go=toolRoot.getElementById('fiboLiveGo'),form=toolRoot.getElementById('fiboLiveForm'),
+      sumEl=toolRoot.getElementById('fiboLiveSummary'),
+      table=toolRoot.getElementById('fiboLiveTable');
   if(!go||!form||!table) return;
   function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
@@ -500,11 +517,16 @@ table.mini th{color:var(--muted);font-weight:500}
   }
   go.addEventListener('click',run);
 })();
+
+}
 </script>
 
 <script>
+{
+const toolRoot = {{ "panelRoot" if portal_tool else "document" }};
+
 (function(){
-  var track=document.getElementById('jpxTickerTrack');
+  var track=toolRoot.getElementById('jpxTickerTrack');
   if(!track) return;
   function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
@@ -526,6 +548,8 @@ table.mini th{color:var(--muted);font-weight:500}
   }
   load(); setInterval(load,5*60*1000);
 })();
+
+}
 </script>
 
 <div class="wrap">
@@ -917,13 +941,17 @@ table.mini th{color:var(--muted);font-weight:500}
 <script id="bootData" type="application/json">{{ {"modes": modes, "sleep_floor": sleep_floor, "settings": settings, "mode_items": mode_items} | tojson }}</script>
 
 <script>
+{
+const toolRoot = {{ "panelRoot" if portal_tool else "document" }};
+const toolElement = {{ "toolRoot.host" if portal_tool else "document.documentElement" }};
+
 (() => {
 "use strict";
-const BOOT = JSON.parse(document.getElementById("bootData").textContent);
+const BOOT = JSON.parse(toolRoot.getElementById("bootData").textContent);
 const MODES = BOOT.modes;
 const SLEEP_FLOOR = BOOT.sleep_floor;
 const SAVED = BOOT.settings;
-const $ = id => document.getElementById(id);
+const $ = id => toolRoot.getElementById(id);
 const LS_CFG = "qs.cfg.v2", LS_RESUME = "qs.resume.v2";
 
 let mode = "daily", jobId = null, timer = null, localLog = [], lastFailed = [];
@@ -1083,7 +1111,7 @@ async function upload(file){
   label.textContent = " CSV / Excel をここにドロップ、またはクリックして選択 ";
 }
 
-document.querySelectorAll(".chip").forEach(c => c.onclick = () => {
+toolRoot.querySelectorAll(".chip").forEach(c => c.onclick = () => {
   const to = new Date(), from = new Date();
   from.setMonth(from.getMonth() - (+c.dataset.months));
   $("to").value = to.toISOString().slice(0,10);
@@ -1144,7 +1172,7 @@ $("jpxnewsEnabled").addEventListener("change", () => { buildModes(); applyMode()
 $("offexchEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("sitescanEnabled").addEventListener("change", () => { buildModes(); applyMode(); syncScanOpts(); });
 function syncScanOpts(){ $("scanOpts").classList.toggle("show", $("sitescanEnabled").checked); }
-document.querySelectorAll("[data-scan]").forEach(b =>
+toolRoot.querySelectorAll("[data-scan]").forEach(b =>
   b.addEventListener("click", () => { $("scanBase").value = b.dataset.scan; }));
 syncScanOpts();
 $("jfutEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
@@ -1285,9 +1313,9 @@ const BATCH_CHILDREN = (() => {
     + `${(MODES[k] && MODES[k].label) || k}</label>`).join("");
 })();
 $("batchAll") && ($("batchAll").onclick = () =>
-  document.querySelectorAll(".bchk").forEach(c => c.checked = true));
+  toolRoot.querySelectorAll(".bchk").forEach(c => c.checked = true));
 $("batchNone") && ($("batchNone").onclick = () =>
-  document.querySelectorAll(".bchk").forEach(c => c.checked = false));
+  toolRoot.querySelectorAll(".bchk").forEach(c => c.checked = false));
 
 /* ---------- 開始・停止・再取得 ---------- */
 $("start").onclick = start;
@@ -1295,7 +1323,7 @@ $("startBatchJpx").onclick = () => { mode = "batch_jpx"; buildModes(); applyMode
 $("startBatchPts").onclick = () => { mode = "batch_pts"; buildModes(); applyMode(); start(); };
 $("stop").onclick = async () => { if(jobId){ $("stop").disabled = true; await fetch(`/api/stop/${jobId}`, {method:"POST"}); } };
 $("retry").onclick = $("resultRetry").onclick = retryFailed;
-document.addEventListener("keydown", e => {
+toolRoot.addEventListener("keydown", e => {
   if((e.ctrlKey || e.metaKey) && e.key === "Enter" && !$("start").disabled) start();
 });
 
@@ -1378,8 +1406,8 @@ async function start(){
   localLog = []; paintLog([]); lastFailed = []; setPill("queued");
   const opts = collectOptions();
   if (mode.startsWith("batch")) {                         // 一括：選択した項目だけ送る
-    const all = document.querySelectorAll(".bchk").length;
-    const inc = [...document.querySelectorAll(".bchk:checked")].map(c => c.value);
+    const all = toolRoot.querySelectorAll(".bchk").length;
+    const inc = [...toolRoot.querySelectorAll(".bchk:checked")].map(c => c.value);
     if (inc.length && inc.length < all) opts.batch_include = inc;   // 全選択なら送らない＝全実行
     if (!inc.length) { toast("一括で取得する項目を1つ以上選んでください");
       $("start").disabled = false; $("stop").disabled = true; return; }
@@ -1519,7 +1547,7 @@ $("qres").addEventListener("click", e => {
   $("q").value = ""; $("qres").classList.remove("show");
   refresh(); saveCfg(); toast(code + " を追加しました");
 });
-document.addEventListener("click", e => {
+toolRoot.addEventListener("click", e => {
   if(!e.target.closest("#q") && !e.target.closest("#qres")) $("qres").classList.remove("show");
 });
 
@@ -1642,7 +1670,7 @@ async function loadJobs(){
 $("jobsRefresh").onclick = loadJobs;
 
 /* ---------- 一括オンオフ（「…を有効化」スイッチをまとめて切替） ---------- */
-function enableSwitches(){ return Array.from(document.querySelectorAll('.adv input[type=checkbox][id$="Enabled"]')); }
+function enableSwitches(){ return Array.from(toolRoot.querySelectorAll('.adv input[type=checkbox][id$="Enabled"]')); }
 function setAllSwitches(on){
   enableSwitches().forEach(cb => { if(cb.checked !== on){ cb.checked = on; cb.dispatchEvent(new Event("change", {bubbles:true})); } });
   saveCfg(); toast(on ? "有効化スイッチを全部オンにしました" : "有効化スイッチを全部オフにしました");
@@ -1713,7 +1741,7 @@ try{ if(localStorage.getItem("qs.logTall")){ $("log").classList.add("tall"); $("
   const LS_Z = "qs.zoom"; let z = 100;
   try{ const v = parseInt(localStorage.getItem(LS_Z) || "100", 10); if(v >= 50 && v <= 150) z = v; }catch{}
   function apply(){
-    document.documentElement.style.zoom = z + "%";
+    toolElement.style.zoom = z + "%";
     $("zoomReset").textContent = z + "%";
     try{ localStorage.setItem(LS_Z, String(z)); }catch{}
   }
@@ -1726,25 +1754,36 @@ try{ if(localStorage.getItem("qs.logTall")){ $("log").classList.add("tall"); $("
 /* ---------- init ---------- */
 loadCfg(); buildModes(); applyMode(); initTrigger(); initAlert(); showResume(); loadDb(); loadJobs(); loadMaster();
 })();
+
+}
 </script>
 <script>
+{
+const toolRoot = {{ "panelRoot" if portal_tool else "document" }};
+
 (function(){
-  var pill=document.getElementById("pill"),ptxt=document.getElementById("pillText");
-  var sb=document.getElementById("statusbar"),stx=document.getElementById("sbText"),smode=document.getElementById("sbMode");
+  var pill=toolRoot.getElementById("pill"),ptxt=toolRoot.getElementById("pillText");
+  var sb=toolRoot.getElementById("statusbar"),stx=toolRoot.getElementById("sbText"),smode=toolRoot.getElementById("sbMode");
   if(!pill||!sb)return;
   function sync(){
     sb.setAttribute("data-s",pill.getAttribute("data-s")||"idle");
     if(stx&&ptxt)stx.textContent=ptxt.textContent;
-    try{var m=document.querySelector(".mode.on strong");if(smode&&m)smode.textContent=m.textContent;}catch(e){}
+    try{var m=toolRoot.querySelector(".mode.on strong");if(smode&&m)smode.textContent=m.textContent;}catch(e){}
   }
   new MutationObserver(sync).observe(pill,{attributes:true,childList:true,subtree:true});
-  document.addEventListener("click",function(e){if(e.target.closest&&e.target.closest(".mode"))setTimeout(sync,0);});
+  toolRoot.addEventListener("click",function(e){if(e.target.closest&&e.target.closest(".mode"))setTimeout(sync,0);});
   sync();
 })();
+
+}
 </script>
 <script>
+{
+const toolRoot = {{ "panelRoot" if portal_tool else "document" }};
+const toolElement = {{ "toolRoot.host" if portal_tool else "document.documentElement" }};
+
 (function(){
-  var r=document.documentElement,b=document.getElementById("themeToggle");
+  var r=toolElement,b=toolRoot.getElementById("themeToggle");
   if(!b)return;
   function lab(){var l=r.getAttribute("data-theme")==="light";b.textContent=l?"☾ ダーク":"◐ ライト";}
   b.addEventListener("click",function(){
@@ -1755,6 +1794,12 @@ loadCfg(); buildModes(); applyMode(); initTrigger(); initAlert(); showResume(); 
   });
   lab();
 })();
+
+}
 </script>
+{% if portal_tool %}
+</div>
+{% else %}
 </body>
 </html>
+{% endif %}

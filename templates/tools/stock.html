@@ -1,20 +1,25 @@
+{% set css_root = ':host' if portal_tool else ':root' %}
+{% set css_body = '.tool-body' if portal_tool else 'body' %}
+{% if not portal_tool %}
 <!DOCTYPE html>
 <html lang="ja">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>銘柄ステータス - QUANTUM VIP EDITION</title>
+{% endif %}
+
 <link rel="stylesheet" href="/static/anim.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Noto+Sans+JP:wght@400;500;700;900&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet">
 <style>
-  :root { --gold:#f59e0b; --cyan:#06b6d4; --emerald:#10b981; --red:#ff6b6b; --ink:#f8fafc; --dim:#94a3b8; --line:rgba(255,255,255,.08); }
-  body { font-family:'Noto Sans JP',sans-serif; background-color:#030712; color:var(--ink); overflow-x:hidden; margin:0; }
+  {{ css_root }} { --gold:#f59e0b; --cyan:#06b6d4; --emerald:#10b981; --red:#ff6b6b; --ink:#f8fafc; --dim:#94a3b8; --line:rgba(255,255,255,.08); }
+  {{ css_body }} { font-family:'Noto Sans JP',sans-serif; background-color:#030712; color:var(--ink); overflow-x:hidden; margin:0; }
   .mono { font-family:'JetBrains Mono',monospace; }
   .heading { font-family:'Orbitron','Noto Sans JP',sans-serif; }
   @keyframes spin-gradient { 0%{transform:rotate(0)} 100%{transform:rotate(360deg)} }
-  html, body { overflow-x:clip; }
+  html, {{ css_body }} { overflow-x:clip; }
   .glow-card { position:relative; border-radius:1rem; padding:1.5px; overflow:hidden; }
   .glow-card::before { content:''; position:absolute; inset:-2px; border-radius:1rem;
     background:conic-gradient(from 0deg, transparent 60%, var(--emerald) 85%, #fff 95%, var(--emerald) 100%);
@@ -84,8 +89,12 @@
   .spin { display:inline-block; width:12px; height:12px; border:2px solid rgba(16,185,129,.3); border-top-color:var(--emerald); border-radius:50%; animation:spin-gradient .8s linear infinite; vertical-align:-2px; }
   canvas#chart { width:100%; height:220px; display:block; }
 </style>
+{% if portal_tool %}
+<div class="tool-body hologram-grid">
+{% else %}
 </head>
 <body class="hologram-grid">
+{% endif %}
 <canvas id="meshCanvas" style="position:fixed;inset:0;pointer-events:none;z-index:-2;filter:blur(50px);opacity:.7"></canvas>
 
 <header class="top"><div class="in">
@@ -123,19 +132,22 @@
 </main>
 
 <script>
-const $ = id => document.getElementById(id);
+{
+const toolRoot = {{ "panelRoot" if portal_tool else "document" }};
+
+const $ = id => toolRoot.getElementById(id);
 const esc = s => String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const num = n => (n==null||n==="")?"—":Number(n).toLocaleString();
 const SRC_LABEL = {jpx:"JPX", taisyaku:"日証金", pts:"PTS", jsda:"JSDA", jax:"JAX", odx:"ODX", ychart:"Yahoo"};
 const CODE_RE = /^(\d{3}[0-9A-Za-z]|\d{5})$/;
 
-document.querySelectorAll('input[name=pmode]').forEach(r => r.addEventListener("change", () => {
-  const m = document.querySelector('input[name=pmode]:checked').value;
+toolRoot.querySelectorAll('input[name=pmode]').forEach(r => r.addEventListener("change", () => {
+  const m = toolRoot.querySelector('input[name=pmode]:checked').value;
   $("p_range").style.display = m==="range" ? "" : "none";
   $("p_day_w").style.display = m==="day" ? "" : "none";
 }));
 function params(code, extra){
-  const m = document.querySelector('input[name=pmode]:checked').value;
+  const m = toolRoot.querySelector('input[name=pmode]:checked').value;
   const p = new URLSearchParams({code, mode:m, from:$("p_from").value, to:$("p_to").value, day:$("p_day").value,
                                  scope: $("latest").checked ? "latest" : "period", ...(extra||{})});
   return p.toString();
@@ -334,6 +346,12 @@ addEventListener("resize", () => { if(CUR) drawChart(); });
 
 /* ?code=7203 で開いたら自動で表示 */
 (function(){ const c = new URLSearchParams(location.search).get("code"); if(c){ $("q").value = c; run(); } })();
+
+}
 </script>
+{% if portal_tool %}
+</div>
+{% else %}
 </body>
 </html>
+{% endif %}
