@@ -107,6 +107,17 @@ def parse(raw, mode):
         name = label if not payload else f"{label}_{len(payload) + 1}"
         payload[name] = frame
     if kind == "listing":
+        archive_links = [
+            {"年": option.get_text(" ", strip=True), "URL": destination}
+            for option in page.select("select.backnumber option[value]")
+            if (destination := urljoin(url, option["value"].strip())) != url
+            and option["value"].strip()
+            and urlsplit(destination).scheme == "https"
+            and urlsplit(destination).netloc == urlsplit(url).netloc
+            and urlsplit(destination).path.startswith(urlsplit(url).path.rsplit("/", 1)[0] + "/")
+        ]
+        if archive_links:
+            payload[f"{label}_過去年"] = pd.DataFrame(archive_links).drop_duplicates()
         links = [
             {"掲載行": row.get_text(" ", strip=True), "名称": title, "URL": link}
             for row in page.select("table tr")
