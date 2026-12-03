@@ -5,10 +5,9 @@ from urllib.parse import urljoin, urlsplit
 
 import pandas as pd
 from bs4 import BeautifulSoup
-
+from lxml import etree
 
 from .jpxsources import JPX_REFERENCE_SOURCES
-
 
 
 def _links(element, url):
@@ -64,8 +63,30 @@ def _parse_directory(page, url, kind):
     return pd.DataFrame(records).drop_duplicates()
 
 
+def _parse_site_menu(raw, url):
+    parser = etree.XMLParser(resolve_entities=False, no_network=True)
+    root = etree.fromstring(raw, parser)
+    if root.tag != "menu_list" or root.getroottree().docinfo.doctype:
+        raise ValueError("JPXサイトメニューのXML形式が不正です")
+    records = []
+    for section in root.findall("menu"):
+        category = (section.findtext("second_name") or "").strip()
+        for node, level, prefix in [
+            (section, 2, "second"),
+            *((child, 3, "third") for child in section.findall("menu_list/menu")),
+        ]:
+            title = (node.findtext(f"{prefix}_name") or "").strip()
+            href = (node.findtext(f"{prefix}_url") or "").strip()
+            link = urljoin(url, href)
+            if title and href.startswith("/") and urlsplit(link).netloc == urlsplit(url).netloc:
+                records.append({"階層": level, "分類": category, "項目": title, "URL": link})
+    return pd.DataFrame(records)
+
+
 def parse(raw, mode):
     label, url, kind = JPX_REFERENCE_SOURCES[mode]
+    if kind == "menu":
+        return {label: _parse_site_menu(raw, url)}
     page = BeautifulSoup(raw, "html.parser", from_encoding="utf-8")
     if kind == "revision":
         return {label: _parse_revisions(page, url)}
@@ -101,17 +122,18 @@ def parse(raw, mode):
 def fetch(job):
     from .bulk import _get, _save_raw
 
-    label, url, _ = JPX_REFERENCE_SOURCES[job.mode]
+    label, url, kind = JPX_REFERENCE_SOURCES[job.mode]
+    extension = ".xml" if kind == "menu" else ".html"
     if job.stop_flag.is_set():
         return {}
     raw = _get(url)
     try:
         payload = {name: df for name, df in parse(raw, job.mode).items() if not df.empty}
     except Exception:
-        _save_raw(job.mode, label, ".html", raw, 0)
+        _save_raw(job.mode, label, extension, raw, 0)
         raise
     job.rows = sum(len(df) for df in payload.values())
-    _save_raw(job.mode, label, ".html", raw, job.rows)
+    _save_raw(job.mode, label, extension, raw, job.rows)
     if not payload:
         raise ValueError(f"{label}: 公開ページから対象データを抽出できませんでした")
     for name, frame in payload.items():

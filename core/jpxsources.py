@@ -258,6 +258,7 @@ JSDA_FILE_TARGETS = [
 JPX = "https://www.jpx.co.jp"
 REVISE = f"{JPX}/rules-participants/rules/revise"
 JPX_REFERENCE_SOURCES = {
+    "jpx_site_menu": ("JPX サイトメニュー", f"{JPX}/tvdivq000000zpw5.xml", "menu"),
     "jpx_new_listings": ("JPX 新規上場", f"{JPX}/listing/stocks/new/index.html", "listing"),
     "jpx_delistings": ("JPX 上場廃止", f"{JPX}/listing/stocks/delisted/index.html", "listing"),
     "jpx_market_transfers": ("JPX 市場区分変更", f"{JPX}/listing/stocks/transfers/index.html", "listing"),

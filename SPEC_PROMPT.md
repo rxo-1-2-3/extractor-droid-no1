@@ -344,6 +344,7 @@ quant_sniper/
 | `jpx_institutional` | JPX 機関投資家向け情報 | bulk | 不要 | なし | 公開ページの一覧・資料リンクを取得。個別スイッチは初期オフ |
 | `jpx_conneqtor` | JPX CONNEQTOR | bulk | 不要 | なし | 公開ページの一覧・資料リンクを取得。個別スイッチは初期オフ |
 | `karauri` | 空売り機関(karauri.net) | bulk | 不要 | なし | karauri.netの機関別空売り（新規/増加/返済/解消）を証券コード×機関で取得。遅延の公開値のみ・既定オフ |
+| `jpx_site_menu` | JPX サイトメニュー | bulk | 不要 | なし | 公式メニューXMLから分類・項目・URLを取得。初期オフ |
 
 ### モードを追加する手順
 1. `core/settings.py` の `MODES` に1件足す
@@ -1079,6 +1080,7 @@ python cli.py schedule --at 15:20,16:50 --modes taisyaku,jpx
 | jpx_institutional_enabled | false | JPX 機関投資家向け情報 |
 | jpx_conneqtor_enabled | false | JPX CONNEQTOR |
 | karauri_enabled | false | 空売り機関の公開一覧取得 |
+| jpx_site_menu_enabled | false | JPX公式サイトのメニュー目録取得 |
 
 ※ 全利用者設定は `/settings` で編集できます。認証情報の値は設定APIの応答とバックアップから除きます。
 
