@@ -82,6 +82,24 @@ class PreferencesTest(unittest.TestCase):
         self.assertIn(b'id="fiboLiveForm"', self.client.get("/fibonacci").data)
         self.assertEqual(self.client.get("/api/fibo/preview").get_json()["hits"], [])
 
+    def test_jscc_document_catalog_keeps_archives_and_downloads_first_per_column(self):
+        from core.jpxreference import parse, _save_jscc_latest
+
+        raw = """<h2>JSCC statistics</h2><table>
+        <tr><td>2026-Q3</td><td><a href="/jscc/latest.xlsx"></a></td>
+            <td><a href="/jscc/latest.pdf"></a></td></tr>
+        <tr><td>2026-Q2</td><td><a href="/jscc/older.xlsx"></a></td>
+            <td><a href="https://example.invalid/not-a-jpx-file.pdf"></a></td></tr></table>"""
+        mode = "jscc_disclosure"
+        frame = parse(raw.encode(), mode)["JSCC 定量開示"]
+        self.assertEqual(list(frame["資料名"]), ["latest.xlsx", "latest.pdf", "older.xlsx"])
+        job = Job(mode, ["BULK"], {})
+        with patch("core.bulk._get", side_effect=[b"PK\x03\x04sample", b"%PDF-sample"]) as fetch:
+            with patch("core.bulk._save_raw", side_effect=["latest-local.xlsx", "latest-local.pdf"]) as save:
+                _save_jscc_latest(job, frame, fetch, save)
+        self.assertEqual(fetch.call_count, 2)
+        self.assertEqual(list(frame["原本"]), ["latest-local.xlsx", "latest-local.pdf", ""])
+
     def test_logs_redact_auth_parameters(self):
         job = Job("massive", ["BULK"], {"massive_api_key": "fixture key"})
         job.log("warn", "bad response for fixture key")

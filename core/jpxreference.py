@@ -1,6 +1,7 @@
 """公開ページの一覧・資料リンクを取得し、既存のJPX一括とは別に保存する。"""
 
 import io
+from pathlib import PurePosixPath
 from urllib.parse import urljoin, urlsplit
 
 import pandas as pd
@@ -83,11 +84,72 @@ def _parse_site_menu(raw, url):
     return pd.DataFrame(records)
 
 
+_JSCC_SIGNATURES = {".pdf": b"%PDF-", ".xlsx": b"PK\x03\x04",
+                    ".xls": bytes.fromhex("D0CF11E0A1B11AE1"), ".zip": b"PK\x03\x04"}
+
+
+def _parse_jscc(page, url, kind):
+    records = []
+    for table_no, table in enumerate(page.select("table"), start=1):
+        heading = table.find_previous(["h2", "h3", "h4"])
+        section = heading.get_text(" ", strip=True) if heading else f"表 {table_no}"
+        for row in table.select("tr"):
+            cells = row.find_all("td", recursive=False)
+            if not cells:
+                continue
+            item = cells[0].get_text(" ", strip=True)
+            if kind == "jscc_notices" and len(cells) >= 2:
+                title = cells[1].get_text(" ", strip=True)
+                if item and title:
+                    records.append({"区分": section, "日付": item, "お知らせ": title,
+                                    "URL": "\n".join(_links(cells[1], url))})
+                continue
+            for number, cell in enumerate(cells, start=1):
+                for link in _links(cell, url):
+                    dest = urlsplit(link)
+                    name = PurePosixPath(dest.path).name
+                    if (dest.netloc != "www.jpx.co.jp" or not dest.path.startswith("/jscc/")
+                            or PurePosixPath(name).suffix.lower() not in _JSCC_SIGNATURES):
+                        continue
+                    records.append({"表番号": table_no, "資料欄": number, "区分": section, "掲載行": item,
+                                    "資料名": name, "URL": link, "原本": ""})
+    return pd.DataFrame(records).drop_duplicates()
+
+
+def _save_jscc_latest(job, frame, fetch_bytes, save_raw):
+    """各表の資料欄に並ぶ配布ファイルのうち、先頭のファイルを取得する。"""
+    first = frame.drop_duplicates(subset=["表番号", "資料欄"])
+    saved = {}
+    for record in first.to_dict("records"):
+        if job.stop_flag.is_set():
+            break
+        url = record["URL"]
+        if url in saved:
+            continue
+        name = record["資料名"]
+        suffix = PurePosixPath(name).suffix.lower()
+        # 通信制限に当たった場合はこの取得ジョブをそこで止める。
+        try:
+            raw = fetch_bytes(url)
+        except (OSError, RuntimeError) as exc:
+            job.log("warn", f"{name}: 原本取得を中断しました: {exc}")
+            break
+        if not raw.startswith(_JSCC_SIGNATURES[suffix]):
+            job.log("warn", f"{name}: 配布ファイルの形式を確認できませんでした")
+            continue
+        storage_name = f"{record['表番号']}_{record['資料欄']}_{name}"
+        path = save_raw(job.mode, storage_name, suffix, raw, 0)
+        saved[url] = PurePosixPath(path.replace("\\", "/")).name
+    frame["原本"] = frame["URL"].map(saved).fillna("")
+
+
 def parse(raw, mode):
     label, url, kind = JPX_REFERENCE_SOURCES[mode]
     if kind == "menu":
         return {label: _parse_site_menu(raw, url)}
     page = BeautifulSoup(raw, "html.parser", from_encoding="utf-8")
+    if kind.startswith("jscc_"):
+        return {label: _parse_jscc(page, url, kind)}
     if kind == "revision":
         return {label: _parse_revisions(page, url)}
     if kind in {"rules", "institutional"}:
@@ -148,6 +210,11 @@ def fetch(job):
     if not payload:
         raise ValueError(f"{label}: 公開ページから対象データを抽出できませんでした")
     for name, frame in payload.items():
+        if kind == "jscc_files":
+            try:
+                _save_jscc_latest(job, frame, _get, _save_raw)
+            except (OSError, RuntimeError) as exc:
+                job.log("warn", f"原本の取得を中断しました。配布リンク一覧は保存します: {exc}")
         frame["取得元URL"] = url
         _save_raw(job.mode, name, ".csv", frame.to_csv(index=False).encode("utf-8-sig"), len(frame))
         job.log("success", f"{name}: {len(frame)} 行")

@@ -345,6 +345,15 @@ quant_sniper/
 | `jpx_conneqtor` | JPX CONNEQTOR | bulk | 不要 | なし | 公開ページの一覧・資料リンクを取得。個別スイッチは初期オフ |
 | `karauri` | 空売り機関(karauri.net) | bulk | 不要 | なし | karauri.netの機関別空売り（新規/増加/返済/解消）を証券コード×機関で取得。遅延の公開値のみ・既定オフ |
 | `jpx_site_menu` | JPX サイトメニュー | bulk | 不要 | なし | 公式メニューXMLから分類・項目・URLを取得。初期オフ |
+| `jscc_exchange` | JSCC 取引所取引統計 | bulk | 不要 | なし | JSCC公式ページの公開情報。初期オフ |
+| `jscc_jgb` | JSCC 国債店頭取引統計 | bulk | 不要 | なし | JSCC公式ページの公開情報。初期オフ |
+| `jscc_irs` | JSCC 金利スワップ | bulk | 不要 | なし | JSCC公式ページの公開情報。初期オフ |
+| `jscc_irs_archive` | JSCC 金利スワップ月次 | bulk | 不要 | なし | JSCC公式ページの公開情報。初期オフ |
+| `jscc_cds` | JSCC CDS | bulk | 不要 | なし | JSCC公式ページの公開情報。初期オフ |
+| `jscc_cds_archive` | JSCC CDS月次 | bulk | 不要 | なし | JSCC公式ページの公開情報。初期オフ |
+| `jscc_disclosure` | JSCC 定量開示 | bulk | 不要 | なし | JSCC公式ページの公開情報。初期オフ |
+| `jscc_certificates` | JSCC 残高証明様式 | bulk | 不要 | なし | JSCC公式ページの公開情報。初期オフ |
+| `jscc_notices` | JSCC お知らせ | bulk | 不要 | なし | JSCC公式ページの公開情報。初期オフ |
 
 ### モードを追加する手順
 1. `core/settings.py` の `MODES` に1件足す
@@ -1081,6 +1090,15 @@ python cli.py schedule --at 15:20,16:50 --modes taisyaku,jpx
 | jpx_conneqtor_enabled | false | JPX CONNEQTOR |
 | karauri_enabled | false | 空売り機関の公開一覧取得 |
 | jpx_site_menu_enabled | false | JPX公式サイトのメニュー目録取得 |
+| jscc_exchange_enabled | false | JSCC 取引所取引統計 |
+| jscc_jgb_enabled | false | JSCC 国債店頭取引統計 |
+| jscc_irs_enabled | false | JSCC 金利スワップ |
+| jscc_irs_archive_enabled | false | JSCC 金利スワップ月次 |
+| jscc_cds_enabled | false | JSCC CDS |
+| jscc_cds_archive_enabled | false | JSCC CDS月次 |
+| jscc_disclosure_enabled | false | JSCC 定量開示 |
+| jscc_certificates_enabled | false | JSCC 残高証明様式 |
+| jscc_notices_enabled | false | JSCC お知らせ |
 
 ※ 全利用者設定は `/settings` で編集できます。認証情報の値は設定APIの応答とバックアップから除きます。
 

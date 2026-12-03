@@ -258,6 +258,15 @@ JSDA_FILE_TARGETS = [
 JPX = "https://www.jpx.co.jp"
 REVISE = f"{JPX}/rules-participants/rules/revise"
 JPX_REFERENCE_SOURCES = {
+    "jscc_exchange": ("JSCC 取引所取引統計", f"{JPX}/jscc/torihikijyo.html", "jscc_files"),
+    "jscc_jgb": ("JSCC 国債店頭取引統計", f"{JPX}/jscc/tentou.html", "jscc_files"),
+    "jscc_irs": ("JSCC 金利スワップ", f"{JPX}/jscc/toukei_irs.html", "jscc_files"),
+    "jscc_irs_archive": ("JSCC 金利スワップ月次", f"{JPX}/jscc/toukei_irs_archive/index.html", "jscc_files"),
+    "jscc_cds": ("JSCC CDS", f"{JPX}/jscc/toukei_cds.html", "jscc_files"),
+    "jscc_cds_archive": ("JSCC CDS月次", f"{JPX}/jscc/toukei_cds_archive/index.html", "jscc_files"),
+    "jscc_disclosure": ("JSCC 定量開示", f"{JPX}/jscc/kaisya/fmi_pdf2.html", "jscc_files"),
+    "jscc_certificates": ("JSCC 残高証明様式", f"{JPX}/jscc/jouhou/shoumei.html", "jscc_catalog"),
+    "jscc_notices": ("JSCC お知らせ", f"{JPX}/jscc/information/index.html", "jscc_notices"),
     "jpx_site_menu": ("JPX サイトメニュー", f"{JPX}/tvdivq000000zpw5.xml", "menu"),
     "jpx_new_listings": ("JPX 新規上場", f"{JPX}/listing/stocks/new/index.html", "listing"),
     "jpx_delistings": ("JPX 上場廃止", f"{JPX}/listing/stocks/delisted/index.html", "listing"),
