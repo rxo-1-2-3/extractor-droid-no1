@@ -21,6 +21,8 @@ Quant Sniper Engine PRO  /  設定・モード定義
 import json
 import os
 
+from .jpxsources import JPX_REFERENCE_SOURCES
+
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(BASE_DIR, "output")
 RAW_DIR = os.path.join(OUT_DIR, "raw")
@@ -273,6 +275,20 @@ MODES = {
     },
 }
 
+# 追加の公開ページは一括でも明示的に有効化した取得元だけを実行する。
+for _mode, (_label, _url, _kind) in JPX_REFERENCE_SOURCES.items():
+    MODES[_mode] = {
+        "label": _label, "desc": "公開ページの一覧・資料リンクを取得",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "gate": f"{_mode}_enabled", "respect_batch_gate": True,
+    }
+
+for _batch in ("batch", "batch_jpx"):
+    _children = MODES[_batch]["batch_modes"]
+    _pos = _children.index("jpx") + 1
+    _children[_pos:_pos] = JPX_REFERENCE_SOURCES
+
+
 BROWSER_MODES = [k for k, v in MODES.items() if v["engine"] == "browser"]
 BULK_MODES = [k for k, v in MODES.items() if v["engine"] != "browser"]
 
@@ -428,6 +444,8 @@ DEFAULT_SETTINGS = {
     "watch_autorun": True,               # 当たった更新のモードを自動実行する（オフなら記録だけ）
 }
 
+
+DEFAULT_SETTINGS.update({MODES[mode]["gate"]: False for mode in JPX_REFERENCE_SOURCES})
 
 def load_settings():
     cfg = dict(DEFAULT_SETTINGS)

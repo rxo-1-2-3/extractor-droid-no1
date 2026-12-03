@@ -146,7 +146,11 @@ def run_batch(job, fmt):
                 job.log("info", f"一括：選択により {len(sel)} 項目を実行（除外 {len(skipped)}：{'、'.join(skipped)}）")
         else:
             job.log("warn", "一括：選択がこの構成に該当しないため、全項目を実行します")
-    # このバッチに含まれるゲート付きモードは、一括では自動でオンにする
+    batch_modes = [
+        mode for mode in batch_modes
+        if not MODES[mode].get("respect_batch_gate") or job.opts.get(MODES[mode]["gate"]) is True
+    ]
+    # 既存の一括対象のゲートは従来どおり自動でオンにする。
     force_gates = {MODES[m]["gate"] for m in batch_modes if MODES.get(m, {}).get("gate")}
 
     results = []
@@ -329,6 +333,9 @@ def _run_job_impl(job):
             unified.run(job, fmt)
             return
         if meta["engine"] == "bulk":
+            if meta.get("respect_batch_gate") and job.opts.get(meta["gate"]) is not True:
+                job.finish("error", "この取得元は設定でオフです")
+                return
             payload = bulk.BULK[job.mode](job)
             job.done = job.total = 1
             try:                                   # 規格書2.5：規制・売買停止等の該当を通知

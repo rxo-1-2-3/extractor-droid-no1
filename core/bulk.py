@@ -36,6 +36,7 @@ def _note_error_url(url, reason, source=None):
     except Exception:
         pass
 
+from . import jpxreference
 from .jquote import fetch_jquote, fetch_jquote_detail
 from .ychart import fetch_ychart
 from .jquants import fetch_jquants
@@ -4033,3 +4034,5 @@ BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "jpxquote": fetch_jpxquote,
         "kabutan_chart": fetch_kabutan_chart,
         "alphav": fetch_alphav, "massive": fetch_massive, "tvscan": fetch_tvscan}
+
+BULK.update(dict.fromkeys(jpxreference.JPX_REFERENCE_SOURCES, jpxreference.fetch))

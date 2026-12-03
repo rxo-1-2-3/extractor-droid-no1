@@ -679,6 +679,12 @@ const toolRoot = {{ "panelRoot" if portal_tool else "document" }};
         <div class="optgrp">
           <p class="ghead">📊 株探（kabutan）<small>公開値・遅延</small></p>
           <label class="switch"><input type="checkbox" id="kabutanEnabled">株探ランキングを有効化（/warning/公開12種：売買代金・出来高・52週高安・PTS昼夜の騰落/代金/出来高）</label>
+          <fieldset>
+            <legend>JPX 公開ページの追加取得</legend>
+            {% for key, meta in modes.items() if meta.respect_batch_gate %}
+            <label class="switch"><input type="checkbox" role="switch" id="{{ key.split('_')[0] }}{{ key.split('_')[1:] | map('capitalize') | join }}Enabled" data-reference-gate="{{ meta.gate }}"{{ ' checked' if settings.get(meta.gate) else '' }}>{{ meta.label }}</label>
+            {% endfor %}
+          </fieldset>
           <label class="switch"><input type="checkbox" id="kabutanInfoEnabled">株探 情報系を有効化（適時開示・決算速報・日本の大株主ディレクトリ）</label>
           <label class="switch"><input type="checkbox" id="kabutanChartEnabled">株探チャートAPIを有効化 <span class="exp-tag">未検証</span>（機能枠のみ）</label>
           <label class="codein">株探チャートのコード（カンマ区切り・例 7203,6758）<input type="text" id="chartCodes" placeholder="7203,6758"></label>
@@ -1009,6 +1015,7 @@ function _modeBtn(k, v){
        <strong>${esc(v.label)}</strong><small>${esc(v.desc)}</small></button>`;
 }
 function buildModes(){
+  if (MODES[mode]?.respect_batch_gate && !gateOn(MODES[mode])) mode = "batch";
   const seen = new Set();
   let html = "";
   for(const [title, keys] of MODE_GROUPS){
@@ -1121,7 +1128,8 @@ toolRoot.querySelectorAll(".chip").forEach(c => c.onclick = () => {
 
 /* ---------- 設定の保持 ---------- */
 const NUM_IDS = ["smin","smax","bevery","bsleep","waf"];
-const CHK_IDS = ["incremental","headless","autodl","notify","jpxOptional","jaxEnabled","jindexEnabled","odxEnabled","jfutEnabled","jptsEnabled","regionalEnabled","pricerangeEnabled","exstatsEnabled","featuresEnabled","yahooEnabled","jpxnewsEnabled","offexchEnabled","sitescanEnabled","ychartEnabled","jquantsEnabled","kabutanEnabled","kabutanInfoEnabled","jpxquoteEnabled","kabutanChartEnabled","alphavEnabled","massiveEnabled","tvscanEnabled","skipFetched"];
+const REFERENCE_SWITCHES = [...toolRoot.querySelectorAll("[data-reference-gate]")];
+const CHK_IDS = [...REFERENCE_SWITCHES.map(input => input.id),"incremental","headless","autodl","notify","jpxOptional","jaxEnabled","jindexEnabled","odxEnabled","jfutEnabled","jptsEnabled","regionalEnabled","pricerangeEnabled","exstatsEnabled","featuresEnabled","yahooEnabled","jpxnewsEnabled","offexchEnabled","sitescanEnabled","ychartEnabled","jquantsEnabled","kabutanEnabled","kabutanInfoEnabled","jpxquoteEnabled","kabutanChartEnabled","alphavEnabled","massiveEnabled","tvscanEnabled","skipFetched"];
 const TXT_IDS = ["jqRefresh","jqMail","jqPass","ychartRange","dowIndex","dowJson","dowCookie","fiboLiveSrc","chartCodes","alphavantageApiKey","alphavRequests","massiveApiKey","massiveRequests","massiveAuthMode","massivePagesMax","tvscanMarket","tvscanColumns","tvscanLimit"];   // APIキー・リクエスト等（localStorageに保持）
 function saveCfg(){
   const o = {mode, tickers:$("tickers").value, from:$("from").value, to:$("to").value, fmt:$("fmt").value};
@@ -1305,13 +1313,14 @@ const BATCH_CHILDREN = (() => {
       if (!seen.has(k)) { seen.add(k); out.push(k); }
   return out;
 })();
-(function renderBatchChildren(){
+function renderBatchChildren(){
   const box = $("batchChildren");
   if (!box) return;
-  box.innerHTML = BATCH_CHILDREN.map(k =>
-    `<label><input type="checkbox" class="bchk" value="${k}" checked>`
+  const previous = new Map([...box.querySelectorAll(".bchk")].map(c => [c.value, c.checked]));
+  box.innerHTML = BATCH_CHILDREN.filter(k => !MODES[k].respect_batch_gate || gateOn(MODES[k])).map(k =>
+    `<label><input type="checkbox" class="bchk" value="${k}" ${previous.get(k) === false ? "" : "checked"}>`
     + `${(MODES[k] && MODES[k].label) || k}</label>`).join("");
-})();
+}
 $("batchAll") && ($("batchAll").onclick = () =>
   toolRoot.querySelectorAll(".bchk").forEach(c => c.checked = true));
 $("batchNone") && ($("batchNone").onclick = () =>
@@ -1387,6 +1396,7 @@ function collectOptions(){
     skip_fetched: $("skipFetched").checked,
     full_history: $("fullHistory") ? $("fullHistory").checked : false
   };
+  for (const input of REFERENCE_SWITCHES) o[input.dataset.referenceGate] = input.checked;
   const panel = $("itemPickPanel");           // 項目選択（全選択なら送らない＝全取得）
   if(panel && !panel.hidden){
     const boxes = [...$("itemPickBox").querySelectorAll("input[type=checkbox]")];
@@ -1752,7 +1762,10 @@ try{ if(localStorage.getItem("qs.logTall")){ $("log").classList.add("tall"); $("
 })();
 
 /* ---------- init ---------- */
-loadCfg(); buildModes(); applyMode(); initTrigger(); initAlert(); showResume(); loadDb(); loadJobs(); loadMaster();
+for (const input of REFERENCE_SWITCHES) {
+  input.addEventListener("change", () => { buildModes(); applyMode(); renderBatchChildren(); });
+}
+loadCfg(); buildModes(); applyMode(); renderBatchChildren(); initTrigger(); initAlert(); showResume(); loadDb(); loadJobs(); loadMaster();
 })();
 
 }

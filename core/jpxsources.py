@@ -253,3 +253,17 @@ JSDA_FILE_TARGETS = [
     {"sheet": "JSDA_売買参考統計値", "url": f"{JSDA}/index.html",
      "pattern": r"(?i).*\.(csv|xlsx?)$"},
 ]
+
+
+JPX = "https://www.jpx.co.jp"
+REVISE = f"{JPX}/rules-participants/rules/revise"
+JPX_REFERENCE_SOURCES = {
+    "jpx_new_listings": ("JPX 新規上場", f"{JPX}/listing/stocks/new/index.html", "listing"),
+    "jpx_delistings": ("JPX 上場廃止", f"{JPX}/listing/stocks/delisted/index.html", "listing"),
+    "jpx_market_transfers": ("JPX 市場区分変更", f"{JPX}/listing/stocks/transfers/index.html", "listing"),
+    "jpx_tse_rule_changes": ("東証 規則改正", f"{REVISE}/index.html", "revision"),
+    "jpx_ose_rule_changes": ("大証 規則改正", f"{REVISE}/01.html", "revision"),
+    "jpx_rule_catalog": ("JPX 定款・諸規則", "https://resource.lexis-asone.jp/jpx/index.html", "rules"),
+    "jpx_institutional": ("JPX 機関投資家向け情報", f"{JPX}/institutional/index.html", "institutional"),
+    "jpx_conneqtor": ("JPX CONNEQTOR", f"{JPX}/equities/products/etfs/rfq-platform/index.html", "rfq"),
+}
