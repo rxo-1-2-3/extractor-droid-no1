@@ -64,6 +64,10 @@ CREATE TABLE IF NOT EXISTS jobs(
   total INTEGER, done INTEGER, rows INTEGER,
   started_at TEXT, finished_at TEXT, file TEXT, note TEXT);
 
+CREATE TABLE IF NOT EXISTS acquisition_presets(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
+  configuration TEXT NOT NULL, updated_at TEXT NOT NULL);
+
 CREATE TABLE IF NOT EXISTS failures(
   job_id TEXT, code TEXT, reason TEXT, at TEXT);
 
@@ -871,6 +875,15 @@ def record_failures(job_id, failures):
                       [(job_id, f["code"], f["reason"], _now()) for f in failures])
 
 
+def completed_mode_since(mode, start):
+    """指定時刻以降に行を保存した正常終了ジョブがあるか。"""
+    with _LOCK, _conn() as c:
+        return c.execute(
+            "SELECT 1 FROM jobs WHERE mode=? AND state='done' AND rows>0 AND finished_at>=? LIMIT 1",
+            (mode, start.isoformat(timespec="seconds")),
+        ).fetchone() is not None
+
+
 def recent_jobs(limit=20):
     with _LOCK, _conn() as c:
         return [dict(r) for r in c.execute(
@@ -941,3 +954,41 @@ def recent_watch(limit=200):
     with _LOCK, _conn() as c:
         return [dict(r) for r in c.execute(
             "SELECT * FROM watch ORDER BY seen_at DESC, rowid DESC LIMIT ?", (int(limit),))]
+
+
+def pending_watch():
+    """起動枠を待っている自動取得項目を古い順に返す。"""
+    with _LOCK, _conn() as conn:
+        return [dict(row) for row in conn.execute(
+            "SELECT * FROM watch WHERE fired = '待機中' ORDER BY seen_at, rowid")]
+
+
+def acquisition_presets():
+    with _LOCK, _conn() as c:
+        return [dict(r) for r in c.execute(
+            "SELECT * FROM acquisition_presets ORDER BY updated_at DESC, id DESC")]
+
+
+def acquisition_preset(preset_id):
+    with _LOCK, _conn() as c:
+        row = c.execute("SELECT * FROM acquisition_presets WHERE id=?", (preset_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def save_acquisition_preset(name, configuration, preset_id=None):
+    encoded = json.dumps(configuration, ensure_ascii=False)
+    with _LOCK, _conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        if preset_id is None:
+            if c.execute("SELECT COUNT(*) FROM acquisition_presets").fetchone()[0] >= 50:
+                raise ValueError("取得プリセットは50件まで保存できます")
+            return c.execute("INSERT INTO acquisition_presets(name,configuration,updated_at) VALUES(?,?,?)",
+                             (name, encoded, _now())).lastrowid
+        changed = c.execute("UPDATE acquisition_presets SET name=?,configuration=?,updated_at=? WHERE id=?",
+                            (name, encoded, _now(), preset_id)).rowcount
+        return preset_id if changed else None
+
+
+def delete_acquisition_preset(preset_id):
+    with _LOCK, _conn() as c:
+        return bool(c.execute("DELETE FROM acquisition_presets WHERE id=?", (preset_id,)).rowcount)

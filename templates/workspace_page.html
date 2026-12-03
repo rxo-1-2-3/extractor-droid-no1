@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %}｜抽出ロイド君1号</title>
+{% include "appearance.html" %}
+<link rel="stylesheet" href="{{ url_for('static', filename='workspace-page.css') }}">
+</head>
+<body class="workspace-page" data-theme="{{ appearance.ui_theme }}">
+<header class="page-header">
+  <a class="home" href="/"><b>抽出ロイド君1号</b><small>株式データ収集基盤</small></a>
+  <nav class="header-links" aria-label="ページ移動">
+    <a href="/">一括抽出</a>
+    <a href="/fibonacci">フィボナッチ</a>
+    <a href="/settings">設定</a>
+    <a href="/operations">取得運用</a>
+    <a href="/manual">取説</a>
+  </nav>
+</header>
+<main class="page-content">
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

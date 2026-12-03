@@ -197,10 +197,15 @@ const YAHOO=[
  {mode:"price_history",name:"株価時系列",badge:"third",info:"四本値・出来高・調整後終値の履歴"},
  {mode:"margin_history",name:"信用残高履歴",badge:"third",info:"週次の信用売残・買残・前週比・信用倍率の履歴"},
 ];
+const customSources = {{ settings.custom_sources | tojson }};
 const URLS=[
  {name:"ストックウェザー スクリーニング",badge:"third",info:"全銘柄スクリーニング表（PER/PBR/ROE/RSI/信用倍率 等のHTML表）",url:"https://finance.stockweather.co.jp/contents/screeningdetailTbody.aspx?mkt=0&mkt=1&mkt=2&mkt=3&mkt=12&mkt=13&mkt=5&mkt=6&cat=0000&auto=1&page=0"},
  {name:"任意URL（自由入力）",badge:"third",info:"JSON / CSV / HTMLの表を返すURLなら何でも。1回GETして表に整形",url:""},
 ];
+for (const item of Array.isArray(customSources) ? customSources : []) {
+  const [name, url] = Array.isArray(item) ? item : [item?.name, item?.url];
+  if (typeof name === "string" && typeof url === "string") URLS.push({name, url, badge:"third", info:""});
+}
 const REF=[{name:"日経 日経平均プロフィル",host:"indexes.nikkei.co.jp/nkave",badge:"license",info:"日経225等の日経固有指数。知的財産権・ライセンス保護のため取得対象外（JPX日経400は jindex で公式取得可）"}];
 const BADGE={official:["b-official","公式配布"],third:["b-third","第三者サイト"],license:["b-license","ライセンス必須"]};
 const badge=(b,extra)=>`<span class="badge ${BADGE[b][0]}">${BADGE[b][1]}</span>`+(extra?`<span class="badge b-off">${esc(extra)}</span>`:"");

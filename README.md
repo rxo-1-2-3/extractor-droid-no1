@@ -26,7 +26,7 @@
 - [銘柄の見張り（watch）](#銘柄の見張りwatchjpx更新の自動取り直し)
 - [JPX最新更新ティッカー](#jpx最新更新ティッカー)
 - [失敗したURL一覧](#失敗したurl一覧抽出中の赤文字エラーを調査)
-- [メイン画面の操作（幅調整・ズーム・ログ・記録）](#メイン画面の操作幅調整ズームログ記録)
+- [メイン画面の操作（表示・ログ・記録）](#メイン画面の操作表示ログ記録)
 - [横結合マスター（merge）](#横結合マスターmerge-モード)
 - [手持ちデータの注入](#手持ちデータの注入)
 - [保守ツール（本番DBを壊さない）](#保守ツール本番dbを壊さない)
@@ -50,12 +50,12 @@
 2. 最初に一度だけ、JPX「東証上場銘柄一覧」を `data/stocks_seed.xlsx` として置くと全銘柄マスター（約4,350）が入る。無くても動く。
 3. **まず「00 一括抽出」タブ**で、画面先頭の緑ボタン「**JPX系＋日証金 一括**」を押す→公式配布を順に全取得し、まとめ・DB書き出しまで自動で進む。進捗はバーとログに出る。
 4. 取れたデータは「**10 銘柄ステータス**」で銘柄検索、「**09 データ目録**」で項目を選んで抽出、「**06 自動グラフ**」で可視化できる。
-5. 毎日自動で回したいなら「00 一括抽出」内の「自動トリガー」で時刻を設定し、`python app.py` を起動したままにする。
+5. 毎日自動で回したいなら「設定」→「自動取得と営業日」で時刻を設定し、`python app.py` を起動したままにする。
 
 通信が失敗した所は画面下の「失敗したURL一覧」に出る。クリックすれば開いて中身を確認できる。
 
 ## 画面の開き方（統合ポータル /suite）
-`http://127.0.0.1:5000/`（＝`/suite`）が入口。上部のタブ（00〜11）で全機能を切り替える。各タブは個別URLでも直接開ける。中央枠は右端の縦の取っ手をドラッグで幅可変（ダブルクリックで既定に戻る）。埋め込みツール画面は重複ヘッダを隠した埋め込み表示（`?embed=1`）で窓枠なく表示する。この取扱説明書はヘッダの **📖 取説** ボタン、または `http://127.0.0.1:5000/manual` で開ける。
+`python app.py` または起動スクリプトで起動し、`http://127.0.0.1:5000/`（`/suite`）を開きます。12ツールは同じページ内で切り替わります。各ツールのURLも使用できます。専用ページ「フィボナッチ」「設定」「取得運用」「取説」はヘッダーから開きます。
 
 | # | タブ | 単独URL | 何をする所か |
 |---|---|---|---|
@@ -73,7 +73,7 @@
 | 11 | 市場データ225 | `/market` | nikkei225jp.com の日本・米国市場データ（別枠） |
 
 ## 取得モード
-画面左の「取得モード」は用途別にグループ表示される。`※既定オフ` は詳細設定で有効化したときだけ現れる。
+画面左の「取得モード」は用途別にグループ表示される。`※既定オフ` は「設定」の取得モードで有効化したときだけ現れる。
 
 | モード | 取り方 | 内容 |
 |---|---|---|
@@ -118,7 +118,7 @@
 JPXクオートは `quote.jpx.co.jp` の公式JSON APIで全約4,400銘柄を1系統取得し指標DB(indicators)へ保存。画面の金色ボタン「JPXクオート一括を取得（ワンクリック）」でも実行できる。
 
 ## 全モード詳細リファレンス
-全33モード。各モードは「取得モード」の選択と、画面のチェック項目・設定で動く。**要コード**＝証券コードの入力/ファイルが要る。**既定オフ**＝詳細設定のスイッチを入れると選べる。出力は特記なければ `output/` に xlsx（設定で CSV/JSON/Parquet も可）。
+各モードは「取得モード」の選択と、画面のチェック項目・設定で動く。**要コード**＝証券コードの入力/ファイルが要る。**既定オフ**＝「設定」のスイッチを入れると選べる。出力は特記なければ `output/` に xlsx（設定で CSV/JSON/Parquet も可）。
 
 ### 一括（自動連鎖）
 - **一括抽出（batch）**：公式・PTS・地方・HTML統計・ニュース・立会外・値幅・まとめ・特徴量まで、オンになっている取得先を順に全部取り、まとめとDB書き出しまで自動。項目はチェックで選べる。
@@ -286,7 +286,7 @@ Investing.com で保存したJSONから、各銘柄の**フィボナッチ・リ
 - **入力**：`fibo_sources`（複数ソース。1行1件で `ラベル=パス` または `パス`）、または単一の `fibo_json_path`。市場区分（JP株/米株/FX/先物/ETF/仮想通貨）ごとに保存JSONを並べて一括判定できる。
 - **判定の調整**：`fibo_tolerance`＝許容幅%（既定0.5。現在値が水準±この幅に入れば「効いている」）、`fibo_timeframe`＝`intraday`(当日high/low・既定)/`month`(現+1M推定の3点)/`year`(現+1M+1Y推定の3点)、`fibo_min_range`＝スイング幅の最小比率%（小さすぎる値動きはノイズとして除外）、`fibo_ratios`＝使う比率をカンマ区切りで上書き（例 `0.236,0.382,0.5,0.618,0.786,0.886`）。
 - **出力シート**：効いている銘柄／全銘柄一覧／市場別サマリ（市場×的中率）／水準の意味。
-- **ヘッダのフィボナッチ計算器＋対話プレビュー**：メイン画面ヘッダー直下に折り畳みパネル。左に Investing.com 日本提供の計算器iframe、右に **対話プレビュー**（範囲・許容幅・最小レンジ・比率を変えて `/api/fibo/preview` を叩き、効いている銘柄を即差し替え）。手計算なしで水準を確認できる。
+- **専用のフィボナッチページ（`/fibonacci`）**：ヘッダーの「フィボナッチ」から開きます。高値・安値からリトレースメント水準を計算する機能と、保存JSONから該当銘柄を抽出する対話プレビューが使えます。既定のJSONパス・許容幅・比率は設定ページにあります。
 
 ## Alpha Vantage API（alphav モード）
 `alphavantage.co` の統一クエリAPI（`https://www.alphavantage.co/query?function=<FUNCTION>&...`）に **function名を変えて** 130+のデータを取得する一括抽出モード。1モードで任意の関数を複数まとめて実行できる。
@@ -321,13 +321,12 @@ Investing.com で保存したJSONから、各銘柄の**フィボナッチ・リ
 - ログの文章からではなく**失敗したその場所で実URL**を記録するので取りこぼさない（同じURLは1件に集約）。
 - DBに残すのでジョブ終了後・画面を開き直した後でも見られる。「一括抽出」画面と「市場データ225」画面の両方にある。API：`/api/errors/urls`（一覧）・`/api/errors/clear`（消去）。
 
-## メイン画面の操作（幅調整・ズーム・ログ・記録）
-- **中央枠の幅**：統合ポータルの中央枠は、**右端の縦の取っ手（⋮⋮）を左右にドラッグ**すると広く／狭くできる（今の幅をpxで表示）。ダブルクリックで既定（1220px）に戻り、変えた幅は記憶される。スマホ幅では取っ手は出ない。
-- **UIズーム**：ヘッダ右の **−／100%／＋** で表示倍率を 50〜150% に変えられる。小さくして一覧性を上げたり、大きくして見やすくしたりできる。倍率はこのブラウザに保持される。
+## メイン画面の操作（表示・ログ・記録）
+- **表示幅・文字サイズ**：「設定」→「外観と起動」で変更して保存します。
 - **実行ログ**：抽出中のログは高さ520pxで表示し、枠の下端をドラッグして**手動リサイズ**できる。「**拡大**」を押すと画面の78%高さまで広がる。「**コピー**」で全文コピー、「**消去**」でクリア。
 - **実行の記録**：ログ見出しの「**記録**」で、直近20回の実行（日時・モード・状態・所要時間・行数・失敗数）をこのブラウザに保存した一覧が開く。各行をクリックすると**その回のログ**を見返せる。「実行履歴」パネル（画面下）にはDBに記録された全ジョブが**所要時間つき**で並ぶ。
 - **一括抽出の合計時間**：一括抽出の最中は「合計目安」を表示する。**初回の一括抽出が1回完了するとその所要時間を基準値**として保存し、次回以降は残り時間をその基準で見積もる（モード別）。
-- **全スイッチ一括**：詳細設定の「有効化スイッチを全部オン／全部オフ」で、既定オフの取得先（ODX・地方・ニュース等）をまとめて切り替えられる。
+- **全スイッチ一括**：「設定」→「取得モード」の「全部オン」「全部オフ」で切り替え、保存します。
 
 ## 保守ツール（本番DBを壊さない）
 - **取得先別DB**：`python cli.py bysite`。本番の `quantsniper.db` を**読み取りだけ**で、取得先（JPX=J／Yahoo=Y、不明は unknown）ごとに分けた派生DBを `data/by_source/` に作る。取得のたびに自動で差分追記され、同じ銘柄・日付の値が後で変わっても**変わる前の版が履歴として残る**。`--rebuild` で「今の姿」を作り直す。source列を持たない信用残は分けられず、その旨を明記。
@@ -353,7 +352,7 @@ CLIは `python cli.py run --mode merge --as-of 2026-09-11`。
   を直接組み立て、直近営業日からさかのぼって取得する。
 - **信用取引現在高の「一般制度別」「週次」は、2026-09-25からJPXが「信用取引現在高」の
   `YYYYMMDD_mtcurrent.xlsx` に一本化した。** 旧2ページは任意項目（既定オフ）。
-  画面「詳細設定」の「JPX一括DLの任意項目も取得」をオンにすると取りに行く（`settings.json` の `jpx_optional`）。
+  「設定」の「JPX一括DLの任意項目も取得」をオンにすると取りに行く（`settings.json` の `jpx_optional`）。
 - 月間相場表・統計月報は月次データのため約1か月遅れ。10月頭に8月分が最新なのは正常。
 
 取得先を足すときは `jpxsources.py` に1行足すか、コードを触らず `settings.json` に足せる（下記）。
@@ -402,13 +401,13 @@ python cli.py import 旧型\data\quantsniper.db --policy skip
 
 「JPXの値幅拡大告示をRSSから確認する」をオンにすると、直近のJPXニュースから適用日と銘柄数を照合できる定型告示の公式値を取り込みます。告示の記載日だけに適用し、継続日への自動延長は行いません。訂正・例外・取得失敗などで確認できないときはログに表示し、確認済みCSVを使えます。
 
-「値幅制限」の詳細設定に、次のローカルCSVを任意で指定できます。UTF-8またはCP932に対応します。
+「設定」→「値幅制限」に、次のローカルCSVを任意で指定できます。UTF-8またはCP932に対応します。
 
 - 内国株の該当履歴は `日付,コード,種別`。直近2営業日で同方向に該当した銘柄を候補として出します。
 - 確認済みJPX告示は `適用日,コード,基準値段,ストップ高,ストップ安`。適用日と銘柄が一致すると、告示の基準値段と上下限を表示します。適用期間が複数日ある場合は、確認済みの各適用日を記載してください。
 - 日付は `YYYY-MM-DD`。候補は「公式告示の確認待ち」と表示されます。ETF等は別ルールのため、内国株の該当履歴から除いてください。
 
-取得設定の `freshness_skip`、`fail_streak`、`recycle_every`、`wait_switch_after`、`extract_switch_after` は「アクセス間隔・出力の詳細設定」から実行ごとに変更できます。
+取得設定の `freshness_skip`、`fail_streak`、`recycle_every`、`wait_switch_after`、`extract_switch_after` は「設定」→「アクセス制御と重複取得防止」で変更できます。
 
 ## HTTPS遠隔運用（オーナー1名）
 
@@ -486,7 +485,13 @@ python tools/db_quarantine.py scan          # 休場日/壊れた行/欠損日�
 - **schedule** `--at 15:20,16:50`／`--modes taisyaku,jpx`：OSのタスクに登録する時刻・モード。
 
 ## 設定項目リファレンス
-設定は画面右の歯車、または `core/settings.py` の `DEFAULT_SETTINGS`。主なキー：
+ヘッダーの **設定**（`/settings`）に取得条件、取得先スイッチ、API認証、通知、監視、出力、自動取得と営業日、DBの取込・書き出しを集約しています。保存した設定は `settings.json` に残ります。以前のブラウザ設定は、保存済みのサーバー設定を優先して初回に移行します。
+
+- **レイアウト・外観**：上部メニュー、左／右サイドバー、ダッシュボード、コンパクト、全画面集中の6種類を図で選べます。テーマ、色、フォント、文字サイズ、表示幅、余白、表の行間、ボタンの余白、ヘッダーの固定、起動ページとメニューの表示・順序を変更できます。狭い画面ではサイドメニューが上部に戻ります。
+- **保存・復元**：「バックアップを保存」でJSONを書き出し、「バックアップから復元」で読み戻します。認証情報はバックアップに含まれません。初期化は設定のみが対象で、取得済みファイルやSQLiteのデータは保持されます。
+- **追加の公開ページ**：JPXの上場関連3件、東証・大証の規則改正、定款・諸規則、機関投資家向け案内、CONNEQTORは「取得モード」で個別に有効化できます。追加8件の初期値はオフです。上場関連3件は既存のJPX一括とも併用できます。
+
+主な設定キーは以下のとおりです。
 - **アクセス制御（理念1）**：`sleep_min`／`sleep_max`（1銘柄ごとの待機秒・下限1.5は下回れない）、`bulk_every`／`bulk_sleep`（一括の合間の休止）、`waf_retry`／`fail_streak`（弾かれた時の再試行・連続失敗での停止）、`wait_timeout_ms`／`max_pages`。
 - **二度取り防止（理念4）**：`freshness_skip`／`skip_fetched`（同日取得済みはスキップ）、`recycle_every`。
 - **出力**：`export_format`（xlsx/csv/json/parquet）、`job_ttl_hours`（履歴の保持）、`pdf_autoconvert`（DLしたPDFを自動でxlsx化）。
@@ -501,13 +506,13 @@ python tools/db_quarantine.py scan          # 休場日/壊れた行/欠損日�
 ## API一覧（開発者向け）
 すべて `127.0.0.1:5000`・認証なし・ローカル専用。画面（HTML）を返すGETと、JSONで動くAPIがある。
 
-**画面**：`/`（＝統合ポータル）、`/extract`・`/sources`・`/catalog`・`/convert`・`/combine`・`/viz`・`/ml`・`/assoc`・`/ledger`・`/explore`・`/stock`・`/market`、および各 `*-dl`（枠だけの軽量版）。
+**画面**：`/`・`/suite`（統合ポータル）、`/settings`、`/fibonacci`、`/operations`、`/extract`・`/sources`・`/catalog`・`/convert`・`/combine`・`/viz`・`/ml`・`/assoc`・`/ledger`・`/explore`・`/stock`・`/market`、および互換用の各 `*-dl`（単独ページ）。
 
 **取得・ジョブ**：`POST /api/parse-file`（銘柄ファイル解釈）、`POST /api/start`（取得開始・`options` で各モードのオプションを渡す）、`GET /api/status/<job_id>`（進捗・ログ・失敗URL）、`POST /api/stop/<job_id>`、`POST /api/retry-failed/<job_id>`、`GET /api/download/<job_id>`、`GET /api/jobs`（履歴）、`POST /api/trigger`／`GET /api/audit`（遠隔トリガーと監査）。
 
 **DB・銘柄**：`GET /api/db/summary`・`GET /api/db/coverage`、`POST /api/db/export`、`POST /api/db/import`、`GET /api/stocks/search`・`/api/stocks/facets`・`/api/stocks/all`、`POST /api/stocks/import`。
 
-**設定・ソース**：`GET/POST /api/settings`、`POST /api/alert/test`、`GET /api/catalog/categories`・`/api/catalog/search`、`POST /api/fetch-url`（任意URL）。
+**設定・ソース**：`GET/POST /api/settings`（認証情報の値は応答に含めない）、`GET /api/settings/backup`、`POST /api/settings/restore`・`/api/settings/reset`、`POST /api/alert/test`、`GET /api/catalog/categories`・`/api/catalog/search`、`POST /api/fetch-url`（任意URL）。
 
 **加工・出力**：`POST /api/convert-pdf`、`POST /api/combine-sheets`、`POST /api/viz`、`GET /api/assoc/dims`・`POST /api/assoc/eval`、`GET /api/columns`・`POST /api/ml/run`、`GET /api/out/<name>`・`POST /api/out-zip`・`GET /api/outputs`。
 
@@ -585,11 +590,11 @@ templates/viz.html     自動グラフ・ダッシュボード（/viz）
 templates/assoc.html   3色アソシエーション（/assoc）
 templates/ml.html      ホワイトボックスAutoML（/ml）
 templates/combine.html シート結合（/combine。複数ファイルを各タブにした1冊に結合）
-templates/suite.html   統合ポータル（タブ00〜11切替・中央枠ドラッグ幅可変・失敗URL一覧）
-templates/ledger_dl.html 予想台帳（/ledger-dl）
-templates/explore_dl.html データ目録（/explore-dl）
-templates/stock_dl.html   銘柄ステータス（/stock-dl）
-templates/market_dl.html  市場データ225（/market-dl）
+templates/suite.html   統合ポータル（タブ00〜11切替・失敗URL一覧）
+templates/tools/ledger.html 予想台帳（/ledger-dl）
+templates/tools/explore.html データ目録（/explore-dl）
+templates/tools/stock.html   銘柄ステータス（/stock-dl）
+templates/tools/market.html  市場データ225（/market-dl）
 tools/factcheck.py  仕様書とコードの整合チェック
 tools/build_manual.py  README.md から HTML版取説（docs/manual.html）を生成
 tools/db_quarantine.py  休場日/壊れた行/欠損日の隔離・復元（バックアップ付き）

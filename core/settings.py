@@ -20,6 +20,8 @@ Quant Sniper Engine PRO  /  設定・モード定義
 
 import json
 import os
+import tempfile
+import threading
 
 from .jpxsources import JPX_REFERENCE_SOURCES
 
@@ -313,6 +315,52 @@ COLUMNS_PTS = [
 ]
 
 DEFAULT_SETTINGS = {
+    "ui_layout": "top",
+    "ui_theme": "dark",
+    "ui_palette": "gold",
+    "ui_font": "system",
+    "ui_font_size": 14,
+    "ui_width": 100,
+    "ui_bg": "#0b0d14",
+    "ui_ink": "#e4ebf7",
+    "ui_accent": "#e8c26a",
+    "ui_sticky": False,
+    "ui_button_padding": 8,
+    "ui_spacing": 20,
+    "ui_table_spacing": 7,
+    "ui_tab_order": [],
+    "ui_hidden_tabs": [],
+    "ui_start": "extract",
+    "ui_migrated": False,
+    "auto_download": True,
+    "desktop_notify": False,
+    "gsave": False,
+    "gmode": "append",
+    "max_upload_mb": 512,
+    "jquants_refresh_token": "",
+    "jquants_mailaddress": "",
+    "jquants_password": "",
+    "ychart_range": "1y",
+    "dow_index": "dow",
+    "dow_json_path": "",
+    "dow_cookie": "",
+    "price_limit_auto_news": False,
+    "price_limit_eligibility_path": "",
+    "price_limit_notices_path": "",
+    "fibo_sources": "",
+    "fibo_json_path": "",
+    "fibo_tolerance": 0.5,
+    "fibo_min_range": 0.5,
+    "fibo_timeframe": "intraday",
+    "fibo_ratios": "0.236,0.382,0.5,0.618,0.786",
+    "scan_base": "https://www.fse.or.jp",
+    "scan_js": False,
+    "scan_max_pages": 80,
+    "scan_depth": 2,
+    "scan_seeds": [],
+    "jpxnews_months": 13,
+    "jlist_monthly_enabled": False,
+    "jlist_monthly_day": 1,
     "sleep_min": 2.0,
     "sleep_max": 4.0,
     "bulk_every": 50,
@@ -445,7 +493,9 @@ DEFAULT_SETTINGS = {
 }
 
 
-DEFAULT_SETTINGS.update({MODES[mode]["gate"]: False for mode in JPX_REFERENCE_SOURCES})
+for _metadata in MODES.values():
+    if _metadata.get("gate"):
+        DEFAULT_SETTINGS.setdefault(_metadata["gate"], False)
 
 def load_settings():
     cfg = dict(DEFAULT_SETTINGS)
@@ -458,9 +508,32 @@ def load_settings():
     return cfg
 
 
-def save_settings(patch):
-    cfg = load_settings()
-    cfg.update({k: v for k, v in (patch or {}).items() if k in DEFAULT_SETTINGS})
-    with open(CFG_PATH, "w", encoding="utf-8") as f:
-        json.dump(cfg, f, ensure_ascii=False, indent=2)
-    return cfg
+_SETTINGS_LOCK = threading.Lock()
+
+
+def save_settings(patch, *, only_missing=False):
+    with _SETTINGS_LOCK:
+        cfg = load_settings()
+        if only_missing:
+            try:
+                with open(CFG_PATH, encoding="utf-8") as handle:
+                    explicit = json.load(handle) or {}
+            except (OSError, json.JSONDecodeError):
+                explicit = {}
+            if explicit.get("ui_migrated"):
+                return cfg
+            patch = {key: value for key, value in patch.items()
+                     if key not in explicit or explicit[key] == DEFAULT_SETTINGS.get(key)}
+        cfg.update({k: v for k, v in (patch or {}).items() if k in DEFAULT_SETTINGS})
+        directory = os.path.dirname(os.path.abspath(CFG_PATH))
+        fd, temporary = tempfile.mkstemp(prefix=".settings-", dir=directory)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(cfg, handle, ensure_ascii=False, indent=2, allow_nan=False)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, CFG_PATH)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+        return cfg

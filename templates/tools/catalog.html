@@ -383,6 +383,13 @@ function clearDates(){
 }
 
 // ── 分類チェックリスト ─────────────────────────────────────
+const catalogDefaults = {{ {
+  'from': settings.catalog_from, 'to': settings.catalog_to, 'q': settings.catalog_query,
+  'construct': settings.catalog_construct, 'categories': settings.catalog_categories
+} | tojson }};
+for (const name of ["from", "to", "q"]) $(name).value = catalogDefaults[name];
+$("construct").checked = Boolean(catalogDefaults.construct);
+
 async function loadCats(){
   try {
     const r = await fetch("/api/catalog/categories");
@@ -402,6 +409,8 @@ async function loadCats(){
         </span>
       </label>`;
     }).join("");
+    const selected = new Set(catalogDefaults.categories);
+    toolRoot.querySelectorAll(".catck").forEach(input => input.checked = selected.has(input.value));
     $("catcount").textContent = `全 ${CATS.length} 分類 / ${CATS.reduce((a,c)=>a+c.count,0).toLocaleString()} ファイル`;
   } catch(e) {
     $("cats").innerHTML = `<div class="p-3 text-rose-400 text-xs">分類の読み込みに失敗：${e}</div>`;

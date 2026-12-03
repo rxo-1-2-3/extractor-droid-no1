@@ -69,19 +69,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 
 .root { position: relative; min-height: 100vh; overflow-x: hidden; background: var(--bg); color: var(--ink); padding-bottom: 80px; transition: background 0.35s, color 0.35s; }
-.wrap { position: relative; z-index: 2; max-width: var(--wrap-max, 1220px); margin: 0 auto; padding: 0 20px; transition: max-width 0.05s linear; }
-/* 中央枠の幅をドラッグで変える取っ手（右端に沿って表示） */
-#widthGrip { position: fixed; top: 50%; z-index: 60; width: 14px; height: 76px; margin-top: -38px;
-  left: calc(50% + var(--wrap-max, 1220px) / 2 - 7px); cursor: ew-resize; display: flex; align-items: center;
-  justify-content: center; border-radius: 8px; background: rgba(var(--card), 0.9);
-  border: 1px solid rgba(var(--line), 0.35); box-shadow: 0 2px 10px rgba(0,0,0,0.4); user-select: none; touch-action: none; }
-#widthGrip::before { content: "⋮⋮"; letter-spacing: -2px; font-size: 13px; color: var(--a1); writing-mode: vertical-rl; }
-#widthGrip:hover { border-color: var(--a1); box-shadow: 0 0 12px rgba(var(--a1-rgb), 0.5); }
-#widthGrip .tip { position: absolute; top: -26px; right: 0; white-space: nowrap; font-size: 10px; font-weight: 700;
-  padding: 2px 7px; border-radius: 6px; background: rgba(var(--card), 0.95); border: 1px solid rgba(var(--line), 0.3);
-  color: var(--hi); opacity: 0; transition: opacity 0.15s; pointer-events: none; }
-#widthGrip:hover .tip, #widthGrip.drag .tip { opacity: 1; }
-@media (max-width: 760px) { #widthGrip { display: none; } }   /* スマホは幅可変にしない */
+.wrap { position: relative; z-index: 2; max-width: 1220px; margin: 0 auto; padding: 0 20px; transition: max-width 0.05s linear; }
 .orb { font-family: 'Orbitron', 'Noto Sans JP', sans-serif; font-variant-numeric: tabular-nums; }
 .serif { font-family: 'Times New Roman', serif; }
 
@@ -130,9 +118,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .live { width: 8px; height: 8px; border-radius: 50%; background: var(--a1); display: inline-block; animation: live 1.8s ease-out infinite; }
 @keyframes live { 0% { box-shadow: 0 0 0 0 rgba(var(--a1-rgb), 0.7); } 100% { box-shadow: 0 0 0 10px rgba(var(--a1-rgb), 0); } }
 
-.theme-sw { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; background: rgba(0,0,0,0.45); border: 1px solid rgba(var(--line), 0.25); }
-.t-dot { width: 15px; height: 15px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,0.35); cursor: pointer; padding: 0; transition: transform 0.15s; }
-.t-dot.on, .t-dot:hover { transform: scale(1.25); border-color: #fff; box-shadow: 0 0 10px currentColor; }
 
 .tabs-bar { display: flex; gap: 8px; overflow-x: auto; padding-top: 12px; margin-top: 10px; border-top: 1px solid rgba(var(--line), 0.12); }
 .tab-btn {
@@ -329,9 +314,11 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
   .blob, .gb::before, .ct-p, .holo-wrap, .scan, .holo-sweep, .bub, .lq-wave { animation: none !important; }
 }
 </style>
+{% include "appearance.html" %}
+<script src="{{ url_for('static', filename='settings-legacy.js') }}"></script>
 </head>
 <body>
-<div id="root" class="root t-gold">
+<div id="root" class="root t-{{ appearance.ui_palette }}" data-layout="{{ appearance.ui_layout }}">
 
   <!-- 1. MESH GRADIENT (6つのBlobオーブ + グリッド) -->
   <div class="mesh" aria-hidden="true">
@@ -364,48 +351,28 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
     <circle class="ct-n" cx="930" cy="260" r="4.5" style="animation-delay: -0.3s"></circle>
   </svg>
 
-  <!-- 3. TOP NAVIGATION & 7-IN-1 TABS -->
+  <!-- ヘッダーとツールナビゲーション -->
   <header class="top-nav">
     <div class="wrap">
       <div class="top-row">
-        <div style="display:flex;align-items:center;gap:14px">
-          <a href="/" class="brand-link">
-            <svg class="ico" width="26" height="26" viewBox="0 0 24 24"><path d="M12 2 L21 7 V17 L12 22 L3 17 V7 Z"></path><path d="M7 15 L10 11 L13 13 L17 8"></path></svg>
-            <span class="serif">抽出ロイド君1号</span>
-          </a>
-          <a href="/" class="btn-sec" style="text-decoration:none">← メイン画面へ</a>
-          <a href="/manual" target="_blank" rel="noopener" class="btn-sec" style="text-decoration:none">📖 取説</a>
-        </div>
-
-        <!-- 5テーマ切替 -->
-        <div style="display:flex;align-items:center;gap:12px">
-          <div class="theme-sw" role="group" aria-label="テーマ切替">
-            <button type="button" class="t-dot on" data-t="gold" title="Gold" style="background:#e8c26a;color:#e8c26a"></button>
-            <button type="button" class="t-dot" data-t="emerald" title="Emerald" style="background:#34d399;color:#34d399"></button>
-            <button type="button" class="t-dot" data-t="crimson" title="Crimson" style="background:#ff4d5e;color:#ff4d5e"></button>
-            <button type="button" class="t-dot" data-t="navy" title="Navy" style="background:#4f8cff;color:#4f8cff"></button>
-            <button type="button" class="t-dot" data-t="cyber" title="Cyber" style="background:#38dcf3;color:#38dcf3"></button>
-          </div>
+        <a href="/" class="brand-link">抽出ロイド君1号 <small>株式データ収集基盤</small></a>
+        <div class="header-links">
+          <a href="/fibonacci" class="btn-sec">フィボナッチ</a>
+          <a href="/settings" class="btn-sec">設定</a>
+          <a href="/operations" class="btn-sec">取得運用</a>
+          <a href="/manual" class="btn-sec">取説</a>
         </div>
       </div>
-
-      <!-- 7つの統合ツールタブ -->
-      <nav class="tabs-bar" aria-label="ツール切り替え">
-        <button type="button" class="tab-btn active" data-tab="extract"><span class="t-num">00</span>一括抽出</button>
-        <button type="button" class="tab-btn" data-tab="catalog"><span class="t-num">01</span>日付指定DL</button>
-        <button type="button" class="tab-btn" data-tab="sources"><span class="t-num">02</span>データソース一覧</button>
-        <button type="button" class="tab-btn" data-tab="convert"><span class="t-num">03</span>PDF解析変換</button>
-        <button type="button" class="tab-btn" data-tab="combine"><span class="t-num">04</span>シート結合</button>
-        <button type="button" class="tab-btn" data-tab="assoc"><span class="t-num">05</span>3色連想</button>
-        <button type="button" class="tab-btn" data-tab="viz"><span class="t-num">06</span>自動グラフ</button>
-        <button type="button" class="tab-btn" data-tab="ml"><span class="t-num">07</span>AutoML</button>
-        <button type="button" class="tab-btn" data-tab="ledger"><span class="t-num">08</span>予想台帳</button>
-        <button type="button" class="tab-btn" data-tab="explore"><span class="t-num">09</span>データ目録</button>
-        <button type="button" class="tab-btn" data-tab="stock"><span class="t-num">10</span>銘柄ステータス</button>
-        <button type="button" class="tab-btn" data-tab="market"><span class="t-num">11</span>市場データ225</button>
-      </nav>
     </div>
   </header>
+  <div class="portal-layout wrap">
+      <!-- 7つの統合ツールタブ -->
+      <nav class="tabs-bar" aria-label="ツール切り替え">
+        {% for key, label, number in tabs %}
+        <button type="button" class="tab-btn" data-tab="{{ key }}"><span class="t-num">{{ '%02d' | format(number) }}</span>{{ label }}</button>
+        {% endfor %}
+      </nav>
+    <div class="portal-content">
 
   <!-- JPX RSS ティッカー（ヘッダー直下・右→左へ流れる。クリックで該当ページを開く） -->
   <div id="jpxTicker" class="jpx-ticker" title="JPXの最新更新（クリックで開く）">
@@ -427,140 +394,6 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
     @keyframes jpxTickerScroll{from{transform:translateX(0)}to{transform:translateX(-50%)}}
     @media (prefers-reduced-motion: reduce){.jpx-ticker__track{animation:none}}
   </style>
-
-  <!-- フィボナッチ計算器（折り畳み可）
-       ティッカー直下に配置。既定は閉じた状態で、ボタンで開閉。 -->
-  <div id="fiboPanel" class="fibo-panel">
-    <button type="button" class="fibo-panel__toggle" id="fiboToggle"
-            aria-expanded="false" aria-controls="fiboBody">
-      <span class="fibo-panel__chevron">▸</span>
-      <span class="fibo-panel__title">フィボナッチ計算器</span>
-      <span class="fibo-panel__hint">スイング高値・安値を入れると各水準を自動計算（Investing.com 日本）</span>
-    </button>
-    <div class="fibo-panel__body" id="fiboBody" hidden>
-      <div class="fibo-panel__layout">
-        <a class="pill-link" href="https://ssltools.investing.com/fibonacci-calculator/index.php?force_lang=11"
-           target="_blank" rel="noopener noreferrer">Investing.com の計算器を開く ↗</a>
-        <div class="fibo-panel__live">
-          <div class="fibo-live__title">フィボが効いている銘柄（対話プレビュー）</div>
-          <form class="fibo-live__form" id="fiboLiveForm" onsubmit="return false;">
-            <label>スイング範囲
-              <select name="tf">
-                <option value="intraday">当日(intraday)</option>
-                <option value="month">1ヶ月(month)</option>
-                <option value="year">1年(year)</option>
-              </select>
-            </label>
-            <label>許容幅%<input type="number" step="0.05" min="0.05" max="10" name="tol" value="0.5"></label>
-            <label>最小レンジ%<input type="number" step="0.1" min="0" max="50" name="min" value="0.5"></label>
-            <label class="fibo-live__ratios">比率(カンマ区切り)
-              <input type="text" name="ratios" value="0.236,0.382,0.5,0.618,0.786"
-                     placeholder="例: 0.236,0.382,0.5,0.618,0.786,0.886">
-            </label>
-            <button type="button" class="fibo-live__go" id="fiboLiveGo">再抽出</button>
-          </form>
-          <div class="fibo-live__summary" id="fiboLiveSummary">—</div>
-          <div class="fibo-live__tablewrap">
-            <table class="fibo-live__table" id="fiboLiveTable">
-              <thead><tr><th>市場</th><th>コード</th><th>銘柄</th><th>現在値</th><th>水準</th><th>距離%</th><th>向き</th></tr></thead>
-              <tbody><tr><td colspan="7" class="fibo-live__empty">パラメータを変えて「再抽出」を押すと銘柄が入れ替わります。ソースは設定 fibo_sources / fibo_json_path から。</td></tr></tbody>
-            </table>
-          </div>
-          <div class="fibo-live__hint">
-            対応市場：JP株 / 米株 / FX / 先物 / ETF / 仮想通貨。ソースは設定で
-            <code>fibo_sources</code>（複数）か <code>fibo_json_path</code>（単一）に保存JSONパスを入れます。
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-  <style>
-    .fibo-panel{border-bottom:1px solid rgba(255,255,255,.12);background:#0a1830;color:#dfe8fb}
-    .fibo-panel__toggle{display:flex;align-items:center;gap:10px;width:100%;
-      background:transparent;color:inherit;border:0;padding:6px 10px;cursor:pointer;
-      text-align:left;font-size:12px}
-    .fibo-panel__toggle:hover{background:rgba(255,255,255,.04)}
-    .fibo-panel__chevron{display:inline-block;transition:transform .2s;color:#8ab4ff}
-    .fibo-panel__toggle[aria-expanded="true"] .fibo-panel__chevron{transform:rotate(90deg)}
-    .fibo-panel__title{font-weight:700;color:#e8eefc}
-    .fibo-panel__hint{color:#9fb3d9;font-size:11px}
-    .fibo-panel__body{padding:10px;display:flex;flex-direction:column;align-items:center;
-      background:#fff}
-    .fibo-panel__credit{font-size:11px;color:#333;margin-top:4px}
-    .fibo-panel__credit a{color:#06529D;font-weight:700;text-decoration:none}
-    .fibo-panel__credit a:hover{text-decoration:underline}
-    /* 対話プレビュー */
-    .fibo-panel__layout{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start;width:100%}
-    .fibo-panel__live{flex:1 1 420px;background:#0f1f3d;color:#dfe8fb;border-radius:8px;padding:12px}
-    .fibo-live__title{font-weight:700;color:#e8eefc;margin-bottom:8px}
-    .fibo-live__form{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px}
-    .fibo-live__form label{display:flex;flex-direction:column;gap:2px;color:#9fb3d9}
-    .fibo-live__form input,.fibo-live__form select{
-      background:#0b1830;color:#e8eefc;border:1px solid #28406e;border-radius:4px;padding:4px 6px;font-size:12px}
-    .fibo-live__ratios{flex:1 1 220px}
-    .fibo-live__ratios input{width:100%}
-    .fibo-live__go{background:#1d4ed8;color:#fff;border:0;border-radius:4px;padding:6px 14px;
-      cursor:pointer;font-weight:700;align-self:end}
-    .fibo-live__go:hover{background:#2563eb}
-    .fibo-live__summary{color:#9fb3d9;font-size:12px;margin:8px 0 4px}
-    .fibo-live__tablewrap{max-height:280px;overflow:auto;background:#0b1830;border-radius:4px}
-    .fibo-live__table{width:100%;border-collapse:collapse;font-size:12px}
-    .fibo-live__table th,.fibo-live__table td{padding:4px 8px;text-align:left;
-      border-bottom:1px solid rgba(255,255,255,.08);white-space:nowrap}
-    .fibo-live__table th{color:#9fb3d9;background:#0f1f3d;position:sticky;top:0}
-    .fibo-live__empty{color:#6a7fa5;text-align:center;padding:16px 8px}
-    .fibo-live__hint{color:#9fb3d9;font-size:11px;margin-top:6px}
-    .fibo-live__hint code{background:#0b1830;padding:1px 4px;border-radius:3px;color:#8ab4ff}
-  </style>
-  <script>
-  (function(){
-    var btn=document.getElementById('fiboToggle'),body=document.getElementById('fiboBody');
-    if(!btn||!body) return;
-    btn.addEventListener('click',function(){
-      var open=btn.getAttribute('aria-expanded')==='true';
-      btn.setAttribute('aria-expanded', open?'false':'true');
-      body.hidden=open;
-    });
-  })();
-  (function(){
-    // フィボナッチ対話プレビュー：フォームの値を /api/fibo/preview に投げて結果を即表示
-    var go=document.getElementById('fiboLiveGo'),form=document.getElementById('fiboLiveForm'),
-        sumEl=document.getElementById('fiboLiveSummary'),
-        table=document.getElementById('fiboLiveTable');
-    if(!go||!form||!table) return;
-    function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){
-      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
-    function run(){
-      var p=new URLSearchParams();
-      ['tf','tol','min','ratios'].forEach(function(n){
-        var v=form.elements[n] && form.elements[n].value;
-        if(v!==undefined && v!=='') p.set(n,v);
-      });
-      sumEl.textContent='計算中…';
-      fetch('/api/fibo/preview?'+p.toString()).then(function(r){return r.json();}).then(function(j){
-        if(j.message){
-          sumEl.textContent=j.message;
-          table.querySelector('tbody').innerHTML=
-            '<tr><td colspan="7" class="fibo-live__empty">'+esc(j.message)+'</td></tr>';
-          return;
-        }
-        sumEl.innerHTML='合計 '+esc(j.total_all)+'件 / 効いている '+
-          esc(j.total_hit)+'件 ／ 範囲='+esc(j.timeframe)+' 許容='+esc(j.tolerance)+
-          '% 最小レンジ='+esc(j.min_range)+'% 比率='+esc((j.ratios||[]).join(','));
-        var rows=(j.hits||[]).map(function(h){
-          var d=(h['距離(%)']==null?'':Number(h['距離(%)']).toFixed(3));
-          return '<tr><td>'+esc(h['市場'])+'</td><td>'+esc(h['コード'])+'</td><td>'+esc(h['名前'])+
-                 '</td><td>'+esc(h['現在値'])+'</td><td>'+esc(h['水準'])+'</td><td>'+d+'</td><td>'+esc(h['向き']||'')+'</td></tr>';
-        }).join('');
-        table.querySelector('tbody').innerHTML=rows||
-          '<tr><td colspan="7" class="fibo-live__empty">当たった銘柄はありません（許容幅を広げてみてください）</td></tr>';
-      }).catch(function(err){
-        sumEl.textContent='失敗：'+String(err);
-      });
-    }
-    go.addEventListener('click',run);
-  })();
-  </script>
 
   <script>
   (function(){
@@ -693,6 +526,8 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
     {% endfor %}
 
   </main>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -700,22 +535,6 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
   "use strict";
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? "" : s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
-
-  /* =========================================================================
-     1. テーマ切替 (Gold / Emerald / Crimson / Navy / Cyber)
-     ========================================================================= */
-  const THEMES = ["gold", "emerald", "crimson", "navy", "cyber"];
-  function setTheme(t) {
-    const valid = THEMES.includes(t) ? t : "gold";
-    $("root").className = "root t-" + valid;
-    document.querySelectorAll(".t-dot").forEach(b => b.classList.toggle("on", b.dataset.t === valid));
-    try { localStorage.setItem("qs.color.theme", valid); } catch(e) {}
-  }
-  document.querySelectorAll(".t-dot").forEach(b => b.addEventListener("click", () => setTheme(b.dataset.t)));
-  try {
-    const saved = localStorage.getItem("qs.color.theme");
-    if (saved) setTheme(saved);
-  } catch(e) {}
 
   /* =========================================================================
      2. 3D フリップ時計 & 3D ホログラムカード
@@ -821,6 +640,7 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
     const host = section.querySelector(".tool-panel");
     if (host.shadowRoot) return;
     const root = host.attachShadow({mode: "open"});
+    if (document.documentElement.dataset.theme === "light") host.dataset.theme = "light";
     const content = host.querySelector("template").content.cloneNode(true);
     // Keep executable scripts inert until the scoped panel has been mounted.
     const scripts = [...content.querySelectorAll("script:not([type])")];
@@ -846,8 +666,12 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
   }
 
   function switchTab(tabKey, pushUrl = true) {
-    if (!TAB_META[tabKey]) tabKey = "catalog";
-    document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tabKey));
+    if (!Object.hasOwn(TAB_META, tabKey)) tabKey = "catalog";
+    document.querySelectorAll(".tab-btn").forEach(b => {
+      const selected = b.dataset.tab === tabKey;
+      b.classList.toggle("active", selected);
+      b.setAttribute("aria-pressed", String(selected));
+    });
     { const ab = document.querySelector(".tab-btn.active"), bar = ab && ab.parentElement;   // タブが横にはみ出しても選んだタブを見える位置へ
       if (ab && bar) bar.scrollLeft = Math.max(0, ab.offsetLeft - bar.offsetLeft - 24); }
     document.querySelectorAll(".tab-pane").forEach(p => { p.hidden = (p.id !== "sec-" + tabKey); });
@@ -867,44 +691,6 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
     }
   }
 
-  /* === 中央枠の幅をカーソルで可変（ドラッグ） === */
-  (function () {
-    const MIN = 900, root = document.documentElement;
-    let saved = 0;
-    try { saved = parseInt(localStorage.getItem("wrapMax") || "0", 10) || 0; } catch (e) {}
-    const maxAllowed = () => Math.max(MIN, window.innerWidth - 28);
-    function apply(px, persist) {
-      px = Math.round(Math.min(maxAllowed(), Math.max(MIN, px)));
-      root.style.setProperty("--wrap-max", px + "px");
-      const t = grip.querySelector(".tip"); if (t) t.textContent = px + "px";
-      if (persist) { try { localStorage.setItem("wrapMax", String(px)); } catch (e) {} }
-    }
-    const grip = document.createElement("div");
-    grip.id = "widthGrip";
-    grip.title = "ドラッグで中央枠の幅を変更（ダブルクリックで既定に戻す）";
-    grip.innerHTML = '<span class="tip">1220px</span>';
-    document.body.appendChild(grip);
-    if (saved) apply(saved, false);
-    let dragging = false;
-    grip.addEventListener("pointerdown", e => {
-      dragging = true; grip.classList.add("drag"); grip.setPointerCapture(e.pointerId); e.preventDefault();
-    });
-    grip.addEventListener("pointermove", e => {
-      if (!dragging) return;
-      apply(2 * (e.clientX - window.innerWidth / 2), false);   // 右へ引くほど広がる（中央寄せのため2倍）
-    });
-    function end() { if (dragging) { dragging = false; grip.classList.remove("drag");
-      apply(parseInt(getComputedStyle(root).getPropertyValue("--wrap-max")) || 1220, true); } }
-    grip.addEventListener("pointerup", end);
-    grip.addEventListener("pointercancel", end);
-    grip.addEventListener("dblclick", () => { root.style.removeProperty("--wrap-max");
-      try { localStorage.removeItem("wrapMax"); } catch (e) {} const t = grip.querySelector(".tip"); if (t) t.textContent = "1220px"; });
-    window.addEventListener("resize", () => {
-      const cur = parseInt(getComputedStyle(root).getPropertyValue("--wrap-max")) || 0;
-      if (cur) apply(cur, false);
-    });
-  })();
-
   document.querySelectorAll(".tab-btn").forEach(b => {
     b.addEventListener("click", () => switchTab(b.dataset.tab, true));
   });
@@ -913,9 +699,12 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
   (function detectInitialTab() {
     const path = location.pathname.replace(/^\/+|\/+$/g, "").toLowerCase();
     const hash = location.hash.replace(/^#/, "").toLowerCase();
-    if (TAB_META[hash]) switchTab(hash, false);
-    else if (TAB_META[path]) switchTab(path, false);
-    else switchTab("extract", false);           // 既定は「一括抽出」（いつもの抽出先）
+    if (Object.hasOwn(TAB_META, hash)) switchTab(hash, false);
+    else if (Object.hasOwn(TAB_META, path)) switchTab(path, false);
+    else {
+      const initial = {{ appearance.ui_start | tojson }};
+      switchTab(document.querySelector(`[data-tab="${initial}"]`) ? initial : document.querySelector(".tab-btn").dataset.tab, false);
+    }
   })();
 
   /* =========================================================================

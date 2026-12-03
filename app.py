@@ -6,23 +6,31 @@
 理念は core/settings.py の冒頭に記載。
 """
 
+import hashlib
 import io
 import json
 import os
 import re
+import sqlite3
 import threading
+from datetime import date
 
 import pandas as pd
 from flask import Flask, jsonify, render_template, request, send_file
 
 from core import jobs as jobmod
 from core import store
+from core.preferences import (INTERNAL, SECRETS, TABS, appearance_settings, portal_tabs,
+                              public_settings, settings_fields, validate_preferences)
 from core.runner import run_job
-from core.settings import MODES, SLEEP_FLOOR, load_settings, save_settings
+from core.settings import DEFAULT_SETTINGS, MODES, SLEEP_FLOOR, load_settings, save_settings
 from core.stocklist import read_stock_bytes
 from core.utils import normalize_list, normalize_ticker, parse_jp_date
 
+from core.web_auth import protect
+
 app = Flask(__name__)
+app.wsgi_app = protect(app.wsgi_app)
 # ローカル専用(127.0.0.1)。複数スプレッドシートの一括アップロード/結合を見込んで上限を広く取る。
 # settings.json の max_upload_mb で変更可（既定512MB）。
 try:
@@ -45,12 +53,17 @@ def _too_large(e):
 
 def render_suite():
     from core.bulk import MODE_ITEMS
+    cfg = load_settings()
+    appearance = appearance_settings(cfg)
     return render_template("suite.html", modes=MODES, sleep_floor=SLEEP_FLOOR,
-                           settings=load_settings(), mode_items=MODE_ITEMS)
+                           settings=public_settings(cfg), mode_items=MODE_ITEMS,
+                           appearance=appearance, tabs=portal_tabs(appearance))
 
 
 @app.get("/")
 @app.get("/suite")
+@app.get("/index.html")
+@app.get("/suite.html")
 def index():
     # 各ツールを同じページに表示する統合ポータル。
     return render_suite()
@@ -69,20 +82,194 @@ def manual_page():
 def extract_page():
     """モード選択＋項目チェック＋一括実行のフル抽出UI（旧メイン）。細かい絞り込みはこちら。"""
     from core.bulk import MODE_ITEMS
+    cfg = load_settings()
     return render_template("index.html", modes=MODES, sleep_floor=SLEEP_FLOOR,
-                           settings=load_settings(), mode_items=MODE_ITEMS)
+                           settings=public_settings(cfg), mode_items=MODE_ITEMS,
+                           appearance=appearance_settings(cfg))
+
+
+@app.get("/fibonacci")
+def fibonacci_page():
+    return render_template("fibonacci.html", appearance=appearance_settings(load_settings()))
+
+
+@app.get("/settings")
+def settings_page():
+    cfg = load_settings()
+    return render_template("settings.html", appearance=appearance_settings(cfg),
+                           groups=settings_fields(), menu_pages=TABS, sleep_floor=SLEEP_FLOOR,
+                           configured=[key for key in SECRETS if cfg.get(key)])
+
+
+@app.get("/operations")
+def operations_page():
+    return render_template("operations.html", appearance=appearance_settings(load_settings()))
+
+
+def _operations_day():
+    from core.utils import jst_now
+    today = jst_now().date()
+    raw = request.args.get("day")
+    day = date.fromisoformat(raw) if raw else today
+    if not 1900 <= day.year or day > today:
+        raise ValueError("今日までの日付を指定してください")
+    return day
+
+
+def _operations_response(handler):
+    try:
+        day = _operations_day()
+    except ValueError:
+        return jsonify({"error": "今日までの日付を指定してください"}), 400
+    result = handler(day)
+    if result is None:
+        return jsonify({"error": "該当する履歴がありません"}), 404
+    return jsonify(result)
+
+
+@app.get("/api/operations")
+def api_operations():
+    from core.operations import dashboard
+    return _operations_response(dashboard)
+
+
+@app.get("/api/operations/history/market/<source>")
+def api_operations_market_history(source):
+    from core.market225 import SOURCES
+    from core.operations_history import market_history
+    if source not in SOURCES:
+        return jsonify({"error": "ソースが見つかりません"}), 404
+    return _operations_response(lambda day: {"rows": market_history(source, day)})
+
+
+@app.get("/api/operations/history/market/<source>/<int:fetch_id>/original")
+def api_operations_market_original(source, fetch_id):
+    from core.market225 import SOURCES
+    from core.operations_history import market_original
+    body = market_original(source, fetch_id) if source in SOURCES else None
+    if body is None:
+        return jsonify({"error": "保存済み原本が見つかりません"}), 404
+    response = send_file(io.BytesIO(body), mimetype="application/octet-stream", as_attachment=True,
+                         download_name=f"market-original-{fetch_id}.txt")
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+@app.get("/api/operations/history/bulk")
+def api_operations_bulk_history():
+    from core.operations_history import bulk_history
+    return _operations_response(bulk_history)
+
+
+@app.get("/api/operations/history/jobs/<job_id>")
+def api_operations_job_history(job_id):
+    from core.operations_history import job_history
+    return _operations_response(lambda day: job_history(job_id, day))
+
+
+@app.get("/api/operations/report.xlsx")
+def api_operations_report():
+    from core.operations_history import daily_workbook
+    try:
+        day = _operations_day()
+    except ValueError:
+        return jsonify({"error": "今日までの日付を指定してください"}), 400
+    response = send_file(daily_workbook(day), as_attachment=True, download_name=f"operations-{day}.xlsx",
+                         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/api/operations/presets")
+def api_operations_presets():
+    from core.acquisition_presets import choices, public
+    return jsonify({"modes": choices(), "presets": [public(row) for row in store.acquisition_presets()]})
+
+
+@app.post("/api/operations/presets")
+@app.put("/api/operations/presets/<int:preset_id>")
+def api_operations_save_preset(preset_id=None):
+    from core.acquisition_presets import public, validate
+    try:
+        name, configuration = validate(request.get_json(silent=True))
+        saved = store.save_acquisition_preset(name, configuration, preset_id)
+    except sqlite3.IntegrityError:
+        return jsonify({"error": "同じ名前のプリセットがあります"}), 409
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    row = store.acquisition_preset(saved) if saved else None
+    if row is None:
+        return jsonify({"error": "プリセットが見つかりません"}), 404
+    return jsonify(public(row)), 201 if preset_id is None else 200
+
+
+@app.delete("/api/operations/presets/<int:preset_id>")
+def api_operations_delete_preset(preset_id):
+    if not store.delete_acquisition_preset(preset_id):
+        return jsonify({"error": "プリセットが見つかりません"}), 404
+    return jsonify({"ok": True})
+
+
+@app.post("/api/operations/presets/<int:preset_id>/run")
+def api_operations_run_preset(preset_id):
+    from core.acquisition_presets import public, validate
+    row = store.acquisition_preset(preset_id)
+    if row is None:
+        return jsonify({"error": "プリセットが見つかりません"}), 404
+    try:
+        _, config = validate(public(row))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return _start_job(config)
+
+
+_operations_import_lock = threading.Lock()
+
+
+@app.post("/api/operations/import")
+def api_operations_import():
+    from core.operations import UnsupportedImport, process_import
+    file = request.files.get("file")
+    policy = request.form.get("policy", "skip")
+    if not file or not file.filename or policy not in ("skip", "overwrite"):
+        return jsonify({"error": "ファイルを選び、取り込み方針を指定してください"}), 400
+    data = file.read()
+    if not data:
+        return jsonify({"error": "ファイルが空です"}), 400
+    token = request.form.get("preview_token", "")
+    with _operations_import_lock:
+        try:
+            report = process_import(data, file.filename, policy)
+            digest = hashlib.sha256(data)
+            digest.update(json.dumps([file.filename, policy, report], ensure_ascii=False,
+                                     sort_keys=True, default=str).encode())
+            report["preview_token"] = digest.hexdigest()
+            if not token:
+                return jsonify(report)
+            if token != report["preview_token"]:
+                return jsonify({"error": "ファイルまたは蓄積DBの状態が変わりました。もう一度検品してください"}), 409
+            if not (report["counts"]["new"] or report["counts"]["update"]):
+                return jsonify({"error": "追加・更新するデータがありません"}), 400
+            if jobmod.running_job():
+                return jsonify({"error": "取得ジョブの終了後に取り込んでください"}), 409
+            return jsonify(process_import(data, file.filename, policy, apply=True))
+        except UnsupportedImport as exc:
+            return jsonify({"error": str(exc)}), 400
+        except Exception as exc:
+            return jsonify({"error": f"読み込みまたは取り込みに失敗しました（{type(exc).__name__}）"}), 400
 
 
 @app.get("/catalog-dl")
 def catalog_dl_page():
     """日付指定ダウンロードの動的アニメーション版（ポータルの「日付指定DL」タブに埋め込み）。"""
-    return render_template("tools/catalog.html")
+    return render_template("tools/catalog.html", settings=public_settings(load_settings()))
 
 
 @app.get("/sources-dl")
 def sources_dl_page():
     """データソース一覧の動的アニメーション版（ポータルの「Sources」タブに埋め込み）。"""
-    return render_template("tools/sources.html")
+    return render_template("tools/sources.html", settings=public_settings(load_settings()))
 
 
 @app.get("/convert-dl")
@@ -166,7 +353,10 @@ def _build_opts(body):
 
 @app.post("/api/start")
 def api_start():
-    body = request.get_json(silent=True) or {}
+    return _start_job(request.get_json(silent=True) or {})
+
+
+def _start_job(body):
     mode = body.get("mode", "daily")
     if mode not in MODES:
         return jsonify({"error": f"未知のモードです: {mode}"}), 400
@@ -425,18 +615,69 @@ def api_db_coverage():
     return jsonify({"table": table, "rows": store.coverage(table, codes)[:5000]})
 
 
+def _settings_response(cfg):
+    response = jsonify({"settings": public_settings(cfg), "sleep_floor": SLEEP_FLOOR,
+                        "modes": MODES, "configured": sorted(key for key in SECRETS if cfg.get(key))})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @app.get("/api/settings")
 def api_get_settings():
-    return jsonify({"settings": load_settings(), "sleep_floor": SLEEP_FLOOR,
-                    "modes": MODES})
+    return _settings_response(load_settings())
 
 
 @app.post("/api/settings")
 def api_post_settings():
-    body = request.get_json(silent=True) or {}
-    if "sleep_min" in body:                       # 理念1：下限は破らせない
-        body["sleep_min"] = max(float(body["sleep_min"]), SLEEP_FLOOR)
-    return jsonify({"settings": save_settings(body)})
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"error": "設定はJSONオブジェクトで指定してください"}), 400
+    try:
+        values = {k: v for k, v in body.items() if k not in INTERNAL}
+        if "sleep_min" in values and not isinstance(values["sleep_min"], bool):
+            values["sleep_min"] = max(float(values["sleep_min"]), SLEEP_FLOOR)
+        patch = validate_preferences(values)
+    except (TypeError, ValueError, OverflowError) as exc:
+        return jsonify({"error": str(exc)}), 400
+    return _settings_response(save_settings(patch))
+
+
+@app.post("/api/settings/migrate")
+def api_migrate_settings():
+    try:
+        patch = validate_preferences(request.get_json(silent=True))
+    except (ValueError, OverflowError) as exc:
+        return jsonify({"error": str(exc)}), 400
+    return _settings_response(save_settings({**patch, "ui_migrated": True}, only_missing=True))
+
+
+@app.get("/api/settings/backup")
+def api_backup_settings():
+    data = {k: v for k, v in load_settings().items() if k in DEFAULT_SETTINGS and k not in (SECRETS | INTERNAL)}
+    response = jsonify({"version": 1, "settings": data})
+    response.headers["Content-Disposition"] = 'attachment; filename="extractor-settings.json"'
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.post("/api/settings/restore")
+def api_restore_settings():
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or body.get("version") != 1 or not isinstance(body.get("settings"), dict):
+        return jsonify({"error": "設定バックアップの形式が違います"}), 400
+    try:
+        patch = validate_preferences({k: v for k, v in body["settings"].items() if k not in (SECRETS | INTERNAL)})
+    except (ValueError, OverflowError) as exc:
+        return jsonify({"error": str(exc)}), 400
+    return _settings_response(save_settings(patch))
+
+
+@app.post("/api/settings/reset")
+def api_reset_settings():
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or body.get("confirm") is not True:
+        return jsonify({"error": "初期化を確認してください"}), 400
+    return _settings_response(save_settings({**DEFAULT_SETTINGS, "ui_migrated": True}))
 
 
 @app.get("/sources")
@@ -1235,50 +1476,53 @@ def api_candidates_pick():
     })
 
 
+_watch_lock = threading.Lock()
 _watch_state = {"last": 0.0}                 # 見張りを最後に実行した時刻（間隔の管理用）
 
 
 def _watch_run(cfg, fire=None):
-    """JPXの更新を1回見に行き、新しくルールに当たった更新を記録・必要なら実行する。
-    戻り値 {checked_at, url, total, hits, new, fired}。同じ更新では二度実行しない。"""
+    """更新を記録し、取得範囲を特定できる項目だけ実行する。"""
     from core import watch
-    feeds = [cfg["watch_url"]] if cfg.get("watch_url") else watch.WATCH_FEEDS
-    res = watch.check_feeds(feeds)
-    hits = res["hits"]
-    known = store.watch_seen_keys([h["key"] for h in hits])
-    new = [h for h in hits if h["key"] not in known]
-    for h in new:                                    # まず全部記録する（実行可否に関わらず）
-        store.add_watch({**h, "fired": "", "job_id": ""})
-    fired = []
-    if fire and new:
-        modes, order = {}, []
-        for h in new:                                # 同じモードは1回だけ（jpxは重いので）
-            if h["mode"] and h["mode"] in MODES and not MODES[h["mode"]]["tickers"]:
-                if h["mode"] not in modes:
-                    modes[h["mode"]] = []
-                    order.append(h["mode"])
-                modes[h["mode"]].append(h["key"])
-        for mode in order:
-            ok, job_id, why = fire(mode)
-            for k in modes[mode]:
-                store.set_watch_fired(k, "実行" if ok else f"未実行（{why}）", job_id)
-            fired.append({"mode": mode, "label": MODES[mode]["label"],
-                          "ok": ok, "job_id": job_id, "reason": why})
-    return {**res, "new": new, "fired": fired}
+
+    with _watch_lock:
+        feeds = [cfg["watch_url"]] if cfg.get("watch_url") else watch.WATCH_FEEDS
+        res = watch.check_feeds(feeds)
+        new = []
+        for hit in res["hits"]:
+            queue = fire and watch.job_options(hit) is not None
+            state = "待機中" if queue else "記録のみ"
+            if store.add_watch({**hit, "fired": state, "job_id": ""}):
+                new.append(hit)
+        fired = []
+        if fire:
+            pending = store.pending_watch()
+            modes = {}
+            for hit in pending:
+                options = watch.job_options(hit)
+                if options is not None:
+                    modes.setdefault(hit["mode"], []).append((hit, options))
+            for mode, entries in modes.items():
+                include = list(dict.fromkeys(sheet for _, opts in entries for sheet in opts.get("include", [])))
+                ok, job_id, why = fire(mode, include)
+                if ok:
+                    for hit, _ in entries:
+                        store.set_watch_fired(hit["key"], "実行", job_id)
+                fired.append({"mode": mode, "label": MODES[mode]["label"], "include": include,
+                              "ok": ok, "job_id": job_id, "reason": why})
+        return {**res, "new": new, "fired": fired}
 
 
-def _watch_fire(mode):
+def _watch_fire(mode, include):
     """見張りから1モードを起動する。実行中・休業日は見送る。(ok, job_id, 理由)"""
-    from datetime import datetime
-
     from core.utils import is_business_day
     cfg = load_settings()
-    if cfg.get("trigger_holiday_skip", True) and not is_business_day(datetime.now().date()):
+    if cfg.get("trigger_holiday_skip", True) and not is_business_day():
         return False, "", "休業日"
     running = jobmod.running_job()
     if running:
         return False, running.id, "ほかのジョブが実行中"
-    job = jobmod.create(mode, ["BULK"], _build_opts({}))
+    opts = _build_opts({"options": {"include": include, "jpx_optional": False}})
+    job = jobmod.create(mode, ["BULK"], opts)
     threading.Thread(target=run_job, args=(job,), daemon=True).start()
     return True, job.id, ""
 
@@ -1336,7 +1580,7 @@ def api_fibo_preview():
     戻り値: {market_summary, hits:[{市場,コード,名,現在値,水準,距離}...], total_all, ratios, timeframe}
     サーバ側で保存JSON列の読み込みは1分キャッシュ。"""
     from core import fibo
-    cfg = store.get_settings()
+    cfg = load_settings()
     args = request.args
     sources = args.get("sources") or cfg.get("fibo_sources") or ""
     json_path = cfg.get("fibo_json_path") or ""
@@ -1349,7 +1593,7 @@ def api_fibo_preview():
     except (TypeError, ValueError): mn = 0.5
     ratios = fibo.parse_ratios(args.get("ratios") or cfg.get("fibo_ratios"),
                                default=fibo.FIB_RATIOS)
-    loaded, errors = fibo.load_sources(sources, fallback_path=json_path)
+    loaded, errors = fibo.load_sources(sources, fallback_path=json_path, timeframe=tf)
     if not loaded:
         return jsonify({"hits": [], "summary": [], "errors": errors,
                         "message": "fibo_sources か fibo_json_path を設定してください"})
@@ -1379,6 +1623,13 @@ def api_fibo_preview():
 
 
 # ── データ目録（ファイル名・シートタブ名・ヘッダー項目）と銘柄別ステータス ─────────
+@app.get("/explore")
+@app.get("/stock")
+@app.get("/market")
+def portal_data_pages():
+    return render_suite()
+
+
 @app.get("/explore-dl")
 def explore_dl_page():
     """データ目録（ポータルの「データ目録」タブに埋め込み）。"""
@@ -1498,13 +1749,24 @@ def api_market_ingest():
                     "skipped": sum(1 for r in results if r.get("skipped"))})
 
 
-@app.post("/api/market/fetch")
-def api_market_fetch():
-    """確定URLのソースをサイトから直接取得（直列・1.5秒以上・403/429で全停止）。ローカルから実行。"""
-    from core import store, market225 as mk
+_market_fetch_lock = threading.Lock()
+
+
+@app.post("/api/operations/retry-source")
+def api_operations_retry_source():
+    from core.operations import dashboard, jst_now
+    body = request.get_json(silent=True)
+    source = body.get("source") if isinstance(body, dict) else None
+    with _market_fetch_lock:
+        entries = dashboard(jst_now().date())["sources"]
+        if not any(entry["name"] == source and entry["retry"] for entry in entries):
+            return jsonify({"error": "今日の失敗ソースから、直接取得できるものを選んでください"}), 409
+        return _fetch_market_sources([source])
+
+
+def _fetch_market_sources(names):
+    from core import market225 as mk
     store.market_register_sources(mk.SOURCES)
-    b = request.get_json(silent=True) or {}
-    names = b.get("sources") or None
     logs = []
     try:
         results = mk.fetch_live(names, logger=lambda lv, m: logs.append(f"[{lv}] {m}"), store=store)
@@ -1512,6 +1774,14 @@ def api_market_fetch():
         return jsonify({"error": f"取得に失敗（{type(e).__name__}: {e}）", "logs": logs}), 400
     return jsonify({"results": results, "logs": logs,
                     "fetched": sum(1 for r in results if r.get("rows"))})
+
+
+@app.post("/api/market/fetch")
+def api_market_fetch():
+    """確定URLのソースをサイトから直接取得（直列・1.5秒以上・403/429で全停止）。"""
+    body = request.get_json(silent=True) or {}
+    with _market_fetch_lock:
+        return _fetch_market_sources(body.get("sources") or None)
 
 
 @app.get("/api/market/records")
@@ -1594,19 +1864,30 @@ def _quiet_status_logs():
     logging.getLogger("werkzeug").addFilter(_Filter())
 
 
+def _monthly_jlist_due(cfg, now):
+    if not cfg.get("jlist_monthly_enabled"):
+        return False
+    from core.utils import is_business_day
+    start_day = int(cfg.get("jlist_monthly_day", 1))
+    if now.day < start_day or not is_business_day(now.date(), cfg.get("holidays")):
+        return False
+    # Job timestamps already stored as local wall time. Convert the JST boundary accordingly.
+    start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).astimezone().replace(tzinfo=None)
+    return not store.completed_mode_since("jlist", start)
+
+
 def _scheduler_loop():
     """自動トリガー：設定の時刻になったら、営業日だけ指定モードを1本実行する。
     アプリ起動中のみ動く（別ソフト不要）。20秒ごとに時刻を照合、1分につき1回だけ発火。"""
     import time as _t
-    from datetime import datetime
-
-    from core.utils import is_business_day
+    from core.utils import is_business_day, jst_now
     fired = set()
+    monthly_attempt = float("-inf")
     while True:
         try:
             cfg = load_settings()
+            now = jst_now()
             if cfg.get("trigger_enabled"):
-                now = datetime.now()
                 hhmm, key = now.strftime("%H:%M"), now.strftime("%Y-%m-%d %H:%M")
                 times = [str(t).strip() for t in (cfg.get("trigger_times") or [])]
                 if hhmm in times and key not in fired:
@@ -1626,6 +1907,15 @@ def _scheduler_loop():
                 fired.clear()
         except Exception as e:
             print(f"  [トリガー] エラー: {e}", flush=True)
+
+        try:
+            if _t.monotonic() - monthly_attempt >= 3600 and not jobmod.running_job() and _monthly_jlist_due(cfg, now):
+                job = jobmod.create("jlist", ["BULK"], _build_opts({}))
+                monthly_attempt = _t.monotonic()
+                threading.Thread(target=run_job, args=(job,), daemon=True).start()
+                print("  [月次更新] JPX上場銘柄一覧を自動取得します", flush=True)
+        except Exception as e:
+            print(f"  [月次更新] エラー: {e}", flush=True)
 
         try:                                            # JPXの更新見張り（規格書2.7）
             cfg = load_settings()

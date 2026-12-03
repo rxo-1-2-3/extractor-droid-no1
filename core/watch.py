@@ -38,7 +38,7 @@ NEWS_FEEDS = WATCH_FEEDS + [
 # フィード単位のルール：項目タイトルにキーワードが無いフィード用（売買停止は項目が銘柄名のみ）。
 # URLにこのキーを含むフィードの各項目は、内容ルールが当たらなければこのルールを当てる。
 FEED_RULES = {
-    "equities-suspended": {"mode": "jpx", "label": "売買停止（株式・銘柄別）",
+    "equities-suspended": {"mode": "jpx", "label": "売買停止（株式・銘柄別）", "include": ["売買停止情報"],
                            "note": "売買停止フィードは項目が銘柄名のみ。フィード単位で売買停止として"
                                    "記録し、jpxの『売買停止情報』を取り直します"},
 }
@@ -55,35 +55,35 @@ RULES = [
     # 制限値幅ページは「本日拡大要件に該当した銘柄」の日次CSVと公式ルール表の両方を載せている。
     #  取得自体は jpx で自動化したが、ルール表そのものが変わっていた場合は人が
     #  core/pricerange.py を直す必要があるため、取得と同時に注意書きも出す。
-    {"match": "制限値幅", "mode": "jpx", "label": "制限値幅（該当銘柄CSV・ルール表）",
+    {"match": "制限値幅", "mode": "jpx", "label": "制限値幅（該当銘柄CSV・ルール表）", "include": ["制限値幅_該当銘柄", "制限値幅_該当ETF", "制限値幅_ルール表"],
      # 「呼値の制限値幅」はデリバティブの別ページ。内国株の制限値幅と混ざらないよう外す。
      "exclude": ("先物", "オプション", "呼値", "ＴＯＰＩＸ", "日経", "ゴールド", "白金", "ゴム"),
      "note": "ルール表そのものが変わった場合は core/pricerange.py の見直しが必要です。"
              "取り込んだ「制限値幅_ルール表」と突き合わせて確認してください"},
-    {"match": "超大口約定", "mode": "jpx", "label": "ToSTNeT超大口約定（50億円以上）"},
+    {"match": "超大口約定", "mode": "jpx", "label": "ToSTNeT超大口約定（50億円以上）", "include": ["ToSTNeT超大口約定"]},
     # 先物・オプション（SQが株価を動かすので取り直す。作者の指定）
-    {"match": "最終清算数値", "mode": "jpx", "label": "最終清算数値・最終決済価格（SQ値）"},
-    {"match": "取引最終日", "mode": "jpx", "label": "取引最終日・受渡決済期日（SQ日の一覧）"},
-    {"match": "オプション理論価格", "mode": "jpx", "label": "オプション理論価格等情報"},
+    {"match": "最終清算数値", "mode": "jpx", "label": "最終清算数値・最終決済価格（SQ値）", "include": ["最終清算数値", "SQ履歴_指数国債金利", "SQ履歴_ミニWeeklyOP", "SQ履歴_商品先物OP", "SQ履歴_電力先物週間"]},
+    {"match": "取引最終日", "mode": "jpx", "label": "取引最終日・受渡決済期日（SQ日の一覧）", "include": ["取引最終日_指数先物OP", "取引最終日_国債先物OP金利", "取引最終日_有価証券OP", "取引最終日_商品先物OP"]},
+    {"match": "オプション理論価格", "mode": "jpx", "label": "オプション理論価格等情報", "include": ["オプション理論価格"]},
     # 発行日決済取引は掲載が無い間は表が無く、取得対象に入れていない（jpxsources.py の注記参照）。
     {"match": "発行日決済取引", "mode": None, "label": "発行日決済取引の実施銘柄",
      "note": "掲載が始まった可能性があります。表が出ているなら core/jpxsources.py の "
              "JPX_HTML_TARGETS に when-issued/index.html を1行足してください"},
-    {"match": "信用取引に関する規制等", "mode": "jpx", "label": "空売り規制・信用規制"},
-    {"match": "信用取引に関する日々公表", "mode": "jpx", "label": "日々公表銘柄"},
-    {"match": "銘柄別信用取引残高", "mode": "jpx", "label": "個別銘柄の信用取引残高"},
-    {"match": "信用取引残高等－品貸料", "mode": "jpx", "label": "品貸料"},
-    {"match": "信用取引現在高", "mode": "jpx", "label": "信用取引現在高"},
+    {"match": "信用取引に関する規制等", "mode": "jpx", "label": "空売り規制・信用規制", "include": ["信用規制銘柄"]},
+    {"match": "信用取引に関する日々公表", "mode": "jpx", "label": "日々公表銘柄", "include": ["日々公表銘柄"]},
+    {"match": "銘柄別信用取引残高", "mode": "jpx", "label": "個別銘柄の信用取引残高", "include": ["個別銘柄信用取引残高表"]},
+    {"match": "信用取引残高等－品貸料", "mode": "jpx", "label": "品貸料", "include": ["品貸料"]},
+    {"match": "信用取引現在高", "mode": "jpx", "label": "信用取引現在高", "include": ["信用取引現在高"]},
     # 制度信用・貸借銘柄一覧は日証金(taisyaku)を実行する（作者の指定。2026-11-01）。
     #  JPXの公式マスター(YYYYMMDD_list.xlsx)と3ページの表も jpxsources.py に登録済みだが、
     #  実務で使っているのは日証金の貸借取引対象銘柄一覧なので、ここは日証金を取り直す。
-    {"match": "制度信用・貸借銘柄一覧", "mode": "taisyaku", "label": "貸借銘柄一覧（空売りできる銘柄）"},
-    {"match": "貸借選定取消", "mode": "jpx", "label": "貸借選定取消（空売り不可になる銘柄）"},
-    {"match": "猶予期間", "mode": "jpx", "label": "貸借選定取消の猶予期間入り銘柄"},
-    {"match": "権利処理に関する情報", "mode": "jpx", "label": "権利落ち・価格調整"},
-    {"match": "立会外分売", "mode": "jpx", "label": "立会外分売"},
-    {"match": "自己株式立会外買付", "mode": "jpx", "label": "自己株式立会外買付"},
-    {"match": "売買停止", "mode": "jpx", "label": "売買停止"},
+    {"match": "制度信用・貸借銘柄一覧", "mode": "taisyaku", "label": "貸借銘柄一覧（空売りできる銘柄）", "include": ["貸借取引対象銘柄一覧"]},
+    {"match": "貸借選定取消", "mode": "jpx", "label": "貸借選定取消（空売り不可になる銘柄）", "include": ["制度信用貸借_選定取消銘柄"]},
+    {"match": "猶予期間", "mode": "jpx", "label": "貸借選定取消の猶予期間入り銘柄", "include": ["貸借猶予期間入り銘柄", "貸借猶予期間_ETF一覧"]},
+    {"match": "権利処理に関する情報", "mode": "jpx", "label": "権利落ち・価格調整", "include": ["権利落_価格調整"]},
+    {"match": "立会外分売", "mode": "jpx", "label": "立会外分売", "include": ["立会外分売"]},
+    {"match": "自己株式立会外買付", "mode": "jpx", "label": "自己株式立会外買付", "include": ["自己株式立会外買付"]},
+    {"match": "売買停止", "mode": "jpx", "label": "売買停止", "include": ["売買停止情報"]},
     {"match": "上場廃止銘柄一覧", "mode": "jlist", "label": "上場廃止（銘柄マスター更新）"},
     {"match": "新規上場", "mode": "jlist", "label": "新規上場（銘柄マスター更新）"},
     {"match": "市場区分の変更", "mode": "jlist", "label": "市場区分の変更（銘柄マスター更新）"},
@@ -93,6 +93,19 @@ RULES = [
      "note": "デリバティブの値幅の話なので内国株の取得は動かしていません。"
              "内容が内国株に関わるなら手で確認してください"},
 ]
+
+
+def job_options(hit):
+    """更新1件に対応する取得項目。項目を特定できない更新は履歴だけに残す。"""
+    mode = hit["mode"]
+    if mode == "jlist":
+        return {}
+    if mode not in ("jpx", "taisyaku"):
+        return None
+    for rule in (*RULES, *FEED_RULES.values()):
+        if rule["mode"] == mode and rule["label"] == hit["label"] and rule.get("include"):
+            return {"include": rule["include"], "jpx_optional": False}
+    return None
 
 
 class _UpdatesParser(HTMLParser):

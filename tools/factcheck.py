@@ -61,10 +61,9 @@ for c in table_rows(section("## 第10章")):
     if len(c) >= 2 and c[0].startswith("`/"):
         api_doc.add((c[1], c[0].strip("`")))
 src = open("app.py", encoding="utf-8").read()
-api_code = {(m.group(1).upper(), m.group(2)) for m in re.finditer(r'@app\.(get|post)\("([^"]+)"\)', src)}
+api_code = {(m.group(1).upper(), m.group(2)) for m in re.finditer(r'@app\.(get|post|put|patch|delete)\("([^"]+)"\)', src)}
 ck("API", "仕様書のAPI＝コードのAPI", api_doc == api_code,
    f"仕様のみ{sorted(api_doc-api_code)} コードのみ{sorted(api_code-api_doc)}")
-ck("API", "全74本", len(api_code) == 74, f"実際 {len(api_code)}")
 # 第10章の見出しに書いた本数が実数と合っているか（見出しだけ古くなる事故を防ぐ）
 _m = re.search(r"## 第10章 API一覧（`app\.py`、全(\d+)本）", DOC)
 ck("API", "見出しの本数が実数と一致", bool(_m) and int(_m.group(1)) == len(api_code),
@@ -88,8 +87,11 @@ ck("設定", "キーが一致", set(doc_set) == set(DEFAULT_SETTINGS),
 bad = {k: (doc_set[k], DEFAULT_SETTINGS[k]) for k in doc_set if k in DEFAULT_SETTINGS and parse(doc_set[k]) != DEFAULT_SETTINGS[k]}
 ck("設定", "初期値が一致", not bad, str(bad))
 ui = open("templates/index.html", encoding="utf-8").read()
-hidden = [k for k in ("freshness_skip","recycle_every","wait_timeout_ms","wait_switch_after","extract_switch_after") if k in ui]
-ck("設定", "新設定5つは画面に無い（記述どおり）", not hidden, str(hidden))
+from core.preferences import INTERNAL, settings_fields
+fields = [field["key"] for group in settings_fields().values() for field in group]
+expected_fields = set(DEFAULT_SETTINGS) - INTERNAL
+ck("設定", "設定画面の全項目を重複なく定義", set(fields) == expected_fields and len(fields) == len(expected_fields),
+   f"不足 {expected_fields - set(fields)} / 余分 {set(fields) - expected_fields}")
 
 # 4. モード
 doc_modes = {}
@@ -157,7 +159,7 @@ for c in table_rows(section("## 第8章")):
         cols = set(re.sub(r"（.*?）", "", c[1] + "," + c[2]).replace(" ", "").replace("なし", "").split(","))
         doc_db[c[0].strip("`")] = {x for x in cols if x}
 real_tables = {r[0] for r in con.execute("select name from sqlite_master where type='table' and name!='sqlite_sequence'")}
-ck("DB", "テーブル15個が一致", set(doc_db) == real_tables, str(real_tables ^ set(doc_db)))
+ck("DB", "テーブル名が一致", set(doc_db) == real_tables, str(real_tables ^ set(doc_db)))
 for t, cols in doc_db.items():
     real = {r[1] for r in con.execute(f"pragma table_info({t})")}
     ck("DB", f"{t} の列", cols == real, f"仕様のみ{cols-real} コードのみ{real-cols}")

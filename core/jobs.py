@@ -6,8 +6,10 @@ import threading
 import time
 import uuid
 from datetime import datetime
+from urllib.parse import quote, quote_plus
 
 from . import store
+from .preferences import SECRETS
 from .settings import load_settings
 
 JOBS = {}
@@ -52,21 +54,31 @@ class Job:
         self.is_child = False        # 一括抽出の内部ジョブか（running_job から除外する）
 
     # ── ログ ──────────────────────────────────────────────────────────
+    def redact(self, message):
+        text = str(message)
+        for key in SECRETS:
+            value = self.opts.get(key)
+            if isinstance(value, str) and value:
+                for variant in {value, quote(value, safe=""), quote_plus(value, safe="")}:
+                    text = text.replace(variant, "[非表示]")
+        return text
+
     def log(self, level, msg):
         self.logs.append({"t": datetime.now().strftime("%H:%M:%S"),
-                          "level": level, "msg": str(msg)})
+                          "level": level, "msg": self.redact(msg)})
         if len(self.logs) > 2000:
             del self.logs[:500]
 
     def fail(self, code, reason):
-        self.failures.append({"code": code, "reason": str(reason)[:200]})
+        self.failures.append({"code": code, "reason": self.redact(reason)[:200]})
         self.log("error", f"{code} — 取得失敗: {reason}")
 
     def note_error_url(self, url, reason, source=None):
         """失敗した実URLを控える（クリックして調査できる一覧用）。同じURLは最新の理由に更新。"""
         if not url:
             return
-        reason = str(reason)[:300]
+        url = self.redact(url)
+        reason = self.redact(reason)[:300]
         for e in self.error_urls:
             if e["url"] == url:
                 e["reason"], e["source"], e["t"] = reason, source, datetime.now().strftime("%H:%M:%S")
@@ -121,7 +133,7 @@ class Job:
 
     def finish(self, state, note=""):
         self.state = state
-        self.note = note or self.note
+        self.note = self.redact(note) if note else self.note
         self.finished = time.time()
         self.current = ""
         store.record_job(self)
