@@ -239,6 +239,12 @@ def api_audit():
     return jsonify({"rows": store.recent_audit(limit)})
 
 
+@app.get("/api/jobs/active")
+def api_active_job():
+    job = jobmod.running_job()
+    return jsonify({"job_id": job.id, "mode": job.mode} if job else {"job_id": None})
+
+
 @app.get("/api/status/<job_id>")
 def api_status(job_id):
     job = jobmod.get(job_id)
@@ -511,6 +517,11 @@ def api_fetch_url():
     except ValueError as e:                       # 内部/プライベート宛など、検証で弾いた場合
         return jsonify({"error": f"このURLは取得できません（{e}）"}), 400
     except Exception as e:
+        from urllib.parse import urlsplit
+        parsed = urlsplit(url)
+        safe_url = parsed._replace(netloc=parsed.netloc.rsplit("@", 1)[-1],
+                                   query="", fragment="").geturl()
+        store.record_fetch_error(None, safe_url, "任意URL", str(e).replace(url, safe_url), "url")
         return jsonify({"error": f"取得できません: {e}"}), 400
 
     text = _decode_csv(raw)
@@ -1537,6 +1548,55 @@ def api_market_export():
 
 
 # ── 抽出中にエラー（赤文字）になった実URLの一覧（クリックして調査できる） ───────────
+@app.get("/technical")
+def technical_page():
+    from core.elliott import analyze
+
+    raw_codes = request.args.get("codes", "")
+    codes = list(dict.fromkeys(code.removesuffix(".T") for code in normalize_list(raw_codes[:500])))[:20]
+    percent = request.args.get("reversal", 3.0, type=float)
+    if not 0.1 <= percent <= 50:
+        percent = 3.0
+    grouped = {}
+    if codes:
+        variants = codes + [code + ".T" for code in codes]
+        for row in store.fetch_prices(variants):
+            code = row["code"].removesuffix(".T")
+            dates = grouped.setdefault(code, {})
+            if row["date"] not in dates or (row["code"] == code and row["close"] is not None):
+                dates[row["date"]] = row
+    scans = []
+    for code in codes:
+        rows = sorted(grouped.get(code, {}).values(), key=lambda row: row["date"])[-750:]
+        scans.append((code, len(rows), analyze(rows, percent)))
+    return render_template("technical.html", scans=scans, codes=raw_codes[:500], percent=percent)
+
+
+@app.get("/errors")
+def errors_page():
+    from urllib.parse import urlsplit
+
+    rows = store.fetch_errors(limit=500)
+    for row in rows:
+        try:
+            url = urlsplit(row["url"])
+            row["link"] = url.scheme in ("http", "https") and bool(url.hostname)
+        except ValueError:
+            row["link"] = False
+        reason = row["reason"] or ""
+        if re.search(r"\b(403|429)\b", reason):
+            row["diagnosis"] = "アクセス制限"
+        elif re.search(r"\b(404|410)\b", reason):
+            row["diagnosis"] = "配布先が見つかりません"
+        elif re.search(r"\b(408|50[0234])\b|timeout|timed out|connection", reason, re.I):
+            row["diagnosis"] = "通信・配布元の一時障害"
+        elif "上限" in reason:
+            row["diagnosis"] = "受信サイズ上限"
+        else:
+            row["diagnosis"] = "詳細を確認"
+    return render_template("errors.html", rows=rows)
+
+
 @app.get("/api/errors/urls")
 def api_errors_urls():
     """失敗した実URLの一覧（新しい順）。`?job=<id>` でそのジョブ分だけ。クリックで開いて調べる用。"""

@@ -121,6 +121,7 @@
   ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 4px; }
   ::-webkit-scrollbar-thumb:hover { background: #06b6d4; }
 </style>
+<script src="/static/job-view.js"></script>
 </head>
 
 <body class="min-h-screen relative overflow-x-hidden hologram-grid selection:bg-cyan-500/30 selection:text-cyan-200">
@@ -187,6 +188,7 @@
       <div id="pbar"><i></i></div>
       <div id="pactions" class="flex flex-wrap gap-2 pt-1"></div>
       <div id="plog" class="font-mono-tech text-xs bg-slate-950/90 border border-cyan-950/50 rounded-lg p-3 text-cyan-200/80 max-h-40 overflow-y-auto leading-relaxed whitespace-pre-wrap"></div>
+      <a href="/errors" target="_top" class="text-sm text-sky-300">エラー表示</a>
     </div>
   </div>
 
@@ -517,11 +519,20 @@ function setBusy(b){
   $("dlbtn").style.opacity = b ? "0.5" : "1";
 }
 
-function poll(id){
-  fetch("/api/status/" + id).then(r => r.json()).then(j => {
+function restoreJob(){
+  const id = JobView.load("catalog");
+  if (!id || busy) return;
+  panel("抽出の記録"); setBusy(true);
+  poll(id);
+}
+function poll(id, offset = 0){
+  if (!offset) JobView.save("catalog", id);
+  fetch("/api/status/" + id + "?log_offset=" + offset).then(r => r.json()).then(j => {
+    if (j.error) { JobView.clear("catalog"); $("pbar").style.display = "none"; throw Error(j.error); }
+    const logs = j.logs || [];
     $("pstate").textContent = `状態: ${j.state} 進捗: ${j.done || 0}/${j.total || 0} 保存: ${j.rows || 0}`
       + (j.current ? ` 処理中: ${j.current}` : "");
-    $("plog").textContent = (j.logs || []).slice(-16).map(e => `[${e.t}] ${e.msg}`).join("\n");
+    JobView.append($("plog"), logs, offset);
     $("plog").scrollTop = $("plog").scrollHeight;
 
     if(["done", "blocked", "error"].includes(j.state)){
@@ -537,7 +548,7 @@ function poll(id){
       }
       setBusy(false);
     } else {
-      setTimeout(() => poll(id), 1000);
+      setTimeout(() => poll(id, offset + logs.length), 1000);
     }
   }).catch(e => {
     $("pstate").textContent = "通信エラー：" + e;
@@ -700,6 +711,7 @@ function poll(id){
 })();
 
 loadCats();
+restoreJob();
 </script>
 </body>
 </html>

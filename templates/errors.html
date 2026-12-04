@@ -1,0 +1,17 @@
+{% extends "analysis_base.html" %}
+{% block title %}エラー表示{% endblock %}
+{% block content %}
+<h1>取得エラー</h1>
+<p>取得できなかったURLの直近500件を表示します。再試行で取得できた通信エラーは記録されません。</p>
+<form><button>更新</button></form>
+{% if rows %}
+<div class="table-wrap"><table>
+<thead><tr><th>記録日時</th><th>取得モード</th><th>URL</th><th>判定・詳細</th></tr></thead>
+<tbody>{% for row in rows %}
+<tr><td>{{ row.at }}</td><td>{{ row.mode or row.source or "—" }}</td>
+<td>{% if row.link %}<a href="{{ row.url }}" target="_blank" rel="noopener noreferrer">{{ row.url }}</a>{% else %}{{ row.url }}{% endif %}</td>
+<td><strong>{{ row.diagnosis }}</strong><br>{{ row.reason }}</td></tr>
+{% endfor %}</tbody>
+</table></div>
+{% else %}<p>記録された取得エラーはありません。</p>{% endif %}
+{% endblock %}

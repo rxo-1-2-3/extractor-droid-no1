@@ -42,6 +42,7 @@
   .inp{width:100%;background:rgba(2,6,23,.9);border:1px solid #334155;border-radius:.5rem;padding:.5rem .75rem;font-size:.8rem;color:#fff}
   .inp:focus{outline:none;border-color:#06b6d4;box-shadow:0 0 0 1px #06b6d4}
 </style>
+<script src="/static/job-view.js"></script>
 </head>
 <body class="min-h-screen relative overflow-x-hidden hologram-grid">
 <canvas id="meshCanvas" class="fixed inset-0 pointer-events-none -z-20 filter blur-[50px] opacity-75"></canvas>
@@ -85,6 +86,7 @@
       <div id="pactions" class="flex flex-wrap gap-2"></div>
       <div id="ptable" class="hidden max-h-72 overflow-auto border border-white/10 rounded-lg"></div>
       <div id="plog" class="font-mono-tech text-xs bg-slate-950/90 border border-cyan-950/50 rounded-lg p-3 text-cyan-200/80 max-h-40 overflow-y-auto whitespace-pre-wrap"></div>
+      <a href="/errors" target="_top" class="text-sm text-sky-300">エラー表示</a>
     </div>
   </div>
 
@@ -215,16 +217,25 @@ $("src_ref").innerHTML = REF.map(s=>`<div class="rounded-xl border border-dashed
 
 /* ジョブ実行・監視 */
 function panel(title){$("panel").classList.remove("hidden");$("ptitle").textContent=title;$("pstate").textContent="開始中…";$("pbar").style.display="block";$("pactions").innerHTML="";$("plog").textContent="";$("ptable").classList.add("hidden");$("ptable").innerHTML="";}
-function poll(id){
-  fetch("/api/status/"+id).then(r=>r.json()).then(j=>{
+function restoreJob(){
+  const id = JobView.load("sources");
+  if (!id || busy) return;
+  panel("抽出の記録"); busy = true;
+  poll(id);
+}
+function poll(id, offset = 0){
+  if (!offset) JobView.save("sources", id);
+  fetch("/api/status/" + id + "?log_offset=" + offset).then(r => r.json()).then(j => {
+    if (j.error) { JobView.clear("sources"); $("pbar").style.display = "none"; throw Error(j.error); }
+    const logs = j.logs || [];
     $("pstate").textContent=`状態:${j.state} 進捗:${j.done||0}/${j.total||0} 保存:${j.rows||0}`+(j.current?` 処理中:${j.current}`:"");
-    $("plog").textContent=(j.logs||[]).slice(-16).map(e=>`[${e.t}] ${e.msg}`).join("\n");$("plog").scrollTop=$("plog").scrollHeight;
+    JobView.append($("plog"), logs, offset);
     if(["done","blocked","error"].includes(j.state)){
       $("pbar").style.display="none";
       if(j.state==="done"){sound.playSuccess();if(window.confetti)confetti({particleCount:80,spread:60,origin:{y:.6},colors:['#06b6d4','#f59e0b','#10b981']});}
       if(j.file)$("pactions").innerHTML=`<a class="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-1.5" href="/api/download/${id}">📥 取得サマリー：${esc(j.file)}</a>`;
       busy=false;
-    }else setTimeout(()=>poll(id),1000);
+    }else setTimeout(() => poll(id, offset + logs.length), 1000);
   }).catch(e=>{$("pstate").textContent="通信エラー："+e;busy=false;});
 }
 async function startJob(body,title){
@@ -326,6 +337,7 @@ async function watchLog(){
   }catch(e){}
 }
 if($("w_go")){ $("w_go").onclick=()=>watchRun(true); $("w_dry").onclick=()=>watchRun(false); watchLog(); }
+restoreJob();
 </script>
 </body>
 </html>

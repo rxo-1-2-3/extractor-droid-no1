@@ -142,7 +142,45 @@ def _pin_ip(ips):
     return v4[0] if v4 else sorted(ips)[0]
 
 
+class _PublicHTTPError(RuntimeError):
+    def __init__(self, status, retry_after):
+        super().__init__(f"HTTP {status}")
+        self.status = status
+        self.retry_after = retry_after
+
+
+def _retry_transient_get(read):
+    """一時障害の場合だけ、元のGETを一度再試行する。"""
+    try:
+        return read()
+    except urllib.error.HTTPError as e:
+        if e.code not in (408, 500, 502, 503, 504) or (e.headers and e.headers.get("Retry-After")):
+            raise
+        e.close()
+    except _PublicHTTPError as e:
+        if e.status not in (408, 500, 502, 503, 504) or e.retry_after:
+            raise
+    except urllib.error.URLError as e:
+        if not isinstance(e.reason, (TimeoutError, ConnectionError)):
+            raise
+    except (TimeoutError, ConnectionError):
+        pass
+    from .jobs import get_current
+    job = get_current()
+    if job is not None and job.stop_flag.is_set():
+        raise RuntimeError("停止要求により再取得を中止")
+    return read()
+
+
 def fetch_public_url(url, timeout=30, max_hops=4, headers=None):
+    try:
+        return _retry_transient_get(lambda: _fetch_public_url(url, timeout, max_hops, headers))
+    except Exception as e:
+        _note_error_url(url, str(e))
+        raise
+
+
+def _fetch_public_url(url, timeout, max_hops, headers):
     """任意URLを安全に1回取得する。SSRF対策を『検証したIPに実際に接続する』ところまで徹底する。
     - http(s)のみ・解決先IP(v4/v6)が全てグローバルであることを検証（_assert_public_url）
     - 検証で得たIPへ**ピン留め接続**（検証後に別IPへ化けるDNSリバインディングを無効化）
@@ -181,12 +219,11 @@ def fetch_public_url(url, timeout=30, max_hops=4, headers=None):
             if status in (429, 403):
                 ra = res.getheader("Retry-After")
                 res.read(); conn.close()
-                _note_error_url(url, f"アクセス制限({status})")
                 raise RuntimeError(f"アクセス制限({status})。Retry-After={ra or '不明'}")
             if status >= 400:
-                res.read(); conn.close()
-                _note_error_url(url, f"HTTP {status}")
-                raise RuntimeError(f"HTTP {status}")
+                retry_after = res.getheader("Retry-After")
+                conn.close()
+                raise _PublicHTTPError(status, retry_after)
             raw = res.read(_GET_MAX_BYTES + 1)
             conn.close()
             if len(raw) > _GET_MAX_BYTES:
@@ -201,15 +238,18 @@ def fetch_public_url(url, timeout=30, max_hops=4, headers=None):
 
 
 def _get(url, timeout=20, referer=None):
-    _throttle(url)                          # P0-04：ホスト別1.5秒ゲート
     # Referer は「そのファイルが載っている自分のページ」を送るだけ（ブラウザと同じ挙動）。
     #  JPXの /automation/ 配下は Referer 無しだと「リファラを送信してください」エラーを返す。
     #  Cookie・IP偽装ではないので理念1には触れない（ODX/JAX でも同様に付けている既存実装あり）。
     hdr = {**HEADERS, "Referer": referer} if referer else HEADERS
     req = urllib.request.Request(url, headers=hdr)
-    try:
+    def read():
+        _throttle(url)
         with urllib.request.urlopen(req, timeout=timeout) as res:
-            raw = res.read(_GET_MAX_BYTES + 1)
+            return res.read(_GET_MAX_BYTES + 1)
+
+    try:
+        raw = _retry_transient_get(read)
     except urllib.error.HTTPError as e:     # 429/403 はアクセス制限とみなし停止（理念1）
         if e.code in (429, 403):
             ra = e.headers.get("Retry-After") if e.headers else None

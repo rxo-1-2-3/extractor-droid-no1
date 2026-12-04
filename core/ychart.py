@@ -53,7 +53,7 @@ def _bare(code):
 
 
 def _fetch(code, rng=None, interval='1d', timeout=20, period1=None, period2=None):
-    """1リクエストだけ取得。日足intervalを明示し、既存ゲートを利用する。"""
+    """日足intervalを明示し、既存ゲートを利用する。"""
     from .bulk import _throttle, _GET_MAX_BYTES
 
     symbol = f'{_bare(code)}.T'
@@ -63,12 +63,16 @@ def _fetch(code, rng=None, interval='1d', timeout=20, period1=None, period2=None
     else:
         params['range'] = rng or '1y'
     url = f'{YCHART}{urllib.parse.quote(symbol)}?{urllib.parse.urlencode(params)}'
-    from .bulk import _note_error_url
-    _throttle(url)
+    from .bulk import _note_error_url, _retry_transient_get
     request = urllib.request.Request(url, headers=_H)
-    try:
+
+    def read():
+        _throttle(url)
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            raw = response.read(_GET_MAX_BYTES + 1)
+            return response.read(_GET_MAX_BYTES + 1)
+
+    try:
+        raw = _retry_transient_get(read)
     except urllib.error.HTTPError as exc:
         _note_error_url(url, f'HTTP {exc.code}', 'yahoo')
         if exc.code in (403, 429):

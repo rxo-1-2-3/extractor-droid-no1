@@ -332,6 +332,7 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
   .blob, .gb::before, .ct-p, .holo-wrap, .scan, .holo-sweep, .bub, .lq-wave { animation: none !important; }
 }
 </style>
+<script src="/static/job-view.js"></script>
 </head>
 <body>
 <div id="root" class="root t-gold">
@@ -406,6 +407,8 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
         <button type="button" class="tab-btn" data-tab="explore"><span class="t-num">09</span>データ目録</button>
         <button type="button" class="tab-btn" data-tab="stock"><span class="t-num">10</span>銘柄ステータス</button>
         <button type="button" class="tab-btn" data-tab="market"><span class="t-num">11</span>市場データ225</button>
+        <a class="pill-link" href="/technical">テクニカル分析</a>
+        <a class="pill-link" href="/errors">エラー表示</a>
       </nav>
     </div>
   </header>
@@ -676,13 +679,6 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
             <div class="log-box">
               <div class="scan"></div>
               <pre id="monLog"></pre>
-            </div>
-            <div id="errBox" style="display:none;margin-top:10px">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-                <strong style="font-size:13px;color:var(--red)">● 失敗したURL（クリックで開いて調査）<span id="errCount" class="cnt"></span></strong>
-                <span style="display:flex;gap:8px"><button type="button" class="pill-link" id="errReload">再読込</button><button type="button" class="pill-link" id="errClear">消去</button></span>
-              </div>
-              <div id="errList" style="margin-top:6px;max-height:220px;overflow:auto;display:flex;flex-direction:column;gap:5px"></div>
             </div>
           </div>
         </div>
@@ -1102,38 +1098,16 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
     $("monPct").textContent = Math.round(pct || 0) + "%";
     if (tag) $("monStateTag").textContent = tag;
   }
-  /* 失敗した実URLの一覧（クリックで新タブに開いて調べる） */
-  let lastJobId = null;
-  function renderErrUrls(list) {
-    const box = $("errBox"), wrap = $("errList");
-    if (!list || !list.length) { box.style.display = "none"; wrap.innerHTML = ""; $("errCount").textContent = ""; return; }
-    box.style.display = "";
-    $("errCount").textContent = " " + list.length + "件";
-    wrap.innerHTML = list.map(e => {
-      const u = e.url, why = e.reason || e.why || "", src = e.source || e.src || "";
-      return `<div class="err-item"><a href="${esc(u)}" target="_blank" rel="noopener" title="${esc(u)}">${esc(u)}</a>`
-        + `<span class="err-why">${esc([src, why].filter(Boolean).join(" ／ "))}</span></div>`;
-    }).join("");
+  const previousJob = JobView.load("suite");
+  if (previousJob) {
+    openMonitor("抽出の記録");
+    jobBusy = true;
+    pollJob(previousJob);
   }
-  async function loadErrUrls() {
-    try {
-      const q = lastJobId ? ("?job=" + encodeURIComponent(lastJobId)) : "";
-      const j = await (await fetch("/api/errors/urls" + q)).json();
-      renderErrUrls(j.errors || []);
-    } catch (e) {}
-  }
-  { const r = $("errReload"), c = $("errClear");
-    if (r) r.addEventListener("click", loadErrUrls);
-    if (c) c.addEventListener("click", async () => {
-      const q = lastJobId ? ("?job=" + encodeURIComponent(lastJobId)) : "";
-      try { await fetch("/api/errors/clear" + q, { method: "POST" }); } catch (e) {}
-      renderErrUrls([]);
-    });
-  }
-  loadErrUrls();   // 前回までに失敗した実URLがあれば、開いた時点で表示（ジョブ終了後でも見られる）
-
   function pollJob(id, onFinish, logOffset = 0) {
+    if (!logOffset) JobView.save("suite", id);
     fetch("/api/status/" + id + "?log_offset=" + logOffset).then(r => r.json()).then(j => {
+      if (j.error) { JobView.clear("suite"); throw Error(j.error); }
       const done = j.done || 0, total = j.total || 0;
       const pct = total ? Math.round((done / total) * 100) : (j.state === "done" ? 100 : 15);
       setMonitorGauge(pct, (j.state || "RUN").toUpperCase());
@@ -1141,13 +1115,8 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
         + (j.current ? ` いま：${j.current}` : "");
       const logs = j.logs || [];
       if (logs.length) {
-        const box = $("monLog");
-        const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
-        box.append((logOffset ? "\n" : "") + logs.map(e => `[${e.t}] ${e.msg}`).join("\n"));
-        if (nearBottom) box.scrollTop = box.scrollHeight;
+        JobView.append($("monLog"), logs, logOffset);
       }
-      lastJobId = id;
-      renderErrUrls(j.error_urls || []);
       if (["done", "blocked", "error"].includes(j.state)) {
         if (j.file) {
           $("monActions").innerHTML = `<a class="dl-btn" href="/api/download/${id}">📥 ダウンロード：${esc(j.file)}</a>`;

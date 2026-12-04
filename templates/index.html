@@ -310,6 +310,7 @@ table.mini th{color:var(--muted);font-weight:500}
 :root[data-theme="light"] .log time{color:#9aa6bb}
 /* ログはライトでもターミナル調（暗）のまま。読みやすさ優先 */
 </style>
+<script src="/static/job-view.js"></script>
 </head>
 <body>
 
@@ -855,15 +856,7 @@ table.mini th{color:var(--muted);font-weight:500}
         </div>
       </details>
       <div class="log" id="log"><div class="empty">まだログはありません。</div></div>
-      <div id="errUrlBox" style="display:none;margin-top:10px">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-          <strong style="font-size:13px;color:#ff6b6b">● 失敗したURL（クリックで開いて調査）<span id="errUrlCount"></span></strong>
-          <span style="display:flex;gap:6px">
-            <button class="btn" type="button" id="errUrlReload" style="padding:3px 10px;font-size:11px">再読込</button>
-            <button class="btn" type="button" id="errUrlClear" style="padding:3px 10px;font-size:11px">消去</button></span>
-        </div>
-        <div id="errUrlList" style="margin-top:6px;max-height:220px;overflow:auto;display:flex;flex-direction:column;gap:5px"></div>
-      </div>
+      <p><a href="/errors" target="_top">エラー表示</a> · <a href="/technical" target="_top">テクニカル分析</a></p>
       <div id="recordsBox" hidden style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
           <strong style="font-size:13px">実行の記録（このブラウザに保存・最新20件）</strong>
@@ -1234,30 +1227,6 @@ function paintLog(entries){
   box.innerHTML = entries.map(e => `<div class="${e.level}"><time>${e.t}</time><span class="m">${esc(e.msg)}</span></div>`).join("");
   if(near) box.scrollTop = box.scrollHeight;
 }
-/* 失敗した実URLの一覧（クリックで新タブに開いて調べる） */
-function renderErrUrls(list){
-  const box = $("errUrlBox"), wrap = $("errUrlList");
-  if(!box) return;
-  if(!list || !list.length){ box.style.display="none"; wrap.innerHTML=""; $("errUrlCount").textContent=""; return; }
-  box.style.display=""; $("errUrlCount").textContent=" "+list.length+"件";
-  wrap.innerHTML = list.map(e=>{
-    const why=[e.source||e.src||"", e.reason||e.why||""].filter(Boolean).join(" ／ ");
-    return `<div style="padding:6px 9px;border-radius:8px;background:rgba(255,107,107,.08);border:1px solid rgba(255,107,107,.28)">`
-      + `<a href="${esc(e.url)}" target="_blank" rel="noopener" title="${esc(e.url)}" style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:#ff9b9b;word-break:break-all;text-decoration:none">${esc(e.url)}</a>`
-      + `<div style="font-size:10.5px;color:#9aa4b2">${esc(why)}</div></div>`;
-  }).join("");
-}
-async function loadErrUrls(){
-  try{ const q = (typeof jobId!=="undefined" && jobId) ? ("?job="+encodeURIComponent(jobId)) : "";
-    const j = await (await fetch("/api/errors/urls"+q)).json(); renderErrUrls(j.errors||[]); }catch(e){}
-}
-if($("errUrlReload")) $("errUrlReload").onclick = loadErrUrls;
-if($("errUrlClear")) $("errUrlClear").onclick = async () => {
-  const q = (typeof jobId!=="undefined" && jobId) ? ("?job="+encodeURIComponent(jobId)) : "";
-  try{ await fetch("/api/errors/clear"+q,{method:"POST"}); }catch(e){} renderErrUrls([]);
-};
-loadErrUrls();   // 前回までに失敗したURLがあれば開いた時点で表示
-
 $("clearLog").onclick = () => { hiddenLogCount = localLog.length; paintLog([]); };
 $("copyLog").onclick = () => navigator.clipboard
   .writeText(localLog.slice(hiddenLogCount).map(e => `${e.t} [${e.level}] ${e.msg}`).join("\n"))
@@ -1390,6 +1359,7 @@ async function start(){
     const d = await r.json();
     if(d.error) throw new Error(d.error);
     jobId = d.job_id;
+    JobView.save("extract", jobId);
     timer = setInterval(poll, 900); poll();
   }catch(err){
     setPill("error"); $("start").disabled = false; $("stop").disabled = true;
@@ -1403,6 +1373,7 @@ async function retryFailed(){
     const d = await (await fetch(`/api/retry-failed/${jobId}`, {method:"POST"})).json();
     if(d.error) throw new Error(d.error);
     jobId = d.job_id;
+    JobView.save("extract", jobId);
     $("result").classList.remove("show","bad");
     $("start").disabled = true; $("stop").disabled = false;
     $("retry").disabled = true;
@@ -1424,12 +1395,17 @@ async function poll(){
     s = await (await fetch(`/api/status/${id}?log_offset=${localLog.length}`)).json();
   }catch{ return; }
   finally{ if(pendingPoll === id) pendingPoll = null; }
-  if(id !== jobId || s.error) return;
+  if(id !== jobId) return;
+  if(s.error){
+    clearInterval(timer); timer = null;
+    $("start").disabled = false; $("stop").disabled = true;
+    JobView.clear("extract");
+    return;
+  }
 
   for(const entry of s.logs || []) localLog.push(entry);
   if(s.logs?.length) paintLog(localLog.slice(hiddenLogCount));
   setPill(s.state);
-  renderErrUrls(s.error_urls || []);
   $("hDone").textContent = s.done; $("hTotal").textContent = s.total;
   $("sRows").textContent = (s.rows || 0).toLocaleString();
   $("sSkip").textContent = s.skipped || 0;
@@ -1670,8 +1646,9 @@ const LS_RUNS = "qs.runs";
 function runsAll(){ try{ return JSON.parse(localStorage.getItem(LS_RUNS) || "[]"); }catch{ return []; } }
 function archiveRun(s, isBatch){
   try{
-    const runs = runsAll();
+    const runs = runsAll().filter(run => run.id !== s.id);
     runs.unshift({
+      id: s.id,
       at: new Date().toISOString(), mode: s.mode,
       label: (MODES[s.mode]||{}).label || s.mode,
       state: s.state, rows: s.rows||0, failed: s.failed_n||0,
@@ -1734,6 +1711,18 @@ try{ if(localStorage.getItem("qs.logTall")){ $("log").classList.add("tall"); $("
 
 /* ---------- init ---------- */
 loadCfg(); buildModes(); applyMode(); initTrigger(); initAlert(); showResume(); loadDb(); loadJobs(); loadMaster();
+async function restoreExtraction(){
+  if(jobId || $("start").disabled) return;
+  const saved = JobView.load("extract");
+  const active = await JobView.active();
+  if(jobId || $("start").disabled) return;
+  jobId = active || saved;
+  if(!jobId) return;
+  JobView.save("extract", jobId);
+  $("start").disabled = true; $("stop").disabled = false;
+  timer = setInterval(poll, 900); poll();
+}
+restoreExtraction();
 })();
 </script>
 <script>
