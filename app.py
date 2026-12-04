@@ -81,7 +81,7 @@ def extract_page():
     cfg = load_settings()
     return render_template("index.html", modes=MODES, sleep_floor=SLEEP_FLOOR,
                            settings=public_settings(cfg), mode_items=MODE_ITEMS,
-                           appearance=appearance_settings(cfg))
+                           appearance=appearance_settings(cfg), page="extract")
 
 
 @app.get("/fibonacci")
@@ -102,38 +102,40 @@ def operations_page():
     return render_template("operations.html", appearance=appearance_settings(load_settings()))
 
 
-# ── 各ツールのiframe埋め込み用ルート（templates/tools/*.html） ──────────────
+# ── 各ツールのページ（templates/tools/*.html）。共通ヘッダーのタブから移動する ──
 @app.get("/catalog-dl")
 def catalog_dl_page():
-    return render_template("tools/catalog.html", settings=public_settings(load_settings()))
+    return render_template("tools/catalog.html", page="catalog",
+                           settings=public_settings(load_settings()))
 
 @app.get("/sources-dl")
 def sources_dl_page():
-    return render_template("tools/sources.html", settings=public_settings(load_settings()))
+    return render_template("tools/sources.html", page="sources",
+                           settings=public_settings(load_settings()))
 
 @app.get("/convert-dl")
 def convert_dl_page():
-    return render_template("tools/convert.html")
+    return render_template("tools/convert.html", page="convert")
 
 @app.get("/combine-dl")
 def combine_dl_page():
-    return render_template("tools/combine.html")
+    return render_template("tools/combine.html", page="combine")
 
 @app.get("/viz-dl")
 def viz_dl_page():
-    return render_template("tools/viz.html")
+    return render_template("tools/viz.html", page="viz")
 
 @app.get("/ml-dl")
 def ml_dl_page():
-    return render_template("tools/ml.html")
+    return render_template("tools/ml.html", page="ml")
 
 @app.get("/assoc-dl")
 def assoc_dl_page():
-    return render_template("tools/assoc.html")
+    return render_template("tools/assoc.html", page="assoc")
 
 @app.get("/ledger-dl")
 def ledger_dl_page():
-    return render_template("tools/ledger.html")
+    return render_template("tools/ledger.html", page="ledger")
 
 
 # ── 銘柄リストの取り込み ──────────────────────────────────────────────────
@@ -635,7 +637,13 @@ def api_fetch_url():
                     "preview": df.head(100).astype(str).values.tolist()})
 
 
-# ── スクレイピングテスト用API ──────────────────────────────────────────────
+# ── スクレイピングテスト ──────────────────────────────────────────────────
+@app.get("/scrape-test")
+def scrape_test_page():
+    """自作コードを書く前の下調べ用。URLを叩いてセレクタと表の当たりを見る。"""
+    return render_template("scrape_test.html")
+
+
 @app.post("/api/scrape/test")
 def api_scrape_test():
     """自作コードでテストスクレイプ。URL＋CSSセレクタ＋属性でテーブルやテキストを抜き出す。
@@ -1542,18 +1550,18 @@ def api_fibo_preview():
 @app.get("/explore")
 @app.get("/explore-dl")
 def explore_page():
-    return render_template("tools/explore.html")
+    return render_template("tools/explore.html", page="explore")
 
 @app.get("/stock")
 @app.get("/stock-dl")
 def stock_page():
-    return render_template("tools/stock.html")
+    return render_template("tools/stock.html", page="stock")
 
 @app.get("/market")
 @app.get("/market-dl")
 def market_page():
     """市場データ225ページ。"""
-    return render_template("tools/market.html")
+    return render_template("tools/market.html", page="market")
 
 
 @app.get("/api/explore/catalog")

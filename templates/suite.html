@@ -333,7 +333,6 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
 <script src="/static/job-view.js"></script>
 </head>
 <body>
-<canvas id="genArt" data-art="aurora" style="position:fixed;top:0;left:0;width:100%;height:100%;z-index:0;pointer-events:none"></canvas>
 <div id="root" class="root t-gold" style="position:relative;z-index:1">
 
   <!-- 1. MESH GRADIENT (6つのBlobオーブ + グリッド) -->
@@ -367,56 +366,20 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
     <circle class="ct-n" cx="930" cy="260" r="4.5" style="animation-delay: -0.3s"></circle>
   </svg>
 
-  <!-- 3. TOP NAVIGATION & 7-IN-1 TABS -->
-  <header class="top-nav">
-    <div class="wrap">
-      <div class="top-row">
-        <div style="display:flex;align-items:center;gap:14px">
-          <a href="/" class="brand-link">
-            <svg class="ico" width="26" height="26" viewBox="0 0 24 24"><path d="M12 2 L21 7 V17 L12 22 L3 17 V7 Z"></path><path d="M7 15 L10 11 L13 13 L17 8"></path></svg>
-            <span class="serif">抽出ロイド君1号</span>
-          </a>
-          <a href="/extract" class="btn-sec" style="text-decoration:none">一括抽出</a>
-          <a href="/fibonacci" class="btn-sec" style="text-decoration:none">フィボナッチ</a>
-          <a href="/technical" class="btn-sec" style="text-decoration:none">テクニカル分析</a>
-          <a href="/errors" class="btn-sec" style="text-decoration:none">エラーURL</a>
-          <a href="/operations" class="btn-sec" style="text-decoration:none">検品</a>
-          <a href="/settings" class="btn-sec" style="text-decoration:none">設定</a>
-          <a href="/manual" target="_blank" rel="noopener" class="btn-sec" style="text-decoration:none">取説</a>
-        </div>
+  <!-- 共通ヘッダー（ブランド・ページリンク・ツール12タブ）。全ページで同じものを使う -->
+  {% set page = "suite" %}
+  {% include "_header.html" %}
 
-        <!-- 5テーマ切替 -->
-        <div style="display:flex;align-items:center;gap:12px">
-          <div class="theme-sw" role="group" aria-label="テーマ切替">
-            <button type="button" class="t-dot on" data-t="gold" title="Gold" style="background:#e8c26a;color:#e8c26a"></button>
-            <button type="button" class="t-dot" data-t="emerald" title="Emerald" style="background:#34d399;color:#34d399"></button>
-            <button type="button" class="t-dot" data-t="crimson" title="Crimson" style="background:#ff4d5e;color:#ff4d5e"></button>
-            <button type="button" class="t-dot" data-t="navy" title="Navy" style="background:#4f8cff;color:#4f8cff"></button>
-            <button type="button" class="t-dot" data-t="cyber" title="Cyber" style="background:#38dcf3;color:#38dcf3"></button>
-          </div>
-        </div>
-      </div>
-
-      <!-- 7つの統合ツールタブ -->
-      <nav class="tabs-bar" aria-label="ツール切り替え">
-        <button type="button" class="tab-btn active" data-tab="extract"><span class="t-num">00</span>一括抽出</button>
-        <button type="button" class="tab-btn" data-tab="catalog"><span class="t-num">01</span>日付指定DL</button>
-        <button type="button" class="tab-btn" data-tab="sources"><span class="t-num">02</span>データソース一覧</button>
-        <button type="button" class="tab-btn" data-tab="convert"><span class="t-num">03</span>PDF解析変換</button>
-        <button type="button" class="tab-btn" data-tab="combine"><span class="t-num">04</span>シート結合</button>
-        <button type="button" class="tab-btn" data-tab="assoc"><span class="t-num">05</span>3色連想</button>
-        <button type="button" class="tab-btn" data-tab="viz"><span class="t-num">06</span>自動グラフ</button>
-        <button type="button" class="tab-btn" data-tab="ml"><span class="t-num">07</span>AutoML</button>
-        <button type="button" class="tab-btn" data-tab="ledger"><span class="t-num">08</span>予想台帳</button>
-        <button type="button" class="tab-btn" data-tab="explore"><span class="t-num">09</span>データ目録</button>
-        <button type="button" class="tab-btn" data-tab="stock"><span class="t-num">10</span>銘柄ステータス</button>
-        <button type="button" class="tab-btn" data-tab="market"><span class="t-num">11</span>市場データ225</button>
-        <button type="button" class="tab-btn" data-tab="technical"><span class="t-num">12</span>テクニカル分析</button>
-        <button type="button" class="tab-btn" data-tab="errorlist"><span class="t-num">13</span>エラーURL</button>
-        <button type="button" class="tab-btn" data-tab="scrapetest"><span class="t-num">14</span>スクレイプテスト</button>
-      </nav>
+  <!-- 5テーマ切替 -->
+  <div class="wrap" style="display:flex;justify-content:flex-end;padding-top:10px">
+    <div class="theme-sw" role="group" aria-label="テーマ切替">
+      <button type="button" class="t-dot on" data-t="gold" title="Gold" style="background:#e8c26a;color:#e8c26a"></button>
+      <button type="button" class="t-dot" data-t="emerald" title="Emerald" style="background:#34d399;color:#34d399"></button>
+      <button type="button" class="t-dot" data-t="crimson" title="Crimson" style="background:#ff4d5e;color:#ff4d5e"></button>
+      <button type="button" class="t-dot" data-t="navy" title="Navy" style="background:#4f8cff;color:#4f8cff"></button>
+      <button type="button" class="t-dot" data-t="cyber" title="Cyber" style="background:#38dcf3;color:#38dcf3"></button>
     </div>
-  </header>
+  </div>
 
   <!-- JPX RSS ティッカー（ヘッダー直下・右→左へ流れる。クリックで該当ページを開く） -->
   <div id="jpxTicker" class="jpx-ticker" title="JPXの最新更新（クリックで開く）">
@@ -544,92 +507,8 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
       </div>
     </div>
 
-    <!-- =========================================================================
-         TAB 1: 日付指定ダウンロード (Catalog.html)
-         ========================================================================= -->
-    <!-- TAB 00〜11: 各ツール（fetchでHTMLを取得して直接描画。iframeは使わない） -->
-    <section id="sec-extract" class="tab-pane"><div class="tab-content" id="tabContent-extract"></div></section>
-    <section id="sec-catalog" class="tab-pane" hidden><div class="tab-content" id="tabContent-catalog"></div></section>
-    <section id="sec-sources" class="tab-pane" hidden><div class="tab-content" id="tabContent-sources"></div></section>
-    <section id="sec-convert" class="tab-pane" hidden><div class="tab-content" id="tabContent-convert"></div></section>
-    <section id="sec-combine" class="tab-pane" hidden><div class="tab-content" id="tabContent-combine"></div></section>
-    <section id="sec-assoc"   class="tab-pane" hidden><div class="tab-content" id="tabContent-assoc"></div></section>
-    <section id="sec-viz"     class="tab-pane" hidden><div class="tab-content" id="tabContent-viz"></div></section>
-    <section id="sec-ml"      class="tab-pane" hidden><div class="tab-content" id="tabContent-ml"></div></section>
-    <section id="sec-ledger"  class="tab-pane" hidden><div class="tab-content" id="tabContent-ledger"></div></section>
-    <section id="sec-explore" class="tab-pane" hidden><div class="tab-content" id="tabContent-explore"></div></section>
-    <section id="sec-stock"   class="tab-pane" hidden><div class="tab-content" id="tabContent-stock"></div></section>
-    <section id="sec-market"  class="tab-pane" hidden><div class="tab-content" id="tabContent-market"></div></section>
-
-    <!-- =========================================================================
-         TAB 13: テクニカル分析（エリオット波動）
-         ========================================================================= -->
-    <section id="sec-technical" class="tab-pane" hidden>
-      <div class="gb d1 sec-card">
-        <div class="gb-in" style="padding:16px">
-          <h2 style="margin:0 0 8px;font-size:18px">テクニカル分析 — エリオット波動</h2>
-          <p style="color:var(--sub);font-size:13px;margin:0 0 16px">保存済みの日足終値を使い、反転率で転換点を抽出します。推進5波とジグザグ修正波の候補を表示します。</p>
-          <form id="elliottForm" style="display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin-bottom:16px">
-            <label style="display:grid;gap:4px;font-size:13px">証券コード（最大20銘柄）
-              <input id="elliottCodes" placeholder="例 7203, 6758" maxlength="500" required style="width:280px;font:inherit;padding:6px 8px;border:1px solid rgba(var(--line),0.4);border-radius:6px;background:rgba(var(--card),0.6);color:var(--ink)">
-            </label>
-            <label style="display:grid;gap:4px;font-size:13px">反転率(%)
-              <input id="elliottRev" type="number" min="0.1" max="50" step="0.1" value="3.0" style="width:80px;font:inherit;padding:6px 8px;border:1px solid rgba(var(--line),0.4);border-radius:6px;background:rgba(var(--card),0.6);color:var(--ink)">
-            </label>
-            <button type="submit" style="font:inherit;padding:8px 20px;border:none;border-radius:8px;background:var(--a1);color:#fff;cursor:pointer;font-weight:700">分析する</button>
-          </form>
-          <div id="elliottResult" style="font-size:13px"></div>
-          <details style="margin-top:16px;color:var(--sub);font-size:12px">
-            <summary style="cursor:pointer">波形の見方</summary>
-            <pre style="margin:8px 0;padding:12px;background:rgba(var(--card),0.5);border-radius:8px;font-size:12px">上昇の推進波  0 ↗ 1 ↘ 2 ↗ 3 ↘ 4 ↗ 5
-下降の修正波  5 ↘ A ↗ B ↘ C</pre>
-            <p>第2波が起点を割らない、第3波が最短にならない、第4波が第1波の価格帯に重ならない候補を表示します。</p>
-          </details>
-        </div>
-      </div>
-    </section>
-
-    <!-- =========================================================================
-         TAB 14: エラーURLリスト
-         ========================================================================= -->
-    <section id="sec-errorlist" class="tab-pane" hidden>
-      <div class="gb d1 sec-card">
-        <div class="gb-in" style="padding:16px">
-          <h2 style="margin:0 0 8px;font-size:18px">取得エラーURL一覧</h2>
-          <p style="color:var(--sub);font-size:13px;margin:0 0 16px">取得できなかったURLの直近500件。再試行で取得できた通信エラーは記録されません。</p>
-          <div style="display:flex;gap:8px;margin-bottom:16px">
-            <button id="errRefresh" style="font:inherit;padding:6px 16px;border:none;border-radius:6px;background:var(--a1);color:#fff;cursor:pointer;font-weight:600;font-size:13px">更新</button>
-            <button id="errClear" style="font:inherit;padding:6px 16px;border:none;border-radius:6px;background:rgba(var(--line),0.3);color:var(--ink);cursor:pointer;font-weight:600;font-size:13px">全消去</button>
-          </div>
-          <div id="errorListResult" style="font-size:13px;overflow:auto;max-height:70vh"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- =========================================================================
-         TAB 15: スクレイプテスト
-         ========================================================================= -->
-    <section id="sec-scrapetest" class="tab-pane" hidden>
-      <div class="gb d1 sec-card">
-        <div class="gb-in" style="padding:16px">
-          <h2 style="margin:0 0 8px;font-size:18px">スクレイプテスト</h2>
-          <p style="color:var(--sub);font-size:13px;margin:0 0 16px">URLにアクセスし、CSSセレクタで要素を抽出、テーブルを自動検出します。自作コードのテスト前の下調べに。</p>
-          <form id="scrapeForm" style="display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin-bottom:16px">
-            <label style="display:grid;gap:4px;font-size:13px;flex:1 1 300px">URL
-              <input id="scrapeUrl" type="url" placeholder="https://..." required style="font:inherit;padding:6px 8px;border:1px solid rgba(var(--line),0.4);border-radius:6px;background:rgba(var(--card),0.6);color:var(--ink)">
-            </label>
-            <label style="display:grid;gap:4px;font-size:13px">CSSセレクタ（任意）
-              <input id="scrapeSelector" placeholder="例: table.data td, .price" style="width:200px;font:inherit;padding:6px 8px;border:1px solid rgba(var(--line),0.4);border-radius:6px;background:rgba(var(--card),0.6);color:var(--ink)">
-            </label>
-            <label style="display:grid;gap:4px;font-size:13px">属性（任意）
-              <input id="scrapeAttr" placeholder="例: href, src" style="width:120px;font:inherit;padding:6px 8px;border:1px solid rgba(var(--line),0.4);border-radius:6px;background:rgba(var(--card),0.6);color:var(--ink)">
-            </label>
-            <button type="submit" style="font:inherit;padding:8px 20px;border:none;border-radius:8px;background:var(--a1);color:#fff;cursor:pointer;font-weight:700">テスト取得</button>
-          </form>
-          <div id="scrapeResult" style="font-size:13px"></div>
-        </div>
-      </div>
-    </section>
+    <!-- ツール12画面は共通ヘッダーのタブから各ページへ移動する（埋め込みはしない）。
+         ここはポータルの入口として、進捗モニタと新着だけを置く。 -->
 
   </main>
 </div>
@@ -737,111 +616,17 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
   });
 
   /* =========================================================================
-     3. 7つのタブ切り替え & URLルーティング自動同期
+     3. ポータル入口の見出し（ツール各画面はヘッダーのタブから移動する）
      ========================================================================= */
-  const TAB_META = {
-    extract: { kicker: "MODULE 00 // BULK EXTRACTOR", title: "一括抽出", sub: "モード選択・実行", badge: "EXTRACT", foot: "CORE ENGINE", desc: "いつもの一括抽出。モードを選び、項目を細かくチェックして公式データを取得します（フル機能）。" },
-    catalog: { kicker: "MODULE 01 // JPX DIRECT CATALOG", title: "日付指定ダウンロード", sub: "ダイレクト抽出", badge: "CATALOG", foot: "JPX OFFICIAL", desc: "JPXが配布するファイルの目録から、ほしい日付・期間とデータの種類を選んで、実在するファイルだけを直接ダウンロードします。" },
-    sources: { kicker: "MODULE 02 // DATA SOURCES", title: "データソース一覧", sub: "ワンクリック取得", badge: "SOURCES", foot: "MULTI FEED", desc: "取引所・日証金・PTS・Yahoo・任意URLの表をその場で取り込めます（1クリック＝1リクエスト）。" },
-    convert: { kicker: "MODULE 03 // PDF TO EXCEL", title: "PDF解析投入", sub: "自動テーブル変換", badge: "PDF CONV", foot: "LOCAL PARSER", desc: "PDFを入れると中身を見て取り出しロジックを自動構築し、複数ページ・複数表をExcelへ一括変換します。" },
-    combine: { kicker: "MODULE 04 // SHEET COMBINER", title: "シート結合", sub: "マルチブック統合", badge: "COMBINE", foot: "EXCEL MERGE", desc: "複数のスプレッドシートやCSVを1つのExcelブックにまとめ、各ファイルを別シートタブとして統合します。" },
-    assoc:   { kicker: "MODULE 05 // 3-COLOR ASSOCIATION", title: "3色アソシエーション", sub: "連想フィルタリング", badge: "3-COLOR", foot: "MEMORY ENGINE", desc: "全上場銘柄をメモリに保持したまま、緑＝選択・白＝関連・グレー＝非関連（見えないデータ）を可視化します。" },
-    viz:     { kicker: "MODULE 06 // AUTO DASHBOARD", title: "自動グラフ", sub: "ダッシュボード生成", badge: "AUTO VIZ", foot: "CHART ENGINE", desc: "表ファイルを選ぶと、列の型とカーディナリティから最適なグラフを自動割り当てし、1枚のダッシュボードにします。" },
-    ml:      { kicker: "MODULE 07 // WHITEBOX AUTOML", title: "ホワイトボックスAutoML", sub: "要因・重要度探索", badge: "AUTOML", foot: "EXPLAINABLE AI", desc: "複数モデル（線形/RF/勾配ブースティング）を自動探索し、最良モデルの指標と特徴量重要度を算出します。" },
-    ledger:  { kicker: "MODULE 08 // PREDICTION LEDGER", title: "予想台帳", sub: "的中率・損益・根拠", badge: "LEDGER", foot: "PREDICTION LOG", desc: "ストップ高／ストップ安の予想台帳を読み込み、的中率・損益・予想した理由・使った関数／シートをまとめて見返します。" },
-    explore: { kicker: "MODULE 09 // DATA CATALOG", title: "データ目録", sub: "ファイル・シート・項目", badge: "INDEX", foot: "LOCAL DB", desc: "取得した全ファイル名・シートタブ名・ヘッダー項目を一覧にし、選んだものだけを期間指定でDB・原本から抽出します。" },
-    stock:   { kicker: "MODULE 10 // STOCK STATUS", title: "銘柄ステータス", sub: "1銘柄の全情報", badge: "STATUS", foot: "LOCAL DB", desc: "銘柄を検索すると、DBの株価・信用残高・指標と、一括DLの原本にあるその銘柄の行をまとめて表示します。" },
-    market:  { kicker: "MODULE 11 // MARKET 225", title: "市場データ225", sub: "日経225・米国株（独立ソース）", badge: "MARKET", foot: "nikkei225jp", desc: "nikkei225jp.com の日本・米国市場データ（別枠）。点検JSONの取り込み、サイトからの直接取得、取り込んだレコードの閲覧を行います。既存の株価DBとは別テーブルです。" },
-    technical: { kicker: "MODULE 12 // ELLIOTT WAVE", title: "テクニカル分析", sub: "エリオット波動", badge: "WAVE", foot: "LOCAL ANALYSIS", desc: "保存済みの日足終値を使い、反転率で転換点を抽出します。推進5波とジグザグ修正波の候補をテーブル表示します。" },
-    errorlist: { kicker: "MODULE 13 // ERROR URL LIST", title: "エラーURL", sub: "取得失敗リスト", badge: "ERRORS", foot: "DIAGNOSTICS", desc: "取得できなかったURLの一覧。アクセス制限・404・タイムアウト等の判定付きで、クリックして調査できます。" },
-    scrapetest: { kicker: "MODULE 14 // SCRAPE TESTER", title: "スクレイプテスト", sub: "自作コード検証", badge: "SCRAPE", foot: "DEV TOOLS", desc: "URLを入力してCSSセレクタやテーブル抽出をテストします。自作のスクレイピングコードを書く前の下調べに使います。" }
-  };
-
-  function switchTab(tabKey, pushUrl = true) {
-    if (!TAB_META[tabKey]) tabKey = "catalog";
-    document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tabKey));
-    { const ab = document.querySelector(".tab-btn.active"), bar = ab && ab.parentElement;   // タブが横にはみ出しても選んだタブを見える位置へ
-      if (ab && bar) bar.scrollLeft = Math.max(0, ab.offsetLeft - bar.offsetLeft - 24); }
-    document.querySelectorAll(".tab-pane").forEach(p => { p.hidden = (p.id !== "sec-" + tabKey); });
-    const m = TAB_META[tabKey];
-    $("heroKicker").textContent = m.kicker;
-    $("heroTitle").textContent = m.title;
-    $("heroSub").textContent = m.sub;
-    $("heroDesc").textContent = m.desc;
-    $("holoBadge").textContent = m.badge;
-    $("holoFoot").textContent = m.foot;
-    document.title = `${m.title}｜抽出ロイド君1号`;
-
-    // タブごとに背景のジェネレイティブアートを切り替える
-    const TAB_ART = {
-      extract: "aurora", catalog: "constellation", sources: "flowfield",
-      convert: "crystals", combine: "waves", assoc: "particles",
-      viz: "plasma", ml: "nebula", ledger: "aurora", explore: "flowfield",
-      stock: "waves", market: "nebula", technical: "crystals",
-      errorlist: "flowfield", scrapetest: "particles"
-    };
-    if (window.setGenArt) window.setGenArt(TAB_ART[tabKey] || "aurora");
-
-    // 各タブのコンテンツをfetchで取得して直接描画（iframe廃止）
-    const fetchTabs = {
-      extract: "/extract?embed=1",
-      catalog: "/catalog-dl?embed=1", sources: "/sources-dl?embed=1",
-      convert: "/convert-dl?embed=1", combine: "/combine-dl?embed=1",
-      viz: "/viz-dl?embed=1", ml: "/ml-dl?embed=1", assoc: "/assoc-dl?embed=1",
-      ledger: "/ledger-dl?embed=1", explore: "/explore-dl?embed=1",
-      stock: "/stock-dl?embed=1", market: "/market-dl?embed=1",
-    };
-    const fetchUrl = fetchTabs[tabKey];
-    if (fetchUrl) {
-      const container = $("tabContent-" + tabKey);
-      if (container && !container.dataset.loaded) {
-        container.innerHTML = '<p style="padding:24px;color:var(--sub)">読み込み中...</p>';
-        fetch(fetchUrl).then(r => r.text()).then(html => {
-          // <body>の中身だけ取り出す（<head>のメタ類は要らない）
-          const m = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
-          container.innerHTML = m ? m[1] : html;
-          container.dataset.loaded = "1";
-          // ツール側のヘッダー・ナビはDOMに残したまま隠す（中のスクリプトが参照するため）
-          container.querySelectorAll("header, nav, .topbar, .page-header")
-                   .forEach(el => { el.style.display = "none"; });
-          // ツール側の見出しを隠す。ポータルのヒーローと同じ文言が二重に出るため。
-          // バッジ（●〜）・h1・直後の説明文だけを対象にし、同じ節の操作UIは残す。
-          const h1 = container.querySelector("h1");
-          if (h1) {
-            const before = h1.previousElementSibling, after = h1.nextElementSibling;
-            if (before && !before.querySelector("input,button,select,table")
-                && before.textContent.trim().startsWith("●")) before.style.display = "none";
-            if (after && after.tagName === "P") after.style.display = "none";
-            h1.style.display = "none";
-          }
-          // ツール側の全画面固定背景（独自canvas等）を隠す。ポータル側の背景と二重になるため。
-          // グラフ描画用のcanvasは残すので、背景レイヤーらしいものだけを対象にする。
-          const BG = /(^|\s)(fixed|inset-0|pointer-events-none|-z-\d+)(\s|$)/;
-          container.querySelectorAll("canvas, div").forEach(el => {
-            const cls = String(el.className || "");
-            if (BG.test(cls) || getComputedStyle(el).position === "fixed") {
-              el.style.display = "none";
-            }
-          });
-          // インラインscriptを実行（innerHTML では走らないので差し替える）。
-          // JSON等のデータブロック（type が JS 以外）はそのまま残す。消すと id 参照が壊れ、
-          // 差し替えると JSON を JS として実行してしまう。
-          const isJS = ty => !ty || /^(text|application)\/(java|ecma)script$|^module$/i.test(ty);
-          container.querySelectorAll("script").forEach(old => {
-            if (!isJS(old.getAttribute("type"))) return;
-            const s = document.createElement("script");
-            for (const a of old.attributes) s.setAttribute(a.name, a.value);
-            if (!old.src) s.textContent = old.textContent;
-            old.replaceWith(s);
-          });
-        }).catch(() => { container.innerHTML = '<p style="color:var(--stop);padding:24px">読み込みに失敗しました</p>'; });
-      }
-    }
-
-    if (pushUrl && history.replaceState) {
-      try { history.replaceState(null, "", "#" + tabKey); } catch(e) {}
-    }
-  }
+  (function setPortalHero() {
+    const set = (id, text) => { const el = $(id); if (el) el.textContent = text; };
+    set("heroKicker", "QUANTUM SUITE // PORTAL");
+    set("heroTitle", "抽出ロイド君1号");
+    set("heroSub", "株式データ収集基盤");
+    set("heroDesc", "上のタブから各ツールへ移動します。取得の進みぐあいと JPX の新着はこの画面で見られます。");
+    set("holoBadge", "PORTAL");
+    set("holoFoot", "CORE ENGINE");
+  })();
 
   /* === 中央枠の幅をカーソルで可変（ドラッグ） === */
   (function () {
@@ -879,19 +664,6 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
       const cur = parseInt(getComputedStyle(root).getPropertyValue("--wrap-max")) || 0;
       if (cur) apply(cur, false);
     });
-  })();
-
-  document.querySelectorAll(".tab-btn").forEach(b => {
-    b.addEventListener("click", () => switchTab(b.dataset.tab, true));
-  });
-
-  // 初期タブ判定（パス `/catalog` 等 または ハッシュ `#catalog` 等）
-  (function detectInitialTab() {
-    const path = location.pathname.replace(/^\/+|\/+$/g, "").toLowerCase();
-    const hash = location.hash.replace(/^#/, "").toLowerCase();
-    if (TAB_META[hash]) switchTab(hash, false);
-    else if (TAB_META[path]) switchTab(path, false);
-    else switchTab("extract", false);           // 既定は「一括抽出」（いつもの抽出先）
   })();
 
   /* =========================================================================
@@ -1582,6 +1354,5 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
 
 })();
 </script>
-<script src="{{ url_for('static', filename='gen-art.js') }}" defer></script>
 </body>
 </html>

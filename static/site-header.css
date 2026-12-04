@@ -1,3 +1,16 @@
+/* 各ツールページが元々持っているヘッダーは隠す（共通ヘッダーと二重になるため）。
+   DOMには残すので、ページ側のスクリプトが参照していても壊れない。 */
+body > header:not(.site-header),
+body > .tool-body > header:not(.site-header) { display: none !important; }
+
+/* 各ツールページが持つ独自の背景canvasは隠す。背景は共通の #genArt に一本化する
+   （CDN頼みで描かれないことがあるうえ、二重になると重く読みづらい）。 */
+#meshCanvas, #circuitCanvas { display: none !important; }
+
+/* 背景アートは最背面・操作を邪魔しない。本文は必ずその前面に置く。 */
+#genArt { position: fixed; inset: 0; width: 100%; height: 100%;
+          z-index: 0; pointer-events: none; }
+
 /* 全ページ共通ヘッダー — 統合ポータル(suite)の top-nav と同じ見た目に揃える */
 .site-header {
   position: sticky; top: 0; z-index: 50;
@@ -34,7 +47,36 @@
 .site-header__nav a[aria-current="page"] {
   color: #1a1407; background: #e8c26a; border-color: #e8c26a;
 }
+/* ツール12画面のタブバー（押すとそのページへ移動する） */
+.site-tabs {
+  border-top: 1px solid rgba(232, 194, 106, 0.12);
+  margin-top: 12px;
+}
+.site-tabs__wrap {
+  max-width: 1220px; margin: 0 auto; padding: 10px 14px 0;
+  display: flex; gap: 8px; overflow-x: auto; scrollbar-width: thin;
+}
+.site-tab {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 7px 14px; border-radius: 10px; white-space: nowrap;
+  font-size: 12px; font-weight: 700; text-decoration: none;
+  color: #a79c8a; border: 1px solid rgba(232, 194, 106, 0.18);
+  background: rgba(255, 255, 255, 0.02);
+  transition: color .15s, border-color .15s, background .15s;
+}
+.site-tab:hover { color: #f3e9d2; border-color: rgba(232, 194, 106, 0.5); }
+.site-tab__num {
+  font-family: 'Orbitron', ui-monospace, monospace;
+  font-size: 11px; opacity: .7;
+}
+.site-tab.is-active {
+  color: #1a1407; background: #e8c26a; border-color: #e8c26a;
+  box-shadow: 0 0 18px rgba(232, 194, 106, 0.3);
+}
+.site-tab.is-active .site-tab__num { opacity: .85; }
+
 @media (max-width: 720px) {
   .site-header__wrap { gap: 8px; }
   .site-header__nav a { padding: 5px 10px; font-size: 11px; }
+  .site-tab { padding: 6px 10px; font-size: 11px; }
 }

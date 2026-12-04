@@ -1,0 +1,86 @@
+{% extends "analysis_base.html" %}
+{% block art %}particles{% endblock %}
+{% set page = "scrapetest" %}{% block title %}スクレイプテスト{% endblock %}
+{% block content %}
+<h1>スクレイプテスト</h1>
+<p>URLにアクセスし、CSSセレクタで要素を抜き出し、表を自動検出します。自作のスクレイピングコードを書く前の下調べに使います。通信は1回だけです。</p>
+
+<form id="scrapeForm">
+  <label style="flex:1 1 320px">URL
+    <input id="scrapeUrl" type="url" placeholder="https://..." required>
+  </label>
+  <label>CSSセレクタ（任意）
+    <input id="scrapeSelector" placeholder="例: table.data td">
+  </label>
+  <label>属性（任意）
+    <input id="scrapeAttr" placeholder="例: href">
+  </label>
+  <button type="submit">テスト取得</button>
+</form>
+
+<div id="scrapeResult"></div>
+
+<script>
+(() => {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? "" : s)
+    .replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+
+  $("scrapeForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const out = $("scrapeResult");
+    out.innerHTML = "<p>取得中…</p>";
+    try {
+      const r = await fetch("/api/scrape/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          url: $("scrapeUrl").value,
+          selector: $("scrapeSelector").value,
+          attribute: $("scrapeAttr").value
+        })
+      });
+      const d = await r.json();
+      if (d.error) { out.innerHTML = `<p>${esc(d.error)}</p>`; return; }
+
+      let html = `<p>取得できました（${(d.byte_len || 0).toLocaleString()} バイト）</p>`;
+
+      if (d.matches !== undefined) {
+        html += `<details open><summary>セレクタの結果（${d.match_count} 件）</summary>`;
+        if (d.matches.length) {
+          html += '<div class="table-wrap"><table><thead><tr><th>#</th><th>値</th></tr></thead><tbody>';
+          d.matches.forEach((m, i) => { html += `<tr><td>${i + 1}</td><td>${esc(m)}</td></tr>`; });
+          html += "</tbody></table></div>";
+        } else { html += "<p>該当なし</p>"; }
+        html += "</details>";
+      }
+      if (d.selector_error) html += `<p>セレクタのエラー: ${esc(d.selector_error)}</p>`;
+
+      if (d.tables && d.tables.length) {
+        html += `<details open><summary>自動検出した表（${d.table_count} 個）</summary>`;
+        d.tables.forEach(t => {
+          html += `<article><p>表 #${t.index} — ${t.shape[0]}行 × ${t.shape[1]}列</p>`;
+          html += '<div class="table-wrap"><table><thead><tr>';
+          t.columns.forEach(c => { html += `<th>${esc(c)}</th>`; });
+          html += "</tr></thead><tbody>";
+          t.preview.forEach(row => {
+            html += "<tr>"; row.forEach(v => { html += `<td>${esc(v)}</td>`; }); html += "</tr>";
+          });
+          html += "</tbody></table></div></article>";
+        });
+        html += "</details>";
+      } else {
+        html += "<p>HTMLの表は見つかりませんでした。</p>";
+      }
+
+      html += "<details><summary>生HTML（先頭5000文字）</summary>"
+            + `<pre>${esc(d.raw_preview || "")}</pre></details>`;
+      out.innerHTML = html;
+    } catch (err) {
+      out.innerHTML = `<p>通信エラー: ${esc(err)}</p>`;
+    }
+  };
+})();
+</script>
+{% endblock %}

@@ -5,12 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>取得・検品 | 抽出ロイド君1号</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='operations.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='site-header.css') }}">
   <script src="{{ url_for('static', filename='operations.js') }}" defer></script>
   <script src="{{ url_for('static', filename='operations-tools.js') }}" defer></script>
 </head>
 <body>
-  <canvas id="genArt" data-art="constellation"></canvas>
   {% set page = "operations" %}
   {% include "_header.html" %}
   <main class="wrap">
@@ -133,6 +131,5 @@
     <p class="message" role="status" id="history-message"></p>
     <div id="history-content"></div>
   </dialog>
-<script src="{{ url_for('static', filename='gen-art.js') }}" defer></script>
 </body>
 </html>

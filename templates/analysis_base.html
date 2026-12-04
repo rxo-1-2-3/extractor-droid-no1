@@ -23,12 +23,9 @@
   body { max-width: none; padding: 0; }
   main { max-width: 72rem; margin: auto; padding: 1.25rem; }
 </style>
-<link rel="stylesheet" href="{{ url_for('static', filename='site-header.css') }}">
 </head>
 <body>
-<canvas id="genArt" data-art="{% block art %}waves{% endblock %}"></canvas>
 {% include "_header.html" %}
 <main>{% block content %}{% endblock %}</main>
-<script src="{{ url_for('static', filename='gen-art.js') }}" defer></script>
 </body>
 </html>

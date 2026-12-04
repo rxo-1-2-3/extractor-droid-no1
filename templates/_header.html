@@ -1,4 +1,19 @@
-{# 全ページ共通ヘッダー。page 変数に現在ページのキーを渡すと、その項目が強調される。 #}
+{# 全ページ共通ヘッダー。page 変数に現在ページのキーを渡すと、その項目が強調される。
+   CSSと背景アートもここで読み込むので、各ページの <head> を個別に直す必要はない。 #}
+<link rel="stylesheet" href="{{ url_for('static', filename='site-header.css') }}">
+
+{# ページごとに違う幻想的な背景アート #}
+{% set page_art = {
+     'suite': 'aurora',        'extract': 'particles',   'catalog': 'constellation',
+     'sources': 'flowfield',   'convert': 'crystals',    'combine': 'waves',
+     'assoc': 'particles',     'viz': 'plasma',          'ml': 'nebula',
+     'ledger': 'aurora',       'explore': 'flowfield',   'stock': 'waves',
+     'market': 'nebula',       'technical': 'crystals',  'errors': 'flowfield',
+     'scrapetest': 'particles','settings': 'plasma',     'fibonacci': 'crystals',
+     'operations': 'constellation'
+   } %}
+<canvas id="genArt" data-art="{{ page_art.get(page, 'aurora') }}"></canvas>
+<script src="{{ url_for('static', filename='gen-art.js') }}" defer></script>
 <header class="site-header">
   <div class="site-header__wrap">
     <a class="site-header__brand" href="/">
@@ -10,7 +25,6 @@
     </a>
     <nav class="site-header__nav" aria-label="ページ移動">
       <a href="/"           {% if page == 'suite' %}aria-current="page"{% endif %}>統合ポータル</a>
-      <a href="/extract"    {% if page == 'extract' %}aria-current="page"{% endif %}>一括抽出</a>
       <a href="/fibonacci"  {% if page == 'fibonacci' %}aria-current="page"{% endif %}>フィボナッチ</a>
       <a href="/technical"  {% if page == 'technical' %}aria-current="page"{% endif %}>テクニカル分析</a>
       <a href="/errors"     {% if page == 'errors' %}aria-current="page"{% endif %}>エラーURL</a>
@@ -19,4 +33,30 @@
       <a href="/manual" target="_blank" rel="noopener">取説</a>
     </nav>
   </div>
+
+  {# ツール12画面。押すとそのページへ移動する（埋め込みはしない） #}
+  <nav class="site-tabs" aria-label="ツール切り替え">
+    <div class="site-tabs__wrap">
+      {% for key, num, label, href in [
+        ('extract',  '00', '一括抽出',        '/extract'),
+        ('catalog',  '01', '日付指定DL',      '/catalog-dl'),
+        ('sources',  '02', 'データソース一覧', '/sources-dl'),
+        ('convert',  '03', 'PDF解析変換',     '/convert-dl'),
+        ('combine',  '04', 'シート結合',      '/combine-dl'),
+        ('assoc',    '05', '3色連想',         '/assoc-dl'),
+        ('viz',      '06', '自動グラフ',      '/viz-dl'),
+        ('ml',       '07', 'AutoML',          '/ml-dl'),
+        ('ledger',   '08', '予想台帳',        '/ledger-dl'),
+        ('explore',  '09', 'データ目録',      '/explore'),
+        ('stock',    '10', '銘柄ステータス',   '/stock'),
+        ('market',   '11', '市場データ225',   '/market'),
+        ('scrapetest','12','スクレイプテスト', '/scrape-test')
+      ] %}
+      <a class="site-tab{% if page == key %} is-active{% endif %}" href="{{ href }}"
+         {% if page == key %}aria-current="page"{% endif %}>
+        <span class="site-tab__num">{{ num }}</span>{{ label }}
+      </a>
+      {% endfor %}
+    </div>
+  </nav>
 </header>
