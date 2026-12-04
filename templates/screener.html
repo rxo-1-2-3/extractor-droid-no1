@@ -1,0 +1,44 @@
+{% extends "analysis_base.html" %}
+{% block art %}nebula{% endblock %}
+{% set page = "screener" %}{% block title %}銘柄スクリーナー{% endblock %}
+{% block content %}
+<h1>銘柄スクリーナー</h1>
+<p>集めたDB（株価・信用残・指標）に条件をかけて銘柄を絞ります。<b>通信はしません</b>。
+   RSI・MACD・ボリンジャー・出来高倍率はその場で日足から計算します。</p>
+
+<section class="box">
+  <h2>よく使う条件</h2>
+  <div id="presets" class="preset-row"></div>
+</section>
+
+<section class="box">
+  <h2>条件（すべて満たすものを探します）</h2>
+  <table id="cond-table">
+    <thead><tr><th>項目</th><th>条件</th><th>値</th><th>操作</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <div class="actions">
+    <button type="button" id="cond-add">条件を追加</button>
+    <button type="button" id="cond-clear">全部消す</button>
+    <button type="button" class="primary" id="cond-run">絞り込む</button>
+  </div>
+  <p id="screener-status" role="status"></p>
+</section>
+
+<section class="box">
+  <h2>結果</h2>
+  <div id="screener-result"><p>条件を決めて「絞り込む」を押してください。</p></div>
+</section>
+
+<template id="cond-row">
+  <tr>
+    <td><select data-c="field"></select></td>
+    <td><select data-c="op"></select></td>
+    <td><input data-c="value" placeholder="例 30"></td>
+    <td><button type="button" data-act="remove">削除</button></td>
+  </tr>
+</template>
+
+<script id="screenerFields" type="application/json">{{ fields | tojson }}</script>
+<script src="{{ url_for('static', filename='screener.js') }}" defer></script>
+{% endblock %}

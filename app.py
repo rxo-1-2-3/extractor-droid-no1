@@ -705,6 +705,45 @@ def api_feeds_test():
     return jsonify({"items": items})
 
 
+# ── 銘柄スクリーナー ──────────────────────────────────────────────────────
+@app.get("/screener")
+def screener_page():
+    """自前DBに数値条件をかけて銘柄を絞る。通信しない。"""
+    from core import screener
+    return render_template("screener.html", page="screener",
+                           fields=screener.fields_for_ui(),
+                           presets=list(screener.PRESETS))
+
+
+@app.get("/api/screener/fields")
+def api_screener_fields():
+    """条件に使える項目と演算子の一覧。"""
+    from core import screener
+    return jsonify({**screener.fields_for_ui(),
+                    "presets": {k: v for k, v in screener.PRESETS.items()}})
+
+
+@app.post("/api/screener/run")
+def api_screener_run():
+    """条件をすべて満たす銘柄を返す（AND）。
+    body: {conditions:[{field,op,value}…], limit, sort_by, desc}"""
+    from core import screener
+    body = request.get_json(silent=True) or {}
+    try:
+        limit = max(1, min(int(body.get("limit", 300) or 300), 2000))
+    except (TypeError, ValueError):
+        limit = 300
+    try:
+        res = screener.screen(body.get("conditions") or [], limit=limit,
+                              sort_by=body.get("sort_by") or None,
+                              desc=body.get("desc", True) is not False)
+    except Exception as e:
+        return jsonify({"error": f"絞り込めません（{type(e).__name__}: {e}）"}), 400
+    if res["errors"]:
+        return jsonify({"error": "／".join(res["errors"])}), 400
+    return jsonify(res)
+
+
 # ── スクレイピングテスト ──────────────────────────────────────────────────
 @app.get("/scrape-test")
 def scrape_test_page():
