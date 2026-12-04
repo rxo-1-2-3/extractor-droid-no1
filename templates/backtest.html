@@ -1,0 +1,57 @@
+{% extends "analysis_base.html" %}
+{% block art %}waves{% endblock %}
+{% set page = "backtest" %}{% block title %}バックテスト{% endblock %}
+{% block content %}
+<h1>バックテスト</h1>
+<p>スクリーナーと同じ条件を<b>過去に当てはめて</b>、どうなっていたかを調べます。通信はしません。</p>
+
+<article>
+  <h3>読むときの注意</h3>
+  <ul>
+    <li>判定した日の<b>翌日の始値で買い</b>、指定した営業日数のあとの終値で手じまう計算です。
+        判定にはその日までの情報しか使わないので、先読みはしていません。</li>
+    <li><b>手数料・スリッページ・売買代金の制約は入れていません。</b>
+        出てくる数字は条件に素質があるかを見る目安で、そのままの期待値ではありません。</li>
+    <li>「全銘柄平均」は同じ期間・同じ保有日数で手当たりしだいに買った場合の平均です。
+        <b>これとの差</b>が条件の価値です。差がほぼ0なら、その条件には意味がありません。</li>
+    <li>条件を変えて何度も試すと、たまたま良く見えるものが必ず出ます（過剰適合）。
+        年別の成績が揃っているかも見てください。</li>
+  </ul>
+</article>
+
+<section class="box">
+  <h2>条件</h2>
+  <table id="bt-table">
+    <thead><tr><th>項目</th><th>条件</th><th>値</th><th>操作</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <div class="actions"><button type="button" id="bt-add">条件を追加</button></div>
+
+  <form id="bt-form">
+    <label>何営業日持つか<input id="bt-hold" type="number" min="1" max="120" value="5" style="width:6em"></label>
+    <label>開始日（任意）<input id="bt-start" type="date"></label>
+    <label>終了日（任意）<input id="bt-end" type="date"></label>
+    <label>調べる銘柄数の上限<input id="bt-max" type="number" min="1" max="1000" value="300" style="width:7em"></label>
+    <button type="submit">検証する</button>
+  </form>
+  <p id="bt-status" role="status"></p>
+</section>
+
+<div id="bt-result"></div>
+
+<template id="bt-row">
+  <tr>
+    <td><select data-b="field"></select></td>
+    <td><select data-b="op">
+      <option value="&gt;">より大きい</option><option value="&gt;=">以上</option>
+      <option value="&lt;">より小さい</option><option value="&lt;=">以下</option>
+      <option value="==">と等しい</option><option value="!=">と等しくない</option>
+    </select></td>
+    <td><input data-b="value" placeholder="例 3"></td>
+    <td><button type="button" data-act="remove">削除</button></td>
+  </tr>
+</template>
+
+<script id="btFields" type="application/json">{{ fields | tojson }}</script>
+<script src="{{ url_for('static', filename='backtest.js') }}" defer></script>
+{% endblock %}

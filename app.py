@@ -746,6 +746,35 @@ def api_db_restore():
     return jsonify({"ok": True, "backups": store.list_backups()})
 
 
+# ── バックテスト ──────────────────────────────────────────────────────────
+@app.get("/backtest")
+def backtest_page():
+    """スクリーナーの条件を過去に当てはめて検証する。通信しない。"""
+    from core import backtest
+    return render_template("backtest.html", page="backtest",
+                           fields=backtest.usable_fields())
+
+
+@app.post("/api/backtest/run")
+def api_backtest_run():
+    """条件を過去に当てはめて勝率・平均損益・最大ドローダウンを出す。
+    body: {conditions:[…], hold, start, end, max_codes}"""
+    from core import backtest
+    body = request.get_json(silent=True) or {}
+    try:
+        res = backtest.run(
+            body.get("conditions") or [],
+            hold=body.get("hold", 5),
+            start=(body.get("start") or None),
+            end=(body.get("end") or None),
+            max_codes=max(1, min(int(body.get("max_codes", 300) or 300), 1000)))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"error": f"検証できません（{type(e).__name__}: {e}）"}), 400
+    return jsonify(res)
+
+
 # ── 値の変化で知らせる ────────────────────────────────────────────────────
 @app.get("/api/change-alerts/rules")
 def api_change_alert_rules():

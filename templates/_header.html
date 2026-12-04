@@ -10,7 +10,7 @@
      'ledger': 'aurora',       'explore': 'flowfield',   'stock': 'waves',
      'market': 'nebula',       'technical': 'crystals',  'errors': 'flowfield',
      'scrapetest': 'particles','settings': 'plasma',     'fibonacci': 'crystals',
-     'operations': 'constellation', 'screener': 'nebula', 'watchlist': 'constellation', 'health': 'flowfield'
+     'operations': 'constellation', 'screener': 'nebula', 'watchlist': 'constellation', 'health': 'flowfield', 'backtest': 'waves'
    } %}
 {# 設定で指定があればそれを使い、"auto" ならページごとに変える #}
 {% set chosen_art = appearance.ui_art if appearance and appearance.ui_art else 'auto' %}
@@ -58,7 +58,8 @@
         ('screener', '12', 'スクリーナー',    '/screener'),
         ('watchlist','13', 'ウォッチリスト',  '/watchlist'),
         ('health',   '14', 'データ健康診断',  '/health'),
-        ('scrapetest','15','スクレイプテスト', '/scrape-test')
+        ('backtest', '15', 'バックテスト',    '/backtest'),
+        ('scrapetest','16','スクレイプテスト', '/scrape-test')
       ] %}
       <a class="site-tab{% if page == key %} is-active{% endif %}" href="{{ href }}"
          {% if page == key %}aria-current="page"{% endif %}>
