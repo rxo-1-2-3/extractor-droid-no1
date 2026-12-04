@@ -1553,8 +1553,7 @@ def stock_page():
 @app.get("/market-dl")
 def market_page():
     """市場データ225ページ。"""
-    return render_template("market.html") if os.path.exists(os.path.join(app.template_folder, "market.html")) \
-        else render_template("catalog.html")
+    return render_template("tools/market.html")
 
 
 @app.get("/api/explore/catalog")

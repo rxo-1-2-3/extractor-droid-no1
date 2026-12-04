@@ -10,5 +10,6 @@ data/by_source/
 output/*
 !output/.gitkeep
 *.log
+settings.json
 .DS_Store
 Thumbs.db

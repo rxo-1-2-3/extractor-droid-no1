@@ -9,12 +9,15 @@
   <script src="{{ url_for('static', filename='operations-tools.js') }}" defer></script>
 </head>
 <body>
-  <header>
+  <canvas id="genArt" data-art="constellation" style="position:fixed;top:0;left:0;width:100%;height:100%;z-index:0;pointer-events:none"></canvas>
+  <header style="position:relative;z-index:1">
     <nav class="wrap" aria-label="メインナビゲーション">
       <a href="/" class="brand">抽出ロイド君1号</a>
       <a href="/extract">一括抽出</a>
-      <a href="#presets">取得プリセット</a>
-      <a href="#inspection">取り込み前の検品</a>
+      <a href="/fibonacci">フィボナッチ</a>
+      <a href="/settings">設定</a>
+      <a href="/operations">検品</a>
+      <a href="/manual">取説</a>
     </nav>
   </header>
   <main class="wrap">
@@ -137,5 +140,6 @@
     <p class="message" role="status" id="history-message"></p>
     <div id="history-content"></div>
   </dialog>
+<script src="{{ url_for('static', filename='gen-art.js') }}" defer></script>
 </body>
 </html>

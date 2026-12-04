@@ -353,8 +353,9 @@ table.mini th{color:var(--muted);font-weight:500}
 </style>
 </head>
 <body>
+<canvas id="genArt" data-art="particles" style="position:fixed;top:0;left:0;width:100%;height:100%;z-index:0;pointer-events:none"></canvas>
 
-<header class="topbar">
+<header class="topbar" style="position:relative;z-index:1">
   <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
   <span class="mark"></span>
   <div class="brand"><b>抽出ロイド君1号</b><span>株式データ収集基盤</span></div>
@@ -1917,5 +1918,6 @@ restoreExtraction();
   document.addEventListener("visibilitychange", syncMotion);
 })();
 </script>
+<script src="{{ url_for('static', filename='gen-art.js') }}" defer></script>
 </body>
 </html>

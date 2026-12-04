@@ -8,7 +8,8 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='workspace-page.css') }}">
 </head>
 <body class="workspace-page" data-theme="{{ appearance.ui_theme }}">
-<header class="page-header">
+<canvas id="genArt" data-art="{% block art %}nebula{% endblock %}" style="position:fixed;top:0;left:0;width:100%;height:100%;z-index:0;pointer-events:none"></canvas>
+<header class="page-header" style="position:relative;z-index:1">
   <a class="home" href="/"><b>抽出ロイド君1号</b><small>株式データ収集基盤</small></a>
   <nav class="header-links" aria-label="ページ移動">
     <a href="/">一括抽出</a>
@@ -18,8 +19,9 @@
     <a href="/manual">取説</a>
   </nav>
 </header>
-<main class="page-content">
+<main class="page-content" style="position:relative;z-index:1">
 {% block content %}{% endblock %}
 </main>
+<script src="{{ url_for('static', filename='gen-art.js') }}" defer></script>
 </body>
 </html>
