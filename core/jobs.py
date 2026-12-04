@@ -55,8 +55,6 @@ class Job:
     def log(self, level, msg):
         self.logs.append({"t": datetime.now().strftime("%H:%M:%S"),
                           "level": level, "msg": str(msg)})
-        if len(self.logs) > 2000:
-            del self.logs[:500]
 
     def fail(self, code, reason):
         self.failures.append({"code": code, "reason": str(reason)[:200]})
@@ -82,16 +80,16 @@ class Job:
             pass
 
     # ── 進捗 ──────────────────────────────────────────────────────────
-    def snapshot(self, full=False):
+    def snapshot(self, full=False, log_offset=0):
         # 一括抽出：いま実行中の子ジョブがあれば、その詳細進捗をこの親の進捗として返す
         # （＝単体でそのモードを動かしたときと同じ「3/120ページ」等の表示・ログになる）
         child = self.child
         if child is not None and self.state == "running" \
                 and child.state in ("queued", "running", "stopping"):
-            s = child.snapshot(full)
+            s = child.snapshot(full, log_offset)
             s["id"], s["mode"], s["state"] = self.id, self.mode, self.state
             s["note"] = self.note
-            s["logs"] = self.logs[-300:]
+            s["logs"] = self.logs[log_offset:]
             s["batch"] = {"step": self.done + 1, "steps": self.total,
                           "label": self.current, "mode": child.mode}
             s["error_urls"] = (child.error_urls + self.error_urls)[-200:]
@@ -110,7 +108,7 @@ class Job:
             "failed_n": len(self.failures),
             "file": os.path.basename(self.file) if self.file else None,
             "note": self.note,
-            "logs": self.logs[-300:],
+            "logs": self.logs[log_offset:],
             "error_urls": self.error_urls[-200:],
         }
         # 大きな配列は完了時のみ返す（ポーリング帯域の節約）

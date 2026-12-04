@@ -1132,15 +1132,20 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
   }
   loadErrUrls();   // 前回までに失敗した実URLがあれば、開いた時点で表示（ジョブ終了後でも見られる）
 
-  function pollJob(id, onFinish) {
-    fetch("/api/status/" + id).then(r => r.json()).then(j => {
+  function pollJob(id, onFinish, logOffset = 0) {
+    fetch("/api/status/" + id + "?log_offset=" + logOffset).then(r => r.json()).then(j => {
       const done = j.done || 0, total = j.total || 0;
       const pct = total ? Math.round((done / total) * 100) : (j.state === "done" ? 100 : 15);
       setMonitorGauge(pct, (j.state || "RUN").toUpperCase());
       $("monState").textContent = `状態：${j.state} 進捗：${done}/${total} 保存行数：${(j.rows || 0).toLocaleString()}`
         + (j.current ? ` いま：${j.current}` : "");
-      $("monLog").textContent = (j.logs || []).slice(-14).map(e => `[${e.t}] ${e.msg}`).join("\n");
-      $("monLog").scrollTop = $("monLog").scrollHeight;
+      const logs = j.logs || [];
+      if (logs.length) {
+        const box = $("monLog");
+        const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+        box.append((logOffset ? "\n" : "") + logs.map(e => `[${e.t}] ${e.msg}`).join("\n"));
+        if (nearBottom) box.scrollTop = box.scrollHeight;
+      }
       lastJobId = id;
       renderErrUrls(j.error_urls || []);
       if (["done", "blocked", "error"].includes(j.state)) {
@@ -1150,7 +1155,7 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
         jobBusy = false;
         if (onFinish) onFinish();
       } else {
-        setTimeout(() => pollJob(id, onFinish), 1000);
+        setTimeout(() => pollJob(id, onFinish, logOffset + logs.length), 1000);
       }
     }).catch(e => {
       $("monState").textContent = "通信エラー：" + e;

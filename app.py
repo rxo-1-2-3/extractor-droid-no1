@@ -244,7 +244,8 @@ def api_status(job_id):
     job = jobmod.get(job_id)
     if not job:
         return jsonify({"error": "ジョブが見つかりません"}), 404
-    return jsonify(job.snapshot())
+    log_offset = max(0, request.args.get("log_offset", default=0, type=int))
+    return jsonify(job.snapshot(log_offset=log_offset))
 
 
 @app.post("/api/stop/<job_id>")

@@ -203,7 +203,7 @@ details.adv[open] summary::before{content:"− "}
 #zoomReset{min-width:46px}
 .log div{display:flex;gap:10px}
 .log time{color:#4e5e77;font-variant-numeric:tabular-nums;flex:none}
-.log .m{word-break:break-word}
+.log .m{word-break:break-word;white-space:pre-wrap}
 .log .info .m{color:#b8c6dc}
 .log .success .m{color:var(--ok)}
 .log .warn .m{color:var(--warn)}
@@ -1258,9 +1258,9 @@ if($("errUrlClear")) $("errUrlClear").onclick = async () => {
 };
 loadErrUrls();   // 前回までに失敗したURLがあれば開いた時点で表示
 
-$("clearLog").onclick = () => { localLog = []; paintLog([]); };
+$("clearLog").onclick = () => { hiddenLogCount = localLog.length; paintLog([]); };
 $("copyLog").onclick = () => navigator.clipboard
-  .writeText(localLog.map(e => `${e.t} [${e.level}] ${e.msg}`).join("\n"))
+  .writeText(localLog.slice(hiddenLogCount).map(e => `${e.t} [${e.level}] ${e.msg}`).join("\n"))
   .then(() => toast("ログをコピーしました"), () => toast("コピーできませんでした"));
 
 /* ---------- 状態表示 ---------- */
@@ -1375,7 +1375,7 @@ async function start(){
   $("result").classList.remove("show","bad");
   $("download").disabled = $("retry").disabled = true;
   $("start").disabled = true; $("stop").disabled = false;
-  localLog = []; paintLog([]); lastFailed = []; setPill("queued");
+  localLog = []; hiddenLogCount = 0; paintLog([]); lastFailed = []; setPill("queued");
   const opts = collectOptions();
   if (mode.startsWith("batch")) {                         // 一括：選択した項目だけ送る
     const all = document.querySelectorAll(".bchk").length;
@@ -1406,20 +1406,29 @@ async function retryFailed(){
     $("result").classList.remove("show","bad");
     $("start").disabled = true; $("stop").disabled = false;
     $("retry").disabled = true;
-    localLog = []; paintLog([]);
+    localLog = []; hiddenLogCount = 0; paintLog([]);
     timer = setInterval(poll, 900); poll();
     toast(`${d.count} 件を再取得します`);
   }catch(err){ toast("再取得できません: " + err.message); }
 }
 
 /* ---------- ポーリング ---------- */
+let pendingPoll = null;
+let hiddenLogCount = 0;
 async function poll(){
-  if(!jobId) return;
+  const id = jobId;
+  if(!id || pendingPoll === id) return;
+  pendingPoll = id;
   let s;
-  try{ s = await (await fetch(`/api/status/${jobId}`)).json(); }catch{ return; }
-  if(s.error) return;
+  try{
+    s = await (await fetch(`/api/status/${id}?log_offset=${localLog.length}`)).json();
+  }catch{ return; }
+  finally{ if(pendingPoll === id) pendingPoll = null; }
+  if(id !== jobId || s.error) return;
 
-  localLog = s.logs || []; paintLog(localLog); setPill(s.state);
+  for(const entry of s.logs || []) localLog.push(entry);
+  if(s.logs?.length) paintLog(localLog.slice(hiddenLogCount));
+  setPill(s.state);
   renderErrUrls(s.error_urls || []);
   $("hDone").textContent = s.done; $("hTotal").textContent = s.total;
   $("sRows").textContent = (s.rows || 0).toLocaleString();
@@ -1667,7 +1676,7 @@ function archiveRun(s, isBatch){
       label: (MODES[s.mode]||{}).label || s.mode,
       state: s.state, rows: s.rows||0, failed: s.failed_n||0,
       elapsed: s.elapsed||0, batch: !!isBatch,
-      logs: (s.logs||[]).slice(-400)
+      logs: localLog
     });
     localStorage.setItem(LS_RUNS, JSON.stringify(runs.slice(0, 20)));
   }catch{}
