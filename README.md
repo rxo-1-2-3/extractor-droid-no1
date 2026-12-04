@@ -5,7 +5,7 @@
 ## 目次
 - [理念](#理念) ― 必ず守る5つの原則
 - [クイックスタート（最短の使い方）](#クイックスタート最短の使い方) ― 起動して最初の1回
-- [画面の開き方（統合ポータル /suite）](#画面の開き方統合ポータル-suite) ― タブ00〜11の一覧
+- [画面の開き方（共通ヘッダーと13タブ）](#画面の開き方共通ヘッダーと13タブ) ― 全ページ共通のヘッダーとタブ00〜12
 - [取得モード](#取得モード) ― ざっくり早見表
 - [全モード詳細リファレンス](#全モード詳細リファレンス) ― 1モードずつ：取得先・必要なもの・オプション・出力・注意
 - [一括抽出のしくみ](#一括抽出のしくみ) ― 自動連鎖で何が起きるか
@@ -24,8 +24,12 @@
 - [取得運用ダッシュボード（/operations）](#取得運用ダッシュボードoperations)
 - [予想台帳（/ledger）](#予想台帳ledgerストップ高安の予想記録)
 - [銘柄の見張り（watch）](#銘柄の見張りwatchjpx更新の自動取り直し)
-- [JPX最新更新ティッカー](#jpx最新更新ティッカー)
-- [失敗したURL一覧](#失敗したurl一覧抽出中の赤文字エラーを調査)
+- [ニュースティッカーと追加RSS](#ニュースティッカーと追加rss) ― 大きさ・速さの調整とRSSの追加
+- [失敗したURL一覧](#失敗したurl一覧抽出中の赤文字エラーを調査) ／ [エラーの自動回復](#エラーの自動回復)
+- [テクニカル分析（エリオット波動）](#テクニカル分析エリオット波動)
+- [スクレイプテスト](#スクレイプテスト) ― 自作コードを書く前の下調べ
+- [設定ページ](#設定ページ) ― レイアウト・背景・ティッカー・RSS
+- [実行ログの保持](#実行ログの保持)
 - [メイン画面の操作（幅調整・ズーム・ログ・記録）](#メイン画面の操作幅調整ズームログ記録)
 - [横結合マスター（merge）](#横結合マスターmerge-モード)
 - [手持ちデータの注入](#手持ちデータの注入)
@@ -54,23 +58,43 @@
 
 通信が失敗した所は画面下の「失敗したURL一覧」に出る。クリックすれば開いて中身を確認できる。
 
-## 画面の開き方（統合ポータル /suite）
-`http://127.0.0.1:5000/`（＝`/suite`）が入口。上部のタブ（00〜11）で全機能を切り替える。各タブは個別URLでも直接開ける。中央枠は右端の縦の取っ手をドラッグで幅可変（ダブルクリックで既定に戻る）。埋め込みツール画面は重複ヘッダを隠した埋め込み表示（`?embed=1`）で窓枠なく表示する。この取扱説明書はヘッダの **📖 取説** ボタン、または `http://127.0.0.1:5000/manual` で開ける。
+## 画面の開き方（共通ヘッダーと13タブ）
+`http://127.0.0.1:5000/`（＝`/suite`）が入口。**すべてのページに同じヘッダーが付く**ので、どこからでも全機能へ移動できる。ヘッダーは2段で、上段がページリンク（統合ポータル／フィボナッチ／テクニカル分析／エラーURL／検品／設定／取説）、下段がツール13タブ（00〜12）。
 
-| # | タブ | 単独URL | 何をする所か |
+タブを押すと**そのページへ移動する**。画面の中に別の画面を埋め込む作りはやめたので、ヘッダーが二重に出たり枠に閉じ込められたりしない。いま開いているページのタブは反転表示される。
+
+| # | タブ | URL | 何をする所か |
 |---|---|---|---|
 | 00 | 一括抽出 | `/extract` | モード選択・項目チェック・実行。中核エンジン |
-| 01 | 日付指定DL | `/catalog` | JPX目録から日付・種類を選んで実在ファイルを直DL |
-| 02 | データソース一覧 | `/sources` | 取引所・日証金・PTS・Yahoo・任意URLを1クリック取得 |
-| 03 | PDF解析変換 | `/convert` | PDFを見て取り出しロジックを自動構築しExcel化 |
-| 04 | シート結合 | `/combine` | 複数ファイルを各シートタブにした1冊に結合 |
-| 05 | 3色連想 | `/assoc` | 緑=選択/白=関連/グレー=非関連で「見えないデータ」を可視化 |
-| 06 | 自動グラフ | `/viz` | 列の型から最適グラフを自動割当（Plotlyダッシュボード） |
-| 07 | AutoML | `/ml` | 複数モデル自動探索＋特徴量重要度（ホワイトボックス） |
-| 08 | 予想台帳 | `/ledger` | ストップ高/安の予想台帳の的中率・損益・根拠（下記） |
+| 01 | 日付指定DL | `/catalog-dl` | JPX目録から日付・種類を選んで実在ファイルを直DL |
+| 02 | データソース一覧 | `/sources-dl` | 取引所・日証金・PTS・Yahoo・任意URLを1クリック取得 |
+| 03 | PDF解析変換 | `/convert-dl` | PDFを見て取り出しロジックを自動構築しExcel化 |
+| 04 | シート結合 | `/combine-dl` | 複数ファイルを各シートタブにした1冊に結合 |
+| 05 | 3色連想 | `/assoc-dl` | 緑=選択/白=関連/グレー=非関連で「見えないデータ」を可視化 |
+| 06 | 自動グラフ | `/viz-dl` | 列の型から最適グラフを自動割当（Plotlyダッシュボード） |
+| 07 | AutoML | `/ml-dl` | 複数モデル自動探索＋特徴量重要度（ホワイトボックス） |
+| 08 | 予想台帳 | `/ledger-dl` | ストップ高/安の予想台帳の的中率・損益・根拠（下記） |
 | 09 | データ目録 | `/explore` | 全ファイル名・シート名・項目を選んで期間指定で抽出 |
 | 10 | 銘柄ステータス | `/stock` | 1銘柄のDB全情報＋原本の該当行をまとめて表示 |
 | 11 | 市場データ225 | `/market` | nikkei225jp.com の日本・米国市場データ（別枠） |
+| 12 | スクレイプテスト | `/scrape-test` | URLを叩いてセレクタと表の当たりを見る（下記） |
+
+ヘッダー上段から行けるページ：
+
+| ページ | URL | 何をする所か |
+|---|---|---|
+| 統合ポータル | `/` | 入口。取得の進みぐあいと新着を見る |
+| フィボナッチ | `/fibonacci` | 計算機と、水準に乗っている銘柄の抽出（下記） |
+| テクニカル分析 | `/technical` | エリオット波動の候補を出す（下記） |
+| エラーURL | `/errors` | 取得に失敗したURLの一覧（下記） |
+| 検品 | `/operations` | 日次の取得状況とリカバリ（下記） |
+| 設定 | `/settings` | 全設定。レイアウト・背景・ティッカー・RSSもここ（下記） |
+| 取説 | `/manual` | この文書 |
+
+中央枠は右端の縦の取っ手をドラッグで幅可変（ダブルクリックで既定に戻る）。
+
+### 背景のジェネレイティブアート
+全ページの背景に、コードで描くアートが流れる。8種類（オーロラ／粒子／波紋／星雲／結晶／星座／プラズマ／流れ場）あり、設定 `ui_art` で選ぶ。既定の「ページごとに変える」(`auto`) ではページごとに違うものが出る。「なし」(`none`) を選ぶと描画しない。本文が読めるよう薄く描き、タブを見ていないときと「視差効果を減らす」設定のときは描画を止める。
 
 ## 取得モード
 画面左の「取得モード」は用途別にグループ表示される。`※既定オフ` は詳細設定で有効化したときだけ現れる。
@@ -286,7 +310,7 @@ Investing.com で保存したJSONから、各銘柄の**フィボナッチ・リ
 - **入力**：`fibo_sources`（複数ソース。1行1件で `ラベル=パス` または `パス`）、または単一の `fibo_json_path`。市場区分（JP株/米株/FX/先物/ETF/仮想通貨）ごとに保存JSONを並べて一括判定できる。
 - **判定の調整**：`fibo_tolerance`＝許容幅%（既定0.5。現在値が水準±この幅に入れば「効いている」）、`fibo_timeframe`＝`intraday`(当日high/low・既定)/`month`(現+1M推定の3点)/`year`(現+1M+1Y推定の3点)、`fibo_min_range`＝スイング幅の最小比率%（小さすぎる値動きはノイズとして除外）、`fibo_ratios`＝使う比率をカンマ区切りで上書き（例 `0.236,0.382,0.5,0.618,0.786,0.886`）。
 - **出力シート**：効いている銘柄／全銘柄一覧／市場別サマリ（市場×的中率）／水準の意味。
-- **ヘッダのフィボナッチ計算器＋対話プレビュー**：メイン画面ヘッダー直下に折り畳みパネル。左に Investing.com 日本提供の計算器iframe、右に **対話プレビュー**（範囲・許容幅・最小レンジ・比率を変えて `/api/fibo/preview` を叩き、効いている銘柄を即差し替え）。手計算なしで水準を確認できる。
+- **専用ページ `/fibonacci`**：ヘッダーの「フィボナッチ」から開く。**リトレースメント計算機**（スイング高値・安値と方向を入れると各水準を出す）と、**対話プレビュー**（範囲・許容幅・最小レンジ・比率を変えて `/api/fibo/preview` を叩き、効いている銘柄を即差し替え）を置いている。手計算なしで水準を確認できる。
 
 ## Alpha Vantage API（alphav モード）
 `alphavantage.co` の統一クエリAPI（`https://www.alphavantage.co/query?function=<FUNCTION>&...`）に **function名を変えて** 130+のデータを取得する一括抽出モード。1モードで任意の関数を複数まとめて実行できる。
@@ -312,14 +336,80 @@ Investing.com で保存したJSONから、各銘柄の**フィボナッチ・リ
 - **履歴ダイアログ**：市場データソース別の原本履歴・bulk一括ジョブ履歴・特定ジョブの詳細を表示。原本バイト列はそのままダウンロードできる。
 - **日次運用レポート**：`/api/operations/report.xlsx` から当日の運用サマリを Excel 1冊で書き出し。
 
-## JPX最新更新ティッカー
-メイン画面ヘッダー直下に、JPXの最新更新（見張り watch が拾ったRSS項目）を**右→左に流れるティッカー**で表示。項目クリックで該当ページを開く。マウスを乗せると停止。売買停止RSSなども自動取得の対象にできる（watch のフィード単位ルール）。
+## ニュースティッカーと追加RSS
+**すべてのページ**のヘッダー直下に、JPXの最新更新（見張り watch が拾ったRSS項目）を**右→左に流れるティッカー**で表示する。項目クリックで該当ページを開く。マウスを乗せると停止。売買停止RSSなども自動取得の対象にできる（watch のフィード単位ルール）。
+
+ティッカーは設定から調整できる。
+
+| 設定キー | 内容 |
+|---|---|
+| `ticker_enabled` | 流すかどうか（既定オン） |
+| `ticker_size` | 文字の大きさ（9〜24px。小さいほど一度に多く読める） |
+| `ticker_speed` | 端から端まで流れきる秒数（10〜300。大きいほどゆっくり） |
+
+### 好きなRSSを足す
+設定ページの「**RSSの追加と表示場所**」で、JPX以外のRSSを足せる（20件まで）。1件ごとに次を決める。
+
+| 項目 | 内容 |
+|---|---|
+| 表示名 | ティッカーや見出しに出る名前 |
+| RSSのURL | `http://` か `https://` で始まるURL |
+| 出すページ | 「すべてのページ」か、19ページから個別に |
+| 出し方 | ヘッダー下を流れる／本文のいちばん上／本文のいちばん下／画面の右下 |
+| 件数 | 1〜50件 |
+| 使う | 消さずに一時的に止められる |
+
+「**試す**」ボタンで、保存する前にそのURLが読めるか・何が入っているかを確認できる。設定は `custom_feeds` に入る。
+
+取得APIは**設定に登録済みのURLだけ**を読む（任意のURLを踏ませないため）。同じURLは5分間キャッシュして取り直さない。
 
 ## 失敗したURL一覧（抽出中の赤文字エラーを調査）
 抽出中に通信が失敗（403/429・HTTPエラー・タイムアウト・接続エラー）すると、**その実URL**を控え、実行ログの下に「**● 失敗したURL（クリックで開いて調査）**」として並べる。
 - URLをクリックすると新しいタブで開き、そのまま中身を調べられる。各URLに「取得先／理由」を併記。
 - ログの文章からではなく**失敗したその場所で実URL**を記録するので取りこぼさない（同じURLは1件に集約）。
-- DBに残すのでジョブ終了後・画面を開き直した後でも見られる。「一括抽出」画面と「市場データ225」画面の両方にある。API：`/api/errors/urls`（一覧）・`/api/errors/clear`（消去）。
+- DBに残すのでジョブ終了後・画面を開き直した後でも見られる。専用ページ **`/errors`**（ヘッダーの「エラーURL」）に、アクセス制限／配布先が見つからない／通信の一時障害／受信サイズ上限 の判定付きで一覧が出る。API：`/api/errors/urls`（一覧）・`/api/errors/clear`（消去）。
+- **自動回復できなかった分もここに入る**。連続失敗やブラウザ再生成の失敗で打ち切ったとき、残りの銘柄は赤いエラーログには出さず、理由を付けてこの一覧へ回す。ログが赤文字で埋まらず、あとから落ち穂拾いできる。
+
+## エラーの自動回復
+取得が転んだとき、段階を踏んで自分で立て直す。
+
+1. **ブラウザの異常**（落ちた・ページが壊れた）→ 作り直して同じ銘柄を1回だけやり直す。
+2. **通信エラー**（タイムアウト・接続断など）→ 10秒待って1回だけリトライ（`transient_retry_wait`）。
+3. **アクセス制限**（403/429）→ 段階的に待って再試行（`waf_retry`）。それでも駄目なら理念1に従い停止。
+4. **連続失敗が `fail_streak` に達した** → すぐ打ち切らず、`fail_cooldown`（既定60秒）休んでブラウザを作り直し、再開する。これを `fail_max_recover`（既定2回）まで試す。
+5. 回復を使い切ったら打ち切り、**残りの銘柄をエラーURL一覧に記録**する。
+
+## テクニカル分析（エリオット波動）
+ヘッダーの「テクニカル分析」→ `/technical`。**保存済みの日足終値だけ**を使うので通信しない。
+
+- 証券コード（最大20銘柄）と**反転率**（0.1〜50%）を入れると、直近750本から転換点を拾い、**推進5波**とその後の**ジグザグ修正波**の候補を出す。
+- 候補は「上昇／下降」「進行中（最終ピボット未確定）／完了候補／完了後の反転を確認」の別で示し、波ごとの日付と終値を表にする。
+- 第2波が起点を割らない・第3波が最短にならない・第4波が第1波の価格帯に重ならない、という条件を満たすものだけを候補とする。
+- API：`GET /api/technical/elliott?codes=7203,6758&reversal=3`。
+
+## スクレイプテスト
+ヘッダー下のタブ12、または `/scrape-test`。自作のスクレイピングコードを書く**前の下調べ**に使う。通信は1回だけ。
+
+- URLを入れると、**CSSセレクタ**で抜いた値の一覧、**自動検出した表**（先頭20行まで）、**生HTML**（先頭5000文字）を見せる。
+- 属性を指定すれば `href` や `src` も抜ける。セレクタを空にすれば表の自動検出だけ走る。
+- API：`POST /api/scrape/test`（`url` / `selector` / `attribute`）。
+
+## 設定ページ
+ヘッダーの「設定」→ `/settings`。`settings.json` の全項目を画面から編集できる。項目には**日本語名・英語キー・何をするかの説明**が並ぶ。
+
+- **レイアウト**：上部メニュー型／左サイドバー型／右サイドバー型／ダッシュボード型／コンパクト型／全画面集中型 の6種から選ぶ（`ui_layout`）。
+- **見た目**：カラーテーマ5種（`ui_theme`）、アクセント配色5種（`ui_palette`）、フォント3種（`ui_font`）、文字サイズ・表示幅・余白など。
+- **背景のアート**：`ui_art`（上記）。
+- **メニューの表示と順序**：出すページと並び順を決める（`ui_tab_order` / `ui_hidden_tabs`）。
+- **ニュースの表示**：ティッカーの大きさ・速さ・オンオフと、追加RSS（上記）。
+- **バックアップと復元**：設定をJSONで書き出し・読み込み。認証情報は書き出しに含めない。「初期設定に戻す」もある。
+- API：`GET/POST /api/settings`、`/api/settings/backup`・`/restore`・`/reset`・`/migrate`。
+
+## 実行ログの保持
+抽出中のログは**ページを移動したりブラウザを閉じたりしても消えない**。
+
+- 画面側は `sessionStorage` に直近2000行を持ち、戻ってきたら描き直す。実行中のジョブがあればポーリングも再開する。
+- サーバー側はジョブが終わった時点でログ全文をDB（`job_logs`）に残す。API：`GET /api/logs`（一覧）・`GET /api/logs/<job_id>`（詳細）。
 
 ## メイン画面の操作（幅調整・ズーム・ログ・記録）
 - **中央枠の幅**：統合ポータルの中央枠は、**右端の縦の取っ手（⋮⋮）を左右にドラッグ**すると広く／狭くできる（今の幅をpxで表示）。ダブルクリックで既定（1220px）に戻り、変えた幅は記憶される。スマホ幅では取っ手は出ない。
@@ -486,8 +576,42 @@ python tools/db_quarantine.py scan          # 休場日/壊れた行/欠損日�
 - **schedule** `--at 15:20,16:50`／`--modes taisyaku,jpx`：OSのタスクに登録する時刻・モード。
 
 ## 設定項目リファレンス
-設定は画面右の歯車、または `core/settings.py` の `DEFAULT_SETTINGS`。主なキー：
+設定はヘッダーの「設定」(`/settings`)、または `core/settings.py` の `DEFAULT_SETTINGS`。画面では項目ごとに日本語名・英語キー・説明が出る。主なキー：
+
+### 英語キーと日本語名の対応（分かりにくいもの）
+
+| 英語キー | 日本語名 | 何をするか |
+|---|---|---|
+| `jquote_maxdisp` | JPXクオート 1ページの表示件数 | 1ページ何件で読むか。既定25は実績値で、増やして通るかは未確認 |
+| `jquote_max_pages` | JPXクオート 取得ページ数の上限 | 暴走よけ。全銘柄でおよそ179ページ |
+| `jpx_optional` | JPX一括DLの任意項目も取る | 一本化済みの旧項目（信用取引現在高の一般制度別・週次）。ふだん不要 |
+| `chart_codes` | 株探チャートで取る証券コード | カンマ区切り。例 `7203,6758` |
+| `tvscan_market` | TradingView 対象市場 | `japan`、`america` など市場スラッグ |
+| `tvscan_columns` | TradingView 取得する列 | カンマ区切り。空なら既定の列 |
+| `tvscan_limit` | TradingView 取得上限件数 | 0で全件（上限1万） |
+| `jpx_extra_files` | JPXで追加取得する配布ファイル | JSON配列 `[["シート名","ページURL","ファイル名の形"], …]` |
+| `jpx_extra_html` | JPXで追加取得するHTML表 | JSON配列 `[["シート名","ページURL"], …]` |
+| `jpx_browser_pages` | JS描画のJPXページも取る | 売買代金ランキング等。切ると取れない表がある |
+| `jpx_extra_js` | ブラウザ描画で追加取得するページ | JSON配列 `[["シート名","ページURL"], …]` |
+| `odx_file_codes` | ODX 追加するファイル番号（Fコード） | JSON配列 `[["F4000","名前"], …]` |
+| `odx_table_codes` | ODX 追加する表番号（Tコード） | JSON配列 `[["T4030","信用銘柄一覧"], …]` |
+| `custom_sources` | 任意URLの取得先 | JSON配列。データソース一覧の画面に並ぶ |
+| `catalog_from` / `catalog_to` | 日付指定DL 取得開始日／終了日 | `YYYY-MM-DD`。画面操作で上書きされる |
+| `catalog_query` | 日付指定DL 絞り込みの語 | 内容説明・ファイル名に含まれる語 |
+| `catalog_categories` | 日付指定DL 取得する分類 | JSON配列。空なら全分類 |
+| `catalog_construct` | 目録に無い日付も試す | URLを組み立てて試す。外れることがある |
+| `dow_enabled` | ダウ平均の取得を使う | 切るとボタンが出ない |
+| `dow_index` | ダウ平均 取得する指数 | `DJI`＝価格／`DJITR`＝配当込み／`DJINR`＝税引後配当込み／`S&P 500` |
+| `ychart_range` | yChart 取得する期間 | `6mo` / `1y` / `2y` / `5y` / `max` |
+| `gspread_key` | Googleスプレッドシートのキー | URLの `/d/` と `/edit` の間の文字列 |
+| `gsheet_name` | 書き込み先のシート名 | そのファイル内のタブ名 |
+| `jpxdata_catalog_path` | JPxData 銘柄情報カタログの保存JSONパス | パソコン内のパス。通信はしない |
+
+### 分類別
 - **アクセス制御（理念1）**：`sleep_min`／`sleep_max`（1銘柄ごとの待機秒・下限1.5は下回れない）、`bulk_every`／`bulk_sleep`（一括の合間の休止）、`waf_retry`／`fail_streak`（弾かれた時の再試行・連続失敗での停止）、`wait_timeout_ms`／`max_pages`。
+- **エラー自動回復**：`transient_retry_wait`（通信エラー時の待ち秒・既定10）、`fail_cooldown`（連続失敗後の休止秒・既定60）、`fail_max_recover`（回復を試す回数・既定2）。
+- **画面**：`ui_layout`（レイアウト6種）、`ui_theme`／`ui_palette`／`ui_font`／`ui_font_size`／`ui_width`、`ui_art`（背景アート）、`ui_tab_order`／`ui_hidden_tabs`（メニューの表示と順序）、`ui_start`（起動時のページ）。
+- **ニュース**：`ticker_enabled`／`ticker_size`／`ticker_speed`（ティッカー）、`custom_feeds`（追加RSS）。
 - **二度取り防止（理念4）**：`freshness_skip`／`skip_fetched`（同日取得済みはスキップ）、`recycle_every`。
 - **出力**：`export_format`（xlsx/csv/json/parquet）、`job_ttl_hours`（履歴の保持）、`pdf_autoconvert`（DLしたPDFを自動でxlsx化）。
 - **自動トリガー**：`trigger_enabled`／`trigger_times`／`trigger_mode`／`trigger_holiday_skip`、旧 `schedule`／`schedule_modes`。
@@ -501,13 +625,19 @@ python tools/db_quarantine.py scan          # 休場日/壊れた行/欠損日�
 ## API一覧（開発者向け）
 すべて `127.0.0.1:5000`・認証なし・ローカル専用。画面（HTML）を返すGETと、JSONで動くAPIがある。
 
-**画面**：`/`（＝統合ポータル）、`/extract`・`/sources`・`/catalog`・`/convert`・`/combine`・`/viz`・`/ml`・`/assoc`・`/ledger`・`/explore`・`/stock`・`/market`、および各 `*-dl`（枠だけの軽量版）。
+**画面**：`/`（＝統合ポータル。`/suite` も同じ）、`/extract`、ツール各ページ `/catalog-dl`・`/sources-dl`・`/convert-dl`・`/combine-dl`・`/assoc-dl`・`/viz-dl`・`/ml-dl`・`/ledger-dl`・`/explore`・`/stock`・`/market`、`/scrape-test`、`/fibonacci`、`/technical`、`/errors`、`/operations`、`/settings`、`/manual`。
 
 **取得・ジョブ**：`POST /api/parse-file`（銘柄ファイル解釈）、`POST /api/start`（取得開始・`options` で各モードのオプションを渡す）、`GET /api/status/<job_id>`（進捗・ログ・失敗URL）、`POST /api/stop/<job_id>`、`POST /api/retry-failed/<job_id>`、`GET /api/download/<job_id>`、`GET /api/jobs`（履歴）、`POST /api/trigger`／`GET /api/audit`（遠隔トリガーと監査）。
 
 **DB・銘柄**：`GET /api/db/summary`・`GET /api/db/coverage`、`POST /api/db/export`、`POST /api/db/import`、`GET /api/stocks/search`・`/api/stocks/facets`・`/api/stocks/all`、`POST /api/stocks/import`。
 
-**設定・ソース**：`GET/POST /api/settings`、`POST /api/alert/test`、`GET /api/catalog/categories`・`/api/catalog/search`、`POST /api/fetch-url`（任意URL）。
+**設定・ソース**：`GET/POST /api/settings`、`GET /api/settings/backup`・`POST /api/settings/restore`・`/api/settings/reset`・`/api/settings/migrate`、`POST /api/alert/test`、`GET /api/catalog/categories`・`/api/catalog/search`、`POST /api/fetch-url`（任意URL）。
+
+**ニュース・RSS**：`GET /api/feeds/fetch?url=&limit=`（設定に登録済みのURLのみ・5分キャッシュ）、`POST /api/feeds/test`（未保存URLを1回試す）。
+
+**分析・検査**：`GET /api/technical/elliott?codes=&reversal=`（エリオット波動）、`POST /api/scrape/test`（スクレイプテスト）、`GET /api/logs`・`GET /api/logs/<job_id>`（保存したジョブログ）。
+
+**検品（/operations）**：`GET /api/operations`（その日の取得状況）、`GET /api/operations/history/market/<source>`・`/api/operations/history/bulk`・`/api/operations/history/jobs/<job_id>`、`GET /api/operations/report.xlsx`（日次レポート）、`GET/POST/PUT/DELETE /api/operations/presets[/<id>]`、`POST /api/operations/presets/<id>/run`、`POST /api/operations/import`（検品して取り込み）、`POST /api/operations/retry-source`（失敗ソースの再取得）。
 
 **加工・出力**：`POST /api/convert-pdf`、`POST /api/combine-sheets`、`POST /api/viz`、`GET /api/assoc/dims`・`POST /api/assoc/eval`、`GET /api/columns`・`POST /api/ml/run`、`GET /api/out/<name>`・`POST /api/out-zip`・`GET /api/outputs`。
 
@@ -577,19 +707,42 @@ core/dow.py         海外指数・ダウ平均(S&P Global API)の取得（dow�
 core/fibo.py        フィボナッチ水準の算出と現在値が乗っている銘柄の抽出（fiboモード）
 core/jpcal.py       東証の休場日判定（外部ライブラリなし・2000〜2030年を照合済み）
 core/data/jpx_catalog.csv  JPX配布ファイルの目録（日付指定DLの索引）
-templates/index.html   UI（モード定義はバックエンドから受け取る）
-templates/sources.html データソース一覧（/sources）
-templates/catalog.html 日付指定ダウンロード（/catalog）
-templates/convert.html PDF解析投入（/convert）
-templates/viz.html     自動グラフ・ダッシュボード（/viz）
-templates/assoc.html   3色アソシエーション（/assoc）
-templates/ml.html      ホワイトボックスAutoML（/ml）
-templates/combine.html シート結合（/combine。複数ファイルを各タブにした1冊に結合）
-templates/suite.html   統合ポータル（タブ00〜11切替・中央枠ドラッグ幅可変・失敗URL一覧）
-templates/ledger_dl.html 予想台帳（/ledger-dl）
-templates/explore_dl.html データ目録（/explore-dl）
-templates/stock_dl.html   銘柄ステータス（/stock-dl）
-templates/market_dl.html  市場データ225（/market-dl）
+core/preferences.py 設定の定義（日本語名・説明・選択肢・検証）とRSSの表示場所
+core/operations.py  検品（日次の取得状況・取り込み前の確認）
+core/operations_history.py 検品の履歴と日次レポート
+core/acquisition_presets.py 取得プリセットの検証と整形
+core/web_auth.py    HTTPS遠隔運用の認証
+core/elliott.py     エリオット波動の候補出し（/technical）
+templates/_header.html  全ページ共通ヘッダー（ページリンク＋13タブ＋背景＋ティッカー＋RSS）
+templates/_feeds_bottom.html 本文の下に出すRSS
+templates/suite.html   統合ポータル（入口。進捗モニタとJPX新着）
+templates/index.html   一括抽出 UI（モード定義はバックエンドから受け取る）
+templates/workspace_page.html 設定・フィボナッチの土台
+templates/analysis_base.html  テクニカル分析・エラーURL・スクレイプテストの土台
+templates/settings.html 設定（/settings。RSSの追加と表示場所を含む）
+templates/fibonacci.html フィボナッチ（/fibonacci）
+templates/technical.html テクニカル分析・エリオット波動（/technical）
+templates/errors.html    エラーURL一覧（/errors）
+templates/scrape_test.html スクレイプテスト（/scrape-test）
+templates/operations.html 検品（/operations）
+templates/appearance.html 外観（テーマ・レイアウトの適用）
+templates/tools/catalog.html  日付指定ダウンロード（/catalog-dl）
+templates/tools/sources.html  データソース一覧（/sources-dl）
+templates/tools/convert.html  PDF解析投入（/convert-dl）
+templates/tools/combine.html  シート結合（/combine-dl）
+templates/tools/assoc.html    3色アソシエーション（/assoc-dl）
+templates/tools/viz.html      自動グラフ・ダッシュボード（/viz-dl）
+templates/tools/ml.html       ホワイトボックスAutoML（/ml-dl）
+templates/tools/ledger.html   予想台帳（/ledger-dl）
+templates/tools/explore.html  データ目録（/explore）
+templates/tools/stock.html    銘柄ステータス（/stock）
+templates/tools/market.html   市場データ225（/market）
+static/gen-art.js      背景のジェネレイティブアート8種
+static/site-header.css 共通ヘッダーとタブの見た目
+static/news-ticker.js / .css ティッカー・RSSの表示
+static/feeds-editor.js RSSの追加と表示場所の編集
+static/preferences.js  設定画面の保存・復元
+static/workspace-page.css / appearance.css / operations*.* 各画面の見た目と動き
 tools/factcheck.py  仕様書とコードの整合チェック
 tools/build_manual.py  README.md から HTML版取説（docs/manual.html）を生成
 tools/db_quarantine.py  休場日/壊れた行/欠損日の隔離・復元（バックアップ付き）
