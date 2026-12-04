@@ -1,0 +1,23 @@
+{% extends "analysis_base.html" %}
+{% block art %}constellation{% endblock %}
+{% set page = "watchlist" %}{% block title %}ウォッチリスト{% endblock %}
+{% block content %}
+<h1>ウォッチリスト</h1>
+<p>気にしている銘柄を登録すると、株価・テクニカル・信用残・指標を1画面にまとめて見られます。
+   <b>通信はしません</b>（集めたDBから読みます）。200銘柄まで。</p>
+
+<section class="box">
+  <form id="wl-form">
+    <label>証券コード（カンマ区切りでまとめて追加できます）
+      <input id="wl-codes" placeholder="例 7203, 6758, 9984" maxlength="300" required>
+    </label>
+    <label>覚書（任意）<input id="wl-note" placeholder="例 決算待ち" maxlength="200"></label>
+    <button type="submit">追加する</button>
+  </form>
+  <p id="wl-status" role="status"></p>
+</section>
+
+<div id="wl-result"><p>読み込み中…</p></div>
+
+<script src="{{ url_for('static', filename='watchlist.js') }}" defer></script>
+{% endblock %}

@@ -746,6 +746,57 @@ def api_db_restore():
     return jsonify({"ok": True, "backups": store.list_backups()})
 
 
+# ── ウォッチリスト（自分で選んだ銘柄をまとめて見る） ───────────────────────
+@app.get("/watchlist")
+def watchlist_page():
+    """登録した銘柄の株価・信用残・指標を1画面に並べる。通信しない。"""
+    return render_template("watchlist.html", page="watchlist")
+
+
+@app.get("/api/watchlist")
+def api_watchlist():
+    """登録銘柄と、その最新の数値をまとめて返す。"""
+    from core import screener
+    entries = store.watchlist()
+    codes = [e["code"] for e in entries]
+    rows = screener.build_rows(codes) if codes else {}
+    out = []
+    for e in entries:
+        data = dict(rows.get(e["code"], {}))
+        data.update({"code": e["code"], "note": e.get("note") or "",
+                     "added_at": e.get("added_at")})
+        data.setdefault("name", e.get("name"))
+        data.setdefault("market", e.get("market"))
+        data.setdefault("sector33", e.get("sector33"))
+        out.append(data)
+    return jsonify({"rows": out, "count": len(out)})
+
+
+@app.post("/api/watchlist")
+def api_watchlist_add():
+    """銘柄を足す。`codes` でまとめて足せる（カンマ区切りも可）。"""
+    body = request.get_json(silent=True) or {}
+    raw = body.get("codes", body.get("code", ""))
+    codes = normalize_list(raw) if not isinstance(raw, list) else normalize_list(",".join(map(str, raw)))
+    # normalize_list は Yahoo 形式の .T を付けるが、銘柄マスターは素のコードなので外す
+    codes = list(dict.fromkeys(c.removesuffix(".T") for c in codes))
+    if not codes:
+        return jsonify({"error": "証券コードを入れてください"}), 400
+    if len(store.watchlist()) + len(codes) > 200:
+        return jsonify({"error": "ウォッチリストは200銘柄までです"}), 400
+    for code in codes:
+        store.watchlist_add(code, body.get("note", ""))
+    return jsonify({"ok": True, "added": codes})
+
+
+@app.delete("/api/watchlist/<code>")
+def api_watchlist_remove(code):
+    # 登録時に .T を外しているので、消すときも同じ形に揃える
+    if not store.watchlist_remove(str(code).removesuffix(".T")):
+        return jsonify({"error": "登録されていません"}), 404
+    return jsonify({"ok": True})
+
+
 # ── 銘柄スクリーナー ──────────────────────────────────────────────────────
 @app.get("/screener")
 def screener_page():

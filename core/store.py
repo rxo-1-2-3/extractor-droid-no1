@@ -64,6 +64,9 @@ CREATE TABLE IF NOT EXISTS jobs(
   total INTEGER, done INTEGER, rows INTEGER,
   started_at TEXT, finished_at TEXT, file TEXT, note TEXT);
 
+CREATE TABLE IF NOT EXISTS watchlist(
+  code TEXT PRIMARY KEY, note TEXT, added_at TEXT);
+
 CREATE TABLE IF NOT EXISTS acquisition_presets(
   id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
   configuration TEXT NOT NULL, updated_at TEXT NOT NULL);
@@ -1071,6 +1074,34 @@ def recent_watch(limit=200):
     with _LOCK, _conn() as c:
         return [dict(r) for r in c.execute(
             "SELECT * FROM watch ORDER BY seen_at DESC, rowid DESC LIMIT ?", (int(limit),))]
+
+
+# ── ウォッチリスト（自分で選んだ銘柄） ───────────────────────────────────
+def watchlist():
+    """登録した銘柄を、銘柄名を付けて返す（追加した順）。"""
+    with _LOCK, _conn() as c:
+        rows = c.execute(
+            "SELECT w.code, w.note, w.added_at, s.name, s.market, s.sector33"
+            " FROM watchlist w LEFT JOIN stocks s ON s.code = w.code"
+            " ORDER BY w.added_at, w.code").fetchall()
+    return [dict(r) for r in rows]
+
+
+def watchlist_add(code, note=""):
+    """銘柄を足す。すでにあれば覚書だけ更新する。"""
+    code = str(code).strip()
+    if not code:
+        raise ValueError("証券コードがありません")
+    with _LOCK, _conn() as c:
+        c.execute("INSERT INTO watchlist(code,note,added_at) VALUES(?,?,?)"
+                  " ON CONFLICT(code) DO UPDATE SET note=excluded.note",
+                  (code, str(note or "")[:200], _now()))
+    return code
+
+
+def watchlist_remove(code):
+    with _LOCK, _conn() as c:
+        return bool(c.execute("DELETE FROM watchlist WHERE code=?", (str(code),)).rowcount)
 
 
 # ── 取得プリセット ───────────────────────────────────────────────────────
