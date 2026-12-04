@@ -376,10 +376,13 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
             <svg class="ico" width="26" height="26" viewBox="0 0 24 24"><path d="M12 2 L21 7 V17 L12 22 L3 17 V7 Z"></path><path d="M7 15 L10 11 L13 13 L17 8"></path></svg>
             <span class="serif">抽出ロイド君1号</span>
           </a>
-          <a href="/manual" target="_blank" rel="noopener" class="btn-sec" style="text-decoration:none">📖 取説</a>
+          <a href="/extract" class="btn-sec" style="text-decoration:none">一括抽出</a>
           <a href="/fibonacci" class="btn-sec" style="text-decoration:none">フィボナッチ</a>
-          <a href="/settings" class="btn-sec" style="text-decoration:none">⚙ 設定</a>
-          <a href="/operations" class="btn-sec" style="text-decoration:none">🔍 検品</a>
+          <a href="/technical" class="btn-sec" style="text-decoration:none">テクニカル分析</a>
+          <a href="/errors" class="btn-sec" style="text-decoration:none">エラーURL</a>
+          <a href="/operations" class="btn-sec" style="text-decoration:none">検品</a>
+          <a href="/settings" class="btn-sec" style="text-decoration:none">設定</a>
+          <a href="/manual" target="_blank" rel="noopener" class="btn-sec" style="text-decoration:none">取説</a>
         </div>
 
         <!-- 5テーマ切替 -->
@@ -544,17 +547,8 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
     <!-- =========================================================================
          TAB 1: 日付指定ダウンロード (Catalog.html)
          ========================================================================= -->
-    <!-- TAB 0: 一括抽出（フル抽出UI /extract を埋め込み。いつものモード選択＋項目チェック＋実行） -->
-    <section id="sec-extract" class="tab-pane">
-      <div class="gb d1 sec-card">
-        <div class="gb-in" style="padding:6px;overflow:hidden">
-          <iframe id="extractFrame" title="一括抽出" loading="lazy"
-                  style="width:100%;height:84vh;border:0;border-radius:16px;background:var(--bg)"></iframe>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 01〜11: 各ツール（fetchでHTMLを取得して直接描画） -->
+    <!-- TAB 00〜11: 各ツール（fetchでHTMLを取得して直接描画。iframeは使わない） -->
+    <section id="sec-extract" class="tab-pane"><div class="tab-content" id="tabContent-extract"></div></section>
     <section id="sec-catalog" class="tab-pane" hidden><div class="tab-content" id="tabContent-catalog"></div></section>
     <section id="sec-sources" class="tab-pane" hidden><div class="tab-content" id="tabContent-sources"></div></section>
     <section id="sec-convert" class="tab-pane" hidden><div class="tab-content" id="tabContent-convert"></div></section>
@@ -788,12 +782,9 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
     };
     if (window.setGenArt) window.setGenArt(TAB_ART[tabKey] || "aurora");
 
-    if (tabKey === "extract") {                 // フル抽出UIは初回表示時に遅延ロード
-      const f = $("extractFrame");
-      if (f && !f.src) f.src = "/extract?embed=1";
-    }
     // 各タブのコンテンツをfetchで取得して直接描画（iframe廃止）
     const fetchTabs = {
+      extract: "/extract?embed=1",
       catalog: "/catalog-dl?embed=1", sources: "/sources-dl?embed=1",
       convert: "/convert-dl?embed=1", combine: "/combine-dl?embed=1",
       viz: "/viz-dl?embed=1", ml: "/ml-dl?embed=1", assoc: "/assoc-dl?embed=1",
@@ -813,6 +804,16 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
           // ツール側のヘッダー・ナビはDOMに残したまま隠す（中のスクリプトが参照するため）
           container.querySelectorAll("header, nav, .topbar, .page-header")
                    .forEach(el => { el.style.display = "none"; });
+          // ツール側の見出しを隠す。ポータルのヒーローと同じ文言が二重に出るため。
+          // バッジ（●〜）・h1・直後の説明文だけを対象にし、同じ節の操作UIは残す。
+          const h1 = container.querySelector("h1");
+          if (h1) {
+            const before = h1.previousElementSibling, after = h1.nextElementSibling;
+            if (before && !before.querySelector("input,button,select,table")
+                && before.textContent.trim().startsWith("●")) before.style.display = "none";
+            if (after && after.tagName === "P") after.style.display = "none";
+            h1.style.display = "none";
+          }
           // ツール側の全画面固定背景（独自canvas等）を隠す。ポータル側の背景と二重になるため。
           // グラフ描画用のcanvasは残すので、背景レイヤーらしいものだけを対象にする。
           const BG = /(^|\s)(fixed|inset-0|pointer-events-none|-z-\d+)(\s|$)/;
@@ -822,10 +823,15 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
               el.style.display = "none";
             }
           });
-          // インラインscriptを実行（innerHTML では走らないので差し替える）
+          // インラインscriptを実行（innerHTML では走らないので差し替える）。
+          // JSON等のデータブロック（type が JS 以外）はそのまま残す。消すと id 参照が壊れ、
+          // 差し替えると JSON を JS として実行してしまう。
+          const isJS = ty => !ty || /^(text|application)\/(java|ecma)script$|^module$/i.test(ty);
           container.querySelectorAll("script").forEach(old => {
+            if (!isJS(old.getAttribute("type"))) return;
             const s = document.createElement("script");
-            if (old.src) { s.src = old.src; } else { s.textContent = old.textContent; }
+            for (const a of old.attributes) s.setAttribute(a.name, a.value);
+            if (!old.src) s.textContent = old.textContent;
             old.replaceWith(s);
           });
         }).catch(() => { container.innerHTML = '<p style="color:var(--stop);padding:24px">読み込みに失敗しました</p>'; });

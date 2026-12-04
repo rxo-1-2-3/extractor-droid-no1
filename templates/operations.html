@@ -5,21 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>取得・検品 | 抽出ロイド君1号</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='operations.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='site-header.css') }}">
   <script src="{{ url_for('static', filename='operations.js') }}" defer></script>
   <script src="{{ url_for('static', filename='operations-tools.js') }}" defer></script>
 </head>
 <body>
-  <canvas id="genArt" data-art="constellation" style="position:fixed;top:0;left:0;width:100%;height:100%;z-index:0;pointer-events:none"></canvas>
-  <header style="position:relative;z-index:1">
-    <nav class="wrap" aria-label="メインナビゲーション">
-      <a href="/" class="brand">抽出ロイド君1号</a>
-      <a href="/extract">一括抽出</a>
-      <a href="/fibonacci">フィボナッチ</a>
-      <a href="/settings">設定</a>
-      <a href="/operations">検品</a>
-      <a href="/manual">取説</a>
-    </nav>
-  </header>
+  <canvas id="genArt" data-art="constellation"></canvas>
+  {% set page = "operations" %}
+  {% include "_header.html" %}
   <main class="wrap">
     <div class="heading">
       <div><h1>取得・検品</h1><p>取得結果を確認し、失敗分を再取得できます。</p></div>

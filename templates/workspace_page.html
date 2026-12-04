@@ -6,19 +6,11 @@
 <title>{% block title %}{% endblock %}｜抽出ロイド君1号</title>
 {% include "appearance.html" %}
 <link rel="stylesheet" href="{{ url_for('static', filename='workspace-page.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='site-header.css') }}">
 </head>
 <body class="workspace-page" data-theme="{{ appearance.ui_theme }}">
-<canvas id="genArt" data-art="{% block art %}nebula{% endblock %}" style="position:fixed;top:0;left:0;width:100%;height:100%;z-index:0;pointer-events:none"></canvas>
-<header class="page-header" style="position:relative;z-index:1">
-  <a class="home" href="/"><b>抽出ロイド君1号</b><small>株式データ収集基盤</small></a>
-  <nav class="header-links" aria-label="ページ移動">
-    <a href="/">一括抽出</a>
-    <a href="/fibonacci">フィボナッチ</a>
-    <a href="/settings">設定</a>
-    <a href="/operations">取得運用</a>
-    <a href="/manual">取説</a>
-  </nav>
-</header>
+<canvas id="genArt" data-art="{% block art %}nebula{% endblock %}"></canvas>
+{% include "_header.html" %}
 <main class="page-content" style="position:relative;z-index:1">
 {% block content %}{% endblock %}
 </main>

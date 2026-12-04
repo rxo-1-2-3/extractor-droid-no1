@@ -11,16 +11,32 @@ if (!canvas) return;
 const ctx = canvas.getContext("2d");
 const art = canvas.dataset.art || "aurora";
 
+// canvas の配置はここで一元管理する（テンプレート側のインラインstyleに依存しない）
+Object.assign(canvas.style, {
+  position: "fixed", top: "0", left: "0", width: "100%", height: "100%",
+  zIndex: "0", pointerEvents: "none",
+  opacity: canvas.dataset.opacity || "0.4",   // 本文が読めるよう控えめに
+});
+
+// 本文を背景canvasより前面へ（各テンプレートを個別に直さなくて済むように）
+const lift = document.createElement("style");
+lift.textContent =
+  "body > header, body > nav, body > main, body > footer, body > section," +
+  "body > dialog, body > .root, body > .wrap, body > .page-content" +
+  "{position:relative;z-index:1}";
+document.head.appendChild(lift);
+
 let W, H, dpr;
 function resize() {
   dpr = Math.min(window.devicePixelRatio || 1, 2);
   W = window.innerWidth; H = window.innerHeight;
-  canvas.width = W * dpr; canvas.height = H * dpr;
+  canvas.width = Math.max(1, Math.round(W * dpr));
+  canvas.height = Math.max(1, Math.round(H * dpr));
   canvas.style.width = W + "px"; canvas.style.height = H + "px";
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 resize();
-window.addEventListener("resize", resize);
+window.addEventListener("resize", () => { resize(); drawFn(); });
 
 let frame = 0;
 const palette = (() => {
@@ -208,24 +224,34 @@ function drawConstellation() {
 }
 
 // === PLASMA（プラズマ）===
+// 低解像度のオフスクリーンに描いてから全面へ引き伸ばす（putImageDataは拡大できないため）
+const plasmaBuf = document.createElement("canvas");
+const plasmaCtx = plasmaBuf.getContext("2d");
 function drawPlasma() {
+  const SCALE = 6;
+  const bw = Math.max(2, Math.ceil(W / SCALE)), bh = Math.max(2, Math.ceil(H / SCALE));
+  if (plasmaBuf.width !== bw || plasmaBuf.height !== bh) {
+    plasmaBuf.width = bw; plasmaBuf.height = bh;
+  }
   const t = frame * 0.02;
-  const imgData = ctx.createImageData(Math.ceil(W / 4), Math.ceil(H / 4));
+  const imgData = plasmaCtx.createImageData(bw, bh);
   const d = imgData.data;
-  for (let y = 0; y < imgData.height; y++) {
-    for (let x = 0; x < imgData.width; x++) {
-      const xx = x * 4, yy = y * 4;
-      const v = Math.sin(xx * 0.02 + t) + Math.sin(yy * 0.02 - t * 0.5)
-              + Math.sin((xx + yy) * 0.015 + t * 0.3) + Math.sin(Math.sqrt(xx * xx + yy * yy) * 0.01);
+  for (let y = 0; y < bh; y++) {
+    for (let x = 0; x < bw; x++) {
+      const xx = x * SCALE, yy = y * SCALE;
+      const v = Math.sin(xx * 0.012 + t) + Math.sin(yy * 0.012 - t * 0.5)
+              + Math.sin((xx + yy) * 0.009 + t * 0.3)
+              + Math.sin(Math.sqrt(xx * xx + yy * yy) * 0.006);
       const hue = (v * 30 + frame * 0.3 + 200) % 360;
-      const idx = (y * imgData.width + x) * 4;
-      const c = hslToRgb(hue / 360, 0.6, 0.15);
-      d[idx] = c[0]; d[idx+1] = c[1]; d[idx+2] = c[2]; d[idx+3] = 60;
+      const c = hslToRgb(((hue % 360) + 360) % 360 / 360, 0.6, 0.18);
+      const i = (y * bw + x) * 4;
+      d[i] = c[0]; d[i+1] = c[1]; d[i+2] = c[2]; d[i+3] = 70;
     }
   }
-  ctx.putImageData(imgData, 0, 0);
-  // scale up
-  ctx.drawImage(canvas, 0, 0, imgData.width * dpr, imgData.height * dpr, 0, 0, W, H);
+  plasmaCtx.putImageData(imgData, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(plasmaBuf, 0, 0, bw, bh, 0, 0, W, H);
 }
 function hslToRgb(h, s, l) {
   let r, g, b;

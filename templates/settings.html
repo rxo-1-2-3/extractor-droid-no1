@@ -1,6 +1,6 @@
 {% extends "workspace_page.html" %}
 {% block art %}plasma{% endblock %}
-{% block title %}設定{% endblock %}
+{% set page = "settings" %}{% block title %}設定{% endblock %}
 {% block content %}
 <h1>設定</h1>
 <p>変更は保存後の画面や次回の取得に反映されます。待機時間の下限は {{ sleep_floor }} 秒です。</p>

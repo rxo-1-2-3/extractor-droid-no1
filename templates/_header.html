@@ -1,0 +1,22 @@
+{# 全ページ共通ヘッダー。page 変数に現在ページのキーを渡すと、その項目が強調される。 #}
+<header class="site-header">
+  <div class="site-header__wrap">
+    <a class="site-header__brand" href="/">
+      <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 2 L21 7 V17 L12 22 L3 17 V7 Z"></path>
+        <path d="M7 15 L10 11 L13 13 L17 8"></path>
+      </svg>
+      <span>抽出ロイド君1号<small>株式データ収集基盤</small></span>
+    </a>
+    <nav class="site-header__nav" aria-label="ページ移動">
+      <a href="/"           {% if page == 'suite' %}aria-current="page"{% endif %}>統合ポータル</a>
+      <a href="/extract"    {% if page == 'extract' %}aria-current="page"{% endif %}>一括抽出</a>
+      <a href="/fibonacci"  {% if page == 'fibonacci' %}aria-current="page"{% endif %}>フィボナッチ</a>
+      <a href="/technical"  {% if page == 'technical' %}aria-current="page"{% endif %}>テクニカル分析</a>
+      <a href="/errors"     {% if page == 'errors' %}aria-current="page"{% endif %}>エラーURL</a>
+      <a href="/operations" {% if page == 'operations' %}aria-current="page"{% endif %}>検品</a>
+      <a href="/settings"   {% if page == 'settings' %}aria-current="page"{% endif %}>設定</a>
+      <a href="/manual" target="_blank" rel="noopener">取説</a>
+    </nav>
+  </div>
+</header>

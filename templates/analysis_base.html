@@ -20,12 +20,15 @@
   th, td { padding: .6rem .85rem; border-bottom: 1px solid #2c415a; vertical-align: top; }
   td { overflow-wrap: anywhere; }
   pre { overflow: auto; }
+  body { max-width: none; padding: 0; }
+  main { max-width: 72rem; margin: auto; padding: 1.25rem; }
 </style>
+<link rel="stylesheet" href="{{ url_for('static', filename='site-header.css') }}">
 </head>
 <body>
-<canvas id="genArt" data-art="{% block art %}waves{% endblock %}" style="position:fixed;top:0;left:0;width:100%;height:100%;z-index:0;pointer-events:none"></canvas>
-<nav aria-label="ページ移動" style="position:relative;z-index:1"><a href="/">統合ポータル</a><a href="/fibonacci">フィボナッチ</a><a href="/settings">設定</a><a href="/operations">検品</a><a href="/manual">取説</a></nav>
-<main style="position:relative;z-index:1">{% block content %}{% endblock %}</main>
+<canvas id="genArt" data-art="{% block art %}waves{% endblock %}"></canvas>
+{% include "_header.html" %}
+<main>{% block content %}{% endblock %}</main>
 <script src="{{ url_for('static', filename='gen-art.js') }}" defer></script>
 </body>
 </html>
