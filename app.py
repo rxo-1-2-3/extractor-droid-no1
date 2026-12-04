@@ -746,6 +746,37 @@ def api_db_restore():
     return jsonify({"ok": True, "backups": store.list_backups()})
 
 
+# ── 値の変化で知らせる ────────────────────────────────────────────────────
+@app.get("/api/change-alerts/rules")
+def api_change_alert_rules():
+    """使える条件の一覧（設定画面のプルダウン用）。"""
+    from core import change_alerts
+    return jsonify({"rules": change_alerts.rules_for_ui(),
+                    "saved": load_settings().get("change_alert_rules") or []})
+
+
+@app.post("/api/change-alerts/check")
+def api_change_alert_check():
+    """いま該当する銘柄を調べる。`send=true` を付けると通知も送る。"""
+    from core import change_alerts
+    body = request.get_json(silent=True) or {}
+    rules = body.get("rules")
+    if rules is None:
+        rules = load_settings().get("change_alert_rules") or []
+    if not rules:
+        return jsonify({"error": "条件が1つも設定されていません"}), 400
+    try:
+        results = change_alerts.evaluate(rules)
+    except Exception as e:
+        return jsonify({"error": f"判定できません（{type(e).__name__}: {e}）"}), 400
+    sent = False
+    if body.get("send"):
+        out = change_alerts.run()
+        sent = out.get("sent", False)
+    return jsonify({"results": results, "sent": sent,
+                    "total": sum(r["n"] for r in results)})
+
+
 # ── データの健康診断 ──────────────────────────────────────────────────────
 @app.get("/health")
 def health_page():

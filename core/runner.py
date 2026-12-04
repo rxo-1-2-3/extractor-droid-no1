@@ -382,6 +382,12 @@ def _run_job_impl(job):
                 alerts.maybe_notify(job, meta["label"], payload or {})
             except Exception as e:
                 job.log("warn", f"アラート処理をスキップ: {str(e)[:50]}")
+            try:                                   # 値の変化（出来高急増・信用残急増など）
+                if load_settings().get("change_alert_after_job"):
+                    from . import change_alerts
+                    change_alerts.run(job)
+            except Exception as e:
+                job.log("warn", f"変化の判定をスキップ: {str(e)[:50]}")
             # 全シートが失敗している場合は成功扱いにしない
             ok = [k for k, v in (payload or {}).items()
                   if getattr(v, "columns", None) is not None and "エラー" not in list(v.columns)]

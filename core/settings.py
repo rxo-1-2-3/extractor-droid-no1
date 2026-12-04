@@ -495,6 +495,11 @@ DEFAULT_SETTINGS = {
     "ticker_enabled": True,
     "ticker_size": 12,       # 文字サイズ(px)
     "ticker_speed": 60,      # 端から端まで流れきる秒数。大きいほどゆっくり
+    # 値の変化で知らせるルール（出来高急増・信用残急増など）。既定は空＝評価しない
+    # [{"rule":"volume_surge","value":3.0,"enabled":true}, …]
+    "change_alert_rules": [],
+    # 取得が終わるたびに値の変化を見るか（オフなら手動・設定画面の「いま確かめる」のみ）
+    "change_alert_after_job": False,
     # 追加のRSS。1件ずつ出す場所まで指定できる
     # [{"name":表示名, "url":RSSのURL, "page":出すページ, "place":出し方, "limit":件数}]
     "custom_feeds": [],

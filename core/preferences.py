@@ -113,6 +113,8 @@ LABELS = {
     "ticker_size": "JPX新着の文字サイズ（px）",
     "ticker_speed": "JPX新着の流れる速さ（秒）",
     "custom_feeds": "追加するRSS",
+    "change_alert_rules": "値の変化で知らせる条件",
+    "change_alert_after_job": "取得のたびに変化を見る",
 }
 
 # 各項目が何をするものかの説明。設定画面でラベルの下に出す。
@@ -160,6 +162,11 @@ HELP = {
     "ticker_speed": "端から端まで流れきるのにかかる秒数。数が大きいほどゆっくりになります。",
     "custom_feeds": "好きなRSSを足して、どのページのどこに出すかまで決められます。"
                     "下の「RSSの追加と表示場所」で編集してください。",
+    "change_alert_rules": "出来高や信用残が急に動いた銘柄を知らせます。"
+                          "下の「値の変化で知らせる」で編集してください。"
+                          "通知を実際に送るには、通知のWebhook URLと「条件に一致したらWebhookへ通知」も要ります。",
+    "change_alert_after_job": "取得が終わるたびに自動で見ます。"
+                              "オフのときは設定画面の「いま確かめる」を押したときだけ見ます。",
 }
 LIMITS = {
     "ui_font_size": (11, 22), "ui_width": (65, 100), "ui_button_padding": (3, 18),
@@ -184,8 +191,9 @@ GROUPS = {
                        "holidays", "schedule", "schedule_modes"],
     "出力・PDF・保存先": ["export_format", "pdf_autoconvert", "auto_download", "desktop_notify",
                       "gsave", "gmode", "job_ttl_hours", "max_upload_mb"],
-    "通知・見張り": ["alert_enabled", "alert_webhook", "alert_rules", "watch_enabled", "watch_interval_min",
-                  "watch_url", "watch_autorun"],
+    "通知・見張り": ["alert_enabled", "alert_webhook", "alert_rules",
+                  "change_alert_rules", "change_alert_after_job",
+                  "watch_enabled", "watch_interval_min", "watch_url", "watch_autorun"],
     "APIと認証": sorted(SECRETS - {"alert_webhook"}) + [
         "alphav_requests", "massive_requests", "massive_auth_mode", "massive_pages_max",
     ],
@@ -262,6 +270,8 @@ def validate_preferences(patch):
                 raise ValueError("少なくとも1つのメニューを表示してください")
         if key == "custom_feeds":
             value = _clean_feeds(value)
+        if key == "change_alert_rules":
+            value = _clean_change_rules(value)
         valid[key] = value
     return valid
 
@@ -276,6 +286,32 @@ FEED_PLACES = {
     "bottom": "本文のいちばん下に一覧で出す",
     "side": "画面の右下に小さく出す",
 }
+
+
+def _clean_change_rules(rules):
+    """値の変化で知らせるルールを整える。知らない条件名は弾く。"""
+    from .change_alerts import RULES
+    if len(rules) > 20:
+        raise ValueError("change_alert_rules: 条件は20件までです")
+    cleaned = []
+    for i, rule in enumerate(rules, 1):
+        if not isinstance(rule, dict):
+            raise ValueError(f"change_alert_rules: {i}件目の形式が違います")
+        key = str(rule.get("rule", ""))
+        if key not in RULES:
+            raise ValueError(f"change_alert_rules: {i}件目の条件「{key}」は選べません")
+        default = RULES[key][2]
+        value = default
+        if default is not None:
+            try:
+                value = float(rule.get("value", default))
+            except (TypeError, ValueError):
+                raise ValueError(f"change_alert_rules: {i}件目のしきい値が数字ではありません") from None
+            if not math.isfinite(value):
+                raise ValueError(f"change_alert_rules: {i}件目のしきい値が不正です")
+        cleaned.append({"rule": key, "value": value,
+                        "enabled": rule.get("enabled", True) is not False})
+    return cleaned
 
 
 def _clean_feeds(feeds):

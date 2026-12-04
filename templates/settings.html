@@ -126,6 +126,33 @@
   </template>
 </section>
 
+<section class="box" id="change-alerts">
+  <h2>値の変化で知らせる</h2>
+  <p>出来高や信用残が急に動いた銘柄を知らせます。判定は集めたDBから行うので<b>通信しません</b>。
+     実際に通知を送るには、上の「条件に一致したらWebhookへ通知」をオンにして
+     Webhook URL も入れてください（オフのときは画面で確認できるだけです）。</p>
+  <p id="ca-status" role="status"></p>
+  <table id="ca-table">
+    <thead><tr><th>条件</th><th>しきい値</th><th>使う</th><th>操作</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <div class="actions">
+    <button type="button" id="ca-add">条件を追加</button>
+    <button type="button" id="ca-check">いま確かめる</button>
+    <button type="button" class="primary" id="ca-save">条件を保存</button>
+  </div>
+  <div id="ca-result"></div>
+
+  <template id="ca-row">
+    <tr>
+      <td><select data-a="rule"></select></td>
+      <td><input data-a="value" type="number" step="any" style="width:7em"></td>
+      <td><input data-a="enabled" type="checkbox" checked></td>
+      <td><button type="button" data-act="remove">削除</button></td>
+    </tr>
+  </template>
+</section>
+
 <section class="box" id="backups">
   <h2>DBのバックアップと復元</h2>
   <p>蓄積DB（<code>data/quantsniper.db</code>）の控えを <code>data/backups</code> に取ります。
@@ -164,4 +191,5 @@
 <script src="{{ url_for('static', filename='preferences.js') }}" defer></script>
 <script src="{{ url_for('static', filename='feeds-editor.js') }}" defer></script>
 <script src="{{ url_for('static', filename='backups.js') }}" defer></script>
+<script src="{{ url_for('static', filename='change-alerts.js') }}" defer></script>
 {% endblock %}
