@@ -454,8 +454,18 @@ def load_settings():
     return cfg
 
 
-def save_settings(patch):
+def save_settings(patch, *, only_missing=False):
     cfg = load_settings()
+    if only_missing:
+        try:
+            with open(CFG_PATH, encoding="utf-8") as handle:
+                explicit = json.load(handle) or {}
+        except (OSError, json.JSONDecodeError):
+            explicit = {}
+        if explicit.get("ui_migrated"):
+            return cfg
+        patch = {key: value for key, value in patch.items()
+                 if key not in explicit or explicit[key] == DEFAULT_SETTINGS.get(key)}
     cfg.update({k: v for k, v in (patch or {}).items() if k in DEFAULT_SETTINGS})
     with open(CFG_PATH, "w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False, indent=2)

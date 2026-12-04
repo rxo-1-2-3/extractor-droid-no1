@@ -1,0 +1,108 @@
+{% extends "workspace_page.html" %}
+{% block title %}設定{% endblock %}
+{% block content %}
+<h1>設定</h1>
+<p>変更は保存後の画面や次回の取得に反映されます。待機時間の下限は {{ sleep_floor }} 秒です。</p>
+<p id="settings-status" role="status" aria-live="polite"></p>
+<form id="preferences" inert>
+  <div class="actions">
+    <button class="primary" type="submit">設定を保存</button>
+    <a class="button" href="/api/settings/backup">バックアップを保存</a>
+    <button type="button" id="restore-button">バックアップから復元</button>
+    <input type="file" id="restore-file" accept=".json,application/json" hidden>
+    <button type="button" id="reset-button">初期設定に戻す</button>
+  </div>
+  <p class="field-help">バックアップからは認証情報を除きます。認証情報を変更する場合は、新しい値を入力してください。</p>
+  {% for heading, fields in groups.items() %}
+  <section class="box">
+    <details {{ 'open' if loop.first }}>
+      <summary>{{ heading }}</summary>
+      {% for field in fields if field.key == 'ui_layout' %}
+      <fieldset class="layout-choices">
+        <legend>レイアウト</legend>
+        {% for value, label in field.choices.items() %}
+        <label class="layout-choice">
+          <img src="{{ url_for('static', filename='layouts/' ~ value ~ '.svg') }}" alt="">
+          <span><input type="radio" name="{{ field.key }}" value="{{ value }}"> {{ label }}</span>
+        </label>
+        {% endfor %}
+      </fieldset>
+      {% endfor %}
+      {% if heading == "取得モード" %}
+      <div class="actions">
+        <button type="button" data-mode-toggle="on">全部オン</button>
+        <button type="button" data-mode-toggle="off">全部オフ</button>
+      </div>
+      {% endif %}
+      {% if loop.first %}
+      <fieldset id="menu-settings">
+        <legend>メニューの表示と順序</legend>
+        <ol id="menu-order">
+          {% for value, label in menu_pages.items() %}
+          <li data-page="{{ value }}">
+            <label><input type="checkbox" checked> {{ label }}</label>
+            <button type="button" data-move="-1" aria-label="{{ label }}を上へ移動">↑</button>
+            <button type="button" data-move="1" aria-label="{{ label }}を下へ移動">↓</button>
+          </li>
+          {% endfor %}
+        </ol>
+        <input type="hidden" name="ui_tab_order" data-kind="list">
+        <input type="hidden" name="ui_hidden_tabs" data-kind="list">
+      </fieldset>
+      {% endif %}
+      <div class="settings-grid">
+      {% for field in fields if field.key not in ('ui_layout', 'ui_tab_order', 'ui_hidden_tabs') %}
+        <div class="setting-field">
+          <label for="{{ field.key }}">
+            {{ field.label }}
+            {% if field.label != field.key %}<small>({{ field.key }})</small>{% endif %}
+          </label>
+          {% if field.kind == "choice" %}
+            <select id="{{ field.key }}" name="{{ field.key }}">
+              {% for value, label in field.choices.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+            </select>
+          {% elif field.kind == "json" or field.key in ('fibo_sources', 'alphav_requests', 'massive_requests') %}
+            <textarea id="{{ field.key }}" name="{{ field.key }}" rows="3" data-kind="{{ field.kind }}"></textarea>
+          {% else %}
+            <input id="{{ field.key }}" name="{{ field.key }}" data-kind="{{ field.kind }}"
+                   type="{{ {'toggle':'checkbox','number':'number','color':'color','secret':'password'}.get(field.kind, 'text') }}"
+                   {% if field.kind == "secret" %}autocomplete="new-password" placeholder="{{ '設定済み' if field.key in configured else '未設定' }}"{% endif %}
+                   {% if field.kind == "number" %}step="any"{% endif %}
+                   {% if field.range[0] is not none %}min="{{ field.range[0] }}"{% endif %}
+                   {% if field.range[1] is not none %}max="{{ field.range[1] }}"{% endif %}>
+          {% endif %}
+          {% if field.kind == "secret" %}
+            <label><input type="checkbox" data-clear-secret="{{ field.key }}">保存した値を削除する</label>
+          {% elif field.kind == "list" %}
+            <small>{{ 'ページ名をカンマ区切りで入力。例 extract, catalog, sources' if field.key.startswith('ui_') else '複数の値はカンマ区切りで入力' }}</small>
+          {% elif field.kind == "json" %}<small>JSON配列</small>{% endif %}
+        </div>
+      {% endfor %}
+      </div>
+      {% if heading == "通知・見張り" %}
+      <div class="actions"><button type="button" id="test-alert">保存済みWebhookへテスト送信</button></div>
+      {% endif %}
+    </details>
+  </section>
+  {% endfor %}
+  <div class="actions"><button type="submit" class="primary">設定を保存</button></div>
+</form>
+<section class="box" id="database">
+  <h2>データベース管理</h2>
+  <p id="database-status" role="status"></p>
+  <div class="fields">
+    <label>書き出すデータ<select id="database-kind"><option value="prices">株価</option><option value="margins">信用残高</option><option value="indicators">指標</option></select></label>
+    <button type="button" id="database-export">書き出す</button>
+    <a id="database-download" hidden>ダウンロード</a>
+  </div>
+  <div class="fields">
+    <label>取込時の方針<select id="database-policy"><option value="skip">既存データを保持する</option><option value="overwrite">既存データを上書き</option></select></label>
+    <label>手持ちデータ<input type="file" id="database-files" multiple accept=".csv,.xlsx,.xlsm,.xls,.db"></label>
+    <button type="button" id="database-import">取り込む</button>
+  </div>
+  <p id="database-result" role="status"></p>
+  <a href="/operations#inspection">取込前に検品する</a>
+</section>
+<script src="{{ url_for('static', filename='settings-legacy.js') }}" defer></script>
+<script src="{{ url_for('static', filename='preferences.js') }}" defer></script>
+{% endblock %}

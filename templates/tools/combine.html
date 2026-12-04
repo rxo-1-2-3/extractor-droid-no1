@@ -1,17 +1,22 @@
+{% set css_root = ':host' if portal_tool else ':root' %}
+{% set css_body = '.tool-body' if portal_tool else 'body' %}
+{% if not portal_tool %}
 <!DOCTYPE html>
 <html lang="ja">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>シート結合 - QUANTUM VIP EDITION</title>
+{% endif %}
+
 <link rel="stylesheet" href="/static/anim.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Noto+Sans+JP:wght@400;500;700;900&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
 <style>
-  :root { --neon-cyan:#06b6d4; --neon-gold:#f59e0b; --neon-emerald:#10b981; --neon-purple:#8b5cf6; }
-  body { font-family:'Noto Sans JP',sans-serif; background-color:#030712; color:#f8fafc; overflow-x:hidden; }
+  {{ css_root }} { --neon-cyan:#06b6d4; --neon-gold:#f59e0b; --neon-emerald:#10b981; --neon-purple:#8b5cf6; }
+  {{ css_body }} { font-family:'Noto Sans JP',sans-serif; background-color:#030712; color:#f8fafc; overflow-x:hidden; }
   .font-mono-tech { font-family:'JetBrains Mono',monospace; }
   .font-heading { font-family:'Orbitron','Noto Sans JP',sans-serif; }
   @keyframes spin-gradient { 0%{transform:rotate(0)} 100%{transform:rotate(360deg)} }
@@ -47,8 +52,12 @@
   select[multiple] option:checked{background:linear-gradient(90deg,var(--neon-emerald),#34d399);color:#030712;font-weight:700}
   .pill{display:inline-block;margin:3px 4px 0 0;padding:3px 10px;border-radius:9999px;font-size:11px;font-family:'JetBrains Mono',monospace;background:rgba(16,185,129,.12);color:#6ee7b7;border:1px solid rgba(16,185,129,.35)}
 </style>
+{% if portal_tool %}
+<div class="tool-body min-h-screen relative overflow-x-hidden hologram-grid">
+{% else %}
 </head>
 <body class="min-h-screen relative overflow-x-hidden hologram-grid">
+{% endif %}
 <canvas id="meshCanvas" class="fixed inset-0 pointer-events-none -z-20 filter blur-[50px] opacity-75"></canvas>
 <canvas id="circuitCanvas" class="fixed inset-0 pointer-events-none -z-10 opacity-60"></canvas>
 
@@ -65,7 +74,7 @@
     </div>
     <nav class="flex items-center gap-3 text-xs font-medium">
       <a href="/" class="text-slate-400 hover:text-emerald-400 transition-colors">← ポータル</a>
-      <button id="soundBtn" onclick="toggleSound()" class="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-900/80 text-slate-300 text-[11px] font-mono-tech hover:border-emerald-500/50">🔊 AUDIO: ON</button>
+      <button id="soundBtn" class="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-900/80 text-slate-300 text-[11px] font-mono-tech hover:border-emerald-500/50">🔊 AUDIO: ON</button>
     </nav>
   </div>
 </header>
@@ -102,7 +111,10 @@
 </main>
 
 <script>
-const $ = id => document.getElementById(id);
+{
+const toolRoot = {{ "panelRoot" if portal_tool else "document" }};
+
+const $ = id => toolRoot.getElementById(id);
 const esc = s => String(s==null?"":s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
 
 /* 効果音 */
@@ -110,6 +122,7 @@ class SoundSystem{constructor(){this.ctx=null;this.enabled=true}init(){if(!this.
  beep(f1,f2,dur,type){if(!this.enabled)return;try{this.init();if(!this.ctx)return;const o=this.ctx.createOscillator(),g=this.ctx.createGain();o.type=type;o.frequency.setValueAtTime(f1,this.ctx.currentTime);o.frequency.exponentialRampToValueAtTime(f2,this.ctx.currentTime+dur);g.gain.setValueAtTime(.08,this.ctx.currentTime);g.gain.exponentialRampToValueAtTime(.001,this.ctx.currentTime+dur);o.connect(g);g.connect(this.ctx.destination);o.start();o.stop(this.ctx.currentTime+dur+.01)}catch(e){}}
  playClick(){this.beep(140,40,.04,'triangle')} playSuccess(){this.beep(523.25,1046.5,.28,'sine')} playError(){this.beep(220,110,.3,'sawtooth')}}
 const sound=new SoundSystem();
+$("soundBtn").addEventListener("click", toggleSound);
 function toggleSound(){sound.enabled=!sound.enabled;$("soundBtn").textContent=sound.enabled?"🔊 AUDIO: ON":"🔇 AUDIO: OFF";if(sound.enabled)sound.playClick();}
 
 /* 出力フォルダ候補 */
@@ -189,6 +202,12 @@ $("comb_go").onclick=async()=>{
   x.save();x.globalCompositeOperation="lighter";pulses.forEach(p=>{p.pr+=p.sp;if(p.pr>1){p.pr=0;p.ti=Math.floor(Math.random()*tracks.length);}const tr=tracks[p.ti];if(!tr)return;const q=pt(tr,p.pr);x.beginPath();x.arc(q.x,q.y,p.sz,0,Math.PI*2);x.fillStyle=p.col;x.shadowColor=p.col;x.shadowBlur=10;x.fill();});x.restore();requestAnimationFrame(render);})();})();
 
 loadOuts(); combRender();
+
+}
 </script>
+{% if portal_tool %}
+</div>
+{% else %}
 </body>
 </html>
+{% endif %}

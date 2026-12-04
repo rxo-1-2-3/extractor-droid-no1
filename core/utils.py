@@ -4,7 +4,7 @@
 import random
 import re
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from .settings import SLEEP_FLOOR, WAF_MARKERS, load_settings
 
@@ -120,6 +120,13 @@ def iso(d):
 def jp_date_to_iso(s):
     d = parse_jp_date(s)
     return d.isoformat() if d else None
+
+
+JST = timezone(timedelta(hours=9), "JST")
+
+
+def jst_now():
+    return datetime.now(JST)
 
 
 def is_business_day(d=None, holidays=None):

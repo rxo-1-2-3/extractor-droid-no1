@@ -1,0 +1,49 @@
+{% extends "workspace_page.html" %}
+{% block title %}フィボナッチ{% endblock %}
+{% block content %}
+<h1>フィボナッチ</h1>
+<section class="box">
+  <h2>リトレースメント計算機</h2>
+  <form id="calculator" class="fields">
+    <label>スイング高値<input name="high" type="number" step="any" required></label>
+    <label>スイング安値<input name="low" type="number" step="any" required></label>
+    <label>方向<select name="direction"><option value="up">上昇</option><option value="down">下降</option></select></label>
+    <button>水準を計算</button>
+  </form>
+  <ul id="levels" aria-live="polite"></ul>
+  <a href="https://ssltools.investing.com/fibonacci-calculator/index.php?force_lang=11" target="_blank" rel="noopener noreferrer">Investing.com の計算器</a>
+</section>
+<section class="box">
+  <h2>保存データから該当銘柄を抽出</h2>
+  <p>対象のJSONは <a href="/settings#fibo_sources">設定</a> で指定できます。</p>
+          <form class="fields" id="fiboLiveForm" >
+            <label>スイング範囲
+              <select name="tf"><option value="">設定値を使用</option>
+                <option value="intraday">当日(intraday)</option>
+                <option value="month">1ヶ月(month)</option>
+                <option value="year">1年(year)</option>
+              </select>
+            </label>
+            <label>許容幅%<input type="number" step="0.05" min="0.05" max="10" name="tol" placeholder="設定値を使用"></label>
+            <label>最小レンジ%<input type="number" step="0.1" min="0" max="50" name="min" placeholder="設定値を使用"></label>
+            <label class="fibo-live__ratios">比率(カンマ区切り)
+              <input type="text" name="ratios"
+                     placeholder="例: 0.236,0.382,0.5,0.618,0.786,0.886">
+            </label>
+            <button type="submit" class="fibo-live__go" id="fiboLiveGo">再抽出</button>
+          </form>
+          <div class="fibo-live__summary" id="fiboLiveSummary" aria-live="polite">—</div>
+          <div class="fibo-live__tablewrap">
+            <table class="fibo-live__table" id="fiboLiveTable">
+              <thead><tr><th>市場</th><th>コード</th><th>銘柄</th><th>現在値</th><th>水準</th><th>距離%</th><th>向き</th></tr></thead>
+              <tbody><tr><td colspan="7" class="fibo-live__empty">パラメータを変えて「再抽出」を押すと銘柄が入れ替わります。ソースは設定 fibo_sources / fibo_json_path から。</td></tr></tbody>
+            </table>
+          </div>
+          <div class="fibo-live__hint">
+            対応市場：JP株 / 米株 / FX / 先物 / ETF / 仮想通貨。ソースは設定で
+            <code>fibo_sources</code>（複数）か <code>fibo_json_path</code>（単一）に保存JSONパスを入れます。
+          </div>
+
+</section>
+<script src="{{ url_for('static', filename='fibonacci.js') }}" defer></script>
+{% endblock %}

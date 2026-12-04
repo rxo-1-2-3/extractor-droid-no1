@@ -64,6 +64,10 @@ CREATE TABLE IF NOT EXISTS jobs(
   total INTEGER, done INTEGER, rows INTEGER,
   started_at TEXT, finished_at TEXT, file TEXT, note TEXT);
 
+CREATE TABLE IF NOT EXISTS acquisition_presets(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
+  configuration TEXT NOT NULL, updated_at TEXT NOT NULL);
+
 CREATE TABLE IF NOT EXISTS failures(
   job_id TEXT, code TEXT, reason TEXT, at TEXT);
 
@@ -107,8 +111,14 @@ CREATE INDEX IF NOT EXISTS ix_bulk_on      ON bulk_files(fetched_on);
 CREATE INDEX IF NOT EXISTS ix_mrec_src     ON market_record(source_id);
 CREATE INDEX IF NOT EXISTS ix_mrec_code    ON market_record(code);
 CREATE INDEX IF NOT EXISTS ix_mfetch_sha   ON market_fetch(content_sha256);
+CREATE TABLE IF NOT EXISTS job_logs(
+  job_id TEXT PRIMARY KEY,
+  mode TEXT, state TEXT, total INTEGER, done INTEGER, rows INTEGER,
+  started_at TEXT, finished_at TEXT, logs TEXT, note TEXT);
+
 CREATE INDEX IF NOT EXISTS ix_ferr_job     ON fetch_errors(job_id);
 CREATE INDEX IF NOT EXISTS ix_ferr_at      ON fetch_errors(at);
+CREATE INDEX IF NOT EXISTS ix_jlog_fin     ON job_logs(finished_at);
 """
 
 
@@ -871,6 +881,45 @@ def record_failures(job_id, failures):
                       [(job_id, f["code"], f["reason"], _now()) for f in failures])
 
 
+def save_job_log(job):
+    """ジョブ完了時にログ全体をDBに永続保存する。"""
+    import json as _json
+    logs_json = _json.dumps(job.logs, ensure_ascii=False)
+    with _LOCK, _conn() as c:
+        c.execute(
+            "INSERT INTO job_logs(job_id,mode,state,total,done,rows,started_at,finished_at,logs,note)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(job_id) DO UPDATE SET"
+            " state=excluded.state,done=excluded.done,rows=excluded.rows,"
+            " finished_at=excluded.finished_at,logs=excluded.logs,note=excluded.note",
+            (job.id, job.mode, job.state, job.total, job.done, job.rows,
+             datetime.fromtimestamp(job.started).isoformat(timespec="seconds"),
+             datetime.fromtimestamp(job.finished).isoformat(timespec="seconds") if job.finished else None,
+             logs_json, job.note))
+
+
+def fetch_job_logs(limit=100):
+    """保存されたジョブログの一覧（新しい順）。ログ本文は含まない。"""
+    with _LOCK, _conn() as c:
+        return [dict(r) for r in c.execute(
+            "SELECT job_id,mode,state,total,done,rows,started_at,finished_at,note"
+            " FROM job_logs ORDER BY finished_at DESC LIMIT ?", (limit,))]
+
+
+def fetch_job_log(job_id):
+    """指定ジョブのログ詳細（ログ本文含む）。"""
+    import json as _json
+    with _LOCK, _conn() as c:
+        row = c.execute("SELECT * FROM job_logs WHERE job_id=?", (job_id,)).fetchone()
+    if not row:
+        return None
+    d = dict(row)
+    try:
+        d["logs"] = _json.loads(d["logs"]) if d["logs"] else []
+    except Exception:
+        d["logs"] = []
+    return d
+
+
 def recent_jobs(limit=20):
     with _LOCK, _conn() as c:
         return [dict(r) for r in c.execute(
@@ -941,3 +990,35 @@ def recent_watch(limit=200):
     with _LOCK, _conn() as c:
         return [dict(r) for r in c.execute(
             "SELECT * FROM watch ORDER BY seen_at DESC, rowid DESC LIMIT ?", (int(limit),))]
+
+
+# ── 取得プリセット ───────────────────────────────────────────────────────
+def acquisition_presets():
+    with _LOCK, _conn() as c:
+        return [dict(r) for r in c.execute(
+            "SELECT * FROM acquisition_presets ORDER BY updated_at DESC, id DESC")]
+
+
+def acquisition_preset(preset_id):
+    with _LOCK, _conn() as c:
+        row = c.execute("SELECT * FROM acquisition_presets WHERE id=?", (preset_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def save_acquisition_preset(name, configuration, preset_id=None):
+    encoded = json.dumps(configuration, ensure_ascii=False)
+    with _LOCK, _conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        if preset_id is None:
+            if c.execute("SELECT COUNT(*) FROM acquisition_presets").fetchone()[0] >= 50:
+                raise ValueError("取得プリセットは50件まで保存できます")
+            return c.execute("INSERT INTO acquisition_presets(name,configuration,updated_at) VALUES(?,?,?)",
+                             (name, encoded, _now())).lastrowid
+        changed = c.execute("UPDATE acquisition_presets SET name=?,configuration=?,updated_at=? WHERE id=?",
+                            (name, encoded, _now(), preset_id)).rowcount
+        return preset_id if changed else None
+
+
+def delete_acquisition_preset(preset_id):
+    with _LOCK, _conn() as c:
+        return bool(c.execute("DELETE FROM acquisition_presets WHERE id=?", (preset_id,)).rowcount)

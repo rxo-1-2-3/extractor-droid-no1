@@ -964,6 +964,22 @@ const $ = id => document.getElementById(id);
 const LS_CFG = "qs.cfg.v2", LS_RESUME = "qs.resume.v2";
 
 let mode = "daily", jobId = null, timer = null, localLog = [], lastFailed = [];
+const LS_LOG = "qs.log.v2", LS_JOBID = "qs.jobid.v2";
+
+/* ログをsessionStorageに永続化し、タブ移動やリロードで消えないようにする */
+function persistLog() {
+  try { sessionStorage.setItem(LS_LOG, JSON.stringify(localLog.slice(-2000))); } catch(e) {}
+  try { if (jobId) sessionStorage.setItem(LS_JOBID, jobId); } catch(e) {}
+}
+function restoreLog() {
+  try {
+    const saved = sessionStorage.getItem(LS_LOG);
+    if (saved) { localLog = JSON.parse(saved) || []; }
+    const savedId = sessionStorage.getItem(LS_JOBID);
+    if (savedId && !jobId) { jobId = savedId; }
+  } catch(e) {}
+}
+restoreLog();
 
 const MODE_ITEMS = BOOT.mode_items || {};
 const itemState = {};                 // mode -> {項目名: checked}
@@ -1271,7 +1287,22 @@ function paintLog(entries){
   box.innerHTML = entries.map(e => `<div class="${e.level}"><time>${e.t}</time><span class="m">${esc(e.msg)}</span></div>`).join("");
   if(near) box.scrollTop = box.scrollHeight;
 }
-$("clearLog").onclick = () => { hiddenLogCount = localLog.length; paintLog([]); };
+/* 保存済みログがあれば復帰時に再描画 */
+if (localLog.length) paintLog(localLog);
+/* 保存済みジョブIDがあればポーリング再開 */
+if (jobId && !timer) {
+  (async () => {
+    try {
+      const s = await (await fetch(`/api/status/${jobId}`)).json();
+      if (s && !s.error && ["queued","running","stopping"].includes(s.state)) {
+        $("start").disabled = true; $("stop").disabled = false;
+        setPill(s.state);
+        timer = setInterval(poll, 900); poll();
+      }
+    } catch(e) {}
+  })();
+}
+$("clearLog").onclick = () => { hiddenLogCount = localLog.length; paintLog([]); persistLog(); };
 $("copyLog").onclick = () => navigator.clipboard
   .writeText(localLog.slice(hiddenLogCount).map(e => `${e.t} [${e.level}] ${e.msg}`).join("\n"))
   .then(() => toast("ログをコピーしました"), () => toast("コピーできませんでした"));
@@ -1448,7 +1479,7 @@ async function poll(){
   }
 
   for(const entry of s.logs || []) localLog.push(entry);
-  if(s.logs?.length) paintLog(localLog.slice(hiddenLogCount));
+  if(s.logs?.length) { paintLog(localLog.slice(hiddenLogCount)); persistLog(); }
   setPill(s.state);
   $("hDone").textContent = s.done; $("hTotal").textContent = s.total;
   $("sRows").textContent = (s.rows || 0).toLocaleString();

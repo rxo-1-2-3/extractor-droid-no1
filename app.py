@@ -6,19 +6,24 @@
 理念は core/settings.py の冒頭に記載。
 """
 
+import hashlib
 import io
 import json
 import os
 import re
+import sqlite3
 import threading
+from datetime import date
 
 import pandas as pd
 from flask import Flask, jsonify, render_template, request, send_file
 
 from core import jobs as jobmod
 from core import store
+from core.preferences import (INTERNAL, SECRETS, TABS, appearance_settings, portal_tabs,
+                              public_settings, settings_fields, validate_preferences)
 from core.runner import run_job
-from core.settings import MODES, SLEEP_FLOOR, load_settings, save_settings
+from core.settings import DEFAULT_SETTINGS, MODES, SLEEP_FLOOR, load_settings, save_settings
 from core.stocklist import read_stock_bytes
 from core.utils import normalize_list, normalize_ticker, parse_jp_date
 
@@ -43,10 +48,21 @@ def _too_large(e):
                             f"ファイルを分けるか settings.json の max_upload_mb を上げてください。"}), 413
 
 
+def render_suite():
+    from core.bulk import MODE_ITEMS
+    cfg = load_settings()
+    appearance = appearance_settings(cfg)
+    return render_template("suite.html", modes=MODES, sleep_floor=SLEEP_FLOOR,
+                           settings=public_settings(cfg), mode_items=MODE_ITEMS,
+                           appearance=appearance, tabs=portal_tabs(appearance))
+
+
 @app.get("/")
+@app.get("/suite")
+@app.get("/index.html")
+@app.get("/suite.html")
 def index():
-    # メイン画面は7機能統合ポータル（themed）。フルの一括抽出UIは /extract に退避（機能は残す）。
-    return render_template("suite.html")
+    return render_suite()
 
 
 @app.get("/manual")
@@ -62,56 +78,62 @@ def manual_page():
 def extract_page():
     """モード選択＋項目チェック＋一括実行のフル抽出UI（旧メイン）。細かい絞り込みはこちら。"""
     from core.bulk import MODE_ITEMS
+    cfg = load_settings()
     return render_template("index.html", modes=MODES, sleep_floor=SLEEP_FLOOR,
-                           settings=load_settings(), mode_items=MODE_ITEMS)
+                           settings=public_settings(cfg), mode_items=MODE_ITEMS,
+                           appearance=appearance_settings(cfg))
 
 
+@app.get("/fibonacci")
+def fibonacci_page():
+    return render_template("fibonacci.html", appearance=appearance_settings(load_settings()))
+
+
+@app.get("/settings")
+def settings_page():
+    cfg = load_settings()
+    return render_template("settings.html", appearance=appearance_settings(cfg),
+                           groups=settings_fields(), menu_pages=TABS, sleep_floor=SLEEP_FLOOR,
+                           configured=[key for key in SECRETS if cfg.get(key)])
+
+
+@app.get("/operations")
+def operations_page():
+    return render_template("operations.html", appearance=appearance_settings(load_settings()))
+
+
+# ── 各ツールのiframe埋め込み用ルート（templates/tools/*.html） ──────────────
 @app.get("/catalog-dl")
 def catalog_dl_page():
-    """日付指定ダウンロードの動的アニメーション版（ポータルの「日付指定DL」タブに埋め込み）。"""
-    return render_template("catalog_dl.html")
-
+    return render_template("tools/catalog.html", settings=public_settings(load_settings()))
 
 @app.get("/sources-dl")
 def sources_dl_page():
-    """データソース一覧の動的アニメーション版（ポータルの「Sources」タブに埋め込み）。"""
-    return render_template("sources_dl.html")
-
+    return render_template("tools/sources.html", settings=public_settings(load_settings()))
 
 @app.get("/convert-dl")
 def convert_dl_page():
-    """PDF解析投入の動的アニメーション版（ポータルの「Convert」タブに埋め込み）。"""
-    return render_template("convert_dl.html")
-
+    return render_template("tools/convert.html")
 
 @app.get("/combine-dl")
 def combine_dl_page():
-    """シート結合の動的アニメーション版（ポータルの「Combine」タブに埋め込み）。"""
-    return render_template("combine_dl.html")
-
+    return render_template("tools/combine.html")
 
 @app.get("/viz-dl")
 def viz_dl_page():
-    """自動グラフ（ダッシュボード生成）の動的アニメーション版（ポータルの「Viz」タブに埋め込み）。"""
-    return render_template("viz_dl.html")
-
+    return render_template("tools/viz.html")
 
 @app.get("/ml-dl")
 def ml_dl_page():
-    """ホワイトボックスAutoMLの動的アニメーション版（ポータルの「ML」タブに埋め込み）。"""
-    return render_template("ml_dl.html")
-
+    return render_template("tools/ml.html")
 
 @app.get("/assoc-dl")
 def assoc_dl_page():
-    """3色アソシエーションの動的アニメーション版（ポータルの「Assoc」タブに埋め込み）。"""
-    return render_template("assoc_dl.html")
-
+    return render_template("tools/assoc.html")
 
 @app.get("/ledger-dl")
 def ledger_dl_page():
-    """予想台帳の動的アニメーション版（ポータルの「台帳」タブに埋め込み）。"""
-    return render_template("ledger_dl.html")
+    return render_template("tools/ledger.html")
 
 
 # ── 銘柄リストの取り込み ──────────────────────────────────────────────────
@@ -425,30 +447,81 @@ def api_db_coverage():
     return jsonify({"table": table, "rows": store.coverage(table, codes)[:5000]})
 
 
+def _settings_response(cfg):
+    response = jsonify({"settings": public_settings(cfg), "sleep_floor": SLEEP_FLOOR,
+                        "modes": MODES, "configured": sorted(key for key in SECRETS if cfg.get(key))})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @app.get("/api/settings")
 def api_get_settings():
-    return jsonify({"settings": load_settings(), "sleep_floor": SLEEP_FLOOR,
-                    "modes": MODES})
+    return _settings_response(load_settings())
 
 
 @app.post("/api/settings")
 def api_post_settings():
-    body = request.get_json(silent=True) or {}
-    if "sleep_min" in body:                       # 理念1：下限は破らせない
-        body["sleep_min"] = max(float(body["sleep_min"]), SLEEP_FLOOR)
-    return jsonify({"settings": save_settings(body)})
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"error": "設定はJSONオブジェクトで指定してください"}), 400
+    try:
+        values = {k: v for k, v in body.items() if k not in INTERNAL}
+        if "sleep_min" in values and not isinstance(values["sleep_min"], bool):
+            values["sleep_min"] = max(float(values["sleep_min"]), SLEEP_FLOOR)
+        patch = validate_preferences(values)
+    except (TypeError, ValueError, OverflowError) as exc:
+        return jsonify({"error": str(exc)}), 400
+    return _settings_response(save_settings(patch))
+
+
+@app.post("/api/settings/migrate")
+def api_migrate_settings():
+    try:
+        patch = validate_preferences(request.get_json(silent=True))
+    except (ValueError, OverflowError) as exc:
+        return jsonify({"error": str(exc)}), 400
+    return _settings_response(save_settings({**patch, "ui_migrated": True}, only_missing=True))
+
+
+@app.get("/api/settings/backup")
+def api_backup_settings():
+    data = {k: v for k, v in load_settings().items() if k in DEFAULT_SETTINGS and k not in (SECRETS | INTERNAL)}
+    response = jsonify({"version": 1, "settings": data})
+    response.headers["Content-Disposition"] = 'attachment; filename="extractor-settings.json"'
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.post("/api/settings/restore")
+def api_restore_settings():
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or body.get("version") != 1 or not isinstance(body.get("settings"), dict):
+        return jsonify({"error": "設定バックアップの形式が違います"}), 400
+    try:
+        patch = validate_preferences({k: v for k, v in body["settings"].items() if k not in (SECRETS | INTERNAL)})
+    except (ValueError, OverflowError) as exc:
+        return jsonify({"error": str(exc)}), 400
+    return _settings_response(save_settings(patch))
+
+
+@app.post("/api/settings/reset")
+def api_reset_settings():
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or body.get("confirm") is not True:
+        return jsonify({"error": "初期化を確認してください"}), 400
+    return _settings_response(save_settings({**DEFAULT_SETTINGS, "ui_migrated": True}))
 
 
 @app.get("/sources")
 def sources():
-    """データソース一覧ページ。サイト名・取得できる情報を並べ、その場で取得する。"""
-    return render_template("suite.html", modes=MODES, settings=load_settings())
+    """データソース一覧ページ。"""
+    return render_suite()
 
 
 @app.get("/catalog")
 def catalog_page():
-    """日付指定ダウンロード：JPX配布ファイル目録から日付・種類を選んで直DLする。"""
-    return render_template("suite.html", settings=load_settings())
+    """日付指定ダウンロード。"""
+    return render_suite()
 
 
 @app.post("/api/alert/test")
@@ -560,6 +633,87 @@ def api_fetch_url():
     return jsonify({"ok": True, "kind": kind, "name": name, "total": len(df),
                     "columns": [str(c) for c in df.columns][:40],
                     "preview": df.head(100).astype(str).values.tolist()})
+
+
+# ── スクレイピングテスト用API ──────────────────────────────────────────────
+@app.post("/api/scrape/test")
+def api_scrape_test():
+    """自作コードでテストスクレイプ。URL＋CSSセレクタ＋属性でテーブルやテキストを抜き出す。
+    通信は1回のみ。結果はプレビュー＋rawHTMLで返す。"""
+    from core.bulk import fetch_public_url
+
+    body = request.get_json(silent=True) or {}
+    url = (body.get("url") or "").strip()
+    if not url.lower().startswith(("http://", "https://")):
+        return jsonify({"error": "http(s) で始まるURLを入力してください"}), 400
+
+    selector = (body.get("selector") or "").strip()
+    attribute = (body.get("attribute") or "").strip()
+    max_items = min(int(body.get("max_items", 100) or 100), 500)
+
+    try:
+        raw = fetch_public_url(url, {})
+    except Exception as e:
+        return jsonify({"error": f"取得失敗: {type(e).__name__}: {e}"}), 400
+
+    if isinstance(raw, bytes):
+        try:
+            html_text = raw.decode("utf-8", "replace")
+        except Exception:
+            html_text = raw.decode("shift_jis", "replace")
+    else:
+        html_text = str(raw)
+
+    result = {"url": url, "byte_len": len(raw) if isinstance(raw, bytes) else len(html_text),
+              "raw_preview": html_text[:5000]}
+
+    if selector:
+        try:
+            from html.parser import HTMLParser
+
+            # 簡易CSSセレクタ抽出（タグ名, .class, #id に対応）
+            import re as _re
+            matches = []
+            # BeautifulSoup があれば使う
+            try:
+                from bs4 import BeautifulSoup
+                soup = BeautifulSoup(html_text, "html.parser")
+                elements = soup.select(selector)[:max_items]
+                for el in elements:
+                    if attribute:
+                        matches.append(el.get(attribute, ""))
+                    else:
+                        matches.append(el.get_text(strip=True))
+            except ImportError:
+                # bs4がない場合はシンプルな正規表現フォールバック
+                tag = _re.sub(r'[.#\[\]].*', '', selector) or 'div'
+                for m in _re.finditer(rf'<{tag}[^>]*>(.*?)</{tag}>', html_text, _re.S | _re.I):
+                    matches.append(_re.sub(r'<[^>]+>', '', m.group(1)).strip())
+                    if len(matches) >= max_items:
+                        break
+            result["matches"] = matches
+            result["match_count"] = len(matches)
+        except Exception as e:
+            result["selector_error"] = str(e)
+
+    # テーブル自動検出
+    try:
+        dfs = pd.read_html(io.StringIO(html_text))
+        tables = []
+        for idx, df in enumerate(dfs[:10]):
+            tables.append({
+                "index": idx,
+                "shape": list(df.shape),
+                "columns": [str(c) for c in df.columns][:30],
+                "preview": df.head(20).astype(str).values.tolist()
+            })
+        result["tables"] = tables
+        result["table_count"] = len(dfs)
+    except Exception:
+        result["tables"] = []
+        result["table_count"] = 0
+
+    return jsonify(result)
 
 
 @app.get("/convert")
@@ -1384,16 +1538,23 @@ def api_fibo_preview():
 
 
 # ── データ目録（ファイル名・シートタブ名・ヘッダー項目）と銘柄別ステータス ─────────
+# explore / stock / market 独立ページルート
+@app.get("/explore")
 @app.get("/explore-dl")
-def explore_dl_page():
-    """データ目録（ポータルの「データ目録」タブに埋め込み）。"""
-    return render_template("explore_dl.html")
+def explore_page():
+    return render_template("tools/explore.html")
 
-
+@app.get("/stock")
 @app.get("/stock-dl")
-def stock_dl_page():
-    """銘柄別ステータス（ポータルの「銘柄ステータス」タブに埋め込み）。"""
-    return render_template("stock_dl.html")
+def stock_page():
+    return render_template("tools/stock.html")
+
+@app.get("/market")
+@app.get("/market-dl")
+def market_page():
+    """市場データ225ページ。"""
+    return render_template("market.html") if os.path.exists(os.path.join(app.template_folder, "market.html")) \
+        else render_template("catalog.html")
 
 
 @app.get("/api/explore/catalog")
@@ -1474,12 +1635,6 @@ def api_market_status():
     return jsonify({"sources": store.market_datasets()})
 
 
-@app.get("/market-dl")
-def market_dl_page():
-    """市場データ225（別枠。ポータルの市場データタブに埋め込み）。"""
-    return render_template("market_dl.html")
-
-
 @app.post("/api/market/ingest")
 def api_market_ingest():
     """ブラウザからアップロードした点検JSON（{"results":[...]}）を取り込む。ローカル完結・ネットに出ない。"""
@@ -1547,9 +1702,10 @@ def api_market_export():
     return send_file(path, as_attachment=True, download_name=os.path.basename(path))
 
 
-# ── 抽出中にエラー（赤文字）になった実URLの一覧（クリックして調査できる） ───────────
+# ── テクニカル分析（エリオット波動）API ─────────────────────────────────────
 @app.get("/technical")
 def technical_page():
+    """旧テクニカル分析ページ（後方互換）。suite.html 内のタブから使う。"""
     from core.elliott import analyze
 
     raw_codes = request.args.get("codes", "")
@@ -1572,8 +1728,40 @@ def technical_page():
     return render_template("technical.html", scans=scans, codes=raw_codes[:500], percent=percent)
 
 
+@app.get("/api/technical/elliott")
+def api_technical_elliott():
+    """エリオット波動分析API。証券コードと反転率を受け取りJSON結果を返す。"""
+    from core.elliott import analyze
+
+    raw_codes = request.args.get("codes", "")
+    codes = list(dict.fromkeys(code.removesuffix(".T") for code in normalize_list(raw_codes[:500])))[:20]
+    try:
+        percent = float(request.args.get("reversal", 3.0))
+    except (TypeError, ValueError):
+        percent = 3.0
+    if not 0.1 <= percent <= 50:
+        percent = 3.0
+    if not codes:
+        return jsonify({"scans": [], "error": "証券コードを指定してください"})
+    grouped = {}
+    variants = codes + [code + ".T" for code in codes]
+    for row in store.fetch_prices(variants):
+        code_clean = row["code"].removesuffix(".T")
+        dates = grouped.setdefault(code_clean, {})
+        if row["date"] not in dates or (row["code"] == code_clean and row["close"] is not None):
+            dates[row["date"]] = row
+    scans = []
+    for code in codes:
+        rows = sorted(grouped.get(code, {}).values(), key=lambda row: row["date"])[-750:]
+        result = analyze(rows, percent)
+        scans.append({"code": code, "count": len(rows), "candidates": result})
+    return jsonify({"scans": scans, "reversal": percent})
+
+
+# ── エラーURLリスト ───────────────────────────────────────────────────────
 @app.get("/errors")
 def errors_page():
+    """旧エラーページ（後方互換）。"""
     from urllib.parse import urlsplit
 
     rows = store.fetch_errors(limit=500)
@@ -1597,6 +1785,23 @@ def errors_page():
     return render_template("errors.html", rows=rows)
 
 
+# ── ジョブログ永続化 API ──────────────────────────────────────────────────
+@app.get("/api/logs")
+def api_logs_list():
+    """保存されたジョブログの一覧（新しい順）。"""
+    logs = store.fetch_job_logs(limit=100)
+    return jsonify({"logs": logs})
+
+
+@app.get("/api/logs/<job_id>")
+def api_logs_detail(job_id):
+    """指定ジョブのログ詳細。"""
+    log = store.fetch_job_log(job_id)
+    if not log:
+        return jsonify({"error": "ログが見つかりません"}), 404
+    return jsonify(log)
+
+
 @app.get("/api/errors/urls")
 def api_errors_urls():
     """失敗した実URLの一覧（新しい順）。`?job=<id>` でそのジョブ分だけ。クリックで開いて調べる用。"""
@@ -1615,6 +1820,145 @@ def api_errors_clear():
     from core import store
     store.clear_fetch_errors(request.args.get("job") or None)
     return jsonify({"ok": True})
+
+
+# ── オペレーション（取得・検品）API ──────────────────────────────────────────
+def _operations_day():
+    from core.utils import jst_now
+    today = jst_now().date()
+    raw = request.args.get("day")
+    day = date.fromisoformat(raw) if raw else today
+    if not 1900 <= day.year or day > today:
+        raise ValueError("今日までの日付を指定してください")
+    return day
+
+
+def _operations_response(handler):
+    try:
+        day = _operations_day()
+    except ValueError:
+        return jsonify({"error": "今日までの日付を指定してください"}), 400
+    result = handler(day)
+    if result is None:
+        return jsonify({"error": "該当する履歴がありません"}), 404
+    return jsonify(result)
+
+
+@app.get("/api/operations")
+def api_operations():
+    from core.operations import dashboard
+    return _operations_response(dashboard)
+
+
+@app.get("/api/operations/history/market/<source>")
+def api_operations_market_history(source):
+    from core.market225 import SOURCES
+    from core.operations_history import market_history
+    if source not in SOURCES:
+        return jsonify({"error": "ソースが見つかりません"}), 404
+    return _operations_response(lambda day: {"rows": market_history(source, day)})
+
+
+@app.get("/api/operations/history/bulk")
+def api_operations_bulk_history():
+    from core.operations_history import bulk_history
+    return _operations_response(bulk_history)
+
+
+@app.get("/api/operations/history/jobs/<job_id>")
+def api_operations_job_history(job_id):
+    from core.operations_history import job_history
+    return _operations_response(lambda day: job_history(job_id, day))
+
+
+@app.get("/api/operations/presets")
+def api_operations_presets():
+    from core.acquisition_presets import choices, public
+    return jsonify({"modes": choices(), "presets": [public(row) for row in store.acquisition_presets()]})
+
+
+@app.post("/api/operations/presets")
+@app.put("/api/operations/presets/<int:preset_id>")
+def api_operations_save_preset(preset_id=None):
+    from core.acquisition_presets import public, validate
+    try:
+        name, configuration = validate(request.get_json(silent=True))
+        saved = store.save_acquisition_preset(name, configuration, preset_id)
+    except sqlite3.IntegrityError:
+        return jsonify({"error": "同じ名前のプリセットがあります"}), 409
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    row = store.acquisition_preset(saved) if saved else None
+    if row is None:
+        return jsonify({"error": "プリセットが見つかりません"}), 404
+    return jsonify(public(row)), 201 if preset_id is None else 200
+
+
+@app.delete("/api/operations/presets/<int:preset_id>")
+def api_operations_delete_preset(preset_id):
+    if not store.delete_acquisition_preset(preset_id):
+        return jsonify({"error": "プリセットが見つかりません"}), 404
+    return jsonify({"ok": True})
+
+
+_operations_import_lock = threading.Lock()
+
+
+@app.post("/api/operations/import")
+def api_operations_import():
+    from core.operations import UnsupportedImport, process_import
+    file = request.files.get("file")
+    policy = request.form.get("policy", "skip")
+    if not file or not file.filename or policy not in ("skip", "overwrite"):
+        return jsonify({"error": "ファイルを選び、取り込み方針を指定してください"}), 400
+    data = file.read()
+    if not data:
+        return jsonify({"error": "ファイルが空です"}), 400
+    token = request.form.get("preview_token", "")
+    with _operations_import_lock:
+        try:
+            report = process_import(data, file.filename, policy)
+            digest = hashlib.sha256(data)
+            digest.update(json.dumps([file.filename, policy, report], ensure_ascii=False,
+                                     sort_keys=True, default=str).encode())
+            report["preview_token"] = digest.hexdigest()
+            if not token:
+                return jsonify(report)
+            if token != report["preview_token"]:
+                return jsonify({"error": "ファイルまたは蓄積DBの状態が変わりました。もう一度検品してください"}), 409
+            if not (report["counts"]["new"] or report["counts"]["update"]):
+                return jsonify({"error": "追加・更新するデータがありません"}), 400
+            if jobmod.running_job():
+                return jsonify({"error": "取得ジョブの終了後に取り込んでください"}), 409
+            return jsonify(process_import(data, file.filename, policy, apply=True))
+        except UnsupportedImport as exc:
+            return jsonify({"error": str(exc)}), 400
+        except Exception as exc:
+            return jsonify({"error": f"読み込みまたは取り込みに失敗しました（{type(exc).__name__}）"}), 400
+
+
+_market_fetch_lock = threading.Lock()
+
+
+@app.post("/api/operations/retry-source")
+def api_operations_retry_source():
+    from core.operations import dashboard
+    from core.utils import jst_now
+    body = request.get_json(silent=True)
+    source = body.get("source") if isinstance(body, dict) else None
+    with _market_fetch_lock:
+        entries = dashboard(jst_now().date())["sources"]
+        if not any(entry["name"] == source and entry["retry"] for entry in entries):
+            return jsonify({"error": "今日の失敗ソースから、直接取得できるものを選んでください"}), 409
+        from core import market225 as mk
+        store.market_register_sources(mk.SOURCES)
+        logs = []
+        try:
+            results = mk.fetch_live([source], logger=lambda lv, m: logs.append(f"[{lv}] {m}"), store=store)
+        except Exception as e:
+            return jsonify({"error": f"取得に失敗（{type(e).__name__}: {e}）", "logs": logs}), 400
+        return jsonify({"results": results, "logs": logs,
+                        "fetched": sum(1 for r in results if r.get("rows"))})
 
 
 def _quiet_status_logs():

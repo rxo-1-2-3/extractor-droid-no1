@@ -407,8 +407,10 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
         <button type="button" class="tab-btn" data-tab="explore"><span class="t-num">09</span>データ目録</button>
         <button type="button" class="tab-btn" data-tab="stock"><span class="t-num">10</span>銘柄ステータス</button>
         <button type="button" class="tab-btn" data-tab="market"><span class="t-num">11</span>市場データ225</button>
-        <a class="pill-link" href="/technical">テクニカル分析</a>
-        <a class="pill-link" href="/errors">エラー表示</a>
+        <button type="button" class="tab-btn" data-tab="fibo"><span class="t-num">12</span>フィボナッチ</button>
+        <button type="button" class="tab-btn" data-tab="technical"><span class="t-num">13</span>テクニカル分析</button>
+        <button type="button" class="tab-btn" data-tab="errorlist"><span class="t-num">14</span>エラーURL</button>
+        <button type="button" class="tab-btn" data-tab="scrapetest"><span class="t-num">15</span>スクレイプテスト</button>
       </nav>
     </div>
   </header>
@@ -824,13 +826,110 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
     </section>
 
     <!-- =========================================================================
-         TAB 11: 市場データ225 (market_dl.html)
+         TAB 11: 市場データ225
          ========================================================================= -->
     <section id="sec-market" class="tab-pane" hidden>
       <div class="gb d1 sec-card">
         <div class="gb-in" style="padding:6px;overflow:hidden">
           <iframe id="marketFrame" title="市場データ225" loading="lazy"
                   style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================================
+         TAB 12: フィボナッチ分析
+         ========================================================================= -->
+    <section id="sec-fibo" class="tab-pane" hidden>
+      <div class="gb d1 sec-card">
+        <div class="gb-in" style="padding:16px">
+          <h2 style="margin:0 0 8px;font-size:18px">フィボナッチ・リトレースメント抽出</h2>
+          <p style="color:var(--sub);font-size:13px;margin:0 0 16px">保存済みJSONからフィボナッチ水準付近の銘柄を抽出します（通信なし）</p>
+          <form id="fiboForm" style="display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin-bottom:16px">
+            <label style="display:grid;gap:4px;font-size:13px">許容幅(%)
+              <input id="fiboTol" type="number" min="0.01" max="10" step="0.01" value="0.5" style="width:80px;font:inherit;padding:6px 8px;border:1px solid rgba(var(--line),0.4);border-radius:6px;background:rgba(var(--card),0.6);color:var(--ink)">
+            </label>
+            <label style="display:grid;gap:4px;font-size:13px">時間軸
+              <select id="fiboTf" style="font:inherit;padding:6px 8px;border:1px solid rgba(var(--line),0.4);border-radius:6px;background:rgba(var(--card),0.6);color:var(--ink)">
+                <option value="intraday">当日</option><option value="month">1ヶ月</option><option value="year">1年</option>
+              </select>
+            </label>
+            <label style="display:grid;gap:4px;font-size:13px">最小レンジ(%)
+              <input id="fiboMin" type="number" min="0.01" max="50" step="0.01" value="0.5" style="width:80px;font:inherit;padding:6px 8px;border:1px solid rgba(var(--line),0.4);border-radius:6px;background:rgba(var(--card),0.6);color:var(--ink)">
+            </label>
+            <button type="submit" style="font:inherit;padding:8px 20px;border:none;border-radius:8px;background:var(--a1);color:#fff;cursor:pointer;font-weight:700">抽出する</button>
+          </form>
+          <div id="fiboResult" style="font-size:13px"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================================
+         TAB 13: テクニカル分析（エリオット波動）
+         ========================================================================= -->
+    <section id="sec-technical" class="tab-pane" hidden>
+      <div class="gb d1 sec-card">
+        <div class="gb-in" style="padding:16px">
+          <h2 style="margin:0 0 8px;font-size:18px">テクニカル分析 — エリオット波動</h2>
+          <p style="color:var(--sub);font-size:13px;margin:0 0 16px">保存済みの日足終値を使い、反転率で転換点を抽出します。推進5波とジグザグ修正波の候補を表示します。</p>
+          <form id="elliottForm" style="display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin-bottom:16px">
+            <label style="display:grid;gap:4px;font-size:13px">証券コード（最大20銘柄）
+              <input id="elliottCodes" placeholder="例 7203, 6758" maxlength="500" required style="width:280px;font:inherit;padding:6px 8px;border:1px solid rgba(var(--line),0.4);border-radius:6px;background:rgba(var(--card),0.6);color:var(--ink)">
+            </label>
+            <label style="display:grid;gap:4px;font-size:13px">反転率(%)
+              <input id="elliottRev" type="number" min="0.1" max="50" step="0.1" value="3.0" style="width:80px;font:inherit;padding:6px 8px;border:1px solid rgba(var(--line),0.4);border-radius:6px;background:rgba(var(--card),0.6);color:var(--ink)">
+            </label>
+            <button type="submit" style="font:inherit;padding:8px 20px;border:none;border-radius:8px;background:var(--a1);color:#fff;cursor:pointer;font-weight:700">分析する</button>
+          </form>
+          <div id="elliottResult" style="font-size:13px"></div>
+          <details style="margin-top:16px;color:var(--sub);font-size:12px">
+            <summary style="cursor:pointer">波形の見方</summary>
+            <pre style="margin:8px 0;padding:12px;background:rgba(var(--card),0.5);border-radius:8px;font-size:12px">上昇の推進波  0 ↗ 1 ↘ 2 ↗ 3 ↘ 4 ↗ 5
+下降の修正波  5 ↘ A ↗ B ↘ C</pre>
+            <p>第2波が起点を割らない、第3波が最短にならない、第4波が第1波の価格帯に重ならない候補を表示します。</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================================
+         TAB 14: エラーURLリスト
+         ========================================================================= -->
+    <section id="sec-errorlist" class="tab-pane" hidden>
+      <div class="gb d1 sec-card">
+        <div class="gb-in" style="padding:16px">
+          <h2 style="margin:0 0 8px;font-size:18px">取得エラーURL一覧</h2>
+          <p style="color:var(--sub);font-size:13px;margin:0 0 16px">取得できなかったURLの直近500件。再試行で取得できた通信エラーは記録されません。</p>
+          <div style="display:flex;gap:8px;margin-bottom:16px">
+            <button id="errRefresh" style="font:inherit;padding:6px 16px;border:none;border-radius:6px;background:var(--a1);color:#fff;cursor:pointer;font-weight:600;font-size:13px">更新</button>
+            <button id="errClear" style="font:inherit;padding:6px 16px;border:none;border-radius:6px;background:rgba(var(--line),0.3);color:var(--ink);cursor:pointer;font-weight:600;font-size:13px">全消去</button>
+          </div>
+          <div id="errorListResult" style="font-size:13px;overflow:auto;max-height:70vh"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================================
+         TAB 15: スクレイプテスト
+         ========================================================================= -->
+    <section id="sec-scrapetest" class="tab-pane" hidden>
+      <div class="gb d1 sec-card">
+        <div class="gb-in" style="padding:16px">
+          <h2 style="margin:0 0 8px;font-size:18px">スクレイプテスト</h2>
+          <p style="color:var(--sub);font-size:13px;margin:0 0 16px">URLにアクセスし、CSSセレクタで要素を抽出、テーブルを自動検出します。自作コードのテスト前の下調べに。</p>
+          <form id="scrapeForm" style="display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin-bottom:16px">
+            <label style="display:grid;gap:4px;font-size:13px;flex:1 1 300px">URL
+              <input id="scrapeUrl" type="url" placeholder="https://..." required style="font:inherit;padding:6px 8px;border:1px solid rgba(var(--line),0.4);border-radius:6px;background:rgba(var(--card),0.6);color:var(--ink)">
+            </label>
+            <label style="display:grid;gap:4px;font-size:13px">CSSセレクタ（任意）
+              <input id="scrapeSelector" placeholder="例: table.data td, .price" style="width:200px;font:inherit;padding:6px 8px;border:1px solid rgba(var(--line),0.4);border-radius:6px;background:rgba(var(--card),0.6);color:var(--ink)">
+            </label>
+            <label style="display:grid;gap:4px;font-size:13px">属性（任意）
+              <input id="scrapeAttr" placeholder="例: href, src" style="width:120px;font:inherit;padding:6px 8px;border:1px solid rgba(var(--line),0.4);border-radius:6px;background:rgba(var(--card),0.6);color:var(--ink)">
+            </label>
+            <button type="submit" style="font:inherit;padding:8px 20px;border:none;border-radius:8px;background:var(--a1);color:#fff;cursor:pointer;font-weight:700">テスト取得</button>
+          </form>
+          <div id="scrapeResult" style="font-size:13px"></div>
         </div>
       </div>
     </section>
@@ -955,7 +1054,11 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
     ledger:  { kicker: "MODULE 08 // PREDICTION LEDGER", title: "予想台帳", sub: "的中率・損益・根拠", badge: "LEDGER", foot: "PREDICTION LOG", desc: "ストップ高／ストップ安の予想台帳を読み込み、的中率・損益・予想した理由・使った関数／シートをまとめて見返します。" },
     explore: { kicker: "MODULE 09 // DATA CATALOG", title: "データ目録", sub: "ファイル・シート・項目", badge: "INDEX", foot: "LOCAL DB", desc: "取得した全ファイル名・シートタブ名・ヘッダー項目を一覧にし、選んだものだけを期間指定でDB・原本から抽出します。" },
     stock:   { kicker: "MODULE 10 // STOCK STATUS", title: "銘柄ステータス", sub: "1銘柄の全情報", badge: "STATUS", foot: "LOCAL DB", desc: "銘柄を検索すると、DBの株価・信用残高・指標と、一括DLの原本にあるその銘柄の行をまとめて表示します。" },
-    market:  { kicker: "MODULE 11 // MARKET 225", title: "市場データ225", sub: "日経225・米国株（独立ソース）", badge: "MARKET", foot: "nikkei225jp", desc: "nikkei225jp.com の日本・米国市場データ（別枠）。点検JSONの取り込み、サイトからの直接取得、取り込んだレコードの閲覧を行います。既存の株価DBとは別テーブルです。" }
+    market:  { kicker: "MODULE 11 // MARKET 225", title: "市場データ225", sub: "日経225・米国株（独立ソース）", badge: "MARKET", foot: "nikkei225jp", desc: "nikkei225jp.com の日本・米国市場データ（別枠）。点検JSONの取り込み、サイトからの直接取得、取り込んだレコードの閲覧を行います。既存の株価DBとは別テーブルです。" },
+    fibo:    { kicker: "MODULE 12 // FIBONACCI RETRACEMENT", title: "フィボナッチ", sub: "水準抽出プレビュー", badge: "FIBO", foot: "LOCAL SCAN", desc: "保存済みJSONからフィボナッチ水準付近の銘柄を抽出します。許容幅・時間軸・最小レンジを調整してリアルタイムにプレビューできます（通信なし）。" },
+    technical: { kicker: "MODULE 13 // ELLIOTT WAVE", title: "テクニカル分析", sub: "エリオット波動", badge: "WAVE", foot: "LOCAL ANALYSIS", desc: "保存済みの日足終値を使い、反転率で転換点を抽出します。推進5波とジグザグ修正波の候補をテーブル表示します。" },
+    errorlist: { kicker: "MODULE 14 // ERROR URL LIST", title: "エラーURL", sub: "取得失敗リスト", badge: "ERRORS", foot: "DIAGNOSTICS", desc: "取得できなかったURLの一覧。アクセス制限・404・タイムアウト等の判定付きで、クリックして調査できます。" },
+    scrapetest: { kicker: "MODULE 15 // SCRAPE TESTER", title: "スクレイプテスト", sub: "自作コード検証", badge: "SCRAPE", foot: "DEV TOOLS", desc: "URLを入力してCSSセレクタやテーブル抽出をテストします。自作のスクレイピングコードを書く前の下調べに使います。" }
   };
 
   function switchTab(tabKey, pushUrl = true) {
@@ -977,49 +1080,24 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
       const f = $("extractFrame");
       if (f && !f.src) f.src = "/extract?embed=1";
     }
-    if (tabKey === "catalog") {                 // 日付指定DL（動的アニメ版）を遅延ロード
-      const f = $("catalogFrame");
-      if (f && !f.src) f.src = "/catalog-dl?embed=1";
-    }
-    if (tabKey === "sources") {                 // データソース一覧（動的アニメ版）を遅延ロード
-      const f = $("sourcesFrame");
-      if (f && !f.src) f.src = "/sources-dl?embed=1";
-    }
-    if (tabKey === "convert") {                 // PDF解析投入（動的アニメ版）を遅延ロード
-      const f = $("convertFrame");
-      if (f && !f.src) f.src = "/convert-dl?embed=1";
-    }
-    if (tabKey === "combine") {                 // シート結合（動的アニメ版）を遅延ロード
-      const f = $("combineFrame");
-      if (f && !f.src) f.src = "/combine-dl?embed=1";
-    }
-    if (tabKey === "viz") {                      // 自動グラフ（動的アニメ版）を遅延ロード
-      const f = $("vizFrame");
-      if (f && !f.src) f.src = "/viz-dl?embed=1";
-    }
-    if (tabKey === "ml") {                        // ホワイトボックスAutoML（動的アニメ版）を遅延ロード
-      const f = $("mlFrame");
-      if (f && !f.src) f.src = "/ml-dl?embed=1";
-    }
-    if (tabKey === "assoc") {                      // 3色アソシエーション（動的アニメ版）を遅延ロード
-      const f = $("assocFrame");
-      if (f && !f.src) f.src = "/assoc-dl?embed=1";
-    }
-    if (tabKey === "ledger") {                     // 予想台帳（動的アニメ版）を遅延ロード
-      const f = $("ledgerFrame");
-      if (f && !f.src) f.src = "/ledger-dl?embed=1";
-    }
-    if (tabKey === "explore") {                    // データ目録を遅延ロード
-      const f = $("exploreFrame");
-      if (f && !f.src) f.src = "/explore-dl?embed=1";
-    }
-    if (tabKey === "stock") {                      // 銘柄ステータスを遅延ロード
-      const f = $("stockFrame");
-      if (f && !f.src) f.src = "/stock-dl?embed=1";
-    }
-    if (tabKey === "market") {                     // 市場データ225（別枠）を遅延ロード
-      const f = $("marketFrame");
-      if (f && !f.src) f.src = "/market-dl?embed=1";
+    // 各タブのiframeを遅延ロード（元の独立ページを埋め込み）
+    const iframeTabs = {
+      catalog: ["catalogFrame", "/catalog?embed=1"],
+      sources: ["sourcesFrame", "/sources?embed=1"],
+      convert: ["convertFrame", "/convert?embed=1"],
+      combine: ["combineFrame", "/combine?embed=1"],
+      viz:     ["vizFrame", "/viz?embed=1"],
+      ml:      ["mlFrame", "/ml?embed=1"],
+      assoc:   ["assocFrame", "/assoc?embed=1"],
+      ledger:  ["ledgerFrame", "/ledger?embed=1"],
+      explore: ["exploreFrame", "/explore?embed=1"],
+      stock:   ["stockFrame", "/stock?embed=1"],
+      market:  ["marketFrame", "/market?embed=1"],
+    };
+    const ifr = iframeTabs[tabKey];
+    if (ifr) {
+      const f = $(ifr[0]);
+      if (f && !f.src) f.src = ifr[1];
     }
 
     if (pushUrl && history.replaceState) {
@@ -1622,6 +1700,183 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
     }
   };
   }  // end if ($("ml_name"))
+
+  /* =========================================================================
+     フィボナッチ分析タブ
+     ========================================================================= */
+  const fiboForm = $("fiboForm");
+  if (fiboForm) {
+    fiboForm.onsubmit = async (e) => {
+      e.preventDefault();
+      const res$ = $("fiboResult");
+      res$.innerHTML = '<p style="color:var(--a1)">抽出中...</p>';
+      try {
+        const params = new URLSearchParams({
+          tol: $("fiboTol").value, tf: $("fiboTf").value, min: $("fiboMin").value
+        });
+        const r = await fetch("/api/fibo/preview?" + params);
+        const d = await r.json();
+        if (d.message) { res$.innerHTML = `<p style="color:var(--warn)">${esc(d.message)}</p>`; return; }
+        let html = `<p style="margin-bottom:8px"><strong>${d.total_hit || 0}</strong> 銘柄がフィボナッチ水準付近 / 全 ${d.total_all || 0} 銘柄（時間軸: ${esc(d.timeframe)}, 許容幅: ${d.tolerance}%, 比率: ${(d.ratios||[]).map(r=>(r*100).toFixed(1)+"%").join(",")}）</p>`;
+        if (d.summary && d.summary.length) {
+          html += '<table style="margin-bottom:12px"><thead><tr><th>市場</th><th>全銘柄</th><th>ヒット</th><th>ヒット率</th></tr></thead><tbody>';
+          d.summary.forEach(s => { html += `<tr><td>${esc(s["市場区分"]||"")}</td><td class="orb">${s["全銘柄数"]||0}</td><td class="orb">${s["ヒット数"]||0}</td><td class="orb">${s["ヒット率"]||""}</td></tr>`; });
+          html += '</tbody></table>';
+        }
+        if (d.hits && d.hits.length) {
+          html += '<div style="overflow:auto;max-height:55vh"><table><thead><tr><th>市場</th><th>コード</th><th>名前</th><th>現在値</th><th>水準</th><th>水準価格</th><th>距離(%)</th><th>向き</th></tr></thead><tbody>';
+          d.hits.forEach(h => { html += `<tr><td>${esc(h["市場"])}</td><td class="orb">${esc(h["コード"])}</td><td>${esc(h["名前"])}</td><td class="orb">${h["現在値"]!=null?h["現在値"]:"—"}</td><td>${esc(h["水準"]||"")}</td><td class="orb">${h["水準の価格"]!=null?h["水準の価格"]:"—"}</td><td class="orb">${h["距離(%)"]!=null?Number(h["距離(%)"]).toFixed(2):"—"}</td><td>${esc(h["向き"]||"")}</td></tr>`; });
+          html += '</tbody></table></div>';
+        } else { html += '<p style="color:var(--sub)">該当する銘柄はありません。</p>'; }
+        if (d.errors && d.errors.length) {
+          html += `<p style="color:var(--warn);margin-top:8px">読み込みエラー: ${d.errors.map(esc).join(", ")}</p>`;
+        }
+        res$.innerHTML = html;
+      } catch(e) { res$.innerHTML = `<p style="color:var(--stop)">通信エラー: ${esc(e)}</p>`; }
+    };
+  }
+
+  /* =========================================================================
+     エリオット波動分析タブ
+     ========================================================================= */
+  const elliottForm = $("elliottForm");
+  if (elliottForm) {
+    elliottForm.onsubmit = async (e) => {
+      e.preventDefault();
+      const res$ = $("elliottResult");
+      res$.innerHTML = '<p style="color:var(--a1)">分析中...</p>';
+      try {
+        const params = new URLSearchParams({
+          codes: $("elliottCodes").value, reversal: $("elliottRev").value
+        });
+        const r = await fetch("/api/technical/elliott?" + params);
+        const d = await r.json();
+        if (d.error) { res$.innerHTML = `<p style="color:var(--warn)">${esc(d.error)}</p>`; return; }
+        let html = '';
+        (d.scans || []).forEach(scan => {
+          html += `<article style="margin:12px 0;padding:12px 16px;border:1px solid rgba(var(--line),0.3);border-radius:10px;background:rgba(var(--card),0.3)">`;
+          html += `<h3 style="margin:0 0 8px;font-size:15px">${esc(scan.code)} · 日足 ${scan.count} 本</h3>`;
+          if (!scan.candidates || !scan.candidates.length) {
+            html += `<p style="color:var(--sub)">${scan.count < 6 ? "日足データが不足しています。" : "この反転率で条件を満たす波動候補は見つかりませんでした。"}</p>`;
+          } else {
+            scan.candidates.forEach(c => {
+              html += `<h4 style="margin:8px 0 4px;font-size:13px;color:var(--a1)">${esc(c.kind)} · ${esc(c.direction)} · ${esc(c.state)}</h4>`;
+              html += '<div style="overflow:auto"><table><thead><tr><th>波</th><th>日付</th><th>終値</th></tr></thead><tbody>';
+              (c.waves || []).forEach(w => {
+                const label = w[0], point = w[1];
+                html += `<tr><td>${esc(label)}</td><td>${esc(point[0])}</td><td class="orb">${point[1]}</td></tr>`;
+              });
+              html += '</tbody></table></div>';
+            });
+          }
+          html += '</article>';
+        });
+        res$.innerHTML = html || '<p style="color:var(--sub)">結果なし</p>';
+      } catch(e) { res$.innerHTML = `<p style="color:var(--stop)">通信エラー: ${esc(e)}</p>`; }
+    };
+  }
+
+  /* =========================================================================
+     エラーURLリストタブ
+     ========================================================================= */
+  async function loadErrorList() {
+    const res$ = $("errorListResult");
+    if (!res$) return;
+    res$.innerHTML = '<p style="color:var(--a1)">読み込み中...</p>';
+    try {
+      const r = await fetch("/api/errors/urls?limit=500");
+      const d = await r.json();
+      const rows = d.errors || [];
+      if (!rows.length) { res$.innerHTML = '<p style="color:var(--sub)">記録された取得エラーはありません。</p>'; return; }
+      let html = '<div style="overflow:auto;max-height:65vh"><table><thead><tr><th>記録日時</th><th>モード</th><th>URL</th><th>判定</th><th>詳細</th></tr></thead><tbody>';
+      rows.forEach(row => {
+        const reason = row.reason || "";
+        let diag = "詳細を確認";
+        if (/\b(403|429)\b/.test(reason)) diag = "アクセス制限";
+        else if (/\b(404|410)\b/.test(reason)) diag = "配布先が見つかりません";
+        else if (/\b(408|50[0234])\b|timeout|timed out|connection/i.test(reason)) diag = "通信・一時障害";
+        else if (reason.includes("上限")) diag = "受信サイズ上限";
+        const isLink = row.url && /^https?:\/\//i.test(row.url);
+        const urlCell = isLink ? `<a href="${esc(row.url)}" target="_blank" rel="noopener" style="word-break:break-all">${esc(row.url)}</a>` : esc(row.url||"");
+        html += `<tr><td style="white-space:nowrap">${esc(row.at||"")}</td><td>${esc(row.mode||row.source||"—")}</td><td>${urlCell}</td><td><strong>${esc(diag)}</strong></td><td style="font-size:12px;color:var(--sub)">${esc(reason)}</td></tr>`;
+      });
+      html += '</tbody></table></div>';
+      res$.innerHTML = html;
+    } catch(e) { res$.innerHTML = `<p style="color:var(--stop)">通信エラー: ${esc(e)}</p>`; }
+  }
+  const errRefresh = $("errRefresh");
+  if (errRefresh) errRefresh.onclick = loadErrorList;
+  const errClear = $("errClear");
+  if (errClear) errClear.onclick = async () => {
+    if (!confirm("全エラーURLを消去しますか？")) return;
+    await fetch("/api/errors/clear", {method:"POST"});
+    loadErrorList();
+  };
+
+  /* =========================================================================
+     スクレイプテストタブ
+     ========================================================================= */
+  const scrapeForm = $("scrapeForm");
+  if (scrapeForm) {
+    scrapeForm.onsubmit = async (e) => {
+      e.preventDefault();
+      const res$ = $("scrapeResult");
+      res$.innerHTML = '<p style="color:var(--a1)">取得中...</p>';
+      try {
+        const r = await fetch("/api/scrape/test", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({
+            url: $("scrapeUrl").value,
+            selector: $("scrapeSelector").value,
+            attribute: $("scrapeAttr").value
+          })
+        });
+        const d = await r.json();
+        if (d.error) { res$.innerHTML = `<p style="color:var(--stop)">${esc(d.error)}</p>`; return; }
+
+        let html = `<p style="margin-bottom:8px">取得完了: <strong>${(d.byte_len||0).toLocaleString()}</strong> bytes</p>`;
+
+        // セレクタ結果
+        if (d.matches !== undefined) {
+          html += `<details open style="margin:12px 0"><summary style="cursor:pointer;font-weight:700">セレクタ結果（${d.match_count}件）</summary>`;
+          if (d.matches.length) {
+            html += '<div style="overflow:auto;max-height:40vh;margin:8px 0"><table><thead><tr><th>#</th><th>値</th></tr></thead><tbody>';
+            d.matches.forEach((m, i) => { html += `<tr><td class="orb">${i+1}</td><td style="word-break:break-all">${esc(m)}</td></tr>`; });
+            html += '</tbody></table></div>';
+          } else { html += '<p style="color:var(--sub)">該当なし</p>'; }
+          html += '</details>';
+        }
+        if (d.selector_error) {
+          html += `<p style="color:var(--warn)">セレクタエラー: ${esc(d.selector_error)}</p>`;
+        }
+
+        // テーブル自動検出
+        if (d.tables && d.tables.length) {
+          html += `<details open style="margin:12px 0"><summary style="cursor:pointer;font-weight:700">テーブル自動検出（${d.table_count}個）</summary>`;
+          d.tables.forEach(t => {
+            html += `<div style="margin:8px 0;padding:8px;border:1px solid rgba(var(--line),0.3);border-radius:8px">`;
+            html += `<p style="font-size:12px;color:var(--sub)">テーブル #${t.index} — ${t.shape[0]}行 × ${t.shape[1]}列</p>`;
+            html += '<div style="overflow:auto;max-height:30vh"><table><thead><tr>';
+            t.columns.forEach(c => { html += `<th>${esc(c)}</th>`; });
+            html += '</tr></thead><tbody>';
+            t.preview.forEach(row => { html += '<tr>'; row.forEach(v => { html += `<td>${esc(v)}</td>`; }); html += '</tr>'; });
+            html += '</tbody></table></div></div>';
+          });
+          html += '</details>';
+        } else {
+          html += '<p style="color:var(--sub)">HTMLテーブルは検出されませんでした</p>';
+        }
+
+        // 生HTML プレビュー
+        html += `<details style="margin:12px 0"><summary style="cursor:pointer;font-weight:700">生HTML（先頭5000文字）</summary>`;
+        html += `<pre style="max-height:40vh;overflow:auto;padding:12px;background:rgba(var(--card),0.5);border-radius:8px;font-size:11px;white-space:pre-wrap;word-break:break-all">${esc(d.raw_preview||"")}</pre></details>`;
+
+        res$.innerHTML = html;
+      } catch(e) { res$.innerHTML = `<p style="color:var(--stop)">通信エラー: ${esc(e)}</p>`; }
+    };
+  }
+
 })();
 </script>
 </body>

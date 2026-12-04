@@ -81,17 +81,63 @@ def _run_browser(job):
                         try:
                             sess.recycle("異常からの復旧")
                         except Exception as e2:
-                            job.log("error", f"ブラウザを作り直せませんでした: {e2}")
+                            job.log("warn", f"ブラウザ再生成に失敗。残りをエラーリストに記録します")
+                            for remaining_ticker in job.tickers[i:]:
+                                job.note_error_url(remaining_ticker,
+                                    f"ブラウザ再生成失敗: {str(e2)[:100]}", source=job.mode)
                             job.remaining = job.tickers[i:]
                             aborted = True
                             break
                         jitter(job.opts, job.stop_flag)
                         continue
+                    # ③ 通信エラー（タイムアウト等）→ 短い待機後に1回だけリトライ
+                    err_str = str(e).lower()
+                    is_transient = any(k in err_str for k in ("timeout", "timed out", "connection",
+                                                               "reset", "eof", "broken pipe"))
+                    if is_transient and ticker not in crash_retried:
+                        crash_retried.add(ticker)
+                        wait_sec = int(job.opts.get("transient_retry_wait", 10))
+                        job.log("warn", f"{ticker} — 通信エラー（{str(e)[:60]}）。{wait_sec}秒後にリトライします")
+                        sleep_interruptible(wait_sec, job.stop_flag)
+                        continue
                     job.fail(ticker, e)
                     consecutive += 1
                     if give_up > 0 and consecutive >= give_up:
-                        job.log("error", f"{give_up} 銘柄が連続で失敗しました。"
-                                         "通信または取得先の異常と判断して打ち切ります")
+                        # ④ 連続失敗がしきい値に達した → クールダウン後に回復を試みる
+                        cooldown = int(job.opts.get("fail_cooldown", 60))
+                        max_recover = int(job.opts.get("fail_max_recover", 2))
+                        if not hasattr(job, '_recover_count'):
+                            job._recover_count = 0
+                        if job._recover_count < max_recover:
+                            job._recover_count += 1
+                            job.log("warn", f"{give_up}銘柄連続失敗。{cooldown}秒クールダウン後に自動回復します"
+                                            f"（回復試行 {job._recover_count}/{max_recover}）")
+                            if not sleep_interruptible(cooldown, job.stop_flag):
+                                job.remaining = job.tickers[i:]
+                                aborted = True
+                                break
+                            try:
+                                sess.recycle("連続失敗からの回復")
+                            except Exception as e2:
+                                job.log("warn", f"回復用ブラウザ再生成失敗。残りをエラーリストに記録します")
+                                for remaining_ticker in job.tickers[i:]:
+                                    job.note_error_url(remaining_ticker,
+                                        f"回復失敗: {str(e2)[:100]}", source=job.mode)
+                                job.remaining = job.tickers[i:]
+                                aborted = True
+                                break
+                            consecutive = 0
+                            job.log("info", "回復完了。抽出を再開します")
+                            continue
+                        # 自動回復を使い切った → ログにerrorを出さずエラーリストに記録して静かに打ち切り
+                        job.log("warn", f"連続失敗により取得を中断しました（自動回復{max_recover}回済み）。"
+                                        f"残り{len(job.tickers) - i}銘柄をエラーリストに記録します")
+                        # 残り銘柄をエラーURLリストに登録（エラー表示タブで確認可能にする）
+                        for remaining_ticker in job.tickers[i:]:
+                            job.note_error_url(
+                                remaining_ticker,
+                                f"連続失敗({give_up}件)により自動スキップ — 自動回復{max_recover}回で回復不可",
+                                source=job.mode)
                         job.remaining = job.tickers[i:]
                         aborted = True
                         break

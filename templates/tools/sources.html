@@ -1,17 +1,22 @@
+{% set css_root = ':host' if portal_tool else ':root' %}
+{% set css_body = '.tool-body' if portal_tool else 'body' %}
+{% if not portal_tool %}
 <!DOCTYPE html>
 <html lang="ja">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>データソース一覧 - QUANTUM VIP EDITION</title>
+{% endif %}
+
 <link rel="stylesheet" href="/static/anim.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Noto+Sans+JP:wght@400;500;700;900&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
 <style>
-  :root { --neon-cyan:#06b6d4; --neon-gold:#f59e0b; --neon-emerald:#10b981; --neon-purple:#8b5cf6; }
-  body { font-family:'Noto Sans JP',sans-serif; background-color:#030712; color:#f8fafc; overflow-x:hidden; }
+  {{ css_root }} { --neon-cyan:#06b6d4; --neon-gold:#f59e0b; --neon-emerald:#10b981; --neon-purple:#8b5cf6; }
+  {{ css_body }} { font-family:'Noto Sans JP',sans-serif; background-color:#030712; color:#f8fafc; overflow-x:hidden; }
   .font-mono-tech { font-family:'JetBrains Mono',monospace; }
   .font-heading { font-family:'Orbitron','Noto Sans JP',sans-serif; }
   @keyframes spin-gradient { 0%{transform:rotate(0)} 100%{transform:rotate(360deg)} }
@@ -42,9 +47,12 @@
   .inp{width:100%;background:rgba(2,6,23,.9);border:1px solid #334155;border-radius:.5rem;padding:.5rem .75rem;font-size:.8rem;color:#fff}
   .inp:focus{outline:none;border-color:#06b6d4;box-shadow:0 0 0 1px #06b6d4}
 </style>
-<script src="/static/job-view.js"></script>
+{% if portal_tool %}
+<div class="tool-body min-h-screen relative overflow-x-hidden hologram-grid">
+{% else %}
 </head>
 <body class="min-h-screen relative overflow-x-hidden hologram-grid">
+{% endif %}
 <canvas id="meshCanvas" class="fixed inset-0 pointer-events-none -z-20 filter blur-[50px] opacity-75"></canvas>
 <canvas id="circuitCanvas" class="fixed inset-0 pointer-events-none -z-10 opacity-60"></canvas>
 
@@ -61,7 +69,7 @@
     </div>
     <nav class="flex items-center gap-3 text-xs font-medium">
       <a href="/" class="text-slate-400 hover:text-cyan-400 transition-colors">← ポータル</a>
-      <button id="soundBtn" onclick="toggleSound()" class="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-900/80 text-slate-300 text-[11px] font-mono-tech hover:border-cyan-500/50">🔊 AUDIO: ON</button>
+      <button id="soundBtn" class="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-900/80 text-slate-300 text-[11px] font-mono-tech hover:border-cyan-500/50">🔊 AUDIO: ON</button>
     </nav>
   </div>
 </header>
@@ -86,7 +94,6 @@
       <div id="pactions" class="flex flex-wrap gap-2"></div>
       <div id="ptable" class="hidden max-h-72 overflow-auto border border-white/10 rounded-lg"></div>
       <div id="plog" class="font-mono-tech text-xs bg-slate-950/90 border border-cyan-950/50 rounded-lg p-3 text-cyan-200/80 max-h-40 overflow-y-auto whitespace-pre-wrap"></div>
-      <a href="/errors" target="_top" class="text-sm text-sky-300">エラー表示</a>
     </div>
   </div>
 
@@ -156,7 +163,10 @@
 </main>
 
 <script>
-const $ = id => document.getElementById(id);
+{
+const toolRoot = {{ "panelRoot" if portal_tool else "document" }};
+
+const $ = id => toolRoot.getElementById(id);
 const esc = s => String(s==null?"":s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
 let busy = false;
 
@@ -165,6 +175,7 @@ class SoundSystem{constructor(){this.ctx=null;this.enabled=true}init(){if(!this.
  beep(f1,f2,dur,type){if(!this.enabled)return;try{this.init();if(!this.ctx)return;const o=this.ctx.createOscillator(),g=this.ctx.createGain();o.type=type;o.frequency.setValueAtTime(f1,this.ctx.currentTime);o.frequency.exponentialRampToValueAtTime(f2,this.ctx.currentTime+dur);g.gain.setValueAtTime(.08,this.ctx.currentTime);g.gain.exponentialRampToValueAtTime(.001,this.ctx.currentTime+dur);o.connect(g);g.connect(this.ctx.destination);o.start();o.stop(this.ctx.currentTime+dur+.01)}catch(e){}}
  playClick(){this.beep(140,40,.04,'triangle')} playSuccess(){this.beep(523.25,1046.5,.28,'sine')}}
 const sound=new SoundSystem();
+$("soundBtn").addEventListener("click", toggleSound);
 function toggleSound(){sound.enabled=!sound.enabled;$("soundBtn").textContent=sound.enabled?"🔊 AUDIO: ON":"🔇 AUDIO: OFF";if(sound.enabled)sound.playClick();}
 
 /* データ定義（ポータルSourcesと同一） */
@@ -186,10 +197,15 @@ const YAHOO=[
  {mode:"price_history",name:"株価時系列",badge:"third",info:"四本値・出来高・調整後終値の履歴"},
  {mode:"margin_history",name:"信用残高履歴",badge:"third",info:"週次の信用売残・買残・前週比・信用倍率の履歴"},
 ];
+const customSources = {{ settings.custom_sources | tojson }};
 const URLS=[
  {name:"ストックウェザー スクリーニング",badge:"third",info:"全銘柄スクリーニング表（PER/PBR/ROE/RSI/信用倍率 等のHTML表）",url:"https://finance.stockweather.co.jp/contents/screeningdetailTbody.aspx?mkt=0&mkt=1&mkt=2&mkt=3&mkt=12&mkt=13&mkt=5&mkt=6&cat=0000&auto=1&page=0"},
  {name:"任意URL（自由入力）",badge:"third",info:"JSON / CSV / HTMLの表を返すURLなら何でも。1回GETして表に整形",url:""},
 ];
+for (const item of Array.isArray(customSources) ? customSources : []) {
+  const [name, url] = Array.isArray(item) ? item : [item?.name, item?.url];
+  if (typeof name === "string" && typeof url === "string") URLS.push({name, url, badge:"third", info:""});
+}
 const REF=[{name:"日経 日経平均プロフィル",host:"indexes.nikkei.co.jp/nkave",badge:"license",info:"日経225等の日経固有指数。知的財産権・ライセンス保護のため取得対象外（JPX日経400は jindex で公式取得可）"}];
 const BADGE={official:["b-official","公式配布"],third:["b-third","第三者サイト"],license:["b-license","ライセンス必須"]};
 const badge=(b,extra)=>`<span class="badge ${BADGE[b][0]}">${BADGE[b][1]}</span>`+(extra?`<span class="badge b-off">${esc(extra)}</span>`:"");
@@ -217,25 +233,16 @@ $("src_ref").innerHTML = REF.map(s=>`<div class="rounded-xl border border-dashed
 
 /* ジョブ実行・監視 */
 function panel(title){$("panel").classList.remove("hidden");$("ptitle").textContent=title;$("pstate").textContent="開始中…";$("pbar").style.display="block";$("pactions").innerHTML="";$("plog").textContent="";$("ptable").classList.add("hidden");$("ptable").innerHTML="";}
-function restoreJob(){
-  const id = JobView.load("sources");
-  if (!id || busy) return;
-  panel("抽出の記録"); busy = true;
-  poll(id);
-}
-function poll(id, offset = 0){
-  if (!offset) JobView.save("sources", id);
-  fetch("/api/status/" + id + "?log_offset=" + offset).then(r => r.json()).then(j => {
-    if (j.error) { JobView.clear("sources"); $("pbar").style.display = "none"; throw Error(j.error); }
-    const logs = j.logs || [];
+function poll(id){
+  fetch("/api/status/"+id).then(r=>r.json()).then(j=>{
     $("pstate").textContent=`状態:${j.state} 進捗:${j.done||0}/${j.total||0} 保存:${j.rows||0}`+(j.current?` 処理中:${j.current}`:"");
-    JobView.append($("plog"), logs, offset);
+    $("plog").textContent=(j.logs||[]).slice(-16).map(e=>`[${e.t}] ${e.msg}`).join("\n");$("plog").scrollTop=$("plog").scrollHeight;
     if(["done","blocked","error"].includes(j.state)){
       $("pbar").style.display="none";
       if(j.state==="done"){sound.playSuccess();if(window.confetti)confetti({particleCount:80,spread:60,origin:{y:.6},colors:['#06b6d4','#f59e0b','#10b981']});}
       if(j.file)$("pactions").innerHTML=`<a class="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-1.5" href="/api/download/${id}">📥 取得サマリー：${esc(j.file)}</a>`;
       busy=false;
-    }else setTimeout(() => poll(id, offset + logs.length), 1000);
+    }else setTimeout(()=>poll(id),1000);
   }).catch(e=>{$("pstate").textContent="通信エラー："+e;busy=false;});
 }
 async function startJob(body,title){
@@ -337,7 +344,12 @@ async function watchLog(){
   }catch(e){}
 }
 if($("w_go")){ $("w_go").onclick=()=>watchRun(true); $("w_dry").onclick=()=>watchRun(false); watchLog(); }
-restoreJob();
+
+}
 </script>
+{% if portal_tool %}
+</div>
+{% else %}
 </body>
 </html>
+{% endif %}

@@ -124,6 +124,10 @@ class Job:
         self.current = ""
         store.record_job(self)
         store.record_failures(self.id, self.failures)
+        try:
+            store.save_job_log(self)
+        except Exception:
+            pass  # ログ永続化は最善努力
 
 
 def create(mode, tickers, opts):
