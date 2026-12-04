@@ -440,6 +440,60 @@ DEFAULT_SETTINGS = {
     "watch_interval_min": 20,            # 見に行く間隔（分）。10分より短くはならない
     "watch_url": "",                     # 空なら core/watch.py の既定（JPXサイト更新情報RSS）。別URL/HTMLページも可
     "watch_autorun": True,               # 当たった更新のモードを自動実行する（オフなら記録だけ）
+    # J-Quants API（jquants モード）の有効化。既定オフ＝ボタン非表示・実行不可
+    "jquants_enabled": False,
+    "jquants_refresh_token": "",
+    "jquants_mailaddress": "",
+    "jquants_password": "",
+    # DowJones API（dow モード）の有効化。既定オフ
+    "dow_enabled": False,
+    "dow_cookie": "",
+    "dow_index": "dow",
+    # yChart（ychart モード）の有効化。既定オフ
+    "ychart_enabled": False,
+    "ychart_range": "1y",
+    # フィボナッチ設定
+    "fibo_sources": "",
+    "fibo_json_path": "",
+    "fibo_tolerance": 0.5,
+    "fibo_timeframe": "intraday",
+    "fibo_min_range": 0.5,
+    "fibo_ratios": "",
+    # Google Sheets 連携
+    "gspread_key": "",
+    "gsheet_name": "",
+    # JPxData カタログ
+    "jpxdata_catalog_path": "",
+    # 上場銘柄一覧（月次更新）
+    "jlist_monthly_enabled": False,
+    "jlist_monthly_day": 1,
+    # 値幅制限・制限値幅関連
+    "price_limit_auto_news": False,
+    "price_limit_eligibility_path": "",
+    "price_limit_notices_path": "",
+    # UIレイアウト・外観
+    "ui_layout": "top",
+    "ui_theme": "dark",
+    "ui_palette": "gold",
+    "ui_font": "system",
+    "ui_font_size": 14,
+    "ui_width": 100,
+    "ui_bg": "#0b0d14",
+    "ui_ink": "#e4ebf7",
+    "ui_accent": "#e8c26a",
+    "ui_sticky": False,
+    "ui_button_padding": 8,
+    "ui_spacing": 16,
+    "ui_table_spacing": 8,
+    "ui_tab_order": [],
+    "ui_hidden_tabs": [],
+    "ui_start": "extract",
+    "ui_migrated": False,
+    "auto_download": True,
+    "desktop_notify": False,
+    "gsave": False,
+    "gmode": "append",
+    "max_upload_mb": 512,
 }
 
 

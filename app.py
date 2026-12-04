@@ -1495,7 +1495,7 @@ def api_fibo_preview():
     戻り値: {market_summary, hits:[{市場,コード,名,現在値,水準,距離}...], total_all, ratios, timeframe}
     サーバ側で保存JSON列の読み込みは1分キャッシュ。"""
     from core import fibo
-    cfg = store.get_settings()
+    cfg = load_settings()
     args = request.args
     sources = args.get("sources") or cfg.get("fibo_sources") or ""
     json_path = cfg.get("fibo_json_path") or ""
