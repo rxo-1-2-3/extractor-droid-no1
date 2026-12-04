@@ -489,6 +489,15 @@ DEFAULT_SETTINGS = {
     "ui_hidden_tabs": [],
     "ui_start": "extract",
     "ui_migrated": False,
+    # 背景のジェネレイティブアート。"auto" はページごとに変える
+    "ui_art": "auto",
+    # ヘッダー下を流れるJPX新着ティッカー
+    "ticker_enabled": True,
+    "ticker_size": 12,       # 文字サイズ(px)
+    "ticker_speed": 60,      # 端から端まで流れきる秒数。大きいほどゆっくり
+    # 追加のRSS。1件ずつ出す場所まで指定できる
+    # [{"name":表示名, "url":RSSのURL, "page":出すページ, "place":出し方, "limit":件数}]
+    "custom_feeds": [],
     "auto_download": True,
     "desktop_notify": False,
     "gsave": False,

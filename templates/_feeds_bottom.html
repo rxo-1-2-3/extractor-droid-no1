@@ -1,0 +1,7 @@
+{# 本文のいちばん下に出すRSS。各ページの </body> 直前で読み込む。 #}
+{% for feed in (page_feeds_for(page) if page_feeds_for else {}).get('bottom', []) %}
+<section class="feed-list" data-feed-list='{{ feed | tojson }}'>
+  <p class="feed-list__title">{{ feed.name }}</p>
+  <ul><li>読み込み中…</li></ul>
+</section>
+{% endfor %}

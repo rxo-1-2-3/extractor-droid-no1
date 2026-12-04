@@ -20,7 +20,8 @@ from flask import Flask, jsonify, render_template, request, send_file
 
 from core import jobs as jobmod
 from core import store
-from core.preferences import (INTERNAL, SECRETS, TABS, appearance_settings, portal_tabs,
+from core.preferences import (FEED_PAGES, FEED_PLACES, INTERNAL, SECRETS, TABS,
+                              appearance_settings, feeds_for, portal_tabs,
                               public_settings, settings_fields, validate_preferences)
 from core.runner import run_job
 from core.settings import DEFAULT_SETTINGS, MODES, SLEEP_FLOOR, load_settings, save_settings
@@ -39,6 +40,19 @@ app.config["MAX_CONTENT_LENGTH"] = max(32, _UP_MB) * 1024 * 1024
 
 store.init_db()
 store.seed_stocks_if_empty()
+
+
+@app.context_processor
+def _inject_shared():
+    """共通ヘッダーが使う値を全テンプレートへ。各ルートで渡し忘れても効くようにする。
+    appearance を明示的に渡しているページは、そちらが優先される。"""
+    cfg = load_settings()
+    look = appearance_settings(cfg)
+
+    def feeds_for_current(page):
+        return feeds_for(look, page)
+
+    return {"appearance": look, "page_feeds_for": feeds_for_current}
 
 
 @app.errorhandler(413)
@@ -94,6 +108,7 @@ def settings_page():
     cfg = load_settings()
     return render_template("settings.html", appearance=appearance_settings(cfg),
                            groups=settings_fields(), menu_pages=TABS, sleep_floor=SLEEP_FLOOR,
+                           feed_pages=FEED_PAGES, feed_places=FEED_PLACES,
                            configured=[key for key in SECRETS if cfg.get(key)])
 
 
@@ -635,6 +650,59 @@ def api_fetch_url():
     return jsonify({"ok": True, "kind": kind, "name": name, "total": len(df),
                     "columns": [str(c) for c in df.columns][:40],
                     "preview": df.head(100).astype(str).values.tolist()})
+
+
+# ── 追加RSSの取得 ────────────────────────────────────────────────────────
+_FEED_CACHE = {}          # url -> (取得した時刻, 記事のリスト)
+_FEED_TTL = 300           # 5分は取り直さない（相手サイトに負担をかけない）
+
+
+@app.get("/api/feeds/fetch")
+def api_feeds_fetch():
+    """設定に登録したRSSを1本読む。`?url=`（設定済みのものに限る）と `?limit=`。
+    5分間はキャッシュを返すので、画面を開き直しても取りに行かない。"""
+    import time as _t
+    from core import watch
+
+    url = (request.args.get("url") or "").strip()
+    if not url:
+        return jsonify({"error": "URLがありません"}), 400
+    # 設定に入っているURLだけ許す（任意のURLを踏ませないため）
+    allowed = {f.get("url") for f in (load_settings().get("custom_feeds") or [])}
+    allowed |= set(getattr(watch, "NEWS_FEEDS", []) or [])
+    if url not in allowed:
+        return jsonify({"error": "設定に登録されていないURLです"}), 403
+    try:
+        limit = max(1, min(int(request.args.get("limit", 10) or 10), 50))
+    except ValueError:
+        limit = 10
+
+    hit = _FEED_CACHE.get(url)
+    if hit and _t.time() - hit[0] < _FEED_TTL:
+        return jsonify({"items": hit[1][:limit], "cached": True})
+    try:
+        items = watch.latest_items([url], limit=50)
+    except Exception as e:
+        return jsonify({"error": f"取得できません（{type(e).__name__}）"}), 400
+    _FEED_CACHE[url] = (_t.time(), items)
+    return jsonify({"items": items[:limit], "cached": False})
+
+
+@app.post("/api/feeds/test")
+def api_feeds_test():
+    """設定画面の「試す」ボタン用。未保存のURLでも1回だけ読んで中身を見せる。"""
+    from core import watch
+    body = request.get_json(silent=True) or {}
+    url = (body.get("url") or "").strip()
+    if not re.match(r"https?://", url):
+        return jsonify({"error": "http:// か https:// で始まるURLを入れてください"}), 400
+    try:
+        items = watch.latest_items([url], limit=5)
+    except Exception as e:
+        return jsonify({"error": f"取得できません（{type(e).__name__}）"}), 400
+    if not items:
+        return jsonify({"error": "RSSとして読めませんでした"}), 400
+    return jsonify({"items": items})
 
 
 # ── スクレイピングテスト ──────────────────────────────────────────────────

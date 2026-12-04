@@ -56,8 +56,9 @@
         <div class="setting-field">
           <label for="{{ field.key }}">
             {{ field.label }}
-            {% if field.label != field.key %}<small>({{ field.key }})</small>{% endif %}
+            {% if field.label != field.key %}<small class="field-key">{{ field.key }}</small>{% endif %}
           </label>
+          {% if field.help %}<small class="field-help">{{ field.help }}</small>{% endif %}
           {% if field.kind == "choice" %}
             <select id="{{ field.key }}" name="{{ field.key }}">
               {% for value, label in field.choices.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
@@ -88,6 +89,43 @@
   {% endfor %}
   <div class="actions"><button type="submit" class="primary">設定を保存</button></div>
 </form>
+<section class="box" id="feeds">
+  <h2>RSSの追加と表示場所</h2>
+  <p>好きなRSSを足して、どのページのどこに、何件出すかまで決められます。
+     保存すると全ページに反映されます。</p>
+  <p id="feeds-status" role="status"></p>
+  <table id="feeds-table">
+    <thead>
+      <tr><th>表示名</th><th>RSSのURL</th><th>出すページ</th><th>出し方</th>
+          <th>件数</th><th>使う</th><th>操作</th></tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+  <div class="actions">
+    <button type="button" id="feed-add">RSSを追加</button>
+    <button type="button" class="primary" id="feed-save">RSSの設定を保存</button>
+  </div>
+
+  <template id="feed-row">
+    <tr>
+      <td><input data-f="name" placeholder="例 日経ニュース" maxlength="40"></td>
+      <td><input data-f="url" type="url" placeholder="https://example.com/rss"></td>
+      <td><select data-f="page">
+        {% for value, label in feed_pages.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+      </select></td>
+      <td><select data-f="place">
+        {% for value, label in feed_places.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+      </select></td>
+      <td><input data-f="limit" type="number" min="1" max="50" value="10" style="width:5em"></td>
+      <td><input data-f="enabled" type="checkbox" checked></td>
+      <td>
+        <button type="button" data-act="test">試す</button>
+        <button type="button" data-act="remove">削除</button>
+      </td>
+    </tr>
+  </template>
+</section>
+
 <section class="box" id="database">
   <h2>データベース管理</h2>
   <p id="database-status" role="status"></p>
@@ -106,4 +144,5 @@
 </section>
 <script src="{{ url_for('static', filename='settings-legacy.js') }}" defer></script>
 <script src="{{ url_for('static', filename='preferences.js') }}" defer></script>
+<script src="{{ url_for('static', filename='feeds-editor.js') }}" defer></script>
 {% endblock %}

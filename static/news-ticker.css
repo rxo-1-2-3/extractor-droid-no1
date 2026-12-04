@@ -1,0 +1,77 @@
+/* ヘッダー下を流れるニュースティッカー。文字サイズと速さは設定から変わる */
+.news-ticker {
+  display: flex; align-items: center; gap: 8px;
+  background: #0b1f3a; color: #e8eefc;
+  font-size: var(--ticker-size, 12px);
+  line-height: 1.4; padding: 4px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, .12);
+  overflow: hidden; position: relative; z-index: 2;
+}
+.news-ticker__label {
+  flex: 0 0 auto; font-weight: 700; background: #1d4ed8; color: #fff;
+  padding: 1px 8px; border-radius: 999px; font-size: .92em; white-space: nowrap;
+}
+.news-ticker__view { flex: 1 1 auto; overflow: hidden; position: relative; height: 1.4em; }
+.news-ticker__track {
+  position: absolute; white-space: nowrap; will-change: transform;
+  animation: newsTickerScroll var(--ticker-speed, 60s) linear infinite;
+}
+.news-ticker:hover .news-ticker__track { animation-play-state: paused; }
+.news-ticker__track a { color: #cfe0ff; text-decoration: none; margin: 0 1.2em; }
+.news-ticker__track a:hover { color: #fff; text-decoration: underline; }
+.news-ticker__track .sep { opacity: .45; }
+@keyframes newsTickerScroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) { .news-ticker__track { animation: none; } }
+
+/* 本文の上下に一覧で出すRSS */
+.feed-list {
+  position: relative; z-index: 1;
+  max-width: 1220px; margin: 14px auto; padding: 12px 16px;
+  border: 1px solid rgba(232, 194, 106, .22); border-radius: 12px;
+  background: rgba(14, 13, 11, .72);
+  font-family: 'Noto Sans JP', system-ui, sans-serif; color: #e4edf7;
+}
+.feed-list__title { font-size: 13px; font-weight: 700; color: #e8c26a; margin: 0 0 8px; }
+.feed-list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.feed-list li { font-size: 13px; line-height: 1.5; }
+.feed-list time { color: #9b9183; margin-right: .6em; font-size: 12px; }
+.feed-list a { color: #83d9ff; text-decoration: none; }
+.feed-list a:hover { text-decoration: underline; }
+
+/* 画面の右下に小さく出すRSS */
+.feed-corner {
+  position: fixed; right: 14px; bottom: 14px; z-index: 40;
+  width: 300px; max-height: 44vh; overflow: auto;
+  border: 1px solid rgba(232, 194, 106, .3); border-radius: 12px;
+  background: rgba(10, 12, 18, .94); backdrop-filter: blur(10px);
+  padding: 10px 12px; font-family: 'Noto Sans JP', system-ui, sans-serif;
+  color: #e4edf7; box-shadow: 0 10px 30px rgba(0, 0, 0, .45);
+}
+.feed-corner__head {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 12px; font-weight: 700; color: #e8c26a; margin-bottom: 6px;
+}
+.feed-corner__close {
+  background: none; border: 0; color: #9b9183; cursor: pointer;
+  font-size: 15px; line-height: 1; padding: 0 2px;
+}
+.feed-corner__close:hover { color: #fff; }
+.feed-corner ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.feed-corner li { font-size: 12px; line-height: 1.45; }
+.feed-corner a { color: #83d9ff; text-decoration: none; }
+.feed-corner a:hover { text-decoration: underline; }
+@media (max-width: 720px) { .feed-corner { display: none; } }
+
+/* 設定ページの「RSSの追加と表示場所」の表 */
+#feeds-table { width: 100%; border-collapse: collapse; }
+#feeds-table th { text-align: left; font-size: 12px; white-space: nowrap; }
+#feeds-table td { vertical-align: middle; padding: 6px 8px 6px 0; }
+#feeds-table input[type="text"], #feeds-table input[type="url"], #feeds-table select { width: 100%; }
+#feeds-table th:last-child, #feeds-table td:last-child { min-width: 9.5rem; }
+#feeds-table td:last-child {
+  white-space: nowrap;
+  display: flex; gap: 6px; align-items: center;
+}
+#feeds-table td:last-child button {
+  white-space: nowrap; padding: 4px 12px; flex: 0 0 auto; width: auto;
+}

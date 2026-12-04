@@ -27,6 +27,10 @@ CHOICES = {
     "ui_palette": {"gold": "ゴールド", "emerald": "エメラルド", "crimson": "クリムゾン",
                    "navy": "ネイビー", "cyber": "シアン"},
     "ui_font": {"system": "標準", "serif": "明朝", "mono": "等幅"},
+    "ui_art": {"auto": "ページごとに変える", "aurora": "オーロラ", "particles": "粒子",
+               "waves": "波紋", "nebula": "星雲", "crystals": "結晶",
+               "constellation": "星座", "plasma": "プラズマ", "flowfield": "流れ場",
+               "none": "なし（背景を使わない）"},
     "export_format": {k: label for k, label in
                       [("xlsx", "Excel"), ("csv", "CSV"), ("json", "JSON"), ("parquet", "Parquet")]},
     "gmode": {"append": "追記", "replace": "置換"},
@@ -67,18 +71,109 @@ LABELS = {
     "price_limit_notices_path": "確認済みのJPX告示値CSV",
     "jquants_password": "J-Quants パスワード", "alphavantage_api_key": "Alpha Vantage APIキー",
     "massive_api_key": "Massive APIキー", "dow_cookie": "S&P Global 取得用Cookie",
+    # ── これまで英語キーのまま出ていた項目 ──────────────────────────────
+    "jquote_maxdisp": "JPXクオート 1ページの表示件数",
+    "jquote_max_pages": "JPXクオート 取得ページ数の上限",
+    "jpx_optional": "JPX一括DLの任意項目も取る",
+    "chart_codes": "株探チャートで取る証券コード",
+    "tvscan_market": "TradingView 対象市場",
+    "tvscan_columns": "TradingView 取得する列",
+    "tvscan_limit": "TradingView 取得上限件数",
+    "jpx_extra_files": "JPXで追加取得する配布ファイル",
+    "jpx_extra_html": "JPXで追加取得するHTML表",
+    "jpx_browser_pages": "JS描画のJPXページも取る",
+    "jpx_extra_js": "ブラウザ描画で追加取得するページ",
+    "odx_file_codes": "ODX 追加するファイル番号（Fコード）",
+    "odx_table_codes": "ODX 追加する表番号（Tコード）",
+    "catalog_from": "日付指定DL 取得開始日",
+    "catalog_to": "日付指定DL 取得終了日",
+    "catalog_query": "日付指定DL 絞り込みの語",
+    "catalog_categories": "日付指定DL 取得する分類",
+    "catalog_construct": "目録に無い日付も試す",
+    "dow_enabled": "ダウ平均の取得を使う",
+    "dow_index": "ダウ平均 取得する指数",
+    "ychart_range": "yChart 取得する期間",
+    "gspread_key": "Googleスプレッドシートのキー",
+    "gsheet_name": "書き込み先のシート名",
+    "recycle_every": "ブラウザを作り直す間隔（銘柄）",
+    "wait_timeout_ms": "表が出るまで待つ上限（ミリ秒）",
+    "wait_switch_after": "固定待機へ切り替える連続回数",
+    "extract_switch_after": "抽出方式を変える連続失敗回数",
+    "max_pages": "1モードあたりの最大ページ数",
+    "job_ttl_hours": "ジョブ履歴を保つ時間",
+    "max_upload_mb": "アップロードの上限（MB）",
+    "schedule": "予約実行の時刻", "schedule_modes": "予約実行するモード",
+    "alphav_requests": "Alpha Vantage のリクエスト",
+    "massive_requests": "Massive のリクエスト",
+    "massive_auth_mode": "Massive の認証方式",
+    "massive_pages_max": "Massive のページ送り上限",
+    # ── 画面まわりの追加設定 ────────────────────────────────────────
+    "ui_art": "背景のアート",
+    "ticker_enabled": "JPX新着を流す",
+    "ticker_size": "JPX新着の文字サイズ（px）",
+    "ticker_speed": "JPX新着の流れる速さ（秒）",
+    "custom_feeds": "追加するRSS",
+}
+
+# 各項目が何をするものかの説明。設定画面でラベルの下に出す。
+HELP = {
+    "jquote_maxdisp": "JPXのクオート一覧を1ページあたり何件で読むか。既定の25は実績のある値で、"
+                      "増やして受け付けるかは未確認です。",
+    "jquote_max_pages": "何ページまで読んだら打ち切るか。暴走よけです。全銘柄でおよそ179ページになります。",
+    "jpx_optional": "JPX一括DLで、既に一本化された旧い項目（信用取引現在高の一般制度別・週次）も取ります。"
+                    "ふだんは不要です。",
+    "chart_codes": "株探のチャートAPIで取りにいく証券コード。カンマ区切りで書きます。例 7203,6758",
+    "tvscan_market": "TradingViewのスクリーナーで見る市場。japan、america など、"
+                     "scanner.tradingview.com の市場スラッグを入れます。",
+    "tvscan_columns": "取得する列をカンマ区切りで指定します。空なら既定の列。"
+                      "列名はTradingViewのスクリーナーの呼び名に合わせます。",
+    "tvscan_limit": "何件まで取るか。0 で全件（上限1万件）。",
+    "jpx_extra_files": "JPXのページから追加で落としたい配布ファイル。"
+                       '[["シート名","ページURL","ファイル名の形"], …] の形で書きます。',
+    "jpx_extra_html": "JPXのページに表として載っているものを追加で取ります。"
+                      '[["シート名","ページURL"], …] の形です。',
+    "jpx_browser_pages": "JavaScriptで描かれるJPXのページ（売買代金ランキングなど）を、"
+                         "ブラウザを起動して取ります。切ると取れない表があります。",
+    "jpx_extra_js": "ブラウザ描画で追加取得したいページ。[[\"シート名\",\"ページURL\"], …] の形です。",
+    "odx_file_codes": "ODX日報で追加したい contents/file のFコード。"
+                      '[["F4000","名前"], …] の形。組み込み分に足されます。',
+    "odx_table_codes": "ODX日報で追加したい contents/table のTコード。"
+                       '[["T4030","信用銘柄一覧"], …] の形です。',
+    "custom_sources": "好きなURLの表を取り込みます。データソース一覧の画面に並びます。",
+    "catalog_from": "日付指定ダウンロードの既定の開始日（YYYY-MM-DD）。空なら全期間です。"
+                    "画面で操作すると上書きされます。",
+    "catalog_to": "日付指定ダウンロードの既定の終了日（YYYY-MM-DD）。画面で操作すると上書きされます。",
+    "catalog_query": "内容説明やファイル名に、この語が含まれるものだけに絞ります。",
+    "catalog_categories": "取得する分類を配列で指定します。空なら全分類が対象です。",
+    "catalog_construct": "目録に載っていない日付でも、フォルダの形が一定の種類だけURLを組み立てて試します。"
+                         "外れることがあります。",
+    "dow_enabled": "ダウ平均（dowモード）を使えるようにします。切ると画面にボタンが出ません。",
+    "dow_index": "ダウ平均で取る指数。DJI は価格指数、DJITR は配当込み、DJINR は税引後配当込みです。",
+    "ychart_range": "yChartで取る期間の長さ。max は取れるだけ全部です。",
+    "gspread_key": "書き込み先のGoogleスプレッドシートのキー。URLの /d/ と /edit の間の文字列です。",
+    "gsheet_name": "そのスプレッドシートの中の、書き込むシート（タブ）の名前です。",
+    "jpxdata_catalog_path": "JPxDataの銘柄情報カタログを保存したJSONの置き場所。"
+                            "パソコン内のパスを入れます。通信はしません。",
+    "ui_art": "全ページの背景に流れるアートを選びます。ページごとに自動で変える場合は「ページごと」を選びます。",
+    "ticker_enabled": "ヘッダーの下にJPXの新着を流すかどうか。",
+    "ticker_size": "流れる文字の大きさ。小さいほど一度に多く読めます。",
+    "ticker_speed": "端から端まで流れきるのにかかる秒数。数が大きいほどゆっくりになります。",
+    "custom_feeds": "好きなRSSを足して、どのページのどこに出すかまで決められます。"
+                    "下の「RSSの追加と表示場所」で編集してください。",
 }
 LIMITS = {
     "ui_font_size": (11, 22), "ui_width": (65, 100), "ui_button_padding": (3, 18),
     "ui_spacing": (8, 36), "ui_table_spacing": (3, 18), "sleep_min": (SLEEP_FLOOR, None),
     "sleep_max": (SLEEP_FLOOR, None), "watch_interval_min": (10, None), "waf_retry": (0, 3),
     "jlist_monthly_day": (1, 28), "max_upload_mb": (32, None),
+    "ticker_size": (9, 24), "ticker_speed": (10, 300),
     "scan_max_pages": (1, 500), "scan_depth": (1, 4), "tvscan_limit": (0, 10000),
 }
 COLORS = {"ui_bg", "ui_ink", "ui_accent"}
 LIST_INPUTS = {"holidays", "trigger_times", "schedule", "schedule_modes", "ui_tab_order", "ui_hidden_tabs"}
 GROUPS = {
     "外観と起動": [k for k in DEFAULT_SETTINGS if k.startswith("ui_") and k != "ui_migrated"],
+    "ニュースの表示（ティッカーとRSS）": ["ticker_enabled", "ticker_size", "ticker_speed", "custom_feeds"],
     "取得モード": sorted({v["gate"] for v in MODES.values() if v.get("gate")}),
     "アクセス制御と重複取得防止": [
         "sleep_min", "sleep_max", "bulk_every", "bulk_sleep", "headless", "incremental", "waf_retry",
@@ -116,6 +211,7 @@ def settings_fields():
     return {
         title: [
             {"key": key, "label": LABELS.get(key, "・".join(gate_labels.get(key, [])) or key),
+             "help": HELP.get(key, ""),
              "kind": "secret" if key in SECRETS else "choice" if key in CHOICES else
                      "color" if key in COLORS else "toggle" if isinstance(DEFAULT_SETTINGS[key], bool)
                      else "number" if isinstance(DEFAULT_SETTINGS[key], (int, float))
@@ -164,19 +260,76 @@ def validate_preferences(patch):
             value = list(dict.fromkeys(value))
             if key == "ui_hidden_tabs" and len(value) == len(TABS):
                 raise ValueError("少なくとも1つのメニューを表示してください")
+        if key == "custom_feeds":
+            value = _clean_feeds(value)
         valid[key] = value
     return valid
 
 
+# RSSを出せるページと、出し方
+FEED_PAGES = {"all": "すべてのページ", **TABS, "suite": "統合ポータル",
+              "fibonacci": "フィボナッチ", "technical": "テクニカル分析",
+              "errors": "エラーURL", "operations": "検品", "settings": "設定"}
+FEED_PLACES = {
+    "ticker": "ヘッダー下を流れる（ティッカー）",
+    "top": "本文のいちばん上に一覧で出す",
+    "bottom": "本文のいちばん下に一覧で出す",
+    "side": "画面の右下に小さく出す",
+}
+
+
+def _clean_feeds(feeds):
+    """追加RSSの設定を整える。壊れた行は弾き、足りない項目は既定で埋める。"""
+    if len(feeds) > 20:
+        raise ValueError("custom_feeds: RSSは20件までです")
+    cleaned = []
+    for i, feed in enumerate(feeds, 1):
+        if not isinstance(feed, dict):
+            raise ValueError(f"custom_feeds: {i}件目の形式が違います")
+        url = str(feed.get("url", "")).strip()
+        if not url:
+            continue                       # URLが空の行は無かったことにする
+        if not re.match(r"https?://", url):
+            raise ValueError(f"custom_feeds: {i}件目のURLは http:// か https:// で始めてください")
+        page = str(feed.get("page", "all"))
+        place = str(feed.get("place", "ticker"))
+        if page not in FEED_PAGES:
+            raise ValueError(f"custom_feeds: {i}件目の表示ページが不明です")
+        if place not in FEED_PLACES:
+            raise ValueError(f"custom_feeds: {i}件目の表示方法が不明です")
+        try:
+            limit = max(1, min(int(feed.get("limit", 10) or 10), 50))
+        except (TypeError, ValueError):
+            limit = 10
+        cleaned.append({
+            "name": str(feed.get("name", "")).strip()[:40] or "RSS",
+            "url": url[:500], "page": page, "place": place, "limit": limit,
+            "enabled": feed.get("enabled", True) is not False,
+        })
+    return cleaned
+
+
 def appearance_settings(settings):
-    """CSS に入る値を、手動編集された settings.json からも検証する。"""
+    """CSS や画面に入る値を、手動編集された settings.json からも検証する。"""
     appearance = {}
-    for key in GROUPS["外観と起動"]:
+    keys = GROUPS["外観と起動"] + GROUPS["ニュースの表示（ティッカーとRSS）"]
+    for key in keys:
         try:
             appearance.update(validate_preferences({key: settings[key]}))
         except (KeyError, ValueError, OverflowError):
             appearance[key] = DEFAULT_SETTINGS[key]
     return appearance
+
+
+def feeds_for(appearance, page):
+    """そのページに出す追加RSSだけを、出し方ごとに分けて返す。"""
+    out = {place: [] for place in FEED_PLACES}
+    for feed in appearance.get("custom_feeds") or []:
+        if not feed.get("enabled", True):
+            continue
+        if feed.get("page") in ("all", page):
+            out.setdefault(feed.get("place", "ticker"), []).append(feed)
+    return out
 
 
 def portal_tabs(appearance):

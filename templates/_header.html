@@ -12,8 +12,13 @@
      'scrapetest': 'particles','settings': 'plasma',     'fibonacci': 'crystals',
      'operations': 'constellation'
    } %}
-<canvas id="genArt" data-art="{{ page_art.get(page, 'aurora') }}"></canvas>
+{# 設定で指定があればそれを使い、"auto" ならページごとに変える #}
+{% set chosen_art = appearance.ui_art if appearance and appearance.ui_art else 'auto' %}
+{% if chosen_art != 'none' %}
+<canvas id="genArt"
+        data-art="{{ page_art.get(page, 'aurora') if chosen_art == 'auto' else chosen_art }}"></canvas>
 <script src="{{ url_for('static', filename='gen-art.js') }}" defer></script>
+{% endif %}
 <header class="site-header">
   <div class="site-header__wrap">
     <a class="site-header__brand" href="/">
@@ -60,3 +65,47 @@
     </div>
   </nav>
 </header>
+
+{# ── ニュースの表示（ティッカー／一覧／右下の枠）────────────────────── #}
+{% set feeds = page_feeds_for(page) if page_feeds_for else {} %}
+{% set show_ticker = (appearance.ticker_enabled if appearance else True) or feeds.get('ticker') %}
+<link rel="stylesheet" href="{{ url_for('static', filename='news-ticker.css') }}">
+<script id="newsConfig" type="application/json">{{ {
+    "jpx": (appearance.ticker_enabled if appearance else True),
+    "tickerFeeds": feeds.get('ticker', [])
+  } | tojson }}</script>
+
+{% if show_ticker %}
+<div class="news-ticker" title="最新のお知らせ（クリックで開く）"
+     style="--ticker-size: {{ (appearance.ticker_size if appearance else 12) }}px;
+            --ticker-speed: {{ (appearance.ticker_speed if appearance else 60) }}s">
+  <span class="news-ticker__label">最新</span>
+  <div class="news-ticker__view">
+    <div id="newsTickerTrack" class="news-ticker__track">読み込み中…</div>
+  </div>
+</div>
+{% endif %}
+
+{% for feed in feeds.get('top', []) %}
+<section class="feed-list" data-feed-list='{{ feed | tojson }}'>
+  <p class="feed-list__title">{{ feed.name }}</p>
+  <ul><li>読み込み中…</li></ul>
+</section>
+{% endfor %}
+
+{% if feeds.get('side') %}
+<aside class="feed-corner" id="feedCorner">
+  <div class="feed-corner__head">
+    <span>RSS</span>
+    <button type="button" class="feed-corner__close" aria-label="閉じる">×</button>
+  </div>
+  {% for feed in feeds.get('side', []) %}
+  <div data-feed-corner='{{ feed | tojson }}'>
+    <p class="feed-list__title">{{ feed.name }}</p>
+    <ul><li>読み込み中…</li></ul>
+  </div>
+  {% endfor %}
+</aside>
+{% endif %}
+
+<script src="{{ url_for('static', filename='news-ticker.js') }}" defer></script>
