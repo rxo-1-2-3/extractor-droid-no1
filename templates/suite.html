@@ -223,10 +223,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* ---------- COMMON UI ELEMENTS ---------- */
 .sec-card { margin: 18px 0; }
-/* 埋め込みツール画面（iframe）の「窓枠」を外してフラット表示。iframeを直接包むカードのみ対象（:has）。 */
-.tab-pane .gb.sec-card:has(> .gb-in > iframe) { margin: 0; padding: 0; border-radius: 0; background: transparent; box-shadow: none; }
-.tab-pane .gb.sec-card:has(> .gb-in > iframe) > .gb-in { padding: 0; border-radius: 0; background: transparent; }
-.tab-pane .gb.sec-card > .gb-in > iframe { border-radius: 0 !important; height: 88vh !important; }
+/* タブコンテンツ直接描画エリア */
+.tab-content { padding: 8px 0; }
 h2.sec-ttl { font-size: 17px; font-weight: 900; margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid rgba(var(--line), 0.22); color: var(--hi); display: flex; align-items: center; gap: 10px; }
 h2.sec-ttl::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--a1); box-shadow: 0 0 10px var(--a1); }
 label.fld { display: block; font-size: 12px; color: var(--muted); margin: 0 0 5px; font-weight: 700; }
@@ -407,10 +405,12 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
         <button type="button" class="tab-btn" data-tab="explore"><span class="t-num">09</span>データ目録</button>
         <button type="button" class="tab-btn" data-tab="stock"><span class="t-num">10</span>銘柄ステータス</button>
         <button type="button" class="tab-btn" data-tab="market"><span class="t-num">11</span>市場データ225</button>
-        <button type="button" class="tab-btn" data-tab="fibo"><span class="t-num">12</span>フィボナッチ</button>
-        <button type="button" class="tab-btn" data-tab="technical"><span class="t-num">13</span>テクニカル分析</button>
-        <button type="button" class="tab-btn" data-tab="errorlist"><span class="t-num">14</span>エラーURL</button>
-        <button type="button" class="tab-btn" data-tab="scrapetest"><span class="t-num">15</span>スクレイプテスト</button>
+        <button type="button" class="tab-btn" data-tab="technical"><span class="t-num">12</span>テクニカル分析</button>
+        <button type="button" class="tab-btn" data-tab="errorlist"><span class="t-num">13</span>エラーURL</button>
+        <button type="button" class="tab-btn" data-tab="scrapetest"><span class="t-num">14</span>スクレイプテスト</button>
+        <a class="pill-link" href="/fibonacci">フィボナッチ</a>
+        <a class="pill-link" href="/settings">設定</a>
+        <a class="pill-link" href="/operations">取得運用</a>
       </nav>
     </div>
   </header>
@@ -700,169 +700,18 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
       </div>
     </section>
 
-    <section id="sec-catalog" class="tab-pane" hidden>
-      <!-- 日付指定DLは動的アニメーション版（独立ページ /catalog-dl）を埋め込み -->
-      <div class="gb d1 sec-card">
-        <div class="gb-in" style="padding:6px;overflow:hidden">
-          <iframe id="catalogFrame" title="日付指定ダウンロード" loading="lazy"
-                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
-        </div>
-      </div>
-    </section>
-
-    <!-- =========================================================================
-         TAB 2: データソース一覧 (Sources.html)
-         ========================================================================= -->
-    <section id="sec-sources" class="tab-pane" hidden>
-      <!-- データソース一覧は動的アニメーション版（独立ページ /sources-dl）を埋め込み -->
-      <div class="gb d1 sec-card">
-        <div class="gb-in" style="padding:6px;overflow:hidden">
-          <iframe id="sourcesFrame" title="データソース一覧" loading="lazy"
-                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
-        </div>
-      </div>
-    </section>
-
-    <!-- =========================================================================
-         TAB 3: PDF解析投入 (Convert.html)
-         ========================================================================= -->
-    <section id="sec-convert" class="tab-pane" hidden>
-      <!-- PDF解析投入は動的アニメーション版（独立ページ /convert-dl）を埋め込み -->
-      <div class="gb d1 sec-card">
-        <div class="gb-in" style="padding:6px;overflow:hidden">
-          <iframe id="convertFrame" title="PDF解析投入" loading="lazy"
-                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
-        </div>
-      </div>
-    </section>
-
-    <!-- =========================================================================
-         TAB 4: シート結合 (Combine.html)
-         ========================================================================= -->
-    <section id="sec-combine" class="tab-pane" hidden>
-      <!-- シート結合は動的アニメーション版（独立ページ /combine-dl）を埋め込み -->
-      <div class="gb d2 sec-card">
-        <div class="gb-in" style="padding:6px;overflow:hidden">
-          <iframe id="combineFrame" title="シート結合" loading="lazy"
-                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
-        </div>
-      </div>
-    </section>
-
-    <!-- =========================================================================
-         TAB 5: 3色アソシエーション (Assoc.html)
-         ========================================================================= -->
-    <section id="sec-assoc" class="tab-pane" hidden>
-      <!-- 3色アソシエーションは動的アニメーション版（独立ページ /assoc-dl）を埋め込み -->
-      <div class="gb d1 sec-card">
-        <div class="gb-in" style="padding:6px;overflow:hidden">
-          <iframe id="assocFrame" title="3色アソシエーション" loading="lazy"
-                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
-        </div>
-      </div>
-    </section>
-
-    <!-- =========================================================================
-         TAB 6: 自動グラフ (Viz.html)
-         ========================================================================= -->
-    <section id="sec-viz" class="tab-pane" hidden>
-      <!-- 自動グラフは動的アニメーション版（独立ページ /viz-dl）を埋め込み -->
-      <div class="gb d2 sec-card">
-        <div class="gb-in" style="padding:6px;overflow:hidden">
-          <iframe id="vizFrame" title="自動グラフ" loading="lazy"
-                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
-        </div>
-      </div>
-    </section>
-
-    <!-- =========================================================================
-         TAB 7: ホワイトボックスAutoML (Ml.html)
-         ========================================================================= -->
-    <section id="sec-ml" class="tab-pane" hidden>
-      <!-- ホワイトボックスAutoMLは動的アニメーション版（独立ページ /ml-dl）を埋め込み -->
-      <div class="gb d1 sec-card">
-        <div class="gb-in" style="padding:6px;overflow:hidden">
-          <iframe id="mlFrame" title="ホワイトボックスAutoML" loading="lazy"
-                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
-        </div>
-      </div>
-    </section>
-
-    <!-- =========================================================================
-         TAB 8: 予想台帳 (ledger_dl.html)
-         ========================================================================= -->
-    <section id="sec-ledger" class="tab-pane" hidden>
-      <!-- 予想台帳は動的アニメーション版（独立ページ /ledger-dl）を埋め込み -->
-      <div class="gb d1 sec-card">
-        <div class="gb-in" style="padding:6px;overflow:hidden">
-          <iframe id="ledgerFrame" title="予想台帳" loading="lazy"
-                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
-        </div>
-      </div>
-    </section>
-
-    <!-- =========================================================================
-         TAB 9: データ目録 (explore_dl.html)
-         ========================================================================= -->
-    <section id="sec-explore" class="tab-pane" hidden>
-      <div class="gb d1 sec-card">
-        <div class="gb-in" style="padding:6px;overflow:hidden">
-          <iframe id="exploreFrame" title="データ目録" loading="lazy"
-                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
-        </div>
-      </div>
-    </section>
-
-    <!-- =========================================================================
-         TAB 10: 銘柄ステータス (stock_dl.html)
-         ========================================================================= -->
-    <section id="sec-stock" class="tab-pane" hidden>
-      <div class="gb d1 sec-card">
-        <div class="gb-in" style="padding:6px;overflow:hidden">
-          <iframe id="stockFrame" title="銘柄ステータス" loading="lazy"
-                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
-        </div>
-      </div>
-    </section>
-
-    <!-- =========================================================================
-         TAB 11: 市場データ225
-         ========================================================================= -->
-    <section id="sec-market" class="tab-pane" hidden>
-      <div class="gb d1 sec-card">
-        <div class="gb-in" style="padding:6px;overflow:hidden">
-          <iframe id="marketFrame" title="市場データ225" loading="lazy"
-                  style="width:100%;height:84vh;border:0;border-radius:16px;background:#030712"></iframe>
-        </div>
-      </div>
-    </section>
-
-    <!-- =========================================================================
-         TAB 12: フィボナッチ分析
-         ========================================================================= -->
-    <section id="sec-fibo" class="tab-pane" hidden>
-      <div class="gb d1 sec-card">
-        <div class="gb-in" style="padding:16px">
-          <h2 style="margin:0 0 8px;font-size:18px">フィボナッチ・リトレースメント抽出</h2>
-          <p style="color:var(--sub);font-size:13px;margin:0 0 16px">保存済みJSONからフィボナッチ水準付近の銘柄を抽出します（通信なし）</p>
-          <form id="fiboForm" style="display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin-bottom:16px">
-            <label style="display:grid;gap:4px;font-size:13px">許容幅(%)
-              <input id="fiboTol" type="number" min="0.01" max="10" step="0.01" value="0.5" style="width:80px;font:inherit;padding:6px 8px;border:1px solid rgba(var(--line),0.4);border-radius:6px;background:rgba(var(--card),0.6);color:var(--ink)">
-            </label>
-            <label style="display:grid;gap:4px;font-size:13px">時間軸
-              <select id="fiboTf" style="font:inherit;padding:6px 8px;border:1px solid rgba(var(--line),0.4);border-radius:6px;background:rgba(var(--card),0.6);color:var(--ink)">
-                <option value="intraday">当日</option><option value="month">1ヶ月</option><option value="year">1年</option>
-              </select>
-            </label>
-            <label style="display:grid;gap:4px;font-size:13px">最小レンジ(%)
-              <input id="fiboMin" type="number" min="0.01" max="50" step="0.01" value="0.5" style="width:80px;font:inherit;padding:6px 8px;border:1px solid rgba(var(--line),0.4);border-radius:6px;background:rgba(var(--card),0.6);color:var(--ink)">
-            </label>
-            <button type="submit" style="font:inherit;padding:8px 20px;border:none;border-radius:8px;background:var(--a1);color:#fff;cursor:pointer;font-weight:700">抽出する</button>
-          </form>
-          <div id="fiboResult" style="font-size:13px"></div>
-        </div>
-      </div>
-    </section>
+    <!-- TAB 01〜11: 各ツール（fetchでHTMLを取得して直接描画） -->
+    <section id="sec-catalog" class="tab-pane" hidden><div class="tab-content" id="tabContent-catalog"></div></section>
+    <section id="sec-sources" class="tab-pane" hidden><div class="tab-content" id="tabContent-sources"></div></section>
+    <section id="sec-convert" class="tab-pane" hidden><div class="tab-content" id="tabContent-convert"></div></section>
+    <section id="sec-combine" class="tab-pane" hidden><div class="tab-content" id="tabContent-combine"></div></section>
+    <section id="sec-assoc"   class="tab-pane" hidden><div class="tab-content" id="tabContent-assoc"></div></section>
+    <section id="sec-viz"     class="tab-pane" hidden><div class="tab-content" id="tabContent-viz"></div></section>
+    <section id="sec-ml"      class="tab-pane" hidden><div class="tab-content" id="tabContent-ml"></div></section>
+    <section id="sec-ledger"  class="tab-pane" hidden><div class="tab-content" id="tabContent-ledger"></div></section>
+    <section id="sec-explore" class="tab-pane" hidden><div class="tab-content" id="tabContent-explore"></div></section>
+    <section id="sec-stock"   class="tab-pane" hidden><div class="tab-content" id="tabContent-stock"></div></section>
+    <section id="sec-market"  class="tab-pane" hidden><div class="tab-content" id="tabContent-market"></div></section>
 
     <!-- =========================================================================
          TAB 13: テクニカル分析（エリオット波動）
@@ -1055,10 +904,9 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
     explore: { kicker: "MODULE 09 // DATA CATALOG", title: "データ目録", sub: "ファイル・シート・項目", badge: "INDEX", foot: "LOCAL DB", desc: "取得した全ファイル名・シートタブ名・ヘッダー項目を一覧にし、選んだものだけを期間指定でDB・原本から抽出します。" },
     stock:   { kicker: "MODULE 10 // STOCK STATUS", title: "銘柄ステータス", sub: "1銘柄の全情報", badge: "STATUS", foot: "LOCAL DB", desc: "銘柄を検索すると、DBの株価・信用残高・指標と、一括DLの原本にあるその銘柄の行をまとめて表示します。" },
     market:  { kicker: "MODULE 11 // MARKET 225", title: "市場データ225", sub: "日経225・米国株（独立ソース）", badge: "MARKET", foot: "nikkei225jp", desc: "nikkei225jp.com の日本・米国市場データ（別枠）。点検JSONの取り込み、サイトからの直接取得、取り込んだレコードの閲覧を行います。既存の株価DBとは別テーブルです。" },
-    fibo:    { kicker: "MODULE 12 // FIBONACCI RETRACEMENT", title: "フィボナッチ", sub: "水準抽出プレビュー", badge: "FIBO", foot: "LOCAL SCAN", desc: "保存済みJSONからフィボナッチ水準付近の銘柄を抽出します。許容幅・時間軸・最小レンジを調整してリアルタイムにプレビューできます（通信なし）。" },
-    technical: { kicker: "MODULE 13 // ELLIOTT WAVE", title: "テクニカル分析", sub: "エリオット波動", badge: "WAVE", foot: "LOCAL ANALYSIS", desc: "保存済みの日足終値を使い、反転率で転換点を抽出します。推進5波とジグザグ修正波の候補をテーブル表示します。" },
-    errorlist: { kicker: "MODULE 14 // ERROR URL LIST", title: "エラーURL", sub: "取得失敗リスト", badge: "ERRORS", foot: "DIAGNOSTICS", desc: "取得できなかったURLの一覧。アクセス制限・404・タイムアウト等の判定付きで、クリックして調査できます。" },
-    scrapetest: { kicker: "MODULE 15 // SCRAPE TESTER", title: "スクレイプテスト", sub: "自作コード検証", badge: "SCRAPE", foot: "DEV TOOLS", desc: "URLを入力してCSSセレクタやテーブル抽出をテストします。自作のスクレイピングコードを書く前の下調べに使います。" }
+    technical: { kicker: "MODULE 12 // ELLIOTT WAVE", title: "テクニカル分析", sub: "エリオット波動", badge: "WAVE", foot: "LOCAL ANALYSIS", desc: "保存済みの日足終値を使い、反転率で転換点を抽出します。推進5波とジグザグ修正波の候補をテーブル表示します。" },
+    errorlist: { kicker: "MODULE 13 // ERROR URL LIST", title: "エラーURL", sub: "取得失敗リスト", badge: "ERRORS", foot: "DIAGNOSTICS", desc: "取得できなかったURLの一覧。アクセス制限・404・タイムアウト等の判定付きで、クリックして調査できます。" },
+    scrapetest: { kicker: "MODULE 14 // SCRAPE TESTER", title: "スクレイプテスト", sub: "自作コード検証", badge: "SCRAPE", foot: "DEV TOOLS", desc: "URLを入力してCSSセレクタやテーブル抽出をテストします。自作のスクレイピングコードを書く前の下調べに使います。" }
   };
 
   function switchTab(tabKey, pushUrl = true) {
@@ -1080,24 +928,36 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
       const f = $("extractFrame");
       if (f && !f.src) f.src = "/extract?embed=1";
     }
-    // 各タブのiframeを遅延ロード（元の独立ページを埋め込み）
-    const iframeTabs = {
-      catalog: ["catalogFrame", "/catalog?embed=1"],
-      sources: ["sourcesFrame", "/sources?embed=1"],
-      convert: ["convertFrame", "/convert?embed=1"],
-      combine: ["combineFrame", "/combine?embed=1"],
-      viz:     ["vizFrame", "/viz?embed=1"],
-      ml:      ["mlFrame", "/ml?embed=1"],
-      assoc:   ["assocFrame", "/assoc?embed=1"],
-      ledger:  ["ledgerFrame", "/ledger?embed=1"],
-      explore: ["exploreFrame", "/explore?embed=1"],
-      stock:   ["stockFrame", "/stock?embed=1"],
-      market:  ["marketFrame", "/market?embed=1"],
+    // 各タブのコンテンツをfetchで取得して直接描画（iframe廃止）
+    const fetchTabs = {
+      catalog: "/catalog-dl?embed=1", sources: "/sources-dl?embed=1",
+      convert: "/convert-dl?embed=1", combine: "/combine-dl?embed=1",
+      viz: "/viz-dl?embed=1", ml: "/ml-dl?embed=1", assoc: "/assoc-dl?embed=1",
+      ledger: "/ledger-dl?embed=1", explore: "/explore-dl?embed=1",
+      stock: "/stock-dl?embed=1", market: "/market-dl?embed=1",
     };
-    const ifr = iframeTabs[tabKey];
-    if (ifr) {
-      const f = $(ifr[0]);
-      if (f && !f.src) f.src = ifr[1];
+    const fetchUrl = fetchTabs[tabKey];
+    if (fetchUrl) {
+      const container = $("tabContent-" + tabKey);
+      if (container && !container.dataset.loaded) {
+        container.innerHTML = '<p style="padding:24px;color:var(--sub)">読み込み中...</p>';
+        fetch(fetchUrl).then(r => r.text()).then(html => {
+          // <body>の中身だけ抽出（ヘッダー/ナビ重複を防ぐ）
+          const m = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+          const body = m ? m[1] : html;
+          // <header>/<nav>タグを除去（ポータル側にあるので不要）
+          const cleaned = body.replace(/<header[\s\S]*?<\/header>/gi, '')
+                              .replace(/<nav[\s\S]*?<\/nav>/gi, '');
+          container.innerHTML = cleaned;
+          container.dataset.loaded = "1";
+          // インラインscriptを実行
+          container.querySelectorAll("script").forEach(old => {
+            const s = document.createElement("script");
+            if (old.src) { s.src = old.src; } else { s.textContent = old.textContent; }
+            old.replaceWith(s);
+          });
+        }).catch(() => { container.innerHTML = '<p style="color:var(--stop);padding:24px">読み込みに失敗しました</p>'; });
+      }
     }
 
     if (pushUrl && history.replaceState) {
@@ -1700,41 +1560,6 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
     }
   };
   }  // end if ($("ml_name"))
-
-  /* =========================================================================
-     フィボナッチ分析タブ
-     ========================================================================= */
-  const fiboForm = $("fiboForm");
-  if (fiboForm) {
-    fiboForm.onsubmit = async (e) => {
-      e.preventDefault();
-      const res$ = $("fiboResult");
-      res$.innerHTML = '<p style="color:var(--a1)">抽出中...</p>';
-      try {
-        const params = new URLSearchParams({
-          tol: $("fiboTol").value, tf: $("fiboTf").value, min: $("fiboMin").value
-        });
-        const r = await fetch("/api/fibo/preview?" + params);
-        const d = await r.json();
-        if (d.message) { res$.innerHTML = `<p style="color:var(--warn)">${esc(d.message)}</p>`; return; }
-        let html = `<p style="margin-bottom:8px"><strong>${d.total_hit || 0}</strong> 銘柄がフィボナッチ水準付近 / 全 ${d.total_all || 0} 銘柄（時間軸: ${esc(d.timeframe)}, 許容幅: ${d.tolerance}%, 比率: ${(d.ratios||[]).map(r=>(r*100).toFixed(1)+"%").join(",")}）</p>`;
-        if (d.summary && d.summary.length) {
-          html += '<table style="margin-bottom:12px"><thead><tr><th>市場</th><th>全銘柄</th><th>ヒット</th><th>ヒット率</th></tr></thead><tbody>';
-          d.summary.forEach(s => { html += `<tr><td>${esc(s["市場区分"]||"")}</td><td class="orb">${s["全銘柄数"]||0}</td><td class="orb">${s["ヒット数"]||0}</td><td class="orb">${s["ヒット率"]||""}</td></tr>`; });
-          html += '</tbody></table>';
-        }
-        if (d.hits && d.hits.length) {
-          html += '<div style="overflow:auto;max-height:55vh"><table><thead><tr><th>市場</th><th>コード</th><th>名前</th><th>現在値</th><th>水準</th><th>水準価格</th><th>距離(%)</th><th>向き</th></tr></thead><tbody>';
-          d.hits.forEach(h => { html += `<tr><td>${esc(h["市場"])}</td><td class="orb">${esc(h["コード"])}</td><td>${esc(h["名前"])}</td><td class="orb">${h["現在値"]!=null?h["現在値"]:"—"}</td><td>${esc(h["水準"]||"")}</td><td class="orb">${h["水準の価格"]!=null?h["水準の価格"]:"—"}</td><td class="orb">${h["距離(%)"]!=null?Number(h["距離(%)"]).toFixed(2):"—"}</td><td>${esc(h["向き"]||"")}</td></tr>`; });
-          html += '</tbody></table></div>';
-        } else { html += '<p style="color:var(--sub)">該当する銘柄はありません。</p>'; }
-        if (d.errors && d.errors.length) {
-          html += `<p style="color:var(--warn);margin-top:8px">読み込みエラー: ${d.errors.map(esc).join(", ")}</p>`;
-        }
-        res$.innerHTML = html;
-      } catch(e) { res$.innerHTML = `<p style="color:var(--stop)">通信エラー: ${esc(e)}</p>`; }
-    };
-  }
 
   /* =========================================================================
      エリオット波動分析タブ
