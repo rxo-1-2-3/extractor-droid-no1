@@ -746,6 +746,56 @@ def api_db_restore():
     return jsonify({"ok": True, "backups": store.list_backups()})
 
 
+# ── データの健康診断 ──────────────────────────────────────────────────────
+@app.get("/health")
+def health_page():
+    """どのデータが抜けているか・止まっているかを見る。通信しない。"""
+    return render_template("health.html", page="health")
+
+
+@app.get("/api/health/overview")
+def api_health_overview():
+    """全体の健康状態。`?stale_days=` で「止まっている」の判定日数を変えられる。"""
+    from core import health
+    try:
+        days = max(0, min(int(request.args.get("stale_days", 3) or 3), 365))
+    except ValueError:
+        days = 3
+    return jsonify(health.overview(days))
+
+
+@app.get("/api/health/gaps")
+def api_health_gaps():
+    """銘柄ごとの抜けの多い順。`?table=prices|margins`。"""
+    from core import health
+    table = request.args.get("table", "prices")
+    if table not in ("prices", "margins"):
+        return jsonify({"error": "table は prices か margins です"}), 400
+    try:
+        limit = max(1, min(int(request.args.get("limit", 200) or 200), 2000))
+    except ValueError:
+        limit = 200
+    return jsonify(health.gaps(table, limit))
+
+
+@app.post("/api/health/refill")
+def api_health_refill():
+    """止まっている銘柄を Yahoo日足(ychart) で取り直す。実際の取得はジョブで走る。"""
+    from core import health
+    body = request.get_json(silent=True) or {}
+    try:
+        days = max(0, min(int(body.get("stale_days", 3) or 3), 365))
+    except (TypeError, ValueError):
+        days = 3
+    codes = health.stale_codes(days, bool(body.get("include_missing")),
+                               limit=max(1, min(int(body.get("limit", 200) or 200), 1000)))
+    if not codes:
+        return jsonify({"error": "取り直す銘柄はありません"}), 400
+    if jobmod.running_job():
+        return jsonify({"error": "ほかの取得が動いています。終わってからにしてください"}), 409
+    return _start_job({"mode": "ychart", "tickers": codes})
+
+
 # ── ウォッチリスト（自分で選んだ銘柄をまとめて見る） ───────────────────────
 @app.get("/watchlist")
 def watchlist_page():

@@ -1,0 +1,45 @@
+{% extends "analysis_base.html" %}
+{% block art %}flowfield{% endblock %}
+{% set page = "health" %}{% block title %}データの健康診断{% endblock %}
+{% block content %}
+<h1>データの健康診断</h1>
+<p>どの銘柄のデータが<b>止まっている</b>か、<b>どこが抜けている</b>かを見ます。通信はしません。
+   止まっている銘柄はこの画面から取り直せます。</p>
+
+<section class="box">
+  <form id="hl-form">
+    <label>何日古かったら「止まっている」とみなすか
+      <input id="hl-days" type="number" min="0" max="365" value="3" style="width:6em">
+    </label>
+    <button type="submit">診断する</button>
+  </form>
+  <p id="hl-status" role="status"></p>
+</section>
+
+<div id="hl-summary"></div>
+
+<section class="box" id="hl-stopped-box" hidden>
+  <h2>止まった日の内訳</h2>
+  <p>同じ日に固まっていれば、その日の取得が転んだ可能性があります。</p>
+  <div id="hl-stopped"></div>
+</section>
+
+<section class="box" id="hl-refill-box" hidden>
+  <h2>取り直す</h2>
+  <p>止まっている銘柄を Yahoo日足で取り直します。取得は1銘柄ずつ間隔をあけて進みます。</p>
+  <label><input type="checkbox" id="hl-include-missing"> データが1日も無い銘柄も含める</label>
+  <div class="actions"><button type="button" id="hl-refill">取り直しを始める</button></div>
+  <p id="hl-refill-status" role="status"></p>
+</section>
+
+<section class="box">
+  <h2>抜けの多い銘柄</h2>
+  <form id="hl-gap-form">
+    <label>対象<select id="hl-table"><option value="prices">株価</option><option value="margins">信用残高</option></select></label>
+    <button type="submit">調べる</button>
+  </form>
+  <div id="hl-gaps"><p>「調べる」を押してください。</p></div>
+</section>
+
+<script src="{{ url_for('static', filename='health.js') }}" defer></script>
+{% endblock %}
