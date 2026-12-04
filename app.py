@@ -440,6 +440,8 @@ def api_db_import():
         return jsonify({"error": "ファイルが空です"}), 400
     if jobmod.running_job():
         return jsonify({"error": "取得ジョブの実行中は注入できません"}), 409
+    # 理念3：DBを書き換える前に控えを取る（失敗しても注入自体は止めない）
+    backup = store.auto_backup("注入前")
     try:
         if (f.filename or "").lower().endswith(".db"):
             with tempfile.NamedTemporaryFile(delete=False, suffix=".db") as tmp:
@@ -453,6 +455,7 @@ def api_db_import():
     except Exception as e:
         return jsonify({"error": f"取り込めません: {e}"}), 400
     rep["summary"] = store.summary()
+    rep["backup"] = os.path.basename(backup) if backup else None
     return jsonify(rep)
 
 
@@ -703,6 +706,44 @@ def api_feeds_test():
     if not items:
         return jsonify({"error": "RSSとして読めませんでした"}), 400
     return jsonify({"items": items})
+
+
+# ── DBのバックアップと復元（理念3：取ったデータは絶対に失わない） ───────────
+@app.get("/api/db/backups")
+def api_db_backups():
+    """取ってあるバックアップの一覧（新しい順）。"""
+    return jsonify({"backups": store.list_backups(), "dir": store.backup_dir()})
+
+
+@app.post("/api/db/backup")
+def api_db_backup():
+    """いますぐ控えを取る。SQLiteのバックアップAPIで整合性を保ち、検査もする。"""
+    try:
+        path, check = store.backup_db(store.backup_dir())
+    except Exception as e:
+        return jsonify({"error": f"控えを取れませんでした（{type(e).__name__}: {e}）"}), 400
+    if check != "ok":
+        return jsonify({"error": f"整合性の検査に通りませんでした（{check}）"}), 500
+    store.prune_backups(10)
+    return jsonify({"ok": True, "name": os.path.basename(path), "check": check,
+                    "backups": store.list_backups()})
+
+
+@app.post("/api/db/restore")
+def api_db_restore():
+    """バックアップからDBを戻す。戻す前に「今のDB」も自動で控える。"""
+    body = request.get_json(silent=True) or {}
+    if body.get("confirm") is not True:
+        return jsonify({"error": "復元の確認がありません"}), 400
+    if jobmod.running_job():
+        return jsonify({"error": "取得ジョブの終了後に戻してください"}), 409
+    try:
+        store.restore_db(str(body.get("name", "")))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"error": f"戻せませんでした（{type(e).__name__}: {e}）"}), 500
+    return jsonify({"ok": True, "backups": store.list_backups()})
 
 
 # ── 銘柄スクリーナー ──────────────────────────────────────────────────────
@@ -2044,7 +2085,11 @@ def api_operations_import():
                 return jsonify({"error": "追加・更新するデータがありません"}), 400
             if jobmod.running_job():
                 return jsonify({"error": "取得ジョブの終了後に取り込んでください"}), 409
-            return jsonify(process_import(data, file.filename, policy, apply=True))
+            # 理念3：DBを書き換える前に控えを取る
+            backup = store.auto_backup("検品の取り込み前")
+            applied = process_import(data, file.filename, policy, apply=True)
+            applied["backup"] = os.path.basename(backup) if backup else None
+            return jsonify(applied)
         except UnsupportedImport as exc:
             return jsonify({"error": str(exc)}), 400
         except Exception as exc:

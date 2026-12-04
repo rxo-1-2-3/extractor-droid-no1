@@ -196,6 +196,39 @@ def cmd_refill(args):
     return _run_and_print("ychart", targets, opts)
 
 
+def cmd_backup(args):
+    """蓄積DBの控えを取る／一覧／戻す。"""
+    def _show():
+        rows = store.list_backups()
+        if not rows:
+            print("控えはまだありません")
+            return
+        print(f"置き場所: {store.backup_dir()}")
+        for b in rows:
+            print(f"  {b['at']}  {b['bytes'] / 1_048_576:7.1f} MB  {b['name']}")
+
+    if args.list:
+        _show()
+        return 0
+    if args.restore:
+        try:
+            store.restore_db(args.restore)
+        except ValueError as e:
+            print(f"戻せません: {e}")
+            return 1
+        print(f"戻しました: {args.restore}（戻す前の状態も控えてあります）")
+        return 0
+    path, check = store.backup_db(store.backup_dir())
+    if check != "ok":
+        print(f"整合性の検査に通りませんでした: {check}")
+        return 1
+    removed = store.prune_backups(args.keep)
+    print(f"控えを取りました: {path}")
+    if removed:
+        print(f"古い控えを {len(removed)} 件消しました（{args.keep}世代を残す）")
+    return 0
+
+
 def cmd_bysite(args):
     """取得先（サイト）別のDBを data/by_source/ に作る（本番DBは読み取りのみ）。"""
     from core import bysite
@@ -360,6 +393,12 @@ def main():
     bs.add_argument("--rebuild", action="store_true", help="追記ではなく、今の姿を data/by_source/snapshot/ に作り直す")
     bs.add_argument("--sources", help="--rebuild時のみ。カンマ区切りで対象を絞る（例: jpx,yahoo,taisyaku）")
     bs.set_defaults(func=cmd_bysite)
+
+    bk = sub.add_parser("backup", help="蓄積DBの控えを取る／一覧／戻す（理念3）")
+    bk.add_argument("--list", action="store_true", help="取ってある控えを一覧する")
+    bk.add_argument("--restore", metavar="名前", help="指定した控えからDBを戻す（戻す前に今のDBも控える）")
+    bk.add_argument("--keep", type=int, default=10, help="残す世代数（既定10）")
+    bk.set_defaults(func=cmd_backup)
 
     s = sub.add_parser("schedule", help="自動実行を常駐させる")
     s.add_argument("--at", help="HH:MM,HH:MM")

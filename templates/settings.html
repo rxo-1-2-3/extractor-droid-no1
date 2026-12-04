@@ -126,6 +126,24 @@
   </template>
 </section>
 
+<section class="box" id="backups">
+  <h2>DBのバックアップと復元</h2>
+  <p>蓄積DB（<code>data/quantsniper.db</code>）の控えを <code>data/backups</code> に取ります。
+     <b>データを注入する前には自動で控えを取ります</b>（理念3）。手で取ることもできます。
+     控えは新しいものから10世代を残し、古いものは消えます。</p>
+  <p id="backup-status" role="status"></p>
+  <div class="actions">
+    <button type="button" id="backup-now">いま控えを取る</button>
+    <button type="button" id="backup-refresh">一覧を更新</button>
+  </div>
+  <div class="table-wrap">
+    <table id="backup-table">
+      <thead><tr><th>取った日時</th><th>大きさ</th><th>ファイル名</th><th>操作</th></tr></thead>
+      <tbody><tr><td colspan="4">読み込み中…</td></tr></tbody>
+    </table>
+  </div>
+</section>
+
 <section class="box" id="database">
   <h2>データベース管理</h2>
   <p id="database-status" role="status"></p>
@@ -145,4 +163,5 @@
 <script src="{{ url_for('static', filename='settings-legacy.js') }}" defer></script>
 <script src="{{ url_for('static', filename='preferences.js') }}" defer></script>
 <script src="{{ url_for('static', filename='feeds-editor.js') }}" defer></script>
+<script src="{{ url_for('static', filename='backups.js') }}" defer></script>
 {% endblock %}

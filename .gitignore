@@ -6,6 +6,7 @@ venv/
 data/*.db
 data/*.db-wal
 data/*.db-shm
+data/backups/
 data/by_source/
 output/*
 !output/.gitkeep

@@ -358,12 +358,93 @@ def register_bulk_file(source, sheet, path, rows, fetched_on, sha256=None, sourc
                   (source, sheet, path, rows, fetched_on, _now(), sha256, source_url))
 
 
+def backup_dir():
+    """バックアップの置き場所（data/backups）。"""
+    from .settings import DATA_DIR
+    return os.path.join(DATA_DIR, "backups")
+
+
+def list_backups():
+    """取ってあるバックアップを新しい順に返す。"""
+    d = backup_dir()
+    if not os.path.isdir(d):
+        return []
+    out = []
+    for name in os.listdir(d):
+        if not name.endswith(".db"):
+            continue
+        path = os.path.join(d, name)
+        try:
+            st = os.stat(path)
+        except OSError:
+            continue
+        out.append({"name": name, "bytes": st.st_size,
+                    "at": datetime.fromtimestamp(st.st_mtime).isoformat(timespec="seconds")})
+    # 同じ秒の控えがあっても順番がぶれないよう、名前も見て並べる
+    return sorted(out, key=lambda x: (x["at"], x["name"]), reverse=True)
+
+
+def prune_backups(keep=10):
+    """古いバックアップを消して keep 個だけ残す。消した名前を返す。"""
+    removed = []
+    for old in list_backups()[keep:]:
+        try:
+            os.remove(os.path.join(backup_dir(), old["name"]))
+            removed.append(old["name"])
+        except OSError:
+            pass
+    return removed
+
+
+def auto_backup(reason="", keep=10):
+    """危ない操作の前に自動で控えを取る（理念3）。
+    失敗しても本処理は止めない。戻り値はパス、取れなければ None。"""
+    try:
+        path, check = backup_db(backup_dir())
+        if check != "ok":
+            return None
+        prune_backups(keep)
+        return path
+    except Exception:
+        return None
+
+
+def restore_db(name):
+    """バックアップからDBを戻す。戻す前に「今のDB」も控えてから入れ替える。
+    name は list_backups() が返した名前のみ受け付ける（パスは受けない）。"""
+    if name not in {b["name"] for b in list_backups()}:
+        raise ValueError("そのバックアップは見つかりません")
+    src = os.path.join(backup_dir(), name)
+    # 戻す操作自体が事故になりうるので、現状も控えておく
+    auto_backup("restore前")
+    with _LOCK:
+        conn = sqlite3.connect(src, timeout=30)
+        try:
+            if conn.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                raise ValueError("バックアップが壊れています。戻しませんでした")
+            dst = sqlite3.connect(DB_PATH, timeout=30)
+            try:
+                conn.backup(dst)          # 中身をまるごと置き換える
+            finally:
+                dst.close()
+        finally:
+            conn.close()
+    return True
+
+
 def backup_db(dest_dir):
     """SQLite backup API で整合性を保ったままバックアップし、integrity_check で検証する（P0-05）。
     既存DBは一切変更しない。戻り値 (バックアップパス, integrity_check結果)。"""
     import datetime as _dt
     os.makedirs(dest_dir, exist_ok=True)
-    dest = os.path.join(dest_dir, f"quantsniper_{_dt.datetime.now():%Y%m%d_%H%M%S}.db")
+    # 秒までの名前だと、同じ秒に2回取ったとき前の控えを上書きしてしまう。
+    # （復元前の自動バックアップが復元元を潰す事故になる）ので重複しない名前にする。
+    stamp = f"{_dt.datetime.now():%Y%m%d_%H%M%S}"
+    dest = os.path.join(dest_dir, f"quantsniper_{stamp}.db")
+    seq = 1
+    while os.path.exists(dest):
+        dest = os.path.join(dest_dir, f"quantsniper_{stamp}_{seq}.db")
+        seq += 1
     with _LOCK:
         src = sqlite3.connect(DB_PATH, timeout=30)
         try:
