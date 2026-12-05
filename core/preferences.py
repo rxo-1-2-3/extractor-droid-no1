@@ -33,7 +33,7 @@ TAB_GROUPS = {
     "加工する": ["convert", "combine", "ledger"],
 }
 # サブタブでまとめたページ（ヘッダーには親だけ出すが、開いているときは親を強調する）
-TAB_ALIASES = {"health": "operations", "errors": "operations"}
+TAB_ALIASES = {"health": "operations", "errors": "operations", "watchlog": "operations"}
 
 # タブのキー → 実際のURL
 TAB_LINKS = {
@@ -464,7 +464,12 @@ def nav_groups(appearance, page=None):
                if key not in TAB_ALIASES}
     here = TAB_ALIASES.get(page, page)          # サブタブなら親ページ扱い
 
-    if appearance.get("ui_tab_order"):          # 自分で並べた人はその順のまま
+    # 「自分で並べ替えた」と言えるのは、既定の並びと違うときだけ。
+    # 設定ページは保存のたびに今の並びを書き戻すので、中身が既定と同じなら
+    # 触っていない扱いにする（保存しただけでグループ表示が消えないように）。
+    saved_order = [key for key in (appearance.get("ui_tab_order") or ()) if key in TABS]
+    customized = bool(saved_order) and saved_order != list(TABS)[:len(saved_order)]
+    if customized:                              # 自分で並べた人はその順のまま1列で出す
         items = [(key, label, href, key == here) for key, label, _n, href in tabs]
         return [("", items[0][2] if items else "/", True, items)], ""
 

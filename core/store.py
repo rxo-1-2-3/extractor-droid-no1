@@ -80,6 +80,16 @@ CREATE TABLE IF NOT EXISTS audit(
   ua TEXT, platform TEXT, lang TEXT, tz TEXT, screen TEXT, fp TEXT,
   nonce TEXT, job_id TEXT, verdict TEXT, flags TEXT);
 
+CREATE TABLE IF NOT EXISTS watch_runs(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,          -- 見に行った時刻
+  feeds INTEGER,             -- 見たフィードの数
+  total INTEGER,             -- 読めた更新の総数
+  hits INTEGER,              -- ルールに当たった数
+  new INTEGER,               -- そのうち初めて見た数
+  fired TEXT,                -- 実行したモード（カンマ区切り）
+  error TEXT);               -- 失敗した場合の理由
+
 CREATE TABLE IF NOT EXISTS watch(
   key TEXT PRIMARY KEY,
   seen_at TEXT, date TEXT, category TEXT, title TEXT, url TEXT,
@@ -1082,6 +1092,31 @@ def set_watch_fired(key, fired, job_id=""):
     with _LOCK, _conn() as c:
         c.execute("UPDATE watch SET fired=?, job_id=? WHERE key=?",
                   (str(fired), str(job_id or ""), str(key)))
+
+
+def log_watch_run(feeds=0, total=0, hits=0, new=0, fired="", error=""):
+    """見張りを1回動かした記録。新着が0件でも残す。
+    これが無いと「動いていない」のか「動いたが新着が無かった」のか区別できない。"""
+    with _LOCK, _conn() as c:
+        c.execute("INSERT INTO watch_runs(at,feeds,total,hits,new,fired,error)"
+                  " VALUES(?,?,?,?,?,?,?)",
+                  (_now(), int(feeds), int(total), int(hits), int(new),
+                   str(fired or ""), str(error or "")[:300]))
+        c.execute("DELETE FROM watch_runs WHERE id NOT IN"
+                  " (SELECT id FROM watch_runs ORDER BY id DESC LIMIT 500)")
+
+
+def recent_watch_runs(limit=50):
+    """見張りを動かした記録（新しい順）。"""
+    with _LOCK, _conn() as c:
+        return [dict(r) for r in c.execute(
+            "SELECT * FROM watch_runs ORDER BY id DESC LIMIT ?", (int(limit),))]
+
+
+def last_watch_run():
+    """最後に見に行ったときの記録。一度も動いていなければ None。"""
+    rows = recent_watch_runs(1)
+    return rows[0] if rows else None
 
 
 def recent_watch(limit=200):

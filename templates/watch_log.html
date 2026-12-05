@@ -1,0 +1,30 @@
+{% extends "analysis_base.html" %}
+{% block art %}constellation{% endblock %}
+{% set page = "watchlog" %}{% block title %}RSS見張り{% endblock %}
+{% block content %}
+{% include "_data_subnav.html" %}
+<h1>RSS見張り</h1>
+<p>JPXのRSSを定期的に読み、更新された項目だけを自動で取り直す仕組みです。
+   このページは「いま動いているか」「最後にいつ見たか」「何を見つけたか」を出します。</p>
+
+<section class="box" id="wl-state">
+  <p>読み込み中…</p>
+</section>
+
+<h2>見に行った記録</h2>
+<p>新着が0件の回も残します。記録が増えていれば動いています。</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>時刻</th><th>読んだ更新</th><th>ルールに当たった</th><th>うち新着</th><th>実行したモード</th><th>結果</th></tr></thead>
+  <tbody id="wl-runs"><tr><td colspan="6">読み込み中…</td></tr></tbody>
+</table></div>
+
+<h2>見つけた更新</h2>
+<p>ルールに当たった更新と、それで取り直しが走ったかどうかです。</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>見つけた時刻</th><th>公表日</th><th>内容</th><th>当たったルール</th><th>取り直し</th></tr></thead>
+  <tbody id="wl-hits"><tr><td colspan="5">読み込み中…</td></tr></tbody>
+</table></div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='watch-log.js') }}" defer></script>
+{% endblock %}

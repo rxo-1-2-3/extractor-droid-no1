@@ -5,7 +5,8 @@
   {% for key, label, href, note in [
       ('operations', '取得・検品',  '/operations', 'その日の取得結果と、取り込み前の下見'),
       ('health',     '健康診断',    '/health',     '止まっている銘柄と抜けを調べる'),
-      ('errors',     'エラーURL',   '/errors',     '取れなかったURLの一覧')
+      ('errors',     'エラーURL',   '/errors',     '取れなかったURLの一覧'),
+      ('watchlog',   'RSS見張り',   '/watch-log',  'JPXの更新を見て自動で取り直す')
     ] %}
   <a class="data-subnav__item{% if page == key %} is-on{% endif %}" href="{{ href }}"
      {% if page == key %}aria-current="page"{% endif %}>

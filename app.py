@@ -1756,7 +1756,11 @@ def _watch_run(cfg, fire=None):
     戻り値 {checked_at, url, total, hits, new, fired}。同じ更新では二度実行しない。"""
     from core import watch
     feeds = [cfg["watch_url"]] if cfg.get("watch_url") else watch.WATCH_FEEDS
-    res = watch.check_feeds(feeds)
+    try:
+        res = watch.check_feeds(feeds)
+    except Exception as exc:                 # 失敗も記録する（黙って止まらない）
+        store.log_watch_run(feeds=len(feeds), error=f"{type(exc).__name__}: {exc}")
+        raise
     hits = res["hits"]
     known = store.watch_seen_keys([h["key"] for h in hits])
     new = [h for h in hits if h["key"] not in known]
@@ -1777,6 +1781,10 @@ def _watch_run(cfg, fire=None):
                 store.set_watch_fired(k, "実行" if ok else f"未実行（{why}）", job_id)
             fired.append({"mode": mode, "label": MODES[mode]["label"],
                           "ok": ok, "job_id": job_id, "reason": why})
+    # 新着0件でも必ず残す。これが無いと「動いていない」のか
+    # 「動いたが新着が無かった」のか画面から区別できない。
+    store.log_watch_run(feeds=len(feeds), total=res.get("total", 0), hits=len(hits),
+                        new=len(new), fired=",".join(f["mode"] for f in fired))
     return {**res, "new": new, "fired": fired}
 
 
@@ -1809,6 +1817,33 @@ def api_watch_check():
     except Exception as e:
         return jsonify({"error": f"見張りに失敗（{type(e).__name__}: {e}）"}), 400
     return jsonify({"ok": True, "autorun": autorun, **res})
+
+
+@app.get("/watch-log")
+def watch_log_page():
+    """RSS見張りの状態と記録。「データの状態」の見方のひとつ。"""
+    return render_template("watch_log.html")
+
+
+@app.get("/api/watch/status")
+def api_watch_status():
+    """見張りがいま動いているか、最後に見たのはいつかを返す。
+    新着が無い日でも「動いている」ことが分かるようにするための画面用。"""
+    from core import watch
+    cfg = load_settings()
+    every = max(int(cfg.get("watch_interval_min", 20) or 20), watch.WATCH_MIN_INTERVAL)
+    last = store.last_watch_run()
+    feeds = [cfg["watch_url"]] if cfg.get("watch_url") else list(watch.WATCH_FEEDS)
+    return jsonify({
+        "enabled": bool(cfg.get("watch_enabled")),
+        "autorun": bool(cfg.get("watch_autorun", True)),
+        "interval_min": every,
+        "min_interval": watch.WATCH_MIN_INTERVAL,
+        "feeds": feeds,
+        "last": last,
+        "runs": store.recent_watch_runs(30),
+        "hits": store.recent_watch(100),
+    })
 
 
 @app.get("/api/watch/log")
