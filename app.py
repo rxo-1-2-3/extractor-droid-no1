@@ -1788,13 +1788,17 @@ def _watch_run(cfg, fire=None):
     return {**res, "new": new, "fired": fired}
 
 
-def _watch_fire(mode):
-    """見張りから1モードを起動する。実行中・休業日は見送る。(ok, job_id, 理由)"""
+def _watch_fire(mode, manual=False):
+    """見張りから1モードを起動する。実行中は見送る。(ok, job_id, 理由)
+
+    休業日の見送りは「自動で無駄に動かさない」ためのもの。人が画面で
+    取り直しを押した場合（manual=True）は、その意思を優先して動かす。"""
     from datetime import datetime
 
     from core.utils import is_business_day
     cfg = load_settings()
-    if cfg.get("trigger_holiday_skip", True) and not is_business_day(datetime.now().date()):
+    if (not manual and cfg.get("trigger_holiday_skip", True)
+            and not is_business_day(datetime.now().date())):
         return False, "", "休業日"
     running = jobmod.running_job()
     if running:
@@ -1823,6 +1827,31 @@ def api_watch_check():
 def watch_log_page():
     """RSS見張りの状態と記録。「データの状態」の見方のひとつ。"""
     return render_template("watch_log.html")
+
+
+@app.get("/api/watch/pending")
+def api_watch_pending():
+    """RSSで見つけたのに取れていない更新の一覧。"""
+    limit = max(1, min(int(request.args.get("limit", 100) or 100), 500))
+    return jsonify({"rows": store.pending_watch(limit)})
+
+
+@app.post("/api/watch/retry")
+def api_watch_retry():
+    """取れていない更新を取り直す。body: {"key": "<更新のキー>"}
+    モードが無い更新（人の確認が要るもの）は対象外。"""
+    body = request.get_json(silent=True) or {}
+    key = str(body.get("key") or "")
+    target = next((r for r in store.pending_watch(500) if r["key"] == key), None)
+    if target is None:
+        return jsonify({"error": "その更新は取得済みか、見つかりません"}), 404
+    if not target.get("mode"):
+        return jsonify({"error": "この更新は自動では取れません（手で確認してください）"}), 400
+    ok, job_id, why = _watch_fire(target["mode"], manual=True)
+    store.set_watch_fired(key, "実行" if ok else f"未実行（{why}）", job_id)
+    if not ok:
+        return jsonify({"error": f"いまは実行できません（{why}）", "job_id": job_id}), 409
+    return jsonify({"ok": True, "job_id": job_id, "mode": target["mode"]})
 
 
 @app.get("/api/watch/status")

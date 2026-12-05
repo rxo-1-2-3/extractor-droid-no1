@@ -81,7 +81,21 @@ def suggestions(limit=3):
             "href": "/health", "action": "抜けを調べる",
         })
 
-    # 5. 取れなかったURLが残っている
+    # 5. RSSで見つけたのに取れていない更新が残っている
+    try:
+        pending = store.pending_watch(50)
+    except Exception:
+        pending = []
+    auto = [row for row in pending if row.get("retryable")]
+    if auto:
+        out.append({
+            "level": "warn", "title": f"取れていない更新が {len(auto)} 件あります",
+            "detail": "RSSで見つけたのに、取得が見送られたか失敗したものです。"
+                      "その場で取り直せます。",
+            "href": "/watch-log", "action": "RSS見張りを見る",
+        })
+
+    # 6. 取れなかったURLが残っている
     try:
         errors = len(store.fetch_errors(limit=50) or [])
     except Exception:

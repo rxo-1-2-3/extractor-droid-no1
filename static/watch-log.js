@@ -52,6 +52,44 @@
     $("wl-now").onclick = checkNow;
   }
 
+  function renderPending(rows) {
+    const body = $("wl-pending");
+    if (!rows.length) {
+      body.innerHTML = '<tr><td colspan="4">取れていない更新はありません。</td></tr>';
+      return;
+    }
+    body.innerHTML = rows.map(r => {
+      const title = r.url
+        ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a>`
+        : esc(r.title);
+      const action = r.retryable
+        ? `<button type="button" data-retry="${esc(r.key)}">取り直す</button>`
+        : "—";
+      return `<tr><td>${esc(when(r.seen_at))}</td>`
+        + `<td>${title}<br><small>${esc(r.label || r.rule || "")}</small></td>`
+        + `<td>${esc(r.why)}</td><td>${action}</td></tr>`;
+    }).join("");
+    body.querySelectorAll("[data-retry]").forEach(btn => {
+      btn.onclick = () => retry(btn.dataset.retry, btn);
+    });
+  }
+
+  async function retry(key, btn) {
+    btn.disabled = true;
+    const cell = btn.parentElement;
+    try {
+      const r = await fetch("/api/watch/retry", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key })
+      });
+      const d = await r.json();
+      cell.textContent = d.error ? d.error : `開始しました（${d.mode}）`;
+    } catch (err) {
+      cell.textContent = "通信できませんでした";
+    }
+    setTimeout(load, 2500);
+  }
+
   function renderRuns(runs) {
     const body = $("wl-runs");
     if (!runs.length) {
@@ -88,6 +126,8 @@
     try {
       const d = await (await fetch("/api/watch/status")).json();
       renderState(d);
+      const pend = await (await fetch("/api/watch/pending")).json();
+      renderPending(pend.rows || []);
       renderRuns(d.runs || []);
       renderHits(d.hits || []);
     } catch (err) {

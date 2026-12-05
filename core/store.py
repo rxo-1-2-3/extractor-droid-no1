@@ -1094,6 +1094,50 @@ def set_watch_fired(key, fired, job_id=""):
                   (str(fired), str(job_id or ""), str(key)))
 
 
+def pending_watch(limit=200):
+    """RSSで見つけたのに、まだデータが取れていない更新を返す。
+
+    「取れていない」は次の4つ。ジョブを起動した時点では成功か分からないので、
+    起動したきり失敗したもの・0件で終わったものも取れていない側に入れる。
+      未着手      … 自動実行が切ってあるなど、そもそも動かしていない
+      見送り      … 休業日・他のジョブ実行中などで見送った
+      取得失敗    … 動かしたが error / blocked で終わった
+      0件         … 動いて終わったが1行も取れなかった
+      手作業が要る… ルールにモードが無く、自動では取れないもの
+    返り値には理由(why)と、取り直しに使うモードを付ける。"""
+    with _LOCK, _conn() as c:
+        rows = [dict(r) for r in c.execute(
+            "SELECT w.*, j.state AS job_state, j.rows AS job_rows, j.note AS job_note"
+            " FROM watch w LEFT JOIN jobs j ON j.id = w.job_id"
+            " ORDER BY w.seen_at DESC, w.rowid DESC LIMIT ?", (int(limit) * 4,))]
+    out = []
+    for row in rows:
+        fired = str(row.get("fired") or "")
+        state = row.get("job_state")
+        if not row.get("mode"):
+            why = "手作業が要る（自動で取る対象ではありません）"
+        elif not fired:
+            why = "未着手（自動実行が切ってあるか、まだ動いていません）"
+        elif fired.startswith("未実行"):
+            why = f"見送り{fired[3:] or ''}".strip()
+        elif state in ("error", "blocked"):
+            label = "アクセス制限" if state == "blocked" else "失敗"
+            why = f"取得{label}（{row.get('job_note') or 'ログを確認してください'}）"
+        elif state in ("running", "queued", "stopping"):
+            continue                       # まだ動いている最中。失敗とは限らない
+        elif state == "done" and not (row.get("job_rows") or 0):
+            why = "0件（動きましたが1行も取れていません）"
+        else:
+            continue                       # 取れている
+        out.append({**{k: row[k] for k in
+                       ("key", "seen_at", "date", "title", "url", "rule", "label", "mode", "fired")},
+                    "why": why, "job_id": row.get("job_id") or "",
+                    "retryable": bool(row.get("mode"))})
+        if len(out) >= limit:
+            break
+    return out
+
+
 def log_watch_run(feeds=0, total=0, hits=0, new=0, fired="", error=""):
     """見張りを1回動かした記録。新着が0件でも残す。
     これが無いと「動いていない」のか「動いたが新着が無かった」のか区別できない。"""
