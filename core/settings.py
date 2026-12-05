@@ -481,7 +481,7 @@ DEFAULT_SETTINGS = {
     "ui_bg": "#0b0d14",
     "ui_ink": "#e4ebf7",
     "ui_accent": "#e8c26a",
-    "ui_sticky": False,
+    "ui_sticky": True,  # 既定でヘッダーを画面上部に固定する（従来の挙動）
     "ui_button_padding": 8,
     "ui_spacing": 16,
     "ui_table_spacing": 8,

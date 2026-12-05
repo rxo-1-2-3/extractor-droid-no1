@@ -2041,7 +2041,21 @@ def technical_page():
     for code in codes:
         rows = sorted(grouped.get(code, {}).values(), key=lambda row: row["date"])[-750:]
         scans.append((code, len(rows), analyze(rows, percent)))
-    return render_template("technical.html", scans=scans, codes=raw_codes[:500], percent=percent)
+
+    # 日足が1本も無いと画面がほぼ空になり「使えない」ように見える。
+    # どの銘柄なら今すぐ試せるかを示し、無ければ取得ページへ案内する。
+    have = store.latest_price_dates()
+    ready = sorted({code.removesuffix(".T") for code in have})
+    nodata = [code for code, count, _ in scans if count == 0]
+    return render_template(
+        "technical.html",
+        scans=scans,
+        codes=raw_codes[:500],
+        percent=percent,
+        ready_count=len(ready),
+        ready_sample=ready[:12],
+        nodata=nodata,
+    )
 
 
 @app.get("/api/technical/elliott")

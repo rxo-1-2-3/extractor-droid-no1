@@ -1,63 +1,190 @@
-html { font-size: var(--app-font-size, 14px); }
-body { margin: 0; }
-.header-links { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-width: 0; }
-.header-links a { white-space: nowrap; text-decoration: none; }
-.top-nav.top-nav, .topbar.topbar { position: var(--app-header, relative); top: 0; }
-.topbar.topbar { flex-wrap: wrap; }
-.topbar .brand { flex-wrap: wrap; flex: 0 1 auto; color: inherit; text-decoration: none; }
-.brand b, .brand span, .brand-link, .brand-link small { white-space: nowrap; writing-mode: horizontal-tb; }
-.brand-link small { display: inline-block; font-size: .72em; font-weight: 500; }
-body:has(.root) { background: var(--app-bg, #111726); }
-.root.root {
-  overflow-x: clip;
-  --bg: var(--app-bg, #0c0d14);
-  --ink: var(--app-ink, #f4eee1);
-  font-family: var(--app-font);
-}
-.root[style], .root.root { font-size: var(--app-font-size); }
-.root :is(.top-nav, .portal-layout) { color: var(--app-ink, inherit); }
-.root .top-nav { background: rgb(var(--app-card, var(--card))); }
-.root .tab-btn { flex: 0 0 auto; padding-block: var(--app-button); color: var(--app-muted, var(--muted)); }
-.root .tab-btn.active { color: var(--btn-ink); background: var(--app-accent, var(--btn1)); }
-.root .hero-title { color: var(--app-ink, inherit); }
-.portal-layout.portal-layout { max-width: var(--app-width); padding-inline: var(--app-space); }
-.portal-content { min-width: 0; }
-.portal-layout .portal-content > .wrap { max-width: none; padding-inline: 0; }
-.portal-layout .tabs-bar { min-width: 0; max-width: 100%; }
-.root :is(.pill-link, .btn-sec, .brand-link) { color: var(--app-ink, inherit); }
-.root :is(.pill-link, .btn-sec) { padding-block: var(--app-button); }
-.root td, .root th { padding-block: var(--app-table); }
-.root[data-layout="dashboard"] .tabs-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); }
-.root[data-layout="dashboard"] .tab-btn { border-radius: .6rem; justify-content: center; width: 100%; }
-.root[data-layout="compact"] :is(.fx-bg, .hero-sec .holo, .hero-sec .clock-wrap) { display: none; }
-.root[data-layout="compact"] .hero-sec { padding-block: .65rem; }
-.root[data-layout="compact"] .tab-btn { padding: .3rem .65rem; }
-.root[data-layout="focus"] :is(.hero-sec, .jpx-ticker) { display: none; }
-.root[data-layout="focus"] .portal-layout { max-width: 100%; }
-.root[data-layout="focus"] .portal-content { padding-top: var(--app-space); }
+/* ===========================================================================
+   外観設定の実体。<html> の data-theme / data-layout / data-palette で切り替える。
+   各ページは自前の :root で --bg / --ink / --card などを定義しているので、
+   ここでは同じ変数名を上書きして全ページへ色を行き渡らせる。
+   セレクタ html[data-theme="x"] は :root より詳細度が高いため、
+   ページ側の :root より確実に勝つ（読み込み順に依存しない）。
+   ========================================================================= */
 
-@media (min-width: 850px) {
-  .root:is([data-layout="left"], [data-layout="right"]) .portal-layout {
-    display: grid; grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr); gap: var(--app-space);
-  }
-  .root:is([data-layout="left"], [data-layout="right"]) .tabs-bar {
-    flex-direction: column; align-items: stretch; overflow: visible; border: 0;
-  }
-  .root:is([data-layout="left"], [data-layout="right"]) .tab-btn { border-radius: .6rem; white-space: normal; }
-  .root[data-layout="right"] .portal-layout { grid-template-columns: minmax(0, 1fr) minmax(10rem, 14rem); }
-  .root[data-layout="right"] .portal-content { grid-column: 1; grid-row: 1; }
-  .root[data-layout="right"] .tabs-bar { grid-column: 2; grid-row: 1; }
+/* ── 文字・幅・余白 ────────────────────────────────────────────────────── */
+/* ページ側が :root で font-size を決めている場合に負けないよう html:root で指定する */
+html:root { font-size: var(--app-font-size, 14px); }
+html:root body { font-family: var(--app-font, system-ui, sans-serif); }
+
+/* ページ本体の最大幅。各ページの代表的なラッパーをまとめて絞る */
+body > main, body > .wrap, body > .root, body > .tool-body,
+body > .page-content, .site-header__wrap, .site-tabs__wrap {
+  max-width: var(--app-maxw, 1220px);
+  margin-left: auto; margin-right: auto;
 }
-@media (max-width: 600px) {
-  .brand-link { display: flex; flex-wrap: wrap; }
-  .topbar.topbar { padding: .55rem; gap: .45rem; }
-  .topbar .lights, .topbar .mark { display: none; }
-  .portal-layout.portal-layout { max-width: 100%; padding-inline: .75rem; }
+
+/* 余白・ボタン・表の行間 */
+body > main, body > .wrap, body > .page-content { padding: var(--app-space, 16px); }
+button, .btn, input[type="submit"] { padding: var(--app-button, 10px) calc(var(--app-button, 10px) * 1.6); }
+table th, table td { padding: var(--app-table, 8px) calc(var(--app-table, 8px) + 2px); }
+
+/* ヘッダーを固定するかどうか */
+.site-header { position: var(--app-chrome, sticky); }
+
+/* ── テーマ（ページ側の変数名をまとめて差し替える）───────────────────── */
+html[data-theme="light"] {
+  --bg: #f4f1e8;  --ink: #152037;  --card: #ffffff;  --off: #ece7da;
+  --line: rgba(21, 32, 55, 0.18);  --sub: #4a576a;  --muted: #4a576a;
+  --text: #152037;  --code: #f0ece0;  --faint: rgba(21, 32, 55, 0.08);
+  --app-bg: #f4f1e8;  --app-ink: #152037;
+  color-scheme: light;
 }
-.standalone-extract .wrap { width: var(--app-width); }
-.standalone-extract :is(.btn, .navlink) { padding-block: var(--app-button); }
-.standalone-extract td, .standalone-extract th { padding-block: var(--app-table); }
-@media (max-width: 600px) {
-  .standalone-extract .wrap { width: 100%; }
-  .root .top-row .header-links .btn-sec { padding-inline: .6rem; }
+/* ページによっては :root に背景色を直書きしているので html 自体にも塗る */
+html[data-theme="light"] { background: #f4f1e8; color: #152037; }
+html[data-theme="light"] body { background: #f4f1e8; color: #152037; }
+
+/* ライトは各ページの濃色が残ると読めなくなるので、共通ヘッダー以外を塗り直す。
+   :not(.site-header *) でヘッダーの金色の見た目はそのまま残す。 */
+html[data-theme="light"] :is(p, li, dd, dt, small, span, label, td, th):not(.site-header *):not(.news-ticker *) {
+  color: #2e3b4e;
+}
+html[data-theme="light"] :is(h1, h2, h3, h4, strong, b):not(.site-header *) { color: #111c2f; }
+html[data-theme="light"] a:not(.site-header *):not(.news-ticker *):not(.site-tab) { color: #0b5fa5; }
+html[data-theme="light"] :is(input, select, textarea):not(.site-header *) {
+  background: #ffffff; color: #152037; border-color: rgba(21, 32, 55, 0.32);
+}
+html[data-theme="light"] :is(input, select, textarea)::placeholder { color: #7a8699; }
+html[data-theme="light"] button:not(.site-header *) {
+  background: var(--accent, #e8c26a); color: #1a1407; border-color: rgba(21, 32, 55, 0.25);
+}
+html[data-theme="light"] :is(article, section, aside, details, .table-wrap, .card,
+                             .panel, .box, fieldset):not(.site-header *):not(.news-ticker) {
+  background: #ffffff; border-color: rgba(21, 32, 55, 0.16);
+}
+html[data-theme="light"] :is(th, td):not(.site-header *) { border-color: rgba(21, 32, 55, 0.14); }
+html[data-theme="light"] :is(pre, code):not(.site-header *) { background: #f0ece0; color: #22303f; }
+
+html[data-theme="midnight"] {
+  --bg: #0b1327;  --ink: #e6ecf7;  --card: #121c35;  --off: #16213c;
+  --line: rgba(160, 190, 255, 0.18);  --sub: #93a4c4;  --muted: #93a4c4;
+  --text: #e6ecf7;  --code: #0f1830;
+  --app-bg: #0b1327;  --app-ink: #e6ecf7;
+  color-scheme: dark;
+}
+html[data-theme="midnight"] { background: #0b1327; color: #e6ecf7; }
+html[data-theme="midnight"] body { background: #0b1327; }
+
+html[data-theme="black"] {
+  --bg: #000000;  --ink: #ededed;  --card: #0c0c0c;  --off: #121212;
+  --line: rgba(255, 255, 255, 0.16);  --sub: #9a9a9a;  --muted: #9a9a9a;
+  --text: #ededed;  --code: #0a0a0a;
+  --app-bg: #000000;  --app-ink: #ededed;
+  color-scheme: dark;
+}
+html[data-theme="black"] { background: #000000; color: #ededed; }
+html[data-theme="black"] body { background: #000000; }
+
+html[data-theme="custom"] body { background: var(--app-bg); color: var(--app-ink); }
+
+/* ── 配色（アクセント）─────────────────────────────────────────────────── */
+html[data-palette="gold"]    { --accent: #e8c26a; --gold: #e8c26a; }
+html[data-palette="emerald"] { --accent: #4fd38a; --gold: #4fd38a; }
+html[data-palette="crimson"] { --accent: #ef5f6b; --gold: #ef5f6b; }
+html[data-palette="navy"]    { --accent: #6c8ff5; --gold: #6c8ff5; }
+html[data-palette="cyber"]   { --accent: #39d8e8; --gold: #39d8e8; }
+
+/* 共通ヘッダーのアクセントも配色に追従させる */
+html[data-palette] .site-header__brand svg { stroke: var(--accent, #e8c26a); }
+html[data-palette] .site-header__nav a[aria-current="page"],
+html[data-palette] .site-tab.is-active {
+  background: var(--accent, #e8c26a); border-color: var(--accent, #e8c26a); color: #1a1407;
+}
+
+/* ===========================================================================
+   レイアウト6種
+   ========================================================================= */
+
+/* ── 上部メニュー型（既定）── 追加の指定は不要 ───────────────────────── */
+
+/* ── 左サイドバー型／右サイドバー型 ─────────────────────────────────── */
+html[data-layout="left"]  body { padding-left:  var(--app-rail, 216px); }
+html[data-layout="right"] body { padding-right: var(--app-rail, 216px); }
+
+html[data-layout="left"]  .site-header,
+html[data-layout="right"] .site-header {
+  position: fixed; top: 0; bottom: 0; width: var(--app-rail, 216px);
+  overflow-y: auto; overflow-x: hidden; z-index: 60;
+  border-bottom: none; padding: 14px 0;
+}
+html[data-layout="left"]  .site-header { left: 0;  border-right: 1px solid rgba(232, 194, 106, 0.22); }
+html[data-layout="right"] .site-header { right: 0; border-left:  1px solid rgba(232, 194, 106, 0.22); }
+
+html[data-layout="left"]  .site-header__wrap,
+html[data-layout="right"] .site-header__wrap {
+  flex-direction: column; align-items: stretch; gap: 12px; max-width: none;
+}
+html[data-layout="left"]  .site-header__nav,
+html[data-layout="right"] .site-header__nav {
+  flex-direction: column; align-items: stretch; gap: 6px;
+}
+html[data-layout="left"]  .site-header__nav a,
+html[data-layout="right"] .site-header__nav a { text-align: center; }
+
+html[data-layout="left"]  .site-tabs,
+html[data-layout="right"] .site-tabs { margin-top: 14px; }
+html[data-layout="left"]  .site-tabs__wrap,
+html[data-layout="right"] .site-tabs__wrap {
+  flex-direction: column; align-items: stretch; gap: 5px;
+  overflow-x: visible; max-width: none; padding: 10px 14px;
+}
+html[data-layout="left"]  .site-tab,
+html[data-layout="right"] .site-tab { white-space: normal; }
+
+/* 固定したサイドバーの下にニュースが潜らないようにする */
+html[data-layout="left"]  .news-ticker,
+html[data-layout="right"] .news-ticker { position: static; }
+
+/* ── ダッシュボード型 ── タブを折り返してカード状に並べる ──────────── */
+html[data-layout="dashboard"] .site-tabs__wrap {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
+  gap: 8px; overflow-x: visible;
+}
+html[data-layout="dashboard"] .site-tab {
+  justify-content: flex-start; white-space: normal; padding: 11px 13px;
+  background: rgba(232, 194, 106, 0.06);
+}
+html[data-layout="dashboard"] .site-header { padding-bottom: 14px; }
+
+/* ── コンパクト型 ── 共通ヘッダーを薄くして本文を広く使う ───────────── */
+html[data-layout="compact"] .site-header { padding: 5px 0; }
+html[data-layout="compact"] .site-header__brand small { display: none; }
+html[data-layout="compact"] .site-header__brand { font-size: 13px; }
+html[data-layout="compact"] .site-header__nav a { font-size: 11px; padding: 3px 10px; }
+html[data-layout="compact"] .site-tabs { margin-top: 5px; }
+html[data-layout="compact"] .site-tabs__wrap { padding: 5px 14px 0; gap: 5px; }
+html[data-layout="compact"] .site-tab { padding: 4px 9px; font-size: 11px; }
+html[data-layout="compact"] body > main,
+html[data-layout="compact"] body > .wrap { padding: calc(var(--app-space, 16px) / 2); }
+
+/* ── 全画面集中型 ── ツールタブを隠してページ移動だけ残す ───────────── */
+html[data-layout="focus"] .site-tabs { display: none; }
+html[data-layout="focus"] .site-header { background: transparent; backdrop-filter: none; border-bottom: none; }
+html[data-layout="focus"] .site-header__brand small { display: none; }
+html[data-layout="focus"] body > main,
+html[data-layout="focus"] body > .wrap,
+html[data-layout="focus"] body > .page-content { max-width: none; }
+
+/* ── 画面が狭いときはサイドバーを上部に戻す ─────────────────────────── */
+@media (max-width: 860px) {
+  html[data-layout="left"]  body,
+  html[data-layout="right"] body { padding-left: 0; padding-right: 0; }
+  html[data-layout="left"]  .site-header,
+  html[data-layout="right"] .site-header {
+    position: var(--app-chrome, sticky); inset: 0 auto auto 0;
+    width: auto; bottom: auto; border: none;
+    border-bottom: 1px solid rgba(232, 194, 106, 0.22);
+  }
+  html[data-layout="left"]  .site-header__wrap,
+  html[data-layout="right"] .site-header__wrap,
+  html[data-layout="left"]  .site-header__nav,
+  html[data-layout="right"] .site-header__nav,
+  html[data-layout="left"]  .site-tabs__wrap,
+  html[data-layout="right"] .site-tabs__wrap { flex-direction: row; }
+  html[data-layout="left"]  .site-tabs__wrap,
+  html[data-layout="right"] .site-tabs__wrap { overflow-x: auto; }
 }

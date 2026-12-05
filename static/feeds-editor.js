@@ -69,18 +69,57 @@
 
   document.getElementById("feed-add").onclick = () => { addRow(); };
 
-  document.getElementById("feed-save").onclick = async () => {
+  /** URLが空のまま入力された行を拾う（黙って捨てると「追加できない」に見えるため） */
+  function emptyUrlRows() {
+    return [...body.querySelectorAll("tr")].filter(row => {
+      const url = row.querySelector('[data-f="url"]').value.trim();
+      const name = row.querySelector('[data-f="name"]').value.trim();
+      return !url && name;
+    }).length;
+  }
+
+  document.getElementById("feed-save").onclick = async (e) => {
+    const btn = e.currentTarget;
+    const feeds = collect();
+    const blank = emptyUrlRows();
+    if (blank) {
+      say(`URLが空の行が ${blank} 件あります。RSSのURLを入れてください。`, true);
+      return;
+    }
+    btn.disabled = true;
     say("保存しています…");
     try {
       const r = await fetch("/api/settings", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ custom_feeds: collect() })
+        body: JSON.stringify({ custom_feeds: feeds })
       });
       const d = await r.json();
-      if (d.error) { say(d.error, true); return; }
-      say("保存しました。ページを開き直すと表示に反映されます。");
+      if (d.error) { say(d.error, true); btn.disabled = false; return; }
+
+      // 保存できても読めないURLだと画面に何も出ないので、ここで実際に読んで確かめる
+      say("保存しました。読めるか確かめています…");
+      const ng = [];
+      for (const f of feeds.filter(f => f.enabled)) {
+        try {
+          const t = await fetch("/api/feeds/test", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ url: f.url })
+          });
+          const td = await t.json();
+          if (td.error || !(td.items || []).length) ng.push(f.name || f.url);
+        } catch (err) { ng.push(f.name || f.url); }
+      }
+      if (ng.length) {
+        say(`保存しましたが、次のRSSは読めませんでした: ${ng.join(" ／ ")}。`
+            + "URLがRSS/Atomのものか確かめてください。", true);
+        btn.disabled = false;
+        return;
+      }
+      say("保存しました。表示に反映します…");
+      setTimeout(() => location.reload(), 700);   // ヘッダーのRSS表示を作り直す
     } catch (err) {
       say("保存できませんでした", true);
+      btn.disabled = false;
     }
   };
 

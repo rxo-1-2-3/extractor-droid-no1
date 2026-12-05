@@ -10,6 +10,23 @@
 <label>反転率（%）<input name="reversal" type="number" min="0.1" max="50" step="0.1" value="{{ percent }}" required></label>
 <button type="submit">分析する</button>
 </form>
+
+{# 日足が無いと結果がほとんど出ないので、使える銘柄と取得先を先に示す #}
+{% if ready_count %}
+  <p class="hint">日足を持っている銘柄は <strong>{{ ready_count }}</strong> 件です。
+  {% if ready_sample %}すぐ試せる例:
+    {% for code in ready_sample %}<a href="?codes={{ code }}&amp;reversal={{ percent }}">{{ code }}</a>{% if not loop.last %} / {% endif %}{% endfor %}
+  {% endif %}</p>
+{% else %}
+  <p class="hint warn">日足データがまだ1件もありません。先に
+  <a href="/extract">一括抽出</a>（または<a href="/catalog-dl">日付指定DL</a>）で株価を取得してください。
+  取得後にこのページで分析できます。</p>
+{% endif %}
+{% if nodata %}
+  <p class="hint warn">{{ nodata | join("、") }} は日足が保存されていません。
+  <a href="/stock">銘柄ステータス</a>で取得状況を確認できます。</p>
+{% endif %}
+
 {% for code, count, matches in scans %}
 <article>
 <h3>{{ code }} · 日足 {{ count }} 本</h3>
@@ -20,7 +37,13 @@
 <tbody>{% for wave, point in candidate.waves %}<tr><td>{{ wave }}</td><td>{{ point[0] }}</td><td>{{ point[1] }}</td></tr>{% endfor %}</tbody>
 </table></div>
 {% else %}
-<p>{{ "日足データが不足しています。" if count < 6 else "この反転率で条件を満たす波動候補は見つかりませんでした。" }}</p>
+{% if count == 0 %}
+<p>この銘柄の日足はまだ保存されていません。<a href="/extract">一括抽出</a>で取得してください。</p>
+{% elif count < 6 %}
+<p>日足が {{ count }} 本しかなく、波動の判定には足りません（6本以上必要）。</p>
+{% else %}
+<p>この反転率では波動候補が見つかりませんでした。反転率を下げる（例 1.5%）と見つかることがあります。</p>
+{% endif %}
 {% endfor %}
 </article>
 {% endfor %}

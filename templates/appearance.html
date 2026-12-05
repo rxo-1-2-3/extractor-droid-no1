@@ -1,24 +1,43 @@
-<script>document.documentElement.dataset.theme = {{ appearance.ui_theme | tojson }};</script>
+{# 外観設定（テーマ・レイアウト・配色・文字・余白）を全ページへ適用する。
+   _header.html から読み込むので、個々のページを直す必要はない。
+   ここでは <html> に data-* を付けるだけ。実際の見た目は static/appearance.css が決める。 #}
+<script>
+(function () {
+  var r = document.documentElement;
+  r.dataset.theme   = {{ (appearance.ui_theme   if appearance else 'dark')  | tojson }};
+  r.dataset.layout  = {{ (appearance.ui_layout  if appearance else 'top')   | tojson }};
+  r.dataset.palette = {{ (appearance.ui_palette if appearance else 'gold')  | tojson }};
+})();
+</script>
 <link rel="stylesheet" href="{{ url_for('static', filename='appearance.css') }}">
 <style>
-:root {
-  --app-width: {{ appearance.ui_width }}%;
-  --app-font-size: {{ appearance.ui_font_size }}px;
-  --app-space: {{ appearance.ui_spacing }}px;
-  --app-button: {{ appearance.ui_button_padding }}px;
-  --app-table: {{ appearance.ui_table_spacing }}px;
-  --app-header: {{ 'sticky' if appearance.ui_sticky else 'relative' }};
-  --app-font: {{ {'system': 'system-ui, sans-serif', 'serif': 'serif', 'mono': 'monospace'}[appearance.ui_font] }};
-  {% if appearance.ui_theme == 'custom' %}
-  --app-bg: {{ appearance.ui_bg }};
-  --app-ink: {{ appearance.ui_ink }};
-  --app-accent: {{ appearance.ui_accent }};
-  {% elif appearance.ui_theme == 'light' %}
-  --app-bg: #f4f1e8; --app-ink: #152037; --app-accent: #815d10; --app-muted: #4e5b6d; --app-card: 255, 255, 255;
-  {% elif appearance.ui_theme == 'midnight' %}
-  --app-bg: #0b1327;
-  {% elif appearance.ui_theme == 'black' %}
-  --app-bg: #000;
-  {% endif %}
-}
+  /* 設定ページで指定した数値はここから流し込む */
+  html {
+    --app-width: {{ (appearance.ui_width if appearance else 100) }}%;
+    /* 本文の最大幅。1220px を基準に、設定の % を掛けた実寸 */
+    --app-maxw: calc(1220px * {{ (appearance.ui_width if appearance else 100) }} / 100);
+    --app-font-size: {{ (appearance.ui_font_size if appearance else 14) }}px;
+    --app-space: {{ (appearance.ui_spacing if appearance else 16) }}px;
+    --app-button: {{ (appearance.ui_button_padding if appearance else 10) }}px;
+    --app-table: {{ (appearance.ui_table_spacing if appearance else 8) }}px;
+    --app-chrome: {{ 'sticky' if (appearance.ui_sticky if appearance else True) else 'relative' }};
+    {# フォント名の引用符が &#34; に変換されると指定が壊れるので safe で出す #}
+    --app-font: {{ {'system': 'system-ui, -apple-system, "Segoe UI", sans-serif',
+                    'serif':  '"Hiragino Mincho ProN", "Yu Mincho", "MS PMincho", serif',
+                    'mono':   'ui-monospace, "SFMono-Regular", Consolas, monospace'}
+                   .get(appearance.ui_font if appearance else 'system',
+                        'system-ui, sans-serif') | safe }};
+  }
+{% if appearance and appearance.ui_theme == 'custom' %}
+  /* カスタムテーマ。設定ページで選んだ3色をページ側の変数名に流す */
+  html[data-theme="custom"] {
+    --app-bg: {{ appearance.ui_bg }};
+    --app-ink: {{ appearance.ui_ink }};
+    --app-accent: {{ appearance.ui_accent }};
+    --bg: {{ appearance.ui_bg }};
+    --ink: {{ appearance.ui_ink }};
+    --accent: {{ appearance.ui_accent }};
+    --gold: {{ appearance.ui_accent }};
+  }
+{% endif %}
 </style>

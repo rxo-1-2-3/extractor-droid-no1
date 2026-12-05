@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}{% endblock %}｜抽出ロイド君1号</title>
-{% include "appearance.html" %}
+{# 外観設定は _header.html 側で読み込むのでここでは入れない（二重読み込み防止） #}
 <link rel="stylesheet" href="{{ url_for('static', filename='workspace-page.css') }}">
 </head>
 <body class="workspace-page" data-theme="{{ appearance.ui_theme }}">

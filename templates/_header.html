@@ -2,6 +2,9 @@
    CSSと背景アートもここで読み込むので、各ページの <head> を個別に直す必要はない。 #}
 <link rel="stylesheet" href="{{ url_for('static', filename='site-header.css') }}">
 
+{# 外観設定（テーマ・レイアウト・配色・文字・余白）。site-header.css の後に読むこと #}
+{% include "appearance.html" %}
+
 {# ページごとに違う幻想的な背景アート #}
 {% set page_art = {
      'suite': 'aurora',        'extract': 'particles',   'catalog': 'constellation',
