@@ -52,7 +52,8 @@
       </fieldset>
       {% endif %}
       <div class="settings-grid">
-      {% for field in fields if field.key not in ('ui_layout', 'ui_tab_order', 'ui_hidden_tabs') %}
+      {% for field in fields if field.key not in ('ui_layout', 'ui_tab_order', 'ui_hidden_tabs')
+                        and not field.advanced %}
         <div class="setting-field">
           <label for="{{ field.key }}">
             {{ field.label }}
@@ -81,6 +82,40 @@
         </div>
       {% endfor %}
       </div>
+
+      {% set extras = fields | selectattr("advanced") | list %}
+      {% if extras %}
+      <details class="advanced-settings">
+        <summary>外部の準備が要る設定（{{ extras | length }}件）</summary>
+        <p class="advanced-settings__note">
+          Apps Scriptの配置や、公式ファイルの入手など、別の用意が済んでいないと効きません。
+          普段は触らなくて大丈夫です。
+        </p>
+        <div class="settings-grid">
+        {% for field in extras %}
+          <div class="setting-field">
+            <label for="{{ field.key }}">
+              {{ field.label }}
+              {% if field.label != field.key %}<small class="field-key">{{ field.key }}</small>{% endif %}
+            </label>
+            {% if field.help %}<small class="field-help">{{ field.help }}</small>{% endif %}
+            {% if field.kind == "choice" %}
+              <select id="{{ field.key }}" name="{{ field.key }}">
+                {% for value, label in field.choices.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+              </select>
+            {% else %}
+              <input id="{{ field.key }}" name="{{ field.key }}" data-kind="{{ field.kind }}"
+                     type="{{ {'toggle':'checkbox','number':'number','color':'color','secret':'password'}.get(field.kind, 'text') }}"
+                     {% if field.kind == "number" %}step="any"{% endif %}
+                     {% if field.range[0] is not none %}min="{{ field.range[0] }}"{% endif %}
+                     {% if field.range[1] is not none %}max="{{ field.range[1] }}"{% endif %}>
+            {% endif %}
+          </div>
+        {% endfor %}
+        </div>
+      </details>
+      {% endif %}
+
       {% if heading == "通知・見張り" %}
       <div class="actions"><button type="button" id="test-alert">保存済みWebhookへテスト送信</button></div>
       {% endif %}

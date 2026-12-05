@@ -2440,6 +2440,24 @@ def _scheduler_loop():
                         job = jobmod.create(mode, ["BULK"], _build_opts({}))
                         threading.Thread(target=run_job, args=(job,), daemon=True).start()
                         print(f"  [トリガー] {hhmm} {MODES[mode]['label']} を自動実行します", flush=True)
+            # 銘柄マスターの月次更新：決めた日に、その月まだ取れていなければ1回だけ。
+            # 上場・廃止・市場区分の変更を取り込み直さないと、他の集計が古い一覧で走る。
+            if cfg.get("jlist_monthly_enabled"):
+                now = datetime.now()
+                day = max(1, min(28, int(cfg.get("jlist_monthly_day", 1) or 1)))
+                month_key = f"jlist-{now:%Y-%m}"
+                if (now.day == day and month_key not in fired
+                        and is_business_day(now.date())
+                        and not jobmod.running_job()):
+                    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+                    if store.completed_mode_since("jlist", month_start):
+                        fired.add(month_key)        # 今月はもう取れている
+                    else:
+                        fired.add(month_key)
+                        job = jobmod.create("jlist", ["BULK"], _build_opts({}))
+                        threading.Thread(target=run_job, args=(job,), daemon=True).start()
+                        print(f"  [月次] 銘柄マスターを更新します（毎月{day}日）", flush=True)
+
             if len(fired) > 1000:
                 fired.clear()
         except Exception as e:

@@ -64,7 +64,7 @@ def configured():
     return bool(_env("GSCRIPT_URL") and _env("GSCRIPT_SECRET"))
 
 
-def _post(group, tab, csv, mode, timeout=30):
+def _post(group, tab, csv, mode, timeout=30, key="", name=""):
     url, secret = _env("GSCRIPT_URL"), _env("GSCRIPT_SECRET")
     if not url or not secret:
         raise RuntimeError("GSCRIPT_URL / GSCRIPT_SECRET が未設定です（環境変数で設定してください）")
@@ -72,8 +72,11 @@ def _post(group, tab, csv, mode, timeout=30):
     base = f"{ts}.{group}.{tab}.{len(csv)}"
     sig = base64.b64encode(
         hmac.new(secret.encode(), base.encode(), hashlib.sha256).digest()).decode()
+    # key / name は署名の材料には入れない。古い Apps Script は知らない項目を
+    # 無視するだけなので、入れ替え前のデプロイでもそのまま動く。
     body = json.dumps({"ts": ts, "group": group, "tab": tab,
-                       "mode": mode, "csv": csv, "sig": sig},
+                       "mode": mode, "csv": csv, "sig": sig,
+                       "key": key or "", "name": name or ""},
                       ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(url, data=body,
                                  headers={"Content-Type": "application/json; charset=utf-8"})
@@ -86,7 +89,13 @@ def _post(group, tab, csv, mode, timeout=30):
 
 def push_payload(payload, mode, opts=None):
     """payload({シート名:df}) の各シートを「抽出_<グループ>」の同名タブへ送る。
-    opts['gmode'] = 'append'(既定) / 'replace'。各行に _取得日時 / _モード を付与。"""
+    opts['gmode'] = 'append'(既定) / 'replace'。各行に _取得日時 / _モード を付与。
+
+    送信先は既定では「抽出_<グループ>」という名前のスプレッドシートを
+    グループごとに作る。設定で宛先を決めている場合はそちらを使う。
+      gspread_key … 書き込み先のキー（URLの /d/ と /edit の間）。最優先。
+      gsheet_name … 書き込み先のファイル名。キーが空のときに使う。
+    どちらも1冊にまとめたい人向け。空なら今までどおり。"""
     opts = opts or {}
     group = group_of(mode)
     gmode = opts.get("gmode") or "append"
@@ -104,6 +113,8 @@ def push_payload(payload, mode, opts=None):
         d.insert(0, "_取得日時", stamp)
         csv = d.to_csv(index=False)
         tab = ai_tab_name(sheet)
-        res = _post(group, tab, csv, gmode)
+        res = _post(group, tab, csv, gmode,
+                    key=str(opts.get("gspread_key") or "").strip(),
+                    name=str(opts.get("gsheet_name") or "").strip())
         sent.append(f"{group}/{tab}:{res.get('written', '?')}行")
     return "、".join(sent) if sent else "送信対象なし"

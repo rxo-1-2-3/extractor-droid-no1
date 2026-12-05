@@ -33,7 +33,11 @@ function doPost(e) {
     if (sig !== b.sig) return _ng('bad signature');
 
     // --- ファイル（グループ）find-or-create ---
-    var ss = _openGroupSS('抽出_' + b.group, FOLDER_ID);
+    // 送信元の設定で宛先を決めている場合はそちらを使う（1冊にまとめたい人向け）。
+    // key（スプレッドシートのキー）が最優先、次に name（ファイル名）、
+    // どちらも空なら今までどおりグループごとに「抽出_<グループ>」を作る。
+    var ss = b.key ? SpreadsheetApp.openById(b.key)
+                   : _openGroupSS(b.name || ('抽出_' + b.group), FOLDER_ID);
     // --- タブ find-or-create ---
     var sh = ss.getSheetByName(b.tab) || ss.insertSheet(b.tab);
 

@@ -187,10 +187,21 @@ HELP = {
     "dow_enabled": "ダウ平均（dowモード）を使えるようにします。切ると画面にボタンが出ません。",
     "dow_index": "ダウ平均で取る指数。DJI は価格指数、DJITR は配当込み、DJINR は税引後配当込みです。",
     "ychart_range": "yChartで取る期間の長さ。max は取れるだけ全部です。",
-    "gspread_key": "書き込み先のGoogleスプレッドシートのキー。URLの /d/ と /edit の間の文字列です。",
+    "gspread_key": "【要準備】Apps Scriptを配置し、GSCRIPT_URL と GSCRIPT_SECRET を環境変数に入れてある場合のみ効きます。書き込み先のキー（URLの /d/ と /edit の間）。空ならモードごとにスプレッドシートを作ります。",
     "gsheet_name": "そのスプレッドシートの中の、書き込むシート（タブ）の名前です。",
     "jpxdata_catalog_path": "JPxDataの銘柄情報カタログを保存したJSONの置き場所。"
                             "パソコン内のパスを入れます。通信はしません。",
+    "jlist_monthly_enabled": "毎月決めた日に、JPXの銘柄マスター（上場・廃止・市場区分の変更）を"
+                             "自動で取り直します。その月にもう成功していれば実行しません。"
+                             "アプリを起動している間だけ動きます。",
+    "jlist_monthly_day": "月次更新を実行する日（1〜28）。29〜31日は月によって無い日があるため選べません。",
+    "price_limit_auto_news": "【要準備】値幅制限モードの実行時に、JPXのお知らせから公式の"
+                             "ストップ高・安を読み、計算値と突き合わせます。食い違う銘柄は名指しで出します。"
+                             "ネットに出るので既定はオフです。",
+    "price_limit_notices_path": "読んだ公式告示を保存しておくJSONファイルのパス。同じ日はここから読み、"
+                                "読み直しません。空なら毎回読みに行きます。",
+    "price_limit_eligibility_path": "【要準備】JPXが配る「制限値幅拡大の該当銘柄」CSVを手元に"
+                                    "落としてある場合、そのパス。結果の表に足します。ネットには出ません。",
     "ui_start": "アドレス欄に 127.0.0.1:5000 だけ入れて開いたとき、どのページを出すかです。統合ポータル以外を選んでも、ヘッダーの「統合ポータル」からいつでも戻れます。",
     "ui_art": "全ページの背景に流れるアートを選びます。ページごとに自動で変える場合は「ページごと」を選びます。",
     "ui_sound": "一部のツール画面で、実行したとき・終わったとき・失敗したときに短い音が鳴ります。切ると鳴りません。",
@@ -222,6 +233,14 @@ LIMITS = {
 }
 COLORS = {"ui_bg", "ui_ink", "ui_accent"}
 LIST_INPUTS = {"holidays", "trigger_times", "schedule", "schedule_modes", "ui_tab_order", "ui_hidden_tabs"}
+# 外部の準備（Apps Scriptの配置、公式ファイルの入手など）が要る項目。
+# 普段は使わないので、設定画面では折りたたみの中に入れて目立たせない。
+ADVANCED = {
+    "gspread_key", "gsheet_name",
+    "price_limit_auto_news", "price_limit_eligibility_path", "price_limit_notices_path",
+    "jlist_monthly_enabled", "jlist_monthly_day",
+}
+
 # 画面に出さない内部の印（設定項目ではない）
 INTERNAL = {"ui_migrated", "ui_start_migrated"}
 
@@ -273,7 +292,8 @@ def settings_fields():
                      else "number" if isinstance(DEFAULT_SETTINGS[key], (int, float))
                      else "list" if key in LIST_INPUTS else "json" if isinstance(DEFAULT_SETTINGS[key], list)
                      else "text",
-             "choices": CHOICES.get(key, {}), "range": LIMITS.get(key, (None, None))}
+             "choices": CHOICES.get(key, {}), "range": LIMITS.get(key, (None, None)),
+             "advanced": key in ADVANCED}
             for key in keys
         ] for title, keys in groups.items()
     }

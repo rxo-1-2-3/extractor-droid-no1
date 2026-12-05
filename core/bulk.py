@@ -3334,6 +3334,93 @@ def fetch_jpxnews(job):
 # ── 値幅制限（制限値幅）──────────────────────────────────────────────────
 # 理念1：東証の公式ルール表を自前で持つ純計算（外部サイト非依存・ネット不要・即時）。
 # 第三者ライブラリ JPX.data.tse.price_range 相当だが、集約サイトを一切経由しない。
+def _pricerange_official(job, payload):
+    """公式告示（JPXニュース）の値幅を取り込み、計算値と突き合わせる。
+
+    設定（値幅制限グループ）で使う項目：
+      price_limit_auto_news        公式告示を読みに行くかどうか。既定オフ。
+      price_limit_notices_path     読んだ結果を保存するJSONのパス。同じ日なら
+                                   そこから読み、ネットに出ない（理念4）。
+      price_limit_eligibility_path 拡大要件の該当銘柄CSVを手元に持っている場合のパス。
+    どれも空なら何もしない。失敗しても値幅制限表そのものは残す（理念3）。
+    """
+    opts = getattr(job, "opts", {}) or {}
+
+    # 1) 手元の該当銘柄CSV（ネット不要）
+    eligibility = str(opts.get("price_limit_eligibility_path") or "").strip()
+    if eligibility:
+        try:
+            frame = pd.read_csv(eligibility, encoding="utf-8-sig")
+            payload["拡大要件該当銘柄"] = frame
+            job.log("success", f"拡大要件の該当銘柄を読み込みました（{len(frame)} 行）")
+        except Exception as e:
+            job.log("warn", f"拡大要件の該当銘柄CSVを読めませんでした（{_short_err(e)}）")
+
+    if not opts.get("price_limit_auto_news"):
+        return
+
+    from datetime import date as _date
+    cache_path = str(opts.get("price_limit_notices_path") or "").strip()
+    today = _date.today().isoformat()
+    limits = None
+
+    # 2) 同じ日に読んだ結果が残っていれば使う（同じものを取り直さない）
+    if cache_path and os.path.exists(cache_path):
+        try:
+            with open(cache_path, encoding="utf-8") as f:
+                saved = json.load(f)
+            if saved.get("date") == today:
+                limits = {tuple(k.split("\t")): v for k, v in (saved.get("limits") or {}).items()}
+                job.log("info", "公式告示は本日分を保存済みのため、読み直しません")
+        except Exception as e:
+            job.log("warn", f"保存済みの公式告示を読めませんでした（{_short_err(e)}）")
+
+    # 3) 無ければ読みに行く
+    if limits is None:
+        try:
+            from . import jpx_limit_news
+            limits = jpx_limit_news.fetch_limits(
+                _get, _date.today(),
+                holidays=opts.get("holidays") or None,
+                stop_flag=getattr(job, "stop_flag", None))
+            if cache_path:
+                try:
+                    with open(cache_path, "w", encoding="utf-8") as f:
+                        json.dump({"date": today,
+                                   "limits": {"\t".join(map(str, k)): v for k, v in limits.items()}},
+                                  f, ensure_ascii=False)
+                except Exception as e:
+                    job.log("warn", f"公式告示を保存できませんでした（{_short_err(e)}）")
+        except Exception as e:
+            job.log("warn", f"公式告示は取り込めませんでした（{_short_err(e)}）")
+            return
+
+    if not limits:
+        job.log("info", "直近に値幅の告示はありませんでした")
+        return
+
+    rows = [{"適用日": key[0], "コード": key[1], **value} for key, value in sorted(limits.items())]
+    payload["公式告示の値幅"] = pd.DataFrame(rows)
+    job.log("success", f"公式告示から {len(rows)} 件の値幅を取り込みました")
+
+    # 4) 計算値と食い違う銘柄を名指しする（黙って上書きしない）
+    computed = payload.get("銘柄別ストップ高安")
+    if computed is not None and not computed.empty:
+        by_code = {str(r["コード"]): r for r in computed.to_dict("records")}
+        diff = []
+        for row in rows:
+            mine = by_code.get(str(row["コード"]))
+            if not mine:
+                continue
+            for field in ("ストップ高", "ストップ安"):
+                if row.get(field) is not None and mine.get(field) != row[field]:
+                    diff.append({"コード": row["コード"], "項目": field,
+                                 "計算値": mine.get(field), "公式": row[field]})
+        if diff:
+            payload["告示と計算の差"] = pd.DataFrame(diff)
+            job.log("warn", f"公式告示と計算値が違う銘柄が {len(diff)} 件あります。公式を優先してください")
+
+
 def fetch_pricerange(job):
     from . import pricerange as pr
     job.log("info", "値幅制限（制限値幅）を計算します（公式ルール表・ネット不要）")
@@ -3371,6 +3458,8 @@ def fetch_pricerange(job):
                 job.log("success", f"DBの最新終値から {len(rows)} 銘柄のストップ高安を算出")
     except Exception as e:
         job.log("warn", f"銘柄別ストップ高安はスキップ（{_short_err(e)}）")
+
+    _pricerange_official(job, payload)
 
     job.rows = sum(len(v) for v in payload.values())
     return payload
