@@ -15,6 +15,8 @@ import re
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "README.md")
 OUT = os.path.join(ROOT, "docs", "manual.html")
+# サイト内ページ用の断片（共通ヘッダーの中に差し込む）
+FRAGMENT = os.path.join(ROOT, "templates", "_manual_body.html")
 
 
 def _inline(s):
@@ -271,6 +273,20 @@ def build():
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     open(OUT, "w", encoding="utf-8").write(doc)
     print("wrote", OUT, "(%d sections, %d bytes)" % (len(sections), len(doc)))
+
+    # サイト内の取説ページ用に、目次と本文だけの断片も書き出す。
+    # こちらは共通ヘッダーの中に入るので、見た目は設定ページから変えられる。
+    os.makedirs(os.path.dirname(FRAGMENT), exist_ok=True)
+    # README に {{ }} や {% %} が混ざってもテンプレートとして解釈されないよう raw で囲む
+    fragment = (
+        "{# tools/build_manual.py が README.md から自動生成。直接編集しないこと #}\n"
+        "{%% raw %%}\n"
+        '<nav class="manual-toc" aria-label="取説の目次">%s</nav>\n'
+        '<article class="manual-body">%s</article>\n'
+        "{%% endraw %%}\n" % (nav, content)
+    )
+    open(FRAGMENT, "w", encoding="utf-8").write(fragment)
+    print("wrote", FRAGMENT, "(%d bytes)" % len(fragment))
 
 
 if __name__ == "__main__":

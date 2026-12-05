@@ -492,6 +492,12 @@ DEFAULT_SETTINGS = {
     "ui_ink": "#e4ebf7",
     "ui_accent": "#e8c26a",
     "ui_sticky": True,  # 既定でヘッダーを画面上部に固定する（従来の挙動）
+    # ── 取扱説明書と、各ページの使い方の表示 ──────────────────────────
+    "manual_width": 860,          # 取説の本文幅（px）
+    "manual_font_size": 15,       # 取説の文字の大きさ（px）
+    "manual_line_height": 1.9,    # 取説の行の間隔
+    "manual_toc": True,           # 取説の左に目次を出す
+    "guide_mode": "closed",       # 各ページの使い方 open=開いた状態 closed=折りたたみ off=出さない
     "ui_button_padding": 8,
     "ui_spacing": 16,
     "ui_table_spacing": 8,

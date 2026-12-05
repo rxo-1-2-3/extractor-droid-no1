@@ -40,6 +40,8 @@ CHOICES = {
     "ui_palette": {"gold": "ゴールド", "emerald": "エメラルド", "crimson": "クリムゾン",
                    "navy": "ネイビー", "cyber": "シアン"},
     "ui_font": {"system": "標準", "serif": "明朝", "mono": "等幅"},
+    "guide_mode": {"open": "開いた状態で出す", "closed": "折りたたんで出す（既定）",
+                   "off": "出さない"},
     "ui_art": {"auto": "ページごとに変える", "aurora": "オーロラ", "particles": "粒子",
                "waves": "波紋", "nebula": "星雲", "crystals": "結晶",
                "constellation": "星座", "plasma": "プラズマ", "flowfield": "流れ場",
@@ -122,6 +124,9 @@ LABELS = {
     "massive_pages_max": "Massive のページ送り上限",
     # ── 画面まわりの追加設定 ────────────────────────────────────────
     "ui_art": "背景のアート",
+    "manual_width": "取説の本文幅（px）", "manual_font_size": "取説の文字サイズ（px）",
+    "manual_line_height": "取説の行間", "manual_toc": "取説に目次を出す",
+    "guide_mode": "各ページの「使い方」の出し方",
     "ticker_enabled": "JPX新着を流す",
     "ticker_size": "JPX新着の文字サイズ（px）",
     "ticker_speed": "JPX新着の流れる速さ（秒）",
@@ -170,6 +175,12 @@ HELP = {
     "jpxdata_catalog_path": "JPxDataの銘柄情報カタログを保存したJSONの置き場所。"
                             "パソコン内のパスを入れます。通信はしません。",
     "ui_art": "全ページの背景に流れるアートを選びます。ページごとに自動で変える場合は「ページごと」を選びます。",
+    "manual_width": "取扱説明書の本文の横幅です。狭くすると1行が短くなり読みやすくなります。",
+    "manual_font_size": "取扱説明書の文字の大きさです。画面の他の部分の文字サイズとは別に決められます。",
+    "manual_line_height": "取扱説明書の行と行の間隔です。大きくすると余裕のある見た目になります。",
+    "manual_toc": "取扱説明書の左に章の目次を出します。画面が狭いときは切ると本文が広く使えます。",
+    "guide_mode": "各ページの上に出る「このページの使い方」の出し方です。"
+                  "慣れてきたら「出さない」にできます。",
     "ticker_enabled": "ヘッダーの下にJPXの新着を流すかどうか。",
     "ticker_size": "流れる文字の大きさ。小さいほど一度に多く読めます。",
     "ticker_speed": "端から端まで流れきるのにかかる秒数。数が大きいほどゆっくりになります。",
@@ -187,12 +198,15 @@ LIMITS = {
     "sleep_max": (SLEEP_FLOOR, None), "watch_interval_min": (10, None), "waf_retry": (0, 3),
     "jlist_monthly_day": (1, 28), "max_upload_mb": (32, None),
     "ticker_size": (9, 24), "ticker_speed": (10, 300),
+    "manual_width": (520, 1400), "manual_font_size": (12, 24), "manual_line_height": (1.3, 2.6),
     "scan_max_pages": (1, 500), "scan_depth": (1, 4), "tvscan_limit": (0, 10000),
 }
 COLORS = {"ui_bg", "ui_ink", "ui_accent"}
 LIST_INPUTS = {"holidays", "trigger_times", "schedule", "schedule_modes", "ui_tab_order", "ui_hidden_tabs"}
 GROUPS = {
     "外観と起動": [k for k in DEFAULT_SETTINGS if k.startswith("ui_") and k != "ui_migrated"],
+    "取扱説明書と使い方の表示": ["guide_mode", "manual_toc", "manual_width",
+                                "manual_font_size", "manual_line_height"],
     "ニュースの表示（ティッカーとRSS）": ["ticker_enabled", "ticker_size", "ticker_speed", "custom_feeds"],
     "取得モード": sorted({v["gate"] for v in MODES.values() if v.get("gate")}),
     "アクセス制御と重複取得防止": [
@@ -361,7 +375,8 @@ def _clean_feeds(feeds):
 def appearance_settings(settings):
     """CSS や画面に入る値を、手動編集された settings.json からも検証する。"""
     appearance = {}
-    keys = GROUPS["外観と起動"] + GROUPS["ニュースの表示（ティッカーとRSS）"]
+    keys = (GROUPS["外観と起動"] + GROUPS["ニュースの表示（ティッカーとRSS）"]
+            + GROUPS["取扱説明書と使い方の表示"])
     for key in keys:
         try:
             appearance.update(validate_preferences({key: settings[key]}))

@@ -1,0 +1,106 @@
+/* 取扱説明書ページ。共通ヘッダーの下に、目次（左）と本文（右）を並べる。
+   幅・文字の大きさ・行の間隔は設定ページから変えられる（manual-page.html が流し込む）。
+   色は外観テーマの変数に乗せているので、テーマを変えると一緒に変わる。 */
+
+.manual-page {
+  margin: 0;
+  background: var(--bg, #0b1020);
+  color: var(--ink, #e4edf7);
+  font-family: var(--app-font, system-ui, sans-serif);
+}
+
+.manual-main {
+  position: relative; z-index: 1;
+  max-width: calc(var(--manual-maxw, 860px) + 260px);
+  margin: 0 auto; padding: 22px 18px 70px;
+}
+
+.manual-head { margin: 6px 0 18px; }
+.manual-head h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: .02em; }
+.manual-head p { margin: 0; font-size: 13px; color: var(--sub, #93a4c4); line-height: 1.8; }
+
+/* ── 目次と本文の2段組 ─────────────────────────────────────────────── */
+.manual-layout {
+  display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 28px;
+  align-items: start;
+}
+.manual-page--no-toc .manual-layout { grid-template-columns: minmax(0, 1fr); }
+.manual-page--no-toc .manual-toc { display: none; }
+
+.manual-toc {
+  position: sticky; top: 92px; max-height: calc(100vh - 120px); overflow-y: auto;
+  display: flex; flex-direction: column; gap: 1px;
+  padding: 10px; border-radius: 12px;
+  border: 1px solid var(--line, rgba(232, 194, 106, 0.2));
+  background: rgba(0, 0, 0, 0.22);
+  font-size: 12.5px;
+}
+.manual-toc a {
+  display: flex; align-items: center; gap: 8px;
+  padding: 5px 9px; border-radius: 7px; text-decoration: none;
+  color: var(--sub, #9aa6bb); line-height: 1.5;
+}
+.manual-toc a:hover { color: var(--ink, #e4edf7); background: rgba(232, 194, 106, 0.10); }
+.manual-toc a.on {
+  color: #1a1407; font-weight: 700;
+  background: var(--accent, #e8c26a);
+}
+.manual-toc .dot {
+  width: 5px; height: 5px; border-radius: 50%; flex: none;
+  background: var(--accent, #e8c26a); opacity: .5;
+}
+.manual-toc a.on .dot { background: #1a1407; opacity: 1; }
+
+/* ── 本文 ─────────────────────────────────────────────────────────── */
+.manual-body {
+  max-width: var(--manual-maxw, 860px);
+  font-size: var(--manual-font, 15px);
+  line-height: var(--manual-line, 1.9);
+  /* 背景アートの上でも読めるよう、薄い下地を敷く */
+  padding: 20px 26px; border-radius: 14px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.10));
+  background: rgba(10, 14, 24, 0.70);
+}
+html[data-theme="light"] .manual-body { background: rgba(255, 255, 255, 0.90); }
+.manual-body h2 {
+  margin: 34px 0 10px; padding-bottom: 7px; font-size: 1.32em;
+  border-bottom: 1px solid var(--line, rgba(232, 194, 106, 0.22));
+  scroll-margin-top: 96px;
+}
+.manual-body h2:first-child { margin-top: 4px; }
+.manual-body h3 { margin: 22px 0 6px; font-size: 1.08em; scroll-margin-top: 96px; }
+.manual-body p { margin: 10px 0; }
+.manual-body ul, .manual-body ol { margin: 10px 0; padding-left: 1.6em; }
+.manual-body li { margin: 4px 0; }
+.manual-body a { color: var(--accent, #83d9ff); }
+
+.manual-body code {
+  padding: 1px 6px; border-radius: 5px; font-size: .9em;
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  background: var(--code, rgba(255, 255, 255, 0.08));
+}
+.manual-body pre {
+  margin: 12px 0; padding: 13px 15px; border-radius: 10px; overflow: auto;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.12));
+  background: var(--code, rgba(0, 0, 0, 0.35));
+}
+.manual-body pre code { padding: 0; background: none; }
+
+.manual-body table {
+  width: 100%; margin: 14px 0; border-collapse: collapse; font-size: .92em;
+  display: block; overflow-x: auto;
+}
+.manual-body th, .manual-body td {
+  padding: 7px 11px; text-align: left; vertical-align: top;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.14));
+}
+.manual-body th { background: rgba(232, 194, 106, 0.10); font-weight: 700; }
+.manual-body hr {
+  margin: 26px 0; border: 0;
+  border-top: 1px solid var(--line, rgba(255, 255, 255, 0.12));
+}
+
+@media (max-width: 900px) {
+  .manual-layout { grid-template-columns: minmax(0, 1fr); }
+  .manual-toc { position: static; max-height: 230px; }
+}

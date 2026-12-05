@@ -80,3 +80,57 @@ body > .tool-body > header:not(.site-header) { display: none !important; }
   .site-header__nav a { padding: 5px 10px; font-size: 11px; }
   .site-tab { padding: 6px 10px; font-size: 11px; }
 }
+
+/* ── このページの使い方（全ページ共通。core/pageguide.py の内容）─────── */
+.page-guide {
+  position: relative; z-index: 1;
+  max-width: var(--app-maxw, 1220px); margin: 14px auto 0; padding: 0 14px;
+  font-family: 'Noto Sans JP', system-ui, sans-serif;
+}
+.page-guide > summary {
+  display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
+  padding: 7px 15px; border-radius: 999px; width: fit-content;
+  font-size: 12.5px; font-weight: 700; color: #f3e9d2; list-style: none;
+  border: 1px solid rgba(232, 194, 106, 0.38);
+  background: rgba(232, 194, 106, 0.10);
+}
+.page-guide > summary::-webkit-details-marker { display: none; }
+.page-guide > summary:hover { border-color: #e8c26a; background: rgba(232, 194, 106, 0.18); }
+.page-guide__mark {
+  display: inline-grid; place-items: center; width: 17px; height: 17px;
+  border-radius: 50%; font-size: 11px; font-weight: 800;
+  background: #e8c26a; color: #1a1407;
+}
+.page-guide[open] > summary { margin-bottom: 10px; }
+.page-guide__body {
+  border: 1px solid rgba(232, 194, 106, 0.22); border-radius: 12px;
+  padding: 16px 20px; background: rgba(14, 13, 11, 0.72);
+  color: #e6e1d6; font-size: 13px; line-height: 1.85;
+}
+.page-guide__lead { margin: 0 0 12px; color: #f3e9d2; }
+.page-guide__block { margin-top: 12px; }
+.page-guide__block h3 {
+  margin: 0 0 5px; font-size: 12px; font-weight: 700; letter-spacing: .04em;
+  color: #e8c26a;
+}
+.page-guide__block ol, .page-guide__block ul { margin: 0; padding-left: 1.5em; }
+.page-guide__block li { margin: 3px 0; }
+.page-guide__block--warn h3 { color: #ffc478; }
+.page-guide__block--warn li { color: #f0dcc4; }
+.page-guide__more { margin: 14px 0 0; font-size: 12px; }
+.page-guide__more a { color: #e8c26a; }
+
+/* 明るいテーマでは読める配色に差し替える */
+html[data-theme="light"] .page-guide > summary { color: #2d2410; background: rgba(154, 123, 22, 0.12); }
+html[data-theme="light"] .page-guide__body {
+  background: #ffffff; color: #27303f; border-color: rgba(21, 32, 55, 0.16);
+}
+html[data-theme="light"] .page-guide__lead { color: #1b2130; }
+html[data-theme="light"] .page-guide__block h3 { color: #8a6c11; }
+html[data-theme="light"] .page-guide__block--warn h3 { color: #a8551a; }
+html[data-theme="light"] .page-guide__block--warn li { color: #4a3722; }
+html[data-theme="light"] .page-guide__more a { color: #0b5fa5; }
+
+/* サイドバーのときは本文側の幅に合わせる */
+html[data-layout="left"] .page-guide,
+html[data-layout="right"] .page-guide { margin-top: 10px; }

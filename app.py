@@ -52,9 +52,10 @@ def _inject_shared():
     def feeds_for_current(page):
         return feeds_for(look, page)
 
+    from core.pageguide import guide_for
     from core.preferences import portal_tabs
     return {"appearance": look, "page_feeds_for": feeds_for_current,
-            "header_tabs": portal_tabs(look)}
+            "header_tabs": portal_tabs(look), "page_guide": guide_for}
 
 
 @app.errorhandler(413)
@@ -83,11 +84,16 @@ def index():
 
 @app.get("/manual")
 def manual_page():
-    """取扱説明書（docs/manual.html）を表示。READMEから tools/build_manual.py で生成した自己完結HTML。"""
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "docs", "manual.html")
-    if not os.path.exists(path):
-        return ("取説(docs/manual.html)が見つかりません。`python tools/build_manual.py` で生成してください。", 404)
-    return send_file(path)
+    """取扱説明書。共通ヘッダーの中に表示するので、他のページと同じタブのまま読める。
+    中身は README.md から tools/build_manual.py が生成した templates/_manual_body.html。"""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if os.path.exists(os.path.join(here, "templates", "_manual_body.html")):
+        return render_template("manual.html", page="manual")
+    # 断片がまだ生成されていない場合は、従来の自己完結HTMLにそのまま落とす
+    path = os.path.join(here, "docs", "manual.html")
+    if os.path.exists(path):
+        return send_file(path)
+    return ("取説が見つかりません。`python tools/build_manual.py` で生成してください。", 404)
 
 
 @app.get("/extract")

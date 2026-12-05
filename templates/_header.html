@@ -38,7 +38,7 @@
       <a href="/errors"     {% if page == 'errors' %}aria-current="page"{% endif %}>エラーURL</a>
       <a href="/operations" {% if page == 'operations' %}aria-current="page"{% endif %}>取得・検品</a>
       <a href="/settings"   {% if page == 'settings' %}aria-current="page"{% endif %}>設定</a>
-      <a href="/manual" target="_blank" rel="noopener">取説</a>
+      <a href="/manual" {% if page == 'manual' %}aria-current="page"{% endif %}>取説</a>
     </nav>
   </div>
 
@@ -56,6 +56,37 @@
     </div>
   </nav>
 </header>
+
+{# ── このページの使い方（core/pageguide.py の内容を出す）──────────────── #}
+{% set guide = page_guide(page) if page_guide else None %}
+{% set guide_mode = (appearance.guide_mode if appearance else 'closed') %}
+{% if guide and guide_mode != 'off' %}
+<details class="page-guide" {% if guide_mode == 'open' %}open{% endif %}>
+  <summary><span class="page-guide__mark">?</span>このページの使い方</summary>
+  <div class="page-guide__body">
+    <p class="page-guide__lead">{{ guide.summary }}</p>
+    {% if guide.steps %}
+    <div class="page-guide__block">
+      <h3>手順</h3>
+      <ol>{% for step in guide.steps %}<li>{{ step }}</li>{% endfor %}</ol>
+    </div>
+    {% endif %}
+    {% if guide.tips %}
+    <div class="page-guide__block">
+      <h3>知っておくと早いこと</h3>
+      <ul>{% for tip in guide.tips %}<li>{{ tip }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+    {% if guide.cautions %}
+    <div class="page-guide__block page-guide__block--warn">
+      <h3>注意</h3>
+      <ul>{% for caution in guide.cautions %}<li>{{ caution }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+    <p class="page-guide__more"><a href="/manual">取扱説明書で全体を読む</a></p>
+  </div>
+</details>
+{% endif %}
 
 {# ── ニュースの表示（ティッカー／一覧／右下の枠）────────────────────── #}
 {% set feeds = page_feeds_for(page) if page_feeds_for else {} %}
