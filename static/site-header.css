@@ -134,3 +134,103 @@ html[data-theme="light"] .page-guide__more a { color: #0b5fa5; }
 /* サイドバーのときは本文側の幅に合わせる */
 html[data-layout="left"] .page-guide,
 html[data-layout="right"] .page-guide { margin-top: 10px; }
+
+/* ── データの状態：3つの見方の切り替え ───────────────────────────────── */
+.data-subnav {
+  position: relative; z-index: 1;
+  max-width: var(--app-maxw, 1220px); margin: 16px auto 4px; padding: 0 14px;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px;
+  font-family: 'Noto Sans JP', system-ui, sans-serif;
+}
+.data-subnav__item {
+  display: block; padding: 11px 15px; border-radius: 11px; text-decoration: none;
+  border: 1px solid rgba(232, 194, 106, 0.22);
+  background: rgba(14, 13, 11, 0.62);
+  transition: border-color .15s, background .15s;
+}
+.data-subnav__item strong {
+  display: block; font-size: 13.5px; font-weight: 700; color: #f3e9d2; letter-spacing: .02em;
+}
+.data-subnav__item span {
+  display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.5; color: #a9a08f;
+}
+.data-subnav__item:hover { border-color: #e8c26a; background: rgba(232, 194, 106, 0.12); }
+.data-subnav__item.is-on {
+  border-color: var(--accent, #e8c26a);
+  background: linear-gradient(180deg, rgba(232, 194, 106, 0.22), rgba(232, 194, 106, 0.08));
+}
+.data-subnav__item.is-on strong { color: #fff6e2; }
+.data-subnav__item.is-on span { color: #cdbf9f; }
+
+html[data-theme="light"] .data-subnav__item { background: #ffffff; border-color: rgba(21, 32, 55, 0.16); }
+html[data-theme="light"] .data-subnav__item strong { color: #1b2130; }
+html[data-theme="light"] .data-subnav__item span { color: #5a6678; }
+html[data-theme="light"] .data-subnav__item.is-on {
+  background: linear-gradient(180deg, rgba(154, 123, 22, 0.16), rgba(154, 123, 22, 0.05));
+}
+
+/* ── やることで束ねたグループ（2段ナビの1段目）────────────────────── */
+.site-groups { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.site-group {
+  font-size: 12.5px; font-weight: 700; text-decoration: none; white-space: nowrap;
+  color: #cbbfa8; padding: 6px 15px; border-radius: 9px;
+  border: 1px solid rgba(232, 194, 106, 0.18);
+  background: rgba(0, 0, 0, 0.22);
+  transition: color .15s, border-color .15s, background .15s;
+}
+.site-group:hover { color: #fff6e2; border-color: rgba(232, 194, 106, 0.55); }
+.site-group.is-on {
+  color: #1a1407; border-color: transparent;
+  background: var(--accent, #e8c26a);
+}
+/* 2段目（そのグループの中身）は番号を使わないので字間を少し広げる */
+.site-tab { letter-spacing: .01em; }
+.site-tab__num { display: none; }
+
+html[data-theme="light"] .site-group { color: #4a4231; background: rgba(154, 123, 22, 0.08); }
+html[data-theme="light"] .site-group:hover { color: #2b2616; }
+
+/* サイドバーのときは縦に積む */
+html[data-layout="left"] .site-groups,
+html[data-layout="right"] .site-groups {
+  flex-direction: column; align-items: stretch; margin-left: 0; width: 100%;
+}
+html[data-layout="left"] .site-group,
+html[data-layout="right"] .site-group { text-align: center; }
+
+/* ── 入口の「次にやること」────────────────────────────────────────── */
+.next-steps {
+  position: relative; z-index: 1;
+  max-width: var(--app-maxw, 1220px); margin: 18px auto 0; padding: 0 14px;
+  font-family: 'Noto Sans JP', system-ui, sans-serif;
+}
+.next-steps__title {
+  margin: 0 0 10px; font-size: 13px; font-weight: 700; letter-spacing: .06em;
+  color: #e8c26a;
+}
+.next-steps__list {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 12px;
+}
+.next-step {
+  padding: 15px 18px; border-radius: 12px;
+  border: 1px solid rgba(232, 194, 106, 0.22);
+  background: rgba(14, 13, 11, 0.72);
+  border-left-width: 4px;
+}
+.next-step h3 { margin: 0 0 6px; font-size: 14px; font-weight: 700; color: #f3e9d2; }
+.next-step p { margin: 0 0 11px; font-size: 12.5px; line-height: 1.8; color: #bdb4a2; }
+.next-step__go {
+  display: inline-block; padding: 6px 15px; border-radius: 999px;
+  font-size: 12px; font-weight: 700; text-decoration: none;
+  color: #1a1407; background: var(--accent, #e8c26a);
+}
+.next-step__go:hover { filter: brightness(1.08); }
+.next-step--start { border-left-color: #e8c26a; }
+.next-step--warn  { border-left-color: #ffb067; }
+.next-step--ok    { border-left-color: #4fd38a; }
+.next-step--ok .next-step__go { background: #4fd38a; }
+
+html[data-theme="light"] .next-step { background: #ffffff; border-color: rgba(21, 32, 55, 0.16); }
+html[data-theme="light"] .next-step h3 { color: #1b2130; }
+html[data-theme="light"] .next-step p { color: #46505f; }
+html[data-theme="light"] .next-steps__title { color: #8a6c11; }

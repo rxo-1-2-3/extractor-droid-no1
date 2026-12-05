@@ -53,9 +53,21 @@ def _inject_shared():
         return feeds_for(look, page)
 
     from core.pageguide import guide_for
-    from core.preferences import portal_tabs
+    from core.preferences import nav_groups, portal_tabs
+
+    def nav_for(page):
+        return nav_groups(look, page)
+
+    def next_steps():
+        from core.nextstep import suggestions
+        try:
+            return suggestions()
+        except Exception:          # 入口の案内で全体を落とさない
+            return []
+
     return {"appearance": look, "page_feeds_for": feeds_for_current,
-            "header_tabs": portal_tabs(look), "page_guide": guide_for}
+            "header_tabs": portal_tabs(look), "page_guide": guide_for,
+            "nav_groups_for": nav_for, "next_steps": next_steps}
 
 
 @app.errorhandler(413)

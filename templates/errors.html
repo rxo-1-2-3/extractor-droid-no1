@@ -2,6 +2,7 @@
 {% block art %}flowfield{% endblock %}
 {% set page = "errors" %}{% block title %}エラー表示{% endblock %}
 {% block content %}
+{% include "_data_subnav.html" %}
 <h1>取得エラー</h1>
 <p>取得できなかったURLの直近500件を表示します。再試行で取得できた通信エラーは記録されません。</p>
 <form><button>更新</button></form>

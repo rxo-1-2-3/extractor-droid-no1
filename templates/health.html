@@ -2,6 +2,7 @@
 {% block art %}flowfield{% endblock %}
 {% set page = "health" %}{% block title %}データの健康診断{% endblock %}
 {% block content %}
+{% include "_data_subnav.html" %}
 <h1>データの健康診断</h1>
 <p>どの銘柄のデータが<b>止まっている</b>か、<b>どこが抜けている</b>かを見ます。通信はしません。
    止まっている銘柄はこの画面から取り直せます。</p>

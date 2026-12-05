@@ -19,8 +19,23 @@ TABS = {
     "explore": "データ目録", "stock": "銘柄ステータス", "market": "市場データ225",
     "screener": "スクリーナー", "watchlist": "ウォッチリスト", "health": "データ健康診断",
     "backtest": "バックテスト", "scrapetest": "スクレイプテスト",
+    "operations": "データの状態", "technical": "テクニカル分析", "fibonacci": "フィボナッチ",
 }
-# タブのキー → 実際のURL（番号は表示順ではなく固定の通し番号）
+# ナビの束ね方。「何をしたいか」で5つに分け、常に見える行き先を減らす。
+# 1つの行き先＝1つの仕事。ここを直せばヘッダーの構成が変わる。
+#   確かめる … 取得・検品／健康診断／エラーURL は目的が同じなので
+#              「データの状態」1つにまとめ、中でサブタブ切り替えにしている。
+TAB_GROUPS = {
+    "集める":   ["extract", "catalog", "sources", "market", "scrapetest"],
+    "確かめる": ["operations", "explore", "stock"],
+    "探す":     ["screener", "watchlist"],
+    "調べる":   ["technical", "fibonacci", "backtest", "viz", "assoc", "ml"],
+    "加工する": ["convert", "combine", "ledger"],
+}
+# サブタブでまとめたページ（ヘッダーには親だけ出すが、開いているときは親を強調する）
+TAB_ALIASES = {"health": "operations", "errors": "operations"}
+
+# タブのキー → 実際のURL
 TAB_LINKS = {
     "extract": "/extract", "catalog": "/catalog-dl", "sources": "/sources-dl",
     "convert": "/convert-dl", "combine": "/combine-dl", "assoc": "/assoc-dl",
@@ -28,6 +43,7 @@ TAB_LINKS = {
     "explore": "/explore", "stock": "/stock", "market": "/market",
     "screener": "/screener", "watchlist": "/watchlist", "health": "/health",
     "backtest": "/backtest", "scrapetest": "/scrape-test",
+    "operations": "/operations", "technical": "/technical", "fibonacci": "/fibonacci",
 }
 SECRETS = frozenset({
     "jquants_refresh_token", "jquants_mailaddress", "jquants_password",
@@ -399,11 +415,52 @@ def feeds_for(appearance, page):
 def portal_tabs(appearance):
     """共通ヘッダーに出すツールタブを、設定の並び順と非表示を反映して返す。
     返り値は (キー, 表示名, 通し番号, URL) の並び。
-    通し番号は TABS の定義順で固定なので、並べ替えても 00/01 の番号は動かない
-    （番号で覚えている人が迷わないようにするため）。"""
+    通し番号は TABS の定義順で固定（番号そのものは画面に出していない）。"""
     hidden = set(appearance.get("ui_hidden_tabs") or ())
     # 起動ページとナビゲーション順は独立している。
     order = list(dict.fromkeys([*(appearance.get("ui_tab_order") or ()), *TABS]))
     keys = list(TABS)
     return [(key, TABS[key], keys.index(key), TAB_LINKS.get(key, "/"))
             for key in order if key in TABS and key not in hidden]
+
+
+def nav_groups(appearance, page=None):
+    """ヘッダーの2段ナビを組み立てる。
+
+    返り値: (グループ一覧, いま開いているグループ名)
+      グループ一覧 … [(グループ名, 先頭ページのURL, 自分が居るか, [(キー,表示名,URL,選択中), ...])]
+
+    自分で並び順を決めた（ui_tab_order を設定した）場合は、その意図を優先して
+    束ねず1列で出す。グループ分けは「まだ決めていない人のための既定」という扱い。
+    """
+    tabs = portal_tabs(appearance)
+    # サブタブにまとめたページは、親の中から辿るので独立した行き先には出さない
+    visible = {key: (label, href) for key, label, _num, href in tabs
+               if key not in TAB_ALIASES}
+    here = TAB_ALIASES.get(page, page)          # サブタブなら親ページ扱い
+
+    if appearance.get("ui_tab_order"):          # 自分で並べた人はその順のまま
+        items = [(key, label, href, key == here) for key, label, _n, href in tabs]
+        return [("", items[0][2] if items else "/", True, items)], ""
+
+    groups, current = [], ""
+    grouped = set()
+    for name, keys in TAB_GROUPS.items():
+        items = [(key, visible[key][0], visible[key][1], key == here)
+                 for key in keys if key in visible]
+        grouped.update(keys)
+        if not items:
+            continue
+        mine = any(selected for _k, _l, _h, selected in items)
+        if mine:
+            current = name
+        groups.append((name, items[0][2], mine, items))
+    # どのグループにも書いていないページは最後の「その他」へ（入れ忘れても消えない）
+    rest = [(key, visible[key][0], visible[key][1], key == here)
+            for key in visible if key not in grouped]
+    if rest:
+        mine = any(selected for _k, _l, _h, selected in rest)
+        if mine:
+            current = "その他"
+        groups.append(("その他", rest[0][2], mine, rest))
+    return groups, current

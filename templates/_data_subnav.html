@@ -1,0 +1,16 @@
+{# 「データの状態」の3つの見方。
+   どれも目的は同じ（取れているかを確かめる）なので、別々の行き先にせず
+   1つの場所の中で切り替える。ここを直せば3ページ全部の切り替えが変わる。 #}
+<nav class="data-subnav" aria-label="データの状態の見方">
+  {% for key, label, href, note in [
+      ('operations', '取得・検品',  '/operations', 'その日の取得結果と、取り込み前の下見'),
+      ('health',     '健康診断',    '/health',     '止まっている銘柄と抜けを調べる'),
+      ('errors',     'エラーURL',   '/errors',     '取れなかったURLの一覧')
+    ] %}
+  <a class="data-subnav__item{% if page == key %} is-on{% endif %}" href="{{ href }}"
+     {% if page == key %}aria-current="page"{% endif %}>
+    <strong>{{ label }}</strong>
+    <span>{{ note }}</span>
+  </a>
+  {% endfor %}
+</nav>

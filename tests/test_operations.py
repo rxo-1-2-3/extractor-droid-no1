@@ -87,7 +87,9 @@ class OperationsTest(unittest.TestCase):
         from app import app
         client = app.test_client()
         self.assertEqual(client.get("/operations").status_code, 200)
-        self.assertIn("取得・検品".encode(), client.get("/extract").data)
+        # 他のページからデータの状態へ辿れること。ナビは「確かめる」グループ経由に
+        # 変わったので、表示名ではなく行き先そのものを確かめる。
+        self.assertIn(b'href="/operations"', client.get("/extract").data)
         self.assertEqual(client.get("/api/operations").status_code, 200)
         self.assertEqual(client.post("/api/operations/retry-source", json={}).status_code, 409)
         data = b"code,date,open,close\n7203,2026-11-18,100,110\n"

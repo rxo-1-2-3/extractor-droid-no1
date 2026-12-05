@@ -31,27 +31,36 @@
       </svg>
       <span>抽出ロイド君1号<small>株式データ収集基盤</small></span>
     </a>
-    <nav class="site-header__nav" aria-label="ページ移動">
-      <a href="/"           {% if page == 'suite' %}aria-current="page"{% endif %}>統合ポータル</a>
-      <a href="/fibonacci"  {% if page == 'fibonacci' %}aria-current="page"{% endif %}>フィボナッチ</a>
-      <a href="/technical"  {% if page == 'technical' %}aria-current="page"{% endif %}>テクニカル分析</a>
-      <a href="/errors"     {% if page == 'errors' %}aria-current="page"{% endif %}>エラーURL</a>
-      <a href="/operations" {% if page == 'operations' %}aria-current="page"{% endif %}>取得・検品</a>
-      <a href="/settings"   {% if page == 'settings' %}aria-current="page"{% endif %}>設定</a>
-      <a href="/manual" {% if page == 'manual' %}aria-current="page"{% endif %}>取説</a>
+    {# ここはアプリ全体のもの（どの作業にも属さない）だけ置く #}
+    <nav class="site-header__nav" aria-label="全体">
+      <a href="/"         {% if page == 'suite' %}aria-current="page"{% endif %}>統合ポータル</a>
+      <a href="/settings" {% if page == 'settings' %}aria-current="page"{% endif %}>設定</a>
+      <a href="/manual"   {% if page == 'manual' %}aria-current="page"{% endif %}>取説</a>
     </nav>
+
+    {# やることで束ねたグループ。押すとそのグループの先頭ページへ移動する #}
+    {% set groups, current_group = nav_groups_for(page) if nav_groups_for else ([], '') %}
+    {% if groups and groups[0][0] %}
+    <nav class="site-groups" aria-label="やること">
+      {% for name, first_href, mine, _items in groups %}
+      <a class="site-group{% if mine %} is-on{% endif %}" href="{{ first_href }}"
+         {% if mine %}aria-current="true"{% endif %}>{{ name }}</a>
+      {% endfor %}
+    </nav>
+    {% endif %}
   </div>
 
-  {# ツールのタブ。並び順と非表示は設定（メニューの並び順／隠すページ）に従う。
-     押すとそのページへ移動する（埋め込みはしない）。 #}
-  <nav class="site-tabs" aria-label="ツール切り替え">
+  {# いま居るグループの中身。並び順を自分で決めている場合は1列で全部出る。 #}
+  <nav class="site-tabs" aria-label="ページ切り替え">
     <div class="site-tabs__wrap">
-      {% for key, label, num, href in (header_tabs or []) %}
-      <a class="site-tab{% if page == key %} is-active{% endif %}" href="{{ href }}"
+      {% for name, _first, mine, items in groups %}
+        {% if mine or not current_group and loop.first %}
+          {% for key, label, href, selected in items %}
+      <a class="site-tab{% if selected %} is-active{% endif %}" href="{{ href }}"
          data-tab="{{ key }}"
-         {% if page == key %}aria-current="page"{% endif %}>
-        <span class="site-tab__num">{{ "%02d" % num }}</span>{{ label }}
-      </a>
+         {% if selected %}aria-current="page"{% endif %}>{{ label }}</a>
+          {% endfor %}
+        {% endif %}
       {% endfor %}
     </div>
   </nav>

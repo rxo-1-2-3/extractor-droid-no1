@@ -1,0 +1,17 @@
+{# 入口で「次にやること」を出す。ページを開いてから空振りに気づくのを防ぐ。
+   中身は core/nextstep.py が、いまのDBを数えて決めている（通信はしない）。 #}
+{% set steps = next_steps() if next_steps else [] %}
+{% if steps %}
+<section class="next-steps" aria-label="次にやること">
+  <h2 class="next-steps__title">次にやること</h2>
+  <div class="next-steps__list">
+    {% for step in steps %}
+    <article class="next-step next-step--{{ step.level }}">
+      <h3>{{ step.title }}</h3>
+      <p>{{ step.detail }}</p>
+      <a class="next-step__go" href="{{ step.href }}">{{ step.action }}</a>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
