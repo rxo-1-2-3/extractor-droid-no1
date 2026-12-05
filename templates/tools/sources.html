@@ -60,23 +60,7 @@
 <canvas id="meshCanvas" class="fixed inset-0 pointer-events-none -z-20 filter blur-[50px] opacity-75"></canvas>
 <canvas id="circuitCanvas" class="fixed inset-0 pointer-events-none -z-10 opacity-60"></canvas>
 
-<header class="sticky top-0 z-40 bg-slate-950/80 backdrop-blur-xl border-b border-white/10">
-  <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-    <div class="flex items-center gap-3">
-      <div class="w-8 h-8 rounded-lg bg-gradient-to-tr from-cyan-500 via-indigo-500 to-amber-400 p-[1.5px] shadow-[0_0_15px_rgba(6,182,212,0.5)]">
-        <div class="w-full h-full bg-slate-950 rounded-[6px] flex items-center justify-center font-bold text-xs text-cyan-400">DS</div>
-      </div>
-      <div class="flex items-center gap-2">
-        <span class="text-base font-extrabold font-heading tracking-wider text-white">QUANTUM<span class="text-cyan-400">FEED</span></span>
-        <span class="text-[10px] px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 font-mono-tech uppercase">DATA SOURCES</span>
-      </div>
-    </div>
-    <nav class="flex items-center gap-3 text-xs font-medium">
-      <a href="/" class="text-slate-400 hover:text-cyan-400 transition-colors">← ポータル</a>
-      <button id="soundBtn" class="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-900/80 text-slate-300 text-[11px] font-mono-tech hover:border-cyan-500/50">🔊 AUDIO: ON</button>
-    </nav>
-  </div>
-</header>
+<!-- 独自ヘッダーは共通ヘッダーと重複するため撤去した -->
 
 <main class="max-w-5xl mx-auto px-4 py-8 space-y-6">
   <section class="text-center space-y-2 py-2">
@@ -175,12 +159,10 @@ const esc = s => String(s==null?"":s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt
 let busy = false;
 
 /* 効果音 */
-class SoundSystem{constructor(){this.ctx=null;this.enabled=true}init(){if(!this.ctx){const AC=window.AudioContext||window.webkitAudioContext;if(AC)this.ctx=new AC()}if(this.ctx&&this.ctx.state==='suspended')this.ctx.resume().catch(()=>{})}
+class SoundSystem{constructor(){this.ctx=null;this.enabled=(window.APP_SOUND!==false)}init(){if(!this.ctx){const AC=window.AudioContext||window.webkitAudioContext;if(AC)this.ctx=new AC()}if(this.ctx&&this.ctx.state==='suspended')this.ctx.resume().catch(()=>{})}
  beep(f1,f2,dur,type){if(!this.enabled)return;try{this.init();if(!this.ctx)return;const o=this.ctx.createOscillator(),g=this.ctx.createGain();o.type=type;o.frequency.setValueAtTime(f1,this.ctx.currentTime);o.frequency.exponentialRampToValueAtTime(f2,this.ctx.currentTime+dur);g.gain.setValueAtTime(.08,this.ctx.currentTime);g.gain.exponentialRampToValueAtTime(.001,this.ctx.currentTime+dur);o.connect(g);g.connect(this.ctx.destination);o.start();o.stop(this.ctx.currentTime+dur+.01)}catch(e){}}
  playClick(){this.beep(140,40,.04,'triangle')} playSuccess(){this.beep(523.25,1046.5,.28,'sine')}}
 const sound=new SoundSystem();
-$("soundBtn").addEventListener("click", toggleSound);
-function toggleSound(){sound.enabled=!sound.enabled;$("soundBtn").textContent=sound.enabled?"🔊 AUDIO: ON":"🔇 AUDIO: OFF";if(sound.enabled)sound.playClick();}
 
 /* データ定義（ポータルSourcesと同一） */
 const BULK=[

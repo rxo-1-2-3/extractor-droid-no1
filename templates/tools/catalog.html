@@ -143,31 +143,7 @@
 <canvas id="circuitCanvas" class="fixed inset-0 pointer-events-none -z-10 opacity-60"></canvas>
 
 <!-- ヘッダーバー -->
-<header class="sticky top-0 z-40 bg-slate-950/80 backdrop-blur-xl border-b border-white/10">
-  <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-    <div class="flex items-center gap-3">
-      <div class="w-8 h-8 rounded-lg bg-gradient-to-tr from-cyan-500 via-indigo-500 to-amber-400 p-[1.5px] shadow-[0_0_15px_rgba(6,182,212,0.5)]">
-        <div class="w-full h-full bg-slate-950 rounded-[6px] flex items-center justify-center font-bold text-xs text-cyan-400">
-          DL
-        </div>
-      </div>
-      <div>
-        <div class="flex items-center gap-2">
-          <span class="text-base font-extrabold font-heading tracking-wider text-white">QUANTUM<span class="text-cyan-400">JPX</span></span>
-          <span class="text-[10px] px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 font-mono-tech uppercase">DIRECT EXTRACT</span>
-        </div>
-      </div>
-    </div>
-    <nav class="flex items-center gap-2 sm:gap-4 text-xs font-medium">
-      <a href="/" class="text-slate-400 hover:text-cyan-400 transition-colors">← メイン画面</a>
-      <a href="/sources" class="text-slate-400 hover:text-cyan-400 transition-colors">データソース</a>
-      <a href="/convert" class="text-slate-400 hover:text-cyan-400 transition-colors">PDF変換</a>
-      <button id="soundBtn" class="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-900/80 text-slate-300 text-[11px] font-mono-tech hover:border-cyan-500/50">
-        🔊 AUDIO: ON
-      </button>
-    </nav>
-  </div>
-</header>
+<!-- 独自ヘッダーは共通ヘッダーと重複するため撤去した -->
 
 <!-- メインコンテンツ -->
 <main class="max-w-5xl mx-auto px-4 py-8 space-y-6">
@@ -314,7 +290,7 @@ let CATS = [], busy = false;
 class SoundSystem {
   constructor() {
     this.ctx = null;
-    this.enabled = true;
+    this.enabled = (window.APP_SOUND !== false);   // 設定ページの「操作音を鳴らす」
   }
   init() {
     if (!this.ctx && typeof window !== 'undefined') {
@@ -363,12 +339,6 @@ class SoundSystem {
   }
 }
 const sound = new SoundSystem();
-$("soundBtn").addEventListener("click", toggleSound);
-function toggleSound() {
-  sound.enabled = !sound.enabled;
-  $("soundBtn").textContent = sound.enabled ? "🔊 AUDIO: ON" : "🔇 AUDIO: OFF";
-  if (sound.enabled) sound.playClick();
-}
 
 // ── 期間プリセット ─────────────────────────────────────────
 function iso(d){ return d.toISOString().slice(0,10); }

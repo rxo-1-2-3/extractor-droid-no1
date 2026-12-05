@@ -5,6 +5,11 @@
 {# 外観設定（テーマ・レイアウト・配色・文字・余白）。site-header.css の後に読むこと #}
 {% include "appearance.html" %}
 
+{# ツール画面の操作音のON/OFF。各ページのスクリプトがこの値を見る。
+   以前は各ページのヘッダーに切替ボタンがあったが、共通ヘッダーに統一した際に
+   そのヘッダーごと隠れてしまい、鳴ったまま切れない状態だった。設定に移した。 #}
+<script>window.APP_SOUND = {{ (appearance.ui_sound if appearance else True) | tojson }};</script>
+
 {# ページごとに違う幻想的な背景アート #}
 {% set page_art = {
      'suite': 'aurora',        'extract': 'particles',   'catalog': 'constellation',

@@ -6,7 +6,6 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<script>try{var _t=localStorage.getItem("qs.theme");if(_t==="light"||_t==="dark")document.documentElement.setAttribute("data-theme",_t);}catch(e){}</script>
 <script>try{if(new URLSearchParams(location.search).get("embed")==="1")document.documentElement.classList.add("embed");}catch(e){}</script>
 <style>/* ポータルに埋め込み時（?embed=1）は重複するヘッダ/JPXバーを隠し、窓枠感をなくす */
 html.embed .topbar,html.embed .jpx-ticker{display:none!important}
@@ -204,6 +203,10 @@ details.adv[open] summary::before{content:"− "}
 .zoomctl{display:inline-flex;align-items:center;gap:2px;margin-right:4px}
 .zbtn{padding:5px 8px;min-width:30px;text-align:center;font-variant-numeric:tabular-nums}
 #zoomReset{min-width:46px}
+/* 共通ヘッダーの下に出す、このページ専用の小バー（表示倍率とジョブ状態） */
+.extract-bar{position:relative;z-index:1;display:flex;align-items:center;gap:10px;
+  max-width:var(--app-maxw,1220px);margin:12px auto 0;padding:0 14px}
+.extract-bar .pill{margin-left:auto}
 .log div{display:flex;gap:10px}
 .log time{color:#4e5e77;font-variant-numeric:tabular-nums;flex:none}
 .log .m{word-break:break-word;white-space:pre-wrap}
@@ -358,73 +361,23 @@ table.mini th{color:var(--muted);font-weight:500}
 <body>
 {% include "_header.html" %}
 
-<header class="topbar">
-  <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
-  <span class="mark"></span>
-  <div class="brand"><b>抽出ロイド君1号</b><span>株式データ収集基盤</span></div>
-  <a class="navlink" href="/sources">データソース一覧</a>
-  <a class="navlink" href="/catalog">日付指定DL</a>
-  <a class="navlink" href="/convert">PDF変換</a>
-  <a class="navlink" href="/assoc">3色連想</a>
-  <a class="navlink" href="/viz">自動グラフ</a>
-  <a class="navlink" href="/ml">AutoML</a>
-  <a class="navlink" href="/combine">シート結合</a>
+<!-- 共通ヘッダーと重複していた項目（ブランド・ページリンク・テーマ切替・旧ティッカー）は
+     撤去し、このページでしか使わない2つだけ残した。header 要素にすると共通ヘッダーと
+     重複扱いで隠れてしまうので div にしている。 -->
+<div class="extract-bar">
   <span class="zoomctl" aria-label="表示倍率">
     <button class="navlink zbtn" id="zoomOut" type="button" aria-label="ズームアウト">−</button>
     <button class="navlink zbtn" id="zoomReset" type="button" aria-label="等倍">100%</button>
     <button class="navlink zbtn" id="zoomIn" type="button" aria-label="ズームイン">＋</button>
   </span>
-  <button class="navlink" id="themeToggle" type="button" aria-label="テーマ切替">◐ ライト</button>
   <span class="pill" id="pill" data-s="idle"><span class="dot"></span><span id="pillText">待機中</span></span>
-</header>
-
-<!-- JPX RSS ティッカー（ヘッダー直下・右→左へ流れる。クリックで該当ページを開く） -->
-<div id="jpxTicker" class="jpx-ticker" title="JPXの最新更新（クリックで開く）">
-  <span class="jpx-ticker__label">JPX 最新</span>
-  <div class="jpx-ticker__view"><div id="jpxTickerTrack" class="jpx-ticker__track">読み込み中…</div></div>
 </div>
-<style>
-  .jpx-ticker{display:flex;align-items:center;gap:8px;background:#0b1f3a;color:#e8eefc;
-    font-size:12px;line-height:1.4;padding:4px 10px;border-bottom:1px solid rgba(255,255,255,.12);overflow:hidden}
-  .jpx-ticker__label{flex:0 0 auto;font-weight:700;background:#1d4ed8;color:#fff;
-    padding:2px 8px;border-radius:999px;white-space:nowrap}
-  .jpx-ticker__view{flex:1 1 auto;overflow:hidden;position:relative;height:1.4em}
-  .jpx-ticker__track{position:absolute;white-space:nowrap;will-change:transform;
-    animation:jpxTickerScroll 60s linear infinite}
-  .jpx-ticker:hover .jpx-ticker__track{animation-play-state:paused}
-  .jpx-ticker__track a{color:#cfe0ff;text-decoration:none;margin:0 1.2em}
-  .jpx-ticker__track a:hover{color:#fff;text-decoration:underline}
-  .jpx-ticker__track .sep{opacity:.45}
-  @keyframes jpxTickerScroll{from{transform:translateX(0)}to{transform:translateX(-50%)}}
-  @media (prefers-reduced-motion: reduce){.jpx-ticker__track{animation:none}}
-</style>
+
+<!-- 旧JPXティッカーは共通ヘッダーのものと二重になるため撤去した -->
 
 
-<script>
-(function(){
-  var track=document.getElementById('jpxTickerTrack');
-  if(!track) return;
-  function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){
-    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
-  function build(items){
-    if(!items||!items.length){track.textContent='（JPXの新着はありません）';return;}
-    var html=items.map(function(it){
-      var d=it.date?('<span class="sep">'+esc(it.date)+'</span> '):'';
-      var t=esc(it.title);
-      return it.url?(d+'<a href="'+esc(it.url)+'" target="_blank" rel="noopener">'+t+'</a>')
-                   :(d+'<span>'+t+'</span>');
-    }).join(' <span class="sep">｜</span> ');
-    track.innerHTML='<span>'+html+'</span><span style="padding-left:3em">'+html+'</span>';
-    track.style.animationDuration=Math.max(30,Math.min(180,items.length*4))+'s';
-  }
-  function load(){
-    fetch('/api/watch/latest').then(function(r){return r.json();})
-      .then(function(j){build(j.items||[]);})
-      .catch(function(){track.textContent='（JPX RSSの取得に失敗）';});
-  }
-  load(); setInterval(load,5*60*1000);
-})();
-</script>
+
+
 
 <div class="wrap">
   <section class="art-header" aria-labelledby="extractTitle">
@@ -1672,20 +1625,7 @@ restoreExtraction();
   sync();
 })();
 </script>
-<script>
-(function(){
-  var r=document.documentElement,b=document.getElementById("themeToggle");
-  if(!b)return;
-  function lab(){var l=r.getAttribute("data-theme")==="light";b.textContent=l?"☾ ダーク":"◐ ライト";}
-  b.addEventListener("click",function(){
-    var next=r.getAttribute("data-theme")==="light"?"dark":"light";
-    r.setAttribute("data-theme",next);
-    try{localStorage.setItem("qs.theme",next);}catch(e){}
-    lab();
-  });
-  lab();
-})();
-</script>
+
 <script>
 (() => {
   const canvas = document.getElementById("auroraArt");

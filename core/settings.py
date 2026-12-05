@@ -492,6 +492,7 @@ DEFAULT_SETTINGS = {
     "ui_ink": "#e4ebf7",
     "ui_accent": "#e8c26a",
     "ui_sticky": True,  # 既定でヘッダーを画面上部に固定する（従来の挙動）
+    "ui_sound": True,   # 操作音（押した・終わった・失敗した の短い音）
     # ── 取扱説明書と、各ページの使い方の表示 ──────────────────────────
     "manual_width": 860,          # 取説の本文幅（px）
     "manual_font_size": 15,       # 取説の文字の大きさ（px）
