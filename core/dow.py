@@ -278,8 +278,28 @@ def _summary_df(data):
     return pd.DataFrame(rows or [{"項目": "(概要項目なし)", "値": ""}])
 
 
+# 保存のしかたによっては本体が1枚包まれて届く。どの形で渡されても同じ表になるよう外す。
+_WRAPPER_KEYS = ("indexData", "originalResponse", "response", "result", "data", "payload")
+
+
+def unwrap_response(data, depth=5):
+    """{"indexData": {...}} のように包まれた本体を取り出す。
+    ホルダーが見つかった時点で止めるので、本体をそのまま渡しても壊れない。"""
+    for _ in range(depth):
+        if not isinstance(data, dict):
+            return data
+        if any(holder in data for holder in HOLDER_SHEETS):
+            return data
+        inner = next((data[k] for k in _WRAPPER_KEYS if isinstance(data.get(k), dict)), None)
+        if inner is None:
+            return data
+        data = inner
+    return data
+
+
 def build_sheets(data):
     """実レスポンス(dict)を {シート名: DataFrame} にする。"""
+    data = unwrap_response(data)
     sheets = {"_概要": _summary_df(data)}
     for holder, sheet in HOLDER_SHEETS.items():
         if holder in data and data[holder] not in (None, {}, []):

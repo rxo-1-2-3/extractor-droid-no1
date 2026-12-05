@@ -3,6 +3,7 @@
 
 import os
 import threading
+from urllib.parse import quote, quote_plus
 import time
 import uuid
 from datetime import datetime
@@ -51,20 +52,57 @@ class Job:
         self.child = None            # 一括抽出：いま実行中の子ジョブ（進捗をこの親に映す）
         self.is_child = False        # 一括抽出の内部ジョブか（running_job から除外する）
 
+    # ── 秘密情報の伏せ字 ───────────────────────────────────────────────
+    def _secret_patterns(self):
+        """ログに出してはいけない文字列（APIキー等）を、URLに入る形も含めて並べる。
+        ログもエラーURL一覧も画面に出て保存もされるので、必ず通す。"""
+        if getattr(self, "_secrets_cache", None) is not None:
+            return self._secrets_cache
+        try:
+            from .preferences import SECRETS
+            keys = set(SECRETS)
+        except Exception:                                  # 取れなくても名前から拾う
+            keys = set()
+        hints = ("key", "password", "token", "cookie", "secret", "webhook", "mailaddress")
+        values = []
+        for name, value in (self.opts or {}).items():
+            if name not in keys and not any(h in name.lower() for h in hints):
+                continue
+            text = str(value or "")
+            if len(text) < 4:                              # 短すぎる値は巻き添えが大きい
+                continue
+            values.append(text)
+        patterns = set()
+        for text in values:
+            patterns.update({text, quote(text, safe=""), quote_plus(text),
+                             text.replace(" ", "+"), text.replace(" ", "%20")})
+        # 長いものから消さないと、短い断片が先に消えて残りが露出する
+        self._secrets_cache = sorted((p for p in patterns if p), key=len, reverse=True)
+        return self._secrets_cache
+
+    def redact(self, text):
+        """秘密情報を伏せ字にした文字列を返す。"""
+        out = str(text)
+        for pattern in self._secret_patterns():
+            if pattern in out:
+                out = out.replace(pattern, "***")
+        return out
+
     # ── ログ ──────────────────────────────────────────────────────────
     def log(self, level, msg):
         self.logs.append({"t": datetime.now().strftime("%H:%M:%S"),
-                          "level": level, "msg": str(msg)})
+                          "level": level, "msg": self.redact(msg)})
 
     def fail(self, code, reason):
-        self.failures.append({"code": code, "reason": str(reason)[:200]})
+        self.failures.append({"code": code, "reason": self.redact(reason)[:200]})
         self.log("error", f"{code} — 取得失敗: {reason}")
 
     def note_error_url(self, url, reason, source=None):
         """失敗した実URLを控える（クリックして調査できる一覧用）。同じURLは最新の理由に更新。"""
         if not url:
             return
-        reason = str(reason)[:300]
+        url = self.redact(url)
+        reason = self.redact(reason)[:300]
         for e in self.error_urls:
             if e["url"] == url:
                 e["reason"], e["source"], e["t"] = reason, source, datetime.now().strftime("%H:%M:%S")
@@ -119,7 +157,7 @@ class Job:
 
     def finish(self, state, note=""):
         self.state = state
-        self.note = note or self.note
+        self.note = self.redact(note) if note else self.note
         self.finished = time.time()
         self.current = ""
         store.record_job(self)

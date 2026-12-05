@@ -714,6 +714,20 @@ def rows_since(table, since=None, id_col=None):
         return [dict(r) for r in c.execute(q, p).fetchall()]
 
 
+def completed_mode_since(mode, start):
+    """start 以降に、そのモードが「中身のあるデータを取れた」か。
+    月次のものを取り直すかどうかの判定に使う。
+    失敗したジョブと、成功しても0件で終わったジョブは取れたと見なさない
+    （取れた扱いにすると、空振りしたまま次の月まで取り直さなくなるため）。"""
+    since = start.isoformat() if hasattr(start, "isoformat") else str(start)
+    with _LOCK, _conn() as c:
+        row = c.execute(
+            "SELECT 1 FROM jobs WHERE mode=? AND state='done' AND rows>0"
+            " AND finished_at IS NOT NULL AND finished_at >= ? LIMIT 1",
+            (mode, since)).fetchone()
+    return row is not None
+
+
 def latest_price_dates():
     """銘柄ごとの株価の最新日 {code: 'YYYY-MM-DD'}（日付として読める行だけ。取り直し対象の判定用）。"""
     with _LOCK, _conn() as c:

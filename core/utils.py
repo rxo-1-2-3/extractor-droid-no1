@@ -129,13 +129,86 @@ def jst_now():
     return datetime.now(JST)
 
 
+# ── 国民の祝日と取引所の休業日 ───────────────────────────────────────────
+# 祝日を見ていないと「昨日の株価がまだ出ていない」と誤判定して取り直しを繰り返すため、
+# 祝日法（2020年以降）どおりに計算する。設定の holidays はこれに足す形で効く。
+
+def _nth_weekday(year, month, weekday, nth):
+    """その月の第 nth 曜日（weekday は月曜=0）。"""
+    first = date(year, month, 1)
+    shift = (weekday - first.weekday()) % 7
+    return first + timedelta(days=shift + 7 * (nth - 1))
+
+
+def _equinox(year, spring):
+    """春分の日・秋分の日（1900〜2099年に使える近時式）。"""
+    base = 20.8431 if spring else 23.2488
+    day = base + 0.242194 * (year - 1980) - (year - 1980) // 4
+    return date(year, 3 if spring else 9, int(day))
+
+
+def _national_holidays(year):
+    """その年の国民の祝日（振替休日・国民の休日を含む）。"""
+    days = {
+        date(year, 1, 1): "元日",
+        _nth_weekday(year, 1, 0, 2): "成人の日",
+        date(year, 2, 11): "建国記念の日",
+        date(year, 2, 23): "天皇誕生日",
+        _equinox(year, True): "春分の日",
+        date(year, 4, 29): "昭和の日",
+        date(year, 5, 3): "憲法記念日",
+        date(year, 5, 4): "みどりの日",
+        date(year, 5, 5): "こどもの日",
+        _nth_weekday(year, 7, 0, 3): "海の日",
+        date(year, 8, 11): "山の日",
+        _nth_weekday(year, 9, 0, 3): "敬老の日",
+        _equinox(year, False): "秋分の日",
+        _nth_weekday(year, 10, 0, 2): "スポーツの日",
+        date(year, 11, 3): "文化の日",
+        date(year, 11, 23): "勤労感謝の日",
+    }
+    # 振替休日（祝日が日曜なら、その後の最初の平日）
+    for day in sorted(days):
+        if day.weekday() == 6:
+            nxt = day + timedelta(days=1)
+            while nxt in days:
+                nxt += timedelta(days=1)
+            days[nxt] = "振替休日"
+    # 国民の休日（祝日に挟まれた平日。敬老の日と秋分の日の間など）
+    for day in sorted(days):
+        gap = day + timedelta(days=2)
+        mid = day + timedelta(days=1)
+        if gap in days and mid not in days and mid.weekday() < 5:
+            days[mid] = "国民の休日"
+    return days
+
+
+_HOLIDAY_CACHE = {}
+
+
+def jp_holidays(year):
+    """その年の祝日（日付→名称）。何度も呼ばれるので年ごとに覚えておく。"""
+    if year not in _HOLIDAY_CACHE:
+        _HOLIDAY_CACHE[year] = _national_holidays(year)
+    return _HOLIDAY_CACHE[year]
+
+
+def exchange_holiday(d):
+    """取引所の休業日なら名称を返す。祝日に加えて年末年始（12/31〜1/3）を休む。"""
+    if (d.month, d.day) in {(12, 31), (1, 1), (1, 2), (1, 3)}:
+        return "年末年始"
+    return jp_holidays(d.year).get(d)
+
+
 def is_business_day(d=None, holidays=None):
-    """土日と設定ファイルの休業日リストを除外。"""
+    """土日・祝日・年末年始と、設定ファイルの休業日リストを除外。"""
     d = d or date.today()
     if d.weekday() >= 5:
         return False
     hs = holidays if holidays is not None else load_settings().get("holidays", [])
-    return d.isoformat() not in set(hs)
+    if d.isoformat() in set(hs):
+        return False
+    return exchange_holiday(d) is None
 
 
 def prev_business_day(d, holidays=None):

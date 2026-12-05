@@ -28,6 +28,19 @@ LTD = "https://www.jpx.co.jp/derivatives/rules/last-trading-day"   # 取引最�
 LST = "https://www.jpx.co.jp/listing/stocks"          # 新規上場・市場区分の変更・上場廃止
 EQT = "https://www.jpx.co.jp/equities"                # 株式・ETF・REIT等（TOKYO PRO Market）
 JSDA = "https://market.jsda.or.jp/shijyo/saiken/baibai/baisanchi"
+
+# ── 参照資料ページ（jpxreference.py が使う）──────────────────────────────
+# 相場データではなく、制度・規則・開示資料の「どこに何が置いてあるか」を控えるためのもの。
+# 形式: モード名 → (表示名, URL, 解析の種類)
+#   jscc_* … 表の中の配布ファイル（xlsx/pdf）へのリンクを拾う
+# 既定ではオフ（settings の jpxref_enabled）。必要な人だけ使う。
+JPX_REFERENCE_SOURCES = {
+    "jscc_disclosure": (
+        "JSCC 定量開示",
+        "https://www.jpx.co.jp/jscc/kaisya/fmi.html",
+        "jscc_disclosure",
+    ),
+}
 # 日報PDFの実体ファイルが置かれる固定ディレクトリ（JSON+JS描画ページの裏側）
 _DAILY = "https://www.jpx.co.jp/automation/markets/statistics-equities/daily/files"
 

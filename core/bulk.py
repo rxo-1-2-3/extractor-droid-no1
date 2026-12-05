@@ -4224,6 +4224,15 @@ def fetch_jasdec_fol(job):
     return payload
 
 
+from .jpxsources import JPX_REFERENCE_SOURCES
+
+
+def _fetch_jpx_reference(job):
+    """制度・開示資料の参照ページ（JSCC 定量開示など）。既定オフのモード。"""
+    from . import jpxreference
+    return jpxreference.fetch(job)
+
+
 BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "jquote": fetch_jquote, "jquote_detail": fetch_jquote_detail,
         "jax": fetch_jax, "jindex": fetch_jindex,
@@ -4239,4 +4248,5 @@ BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "jpxquote": fetch_jpxquote,
         "kabutan_chart": fetch_kabutan_chart,
         "alphav": fetch_alphav, "massive": fetch_massive, "tvscan": fetch_tvscan,
-        "karauri": fetch_karauri, "jasdec_fol": fetch_jasdec_fol}
+        "karauri": fetch_karauri, "jasdec_fol": fetch_jasdec_fol,
+        **{mode: _fetch_jpx_reference for mode in JPX_REFERENCE_SOURCES}}

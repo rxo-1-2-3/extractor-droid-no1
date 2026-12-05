@@ -36,37 +36,21 @@
       <a href="/fibonacci"  {% if page == 'fibonacci' %}aria-current="page"{% endif %}>フィボナッチ</a>
       <a href="/technical"  {% if page == 'technical' %}aria-current="page"{% endif %}>テクニカル分析</a>
       <a href="/errors"     {% if page == 'errors' %}aria-current="page"{% endif %}>エラーURL</a>
-      <a href="/operations" {% if page == 'operations' %}aria-current="page"{% endif %}>検品</a>
+      <a href="/operations" {% if page == 'operations' %}aria-current="page"{% endif %}>取得・検品</a>
       <a href="/settings"   {% if page == 'settings' %}aria-current="page"{% endif %}>設定</a>
       <a href="/manual" target="_blank" rel="noopener">取説</a>
     </nav>
   </div>
 
-  {# ツール12画面。押すとそのページへ移動する（埋め込みはしない） #}
+  {# ツールのタブ。並び順と非表示は設定（メニューの並び順／隠すページ）に従う。
+     押すとそのページへ移動する（埋め込みはしない）。 #}
   <nav class="site-tabs" aria-label="ツール切り替え">
     <div class="site-tabs__wrap">
-      {% for key, num, label, href in [
-        ('extract',  '00', '一括抽出',        '/extract'),
-        ('catalog',  '01', '日付指定DL',      '/catalog-dl'),
-        ('sources',  '02', 'データソース一覧', '/sources-dl'),
-        ('convert',  '03', 'PDF解析変換',     '/convert-dl'),
-        ('combine',  '04', 'シート結合',      '/combine-dl'),
-        ('assoc',    '05', '3色連想',         '/assoc-dl'),
-        ('viz',      '06', '自動グラフ',      '/viz-dl'),
-        ('ml',       '07', 'AutoML',          '/ml-dl'),
-        ('ledger',   '08', '予想台帳',        '/ledger-dl'),
-        ('explore',  '09', 'データ目録',      '/explore'),
-        ('stock',    '10', '銘柄ステータス',   '/stock'),
-        ('market',   '11', '市場データ225',   '/market'),
-        ('screener', '12', 'スクリーナー',    '/screener'),
-        ('watchlist','13', 'ウォッチリスト',  '/watchlist'),
-        ('health',   '14', 'データ健康診断',  '/health'),
-        ('backtest', '15', 'バックテスト',    '/backtest'),
-        ('scrapetest','16','スクレイプテスト', '/scrape-test')
-      ] %}
+      {% for key, label, num, href in (header_tabs or []) %}
       <a class="site-tab{% if page == key %} is-active{% endif %}" href="{{ href }}"
+         data-tab="{{ key }}"
          {% if page == key %}aria-current="page"{% endif %}>
-        <span class="site-tab__num">{{ num }}</span>{{ label }}
+        <span class="site-tab__num">{{ "%02d" % num }}</span>{{ label }}
       </a>
       {% endfor %}
     </div>

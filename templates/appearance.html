@@ -1,12 +1,14 @@
 {# 外観設定（テーマ・レイアウト・配色・文字・余白）を全ページへ適用する。
    _header.html から読み込むので、個々のページを直す必要はない。
    ここでは <html> に data-* を付けるだけ。実際の見た目は static/appearance.css が決める。 #}
+{# 通常は <html> の属性としてサーバ側で書き出している。ここは念のための保険
+   （属性が無いページでも外観が効くようにする）。 #}
 <script>
 (function () {
   var r = document.documentElement;
-  r.dataset.theme   = {{ (appearance.ui_theme   if appearance else 'dark')  | tojson }};
-  r.dataset.layout  = {{ (appearance.ui_layout  if appearance else 'top')   | tojson }};
-  r.dataset.palette = {{ (appearance.ui_palette if appearance else 'gold')  | tojson }};
+  if (!r.dataset.theme)   r.dataset.theme   = {{ (appearance.ui_theme   if appearance else 'dark')  | tojson }};
+  if (!r.dataset.layout)  r.dataset.layout  = {{ (appearance.ui_layout  if appearance else 'top')   | tojson }};
+  if (!r.dataset.palette) r.dataset.palette = {{ (appearance.ui_palette if appearance else 'gold')  | tojson }};
 })();
 </script>
 <link rel="stylesheet" href="{{ url_for('static', filename='appearance.css') }}">

@@ -61,6 +61,16 @@ SOURCES = {
                                parser="ranking", url_status="verify", enabled=False, note="上昇/下落/bi 各20。2026-11-17 HTTP404で取得不可→サイトで要確認"),
     "ajax_us_stock_quotes": dict(region="us", url="https://nikkei225jp.com/_data/_nfsDATA/json_us/ajax_us_stock_quotes.json",
                                  parser="us_quotes", url_status="verify", enabled=False, note="米国個別株速報633＋11業種。2026-11-17 HTTP404で取得不可→サイトで要確認"),
+    # 値だけを配る差分形式。銘柄名は init 側にしか無く、now 側は並び順のハッシュ(k)だけを持つ。
+    # 片方だけでは銘柄と値を結び付けられないので、取り違えるくらいならパースを失敗させる（理念3）。
+    # URLは quotes と同じディレクトリに置かれている想定だが未確認のため enabled=False のまま。
+    # ブラウザで取得した点検バンドルからは URL 照合で取り込める。
+    "ajax_us_stock_init": dict(region="us", url="https://nikkei225jp.com/_data/_nfsDATA/json_us/ajax_us_stock_init.json",
+                               parser="us_stock_init", url_status="verify", enabled=False,
+                               note="米国株の初期データ。銘柄一覧（items）を配る。now の並び順の素になる"),
+    "ajax_us_stock_now": dict(region="us", url="https://nikkei225jp.com/_data/_nfsDATA/json_us/ajax_us_stock_now.json",
+                              parser="us_stock_now", url_status="verify", enabled=False,
+                              note="米国株の現在値。v=値の配列、k=銘柄並び順のハッシュ。init が無いと解釈できない"),
     "_us_stock_master": dict(region="us", url="https://nikkei225jp.com/_data/_nfsDATA/json_us_DAY/_us_stock_master.json",
                              parser="us_master", url_status="ok", enabled=True, note="米国個別株マスター633"),
     "_us_stock_min_hm": dict(region="us", url="https://nikkei225jp.com/_data/_nfsDATA/json_us/_us_stock_min_hm.json",
@@ -145,7 +155,13 @@ def _unquote(lit):
 
 # ── f=1 差分圧縮の復元（E8/I2）──────────────────────────────────────────────
 def decode_series(series):
-    """{"t":base_ms,"d":[dmin,price,...]} を [[ts_ms, price], ...] に復元。旧形式 list はそのまま。"""
+    """{"t":base_ms,"d":[dmin,price,...]} を [[ts_ms, price], ...] に復元。旧形式 list はそのまま。
+
+    "c"（小数桁数）が付いている新しい形式では、値の持ち方が変わる：
+      ・2つ目以降は前の値からの差分
+      ・値は 10^c 倍の整数（c=2 なら 1234 は 12.34）
+    "c" が無い旧形式は値をそのまま使う。両者を取り違えると、
+    株価が桁違いになったり差分が絶対値として入ったりするので必ず見分ける。"""
     if series is None:
         return []
     if isinstance(series, list):
@@ -155,11 +171,19 @@ def decode_series(series):
     pairs = series.get("d") or []
     if len(pairs) % 2:
         raise ValueError("f=1圧縮の要素数が奇数です")
+    digits = series.get("c")
+    delta_form = digits is not None
+    scale = 10 ** int(digits) if delta_form else 1
     t = int(series["t"])
-    out = []
+    out, running = [], None
     for i in range(0, len(pairs), 2):
         t += int(pairs[i]) * 60_000
-        out.append([t, pairs[i + 1]])
+        value = pairs[i + 1]
+        if not delta_form:
+            out.append([t, value])
+            continue
+        running = int(value) if running is None else running + int(value)
+        out.append([t, round(running / scale, int(digits))])
     return out
 
 
@@ -296,19 +320,100 @@ def _p_us_intraday(raw, cfg):
                   "updated": obj.get("updated")}
 
 
+# ── 米国株の差分形式（init が銘柄名、now が値）──────────────────────────────
+def _ticker_hash(tickers):
+    """銘柄の並び順をあらわす短いハッシュ。now 側の k と突き合わせて、
+    並びが変わった古い値を取り違えて入れないようにする。"""
+    import hashlib
+    joined = "|".join(str(t) for t in tickers)
+    return hashlib.sha256(joined.encode("utf-8")).hexdigest()[:16]
+
+
+def _unwrap_body(body, keys, depth=4):
+    """本体が {"data": {...}} のように包まれて届くことがあるので中身を取り出す。
+    探している keys のどれかが見つかった階層で止める。"""
+    for _ in range(depth):
+        if not isinstance(body, dict) or any(k in body for k in keys):
+            return body
+        inner = next((body[k] for k in ("data", "payload", "result", "response")
+                      if isinstance(body.get(k), dict)), None)
+        if inner is None:
+            return body
+        body = inner
+    return body
+
+
+def _us_tickers_from_init(body):
+    """init の本体から銘柄コードを取り出す。並びは常に昇順にそろえる
+    （JSONのキー順は送られ方で変わるため、順番の拠り所にしない）。"""
+    node = body.get("q") if isinstance(body.get("q"), dict) else body
+    items = node.get("items") if isinstance(node, dict) else None
+    if not isinstance(items, dict):
+        return []
+    return sorted(str(k) for k in items)
+
+
+def _p_us_stock_init(raw, cfg, context=None):
+    body = json.loads(raw) if isinstance(raw, str) else raw
+    body = _unwrap_body(body, ("q", "items"))
+    tickers = _us_tickers_from_init(body)
+    if not tickers:
+        raise ValueError("初期データに銘柄一覧（items）がありません")
+    if context is not None:
+        context["us_tickers"] = tickers
+    node = body.get("q") if isinstance(body.get("q"), dict) else body
+    market = node.get("market") if isinstance(node, dict) else None
+    records = [{"code": t, "idx": i, "market": market} for i, t in enumerate(tickers)]
+    return records, {"tickers": len(tickers), "market": market,
+                     "ticker_hash": _ticker_hash(tickers)}
+
+
+def _p_us_stock_now(raw, cfg, context=None):
+    body = json.loads(raw) if isinstance(raw, str) else raw
+    body = _unwrap_body(body, ("v", "k", "n"))
+    values = body.get("v")
+    if not isinstance(values, list):
+        raise ValueError("現在値の配列（v）がありません")
+    tickers = (context or {}).get("us_tickers")
+    if not tickers:
+        raise ValueError("銘柄一覧が無いため値と銘柄を結び付けられません"
+                         "（ajax_us_stock_init を一緒に取り込んでください）")
+    expected = _ticker_hash(tickers)
+    given = body.get("k")
+    if given and given != expected:
+        raise ValueError(f"銘柄の並び順が初期データと一致しません（k={given} 期待={expected}）")
+    count = body.get("n")
+    if count is not None and int(count) != len(values):
+        raise ValueError(f"件数(n={count})と値の数({len(values)})が合いません")
+    if len(values) != len(tickers):
+        raise ValueError(f"値の数({len(values)})と銘柄数({len(tickers)})が合いません")
+    market = body.get("m")
+    records = [{"code": t, "idx": i, "price": values[i], "market": market}
+               for i, t in enumerate(tickers)]
+    return records, {"rows": len(records), "market": market, "ticker_hash": expected}
+
+
 _PARSERS = {
     "idx_string": _p_idx_string, "var_array": _p_var_array, "var_object": _p_var_object,
     "ndy": _p_ndy, "nikkei_quote": _p_nikkei_quote, "ny_stocks": _p_ny_stocks, "gyo": _p_gyo,
     "ranking": _p_ranking, "us_quotes": _p_us_quotes, "us_master": _p_us_master, "us_intraday": _p_us_intraday,
+    "us_stock_init": _p_us_stock_init, "us_stock_now": _p_us_stock_now,
 }
 
+# 他の取り込みの内容を必要とするパーサ（init の銘柄一覧を now が使う）
+_CONTEXT_PARSERS = {"us_stock_init", "us_stock_now"}
 
-def parse(name, raw):
-    """ソース名と原本テキストから (records, meta) を返す。eval しない。"""
+
+def parse(name, raw, context=None):
+    """ソース名と原本テキストから (records, meta) を返す。eval しない。
+    context は、他の取り込みから得た手掛かり（米国株の銘柄一覧など）を渡す入れ物。"""
     cfg = SOURCES.get(name)
     if not cfg:
         raise ValueError(f"未知のソース: {name}")
-    return _PARSERS[cfg["parser"]](raw, cfg)
+    kind = cfg["parser"]
+    if kind in _CONTEXT_PARSERS:
+        return _PARSERS[kind](raw, cfg, context)
+    return _PARSERS[kind](raw, cfg)
 
 
 # ── 取り込み（ネットに出る fetch_live と、保存済み原本の ingest）────────────────────
@@ -317,7 +422,7 @@ def _hash(s):
     return hashlib.sha256(s.encode("utf-8", "replace")).hexdigest()
 
 
-def ingest_raw(name, raw, url=None, http_status=200, content_type=None, store=None):
+def ingest_raw(name, raw, url=None, http_status=200, content_type=None, store=None, context=None):
     """原本テキストを保存→パース→新テーブルへ即コミット。既存の内容と同じハッシュなら再保存しない。
     戻り値: {"name","rows","skipped","fetch_id","meta"}"""
     if store is None:
@@ -327,7 +432,7 @@ def ingest_raw(name, raw, url=None, http_status=200, content_type=None, store=No
     if store.market_seen(name, sha):
         return {"name": name, "rows": 0, "skipped": True, "reason": "同一内容（ハッシュ一致）", "sha": sha}
     try:
-        records, meta = parse(name, raw)
+        records, meta = parse(name, raw, context)
         parse_status = "ok"
         err = None
     except Exception as e:
@@ -374,18 +479,68 @@ def resolve_source(entry):
     return stem if stem in SOURCES else None
 
 
-def ingest_inspection_bundle(obj, store=None):
-    """Console出力の点検JSON（{"results":[{"name","raw","url","httpStatus",...}]}）を丸ごと取り込む。"""
-    results = obj.get("results") or []
+def _bundle_entries(obj):
+    """点検バンドルの1件を {name, raw, url, http_status, content_type} にそろえる。
+    Console出力（results に raw 文字列）と、ブラウザ保存（apiResponses に body の
+    オブジェクト）の両方の形で届くため、ここで形をそろえる。"""
     out = []
-    for r in results:
-        name = resolve_source(r)
-        raw = r.get("raw")
-        if name is None or raw is None:
-            out.append({"name": r.get("name"), "rows": 0, "skipped": True, "reason": "対象外か生データ無し"})
+    for r in obj.get("results") or []:
+        out.append({"entry": r, "raw": r.get("raw"), "url": r.get("url"),
+                    "http_status": r.get("httpStatus", 200), "content_type": r.get("contentType")})
+    for r in obj.get("apiResponses") or []:
+        if not isinstance(r, dict):                # null などが混ざっていても落とさない
+            out.append({"entry": {}, "raw": None, "url": None,
+                        "http_status": None, "content_type": None})
             continue
-        out.append(ingest_raw(name, raw, url=r.get("url"), http_status=r.get("httpStatus", 200),
-                              content_type=r.get("contentType"), store=store))
+        body = r.get("body") if "body" in r else r.get("raw")
+        if body is not None and not isinstance(body, str):
+            # 並びで内容ハッシュが変わらないようキーを固定して文字列化する
+            body = json.dumps(body, ensure_ascii=False, sort_keys=True)
+        out.append({"entry": r, "raw": body, "url": r.get("url"),
+                    "http_status": r.get("status", r.get("httpStatus", 200)),
+                    "content_type": r.get("contentType")})
+    return out
+
+
+def ingest_inspection_bundle(obj, store=None, inspect=None):
+    """点検JSONを丸ごと取り込む。
+    Console出力（{"results":[{"name","raw","url","httpStatus",...}]}）と、
+    ブラウザ保存（{"apiResponses":[{"url","status","contentType","body"}]}）の両方に対応。
+
+    米国株の現在値のように、別の取り込み（銘柄一覧）が無いと解釈できないものがあるため、
+    先に手掛かりになるものを読んでから、渡された順に取り込む。
+
+    inspect を渡すと保存せずにその関数へ委ねる（検品ページの下見用）。"""
+    entries = _bundle_entries(obj)
+    resolved = [(item, resolve_source(item["entry"] if item["url"] is None
+                                      else {**item["entry"], "url": item["url"]}))
+                for item in entries]
+    # 1周目：他の解釈に必要な手掛かり（銘柄一覧など）だけ先に集める。ここでは保存しない。
+    context = {}
+    for item, name in resolved:
+        cfg = SOURCES.get(name) if name else None
+        if not cfg or cfg.get("parser") != "us_stock_init" or item["raw"] is None:
+            continue
+        try:
+            parse(name, item["raw"], context)
+        except Exception:
+            pass                                   # 手掛かりが読めなくても本番の取り込みで記録する
+    # 2周目：渡された順に取り込む
+    out = []
+    for item, name in resolved:
+        if name is None:
+            out.append({"name": item["entry"].get("name"), "rows": 0, "skipped": True,
+                        "reason": "登録されていないURLなので対象外"})
+            continue
+        if inspect is not None:                    # 下見：保存せず、何が起きるかだけ返す
+            out.append(inspect(name, item["raw"], url=item["url"], http_status=item["http_status"],
+                               content_type=item["content_type"], store=store, context=context))
+            continue
+        if item["raw"] is None:
+            out.append({"name": name, "rows": 0, "skipped": True, "reason": "生データがありません"})
+            continue
+        out.append(ingest_raw(name, item["raw"], url=item["url"], http_status=item["http_status"],
+                              content_type=item["content_type"], store=store, context=context))
     return out
 
 

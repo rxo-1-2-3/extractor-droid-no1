@@ -10,11 +10,24 @@ LAYOUTS = {
     "top": "上部メニュー型", "left": "左サイドバー型", "right": "右サイドバー型",
     "dashboard": "ダッシュボード型", "compact": "コンパクト型", "focus": "全画面集中型",
 }
+# 共通ヘッダーのツールタブ。並び順（ui_tab_order）と非表示（ui_hidden_tabs）の対象。
+# ここに無いページはタブに出ないので、ページを足したらここにも足す。
 TABS = {
     "extract": "一括抽出", "catalog": "日付指定DL", "sources": "データソース一覧",
     "convert": "PDF解析変換", "combine": "シート結合", "assoc": "3色連想",
     "viz": "自動グラフ", "ml": "AutoML", "ledger": "予想台帳",
     "explore": "データ目録", "stock": "銘柄ステータス", "market": "市場データ225",
+    "screener": "スクリーナー", "watchlist": "ウォッチリスト", "health": "データ健康診断",
+    "backtest": "バックテスト", "scrapetest": "スクレイプテスト",
+}
+# タブのキー → 実際のURL（番号は表示順ではなく固定の通し番号）
+TAB_LINKS = {
+    "extract": "/extract", "catalog": "/catalog-dl", "sources": "/sources-dl",
+    "convert": "/convert-dl", "combine": "/combine-dl", "assoc": "/assoc-dl",
+    "viz": "/viz-dl", "ml": "/ml-dl", "ledger": "/ledger-dl",
+    "explore": "/explore", "stock": "/stock", "market": "/market",
+    "screener": "/screener", "watchlist": "/watchlist", "health": "/health",
+    "backtest": "/backtest", "scrapetest": "/scrape-test",
 }
 SECRETS = frozenset({
     "jquants_refresh_token", "jquants_mailaddress", "jquants_password",
@@ -369,7 +382,13 @@ def feeds_for(appearance, page):
 
 
 def portal_tabs(appearance):
-    hidden = set(appearance["ui_hidden_tabs"])
+    """共通ヘッダーに出すツールタブを、設定の並び順と非表示を反映して返す。
+    返り値は (キー, 表示名, 通し番号, URL) の並び。
+    通し番号は TABS の定義順で固定なので、並べ替えても 00/01 の番号は動かない
+    （番号で覚えている人が迷わないようにするため）。"""
+    hidden = set(appearance.get("ui_hidden_tabs") or ())
     # 起動ページとナビゲーション順は独立している。
-    order = list(dict.fromkeys([*appearance["ui_tab_order"], *TABS]))
-    return [(key, TABS[key], list(TABS).index(key)) for key in order if key not in hidden]
+    order = list(dict.fromkeys([*(appearance.get("ui_tab_order") or ()), *TABS]))
+    keys = list(TABS)
+    return [(key, TABS[key], keys.index(key), TAB_LINKS.get(key, "/"))
+            for key in order if key in TABS and key not in hidden]

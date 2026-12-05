@@ -167,22 +167,25 @@ def _market_bundle(data, apply):
         raise UnsupportedImport("市場データ225の点検JSONまたはブラウザ保存JSONを選んでください")
     seen = set()
 
-    def inspect(name, raw, *, url, http_status, content_type, store):
+    def inspect(name, raw, *, url, http_status, content_type, store, context=None):
         result = dict(name=name, rows=0, status="held")
         if http_status != 200:
             return dict(result, reason=f"HTTP {http_status}")
+        if raw is None:
+            return dict(result, reason="生データがありません")
         sha = market225._hash(raw)
         if (name, sha) in seen or store.market_seen(name, sha):
             return dict(result, status="same", reason="原本が一致")
         try:
-            records, _ = market225.parse(name, raw)
+            records, _ = market225.parse(name, raw, context)
         except (ValueError, TypeError, KeyError, AttributeError, IndexError) as exc:
             return dict(result, reason=f"{type(exc).__name__}: {str(exc)[:150]}")
         if not records:
             return dict(result, reason="有効なレコードが0件")
         seen.add((name, sha))
         if apply:
-            saved = market225.ingest_raw(name, raw, url, http_status, content_type, store=store)
+            saved = market225.ingest_raw(name, raw, url, http_status, content_type,
+                                         store=store, context=context)
             if saved.get("skipped"):
                 return dict(result, status="same", reason=saved.get("reason"))
             if saved.get("error"):

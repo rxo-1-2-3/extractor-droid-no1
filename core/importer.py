@@ -105,9 +105,25 @@ def _to_records(df, mapping):
 
 
 def _date_fallback(v):
+    """日付として読めれば ISO 文字列、読めなければ None。
+    空欄は pandas で NaT になり、そのまま isoformat() すると "NaT" という
+    文字列が返って日付のつもりで保存されてしまうため、必ず弾く。"""
+    if v is None:
+        return None
     try:
-        return pd.to_datetime(v).date().isoformat()
+        if pd.isna(v):
+            return None
+    except (TypeError, ValueError):
+        pass
+    try:
+        stamp = pd.to_datetime(v)
     except Exception:
+        return None
+    if stamp is pd.NaT or pd.isna(stamp):
+        return None
+    try:
+        return stamp.date().isoformat()
+    except (AttributeError, ValueError):
         return None
 
 
@@ -136,8 +152,12 @@ def _frames_from_bytes(data, filename):
     raise ValueError("文字コードを判別できません")
 
 
-def import_bytes(data, filename, policy="skip"):
-    """戻り値: {"sheets": [...], "prices": n, "margins": n, "skipped_rows": n, "codes": n}"""
+def import_bytes(data, filename, policy="skip", target=None):
+    """戻り値: {"sheets": [...], "prices": n, "margins": n, "skipped_rows": n, "codes": n}
+
+    target を渡すと書き込み先をそちらに差し替える。検品ページの下見（実際には
+    書き込まず、何がどう変わるかだけ見る）で使う。未指定なら本物のDBに書く。"""
+    sink = target if target is not None else store
     frames = _frames_from_bytes(data, filename)
     report = {"sheets": [], "prices": 0, "margins": 0, "margin_detail": 0,
               "invalid_rows": 0, "codes": set(), "range": {}}
@@ -157,7 +177,7 @@ def import_bytes(data, filename, policy="skip"):
                 code = rec.get("証券コード")
                 if not code:
                     continue
-                store.upsert_margin_detail(code, mdate, {k: v for k, v in rec.items()
+                sink.upsert_margin_detail(code, mdate, {k: v for k, v in rec.items()
                                                          if k != "証券コード"})
                 report["codes"].add(code)
                 n += 1
@@ -178,9 +198,9 @@ def import_bytes(data, filename, policy="skip"):
         for code, rows in by_code.items():
             ow = policy == "overwrite"
             if kind == "prices":
-                n += store.upsert_prices(code, rows, overwrite=ow)
+                n += sink.upsert_prices(code, rows, overwrite=ow)
             else:
-                n += store.upsert_margins(code, rows, overwrite=ow)
+                n += sink.upsert_margins(code, rows, overwrite=ow)
             report["codes"].add(code)
             ds = [r["date"] for r in rows]
             lo, hi = report["range"].get(kind, (None, None))

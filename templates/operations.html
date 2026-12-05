@@ -1,5 +1,8 @@
 <!doctype html>
-<html lang="ja">
+<html lang="ja"
+      data-theme="{{ (appearance.ui_theme if appearance else 'dark') }}"
+      data-layout="{{ (appearance.ui_layout if appearance else 'top') }}"
+      data-palette="{{ (appearance.ui_palette if appearance else 'gold') }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">

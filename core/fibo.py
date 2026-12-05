@@ -134,6 +134,71 @@ def extract_quotes(data):
     return out
 
 
+# ── 書き出しファイルからの取り込み ───────────────────────────────────────
+# 書き出しの形式は取得元によって名前が違う（code/symbol、value/last など）。
+# 名前の違いを吸収しつつ、計算に使えない行は捨て、捨てた数を必ず返す（理念3）。
+_QUOTE_FIELDS = {
+    "symbol": ("symbol", "code", "ticker", "銘柄コード", "コード"),
+    "last": ("last", "value", "price", "close", "現在値", "終値"),
+    "high": ("high", "dayHigh", "高値"),
+    "low": ("low", "dayLow", "安値"),
+}
+
+
+def _pick_field(record, names):
+    for name in names:
+        if name in record and record[name] not in (None, ""):
+            return record[name]
+    return None
+
+
+def _as_number(value):
+    try:
+        return float(str(value).replace(",", ""))
+    except (TypeError, ValueError):
+        return None
+
+
+def quote_inputs(data):
+    """書き出した JSON から、フィボナッチ計算に使える銘柄だけを取り出す。
+
+    返り値は (使える quote のリスト, 捨てた件数)。
+    現在値・高値・安値のどれかが欠けている行と、高値が安値を下回っていて
+    辻褄が合わない行は捨てる。捨てた件数を返すので、黙って減らない。"""
+    usable, rejected, seen = [], 0, set()
+
+    def walk(node):
+        nonlocal rejected
+        if isinstance(node, list):
+            for item in node:
+                walk(item)
+            return
+        if not isinstance(node, dict):
+            return
+        symbol = _pick_field(node, _QUOTE_FIELDS["symbol"])
+        prices = {key: _as_number(_pick_field(node, names))
+                  for key, names in _QUOTE_FIELDS.items() if key != "symbol"}
+        if symbol is None or all(v is None for v in prices.values()):
+            for value in node.values():                    # まだ入れ物の階層
+                walk(value)
+            return
+        key = str(symbol)
+        if key in seen:
+            return
+        seen.add(key)
+        if any(prices[name] is None for name in ("last", "high", "low")):
+            rejected += 1                                  # 値が足りない
+            return
+        if prices["high"] < prices["low"]:
+            rejected += 1                                  # 高値と安値が逆
+            return
+        usable.append({**node, "symbol": key, "last": prices["last"],
+                       "high": prices["high"], "low": prices["low"]})
+
+    walk(data)
+    return usable, rejected
+
+
 # ── フィボナッチ水準の計算 ─────────────────────────────────────────────
 def _swing(quote, timeframe):
     """銘柄とスイング範囲 → (high, low, trend)。

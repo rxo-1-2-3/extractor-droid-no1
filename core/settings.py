@@ -53,6 +53,8 @@ WAF_MARKERS = (
 # ── モード定義（バックエンドとUIの唯一の正）──────────────────────────────
 # tickers : 証券コードの入力が必要か
 # engine  : browser=Playwright / bulk=公式ファイル直DL / local=DB内処理
+from .jpxsources import JPX_REFERENCE_SOURCES
+
 MODES = {
     # 一括抽出：主要ソースを順番に全取得→まとめ→DB書き出しまで自動で回す
     "batch": {
@@ -150,6 +152,12 @@ MODES = {
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
         "gate": "jfut_enabled",
     },
+    # 制度・開示資料の所在を控えるページ群（相場データではない）。既定オフ
+    **{mode: {
+        "label": f"参照資料 {label}", "desc": "制度・開示資料の掲載場所を控える（既定オフ）",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "gate": "jpxref_enabled",
+    } for mode, (label, _url, _kind) in JPX_REFERENCE_SOURCES.items()},
     # JPX指数の準リアルタイム値。公式S3配信JSONを1実行1回だけ取得。既定オフ
     "jindex": {
         "label": "JPX 指数値", "desc": "TOPIX等の指数を準リアルタイムで一括（1回のみ・既定オフ）",
@@ -345,6 +353,8 @@ DEFAULT_SETTINGS = {
     "jindex_enabled": False,
     # JPX先物（jfut モード）の有効化。既定オフ＝ボタン非表示・実行不可
     "jfut_enabled": False,
+    # 参照資料ページ（JSCC 定量開示など）の有効化。既定オフ＝実行不可
+    "jpxref_enabled": False,
     # ODX日報（odx モード）の有効化。既定オフ＝ボタン非表示・実行不可
     "odx_enabled": False,
     "kabutan_enabled": False,

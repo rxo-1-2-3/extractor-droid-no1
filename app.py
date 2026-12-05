@@ -52,7 +52,9 @@ def _inject_shared():
     def feeds_for_current(page):
         return feeds_for(look, page)
 
-    return {"appearance": look, "page_feeds_for": feeds_for_current}
+    from core.preferences import portal_tabs
+    return {"appearance": look, "page_feeds_for": feeds_for_current,
+            "header_tabs": portal_tabs(look)}
 
 
 @app.errorhandler(413)
@@ -2222,6 +2224,55 @@ def api_operations_save_preset(preset_id=None):
     if row is None:
         return jsonify({"error": "プリセットが見つかりません"}), 404
     return jsonify(public(row)), 201 if preset_id is None else 200
+
+
+@app.post("/api/operations/presets/<int:preset_id>/run")
+def api_operations_run_preset(preset_id):
+    """保存した取得プリセットを実行する。
+    通常の「開始」と同じ手順（モード確認・ゲート確認・二重起動防止）を通すので、
+    プリセット経由だけ制約を素通りするということが起きない。"""
+    from core.acquisition_presets import public
+    row = store.acquisition_preset(preset_id)
+    if row is None:
+        return jsonify({"error": "プリセットが見つかりません"}), 404
+    preset = public(row)
+    mode = preset.get("mode")
+    if mode not in MODES:
+        return jsonify({"error": f"未知のモードです: {mode}"}), 400
+
+    meta = MODES[mode]
+    if meta["tickers"]:
+        tickers = normalize_list(preset.get("tickers")) or []
+        if not tickers:
+            return jsonify({"error": "このプリセットには証券コードがありません"}), 400
+    else:
+        tickers = ["BULK"]
+
+    opts = _build_opts({"options": preset.get("options") or {}})
+    gate = meta.get("gate")
+    if gate and not opts.get(gate):
+        return jsonify({"error": "このモードは設定でオフです（詳細設定でオンにしてください）"}), 400
+
+    running = jobmod.running_job()
+    if running:
+        return jsonify({"error": "ほかのジョブが実行中です", "job_id": running.id}), 409
+
+    job = jobmod.create(mode, tickers, opts)
+    threading.Thread(target=run_job, args=(job,), daemon=True).start()
+    return jsonify({"job_id": job.id, "preset": preset.get("name"), "count": len(tickers)})
+
+
+@app.get("/api/operations/report.xlsx")
+def api_operations_report_xlsx():
+    """その日の取得状況をExcelで持ち出す。中身はDBに残っているものだけ。"""
+    from core.operations_history import daily_workbook
+    day = _operations_day()
+    path = daily_workbook(day)
+    response = send_file(path, as_attachment=True,
+                         download_name=f"取得検品_{day.isoformat()}.xlsx",
+                         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.delete("/api/operations/presets/<int:preset_id>")
