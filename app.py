@@ -16,7 +16,7 @@ import threading
 from datetime import date
 
 import pandas as pd
-from flask import Flask, jsonify, render_template, request, send_file
+from flask import Flask, jsonify, render_template, request, redirect, send_file
 
 from core import jobs as jobmod
 from core import store
@@ -86,11 +86,28 @@ def render_suite():
                            appearance=appearance, tabs=portal_tabs(appearance))
 
 
-@app.get("/")
 @app.get("/suite")
 @app.get("/index.html")
 @app.get("/suite.html")
 def index():
+    return render_suite()
+
+
+@app.get("/")
+def home():
+    """設定の「『/』を開いたときのページ」に従う。既定は統合ポータル。
+
+    旧版ではこの設定が保存されるだけで何も起きなかった。当時の既定値
+    （extract）が保存されたままの人を急に別ページへ飛ばさないよう、
+    一度だけ統合ポータルへ寄せてから有効にする。"""
+    from core.preferences import TAB_LINKS
+    cfg = load_settings()
+    if not cfg.get("ui_start_migrated"):
+        save_settings({"ui_start": "suite", "ui_start_migrated": True})
+        return render_suite()
+    start = cfg.get("ui_start") or "suite"
+    if start != "suite" and start in TAB_LINKS:
+        return redirect(TAB_LINKS[start])
     return render_suite()
 
 

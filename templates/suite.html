@@ -480,18 +480,26 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
   /* =========================================================================
      1. テーマ切替 (Gold / Emerald / Crimson / Navy / Cyber)
      ========================================================================= */
+  /* 設定ページの「アクセントの配色」(ui_palette) と同じものを指す。
+     以前はこの丸ボタンだけ localStorage に書いていたため、設定で選んだ色と
+     食い違っていた。押したら設定に保存し、他のページにも同じ色が効く。 */
   const THEMES = ["gold", "emerald", "crimson", "navy", "cyber"];
-  function setTheme(t) {
+  function paintTheme(t) {
     const valid = THEMES.includes(t) ? t : "gold";
     $("root").className = "root t-" + valid;
+    document.documentElement.dataset.palette = valid;      // 共通ヘッダー側も揃える
     document.querySelectorAll(".t-dot").forEach(b => b.classList.toggle("on", b.dataset.t === valid));
-    try { localStorage.setItem("qs.color.theme", valid); } catch(e) {}
+    return valid;
+  }
+  function setTheme(t) {
+    const valid = paintTheme(t);
+    fetch("/api/settings", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ui_palette: valid })
+    }).catch(() => {});                                     // 保存できなくても見た目は変える
   }
   document.querySelectorAll(".t-dot").forEach(b => b.addEventListener("click", () => setTheme(b.dataset.t)));
-  try {
-    const saved = localStorage.getItem("qs.color.theme");
-    if (saved) setTheme(saved);
-  } catch(e) {}
+  paintTheme(document.documentElement.dataset.palette || "gold");   // 設定の値で始める
 
   /* =========================================================================
      2. 3D フリップ時計 & 3D ホログラムカード

@@ -115,6 +115,7 @@ MODES = {
     "dow": {
         "label": "ダウ平均(S&P Global)", "desc": "S&P GlobalのAPIからダウ平均等の指数データ(構成銘柄・日次・リスク等)。保存JSON取込かCookie要",
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "gate": "dow_enabled",      # 設定の説明どおり、オフのときはボタンを出さず実行もしない
     },
     "fibo": {
         "label": "フィボナッチ抽出",
@@ -504,7 +505,8 @@ DEFAULT_SETTINGS = {
     "ui_table_spacing": 8,
     "ui_tab_order": [],
     "ui_hidden_tabs": [],
-    "ui_start": "extract",
+    "ui_start": "suite",          # 「/」を開いたときに出すページ
+    "ui_start_migrated": False,   # 旧既定(extract)を一度だけ統合ポータルへ寄せた印
     "ui_migrated": False,
     # 背景のジェネレイティブアート。"auto" はページごとに変える
     "ui_art": "auto",

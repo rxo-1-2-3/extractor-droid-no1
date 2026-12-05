@@ -50,7 +50,8 @@ SECRETS = frozenset({
     "alphavantage_api_key", "massive_api_key", "dow_cookie", "alert_webhook",
 })
 CHOICES = {
-    "ui_layout": LAYOUTS, "ui_start": TABS,
+    "ui_layout": LAYOUTS,
+    "ui_start": {"suite": "統合ポータル", **TABS},
     "ui_theme": {"dark": "ダーク", "light": "ライト", "midnight": "ミッドナイト",
                  "black": "ブラック", "custom": "カスタム"},
     "ui_palette": {"gold": "ゴールド", "emerald": "エメラルド", "crimson": "クリムゾン",
@@ -72,7 +73,7 @@ CHOICES = {
     "trigger_mode": {k: v["label"] for k, v in MODES.items() if not v["tickers"] and k != "catalog"},
 }
 LABELS = {
-    "ui_layout": "レイアウト", "ui_start": "起動時の表示ページ", "ui_theme": "カラーテーマ",
+    "ui_layout": "レイアウト", "ui_start": "「/」を開いたときのページ", "ui_theme": "カラーテーマ",
     "ui_palette": "アクセントの配色", "ui_font": "フォント", "ui_font_size": "文字サイズ（px）",
     "ui_width": "表示幅（%）", "ui_bg": "カスタム背景色", "ui_ink": "カスタム文字色",
     "ui_accent": "カスタムアクセント", "ui_sticky": "ヘッダーを固定する",
@@ -190,6 +191,7 @@ HELP = {
     "gsheet_name": "そのスプレッドシートの中の、書き込むシート（タブ）の名前です。",
     "jpxdata_catalog_path": "JPxDataの銘柄情報カタログを保存したJSONの置き場所。"
                             "パソコン内のパスを入れます。通信はしません。",
+    "ui_start": "アドレス欄に 127.0.0.1:5000 だけ入れて開いたとき、どのページを出すかです。統合ポータル以外を選んでも、ヘッダーの「統合ポータル」からいつでも戻れます。",
     "ui_art": "全ページの背景に流れるアートを選びます。ページごとに自動で変える場合は「ページごと」を選びます。",
     "ui_sound": "一部のツール画面で、実行したとき・終わったとき・失敗したときに短い音が鳴ります。切ると鳴りません。",
     "manual_width": "取扱説明書の本文の横幅です。狭くすると1行が短くなり読みやすくなります。",
@@ -220,8 +222,11 @@ LIMITS = {
 }
 COLORS = {"ui_bg", "ui_ink", "ui_accent"}
 LIST_INPUTS = {"holidays", "trigger_times", "schedule", "schedule_modes", "ui_tab_order", "ui_hidden_tabs"}
+# 画面に出さない内部の印（設定項目ではない）
+INTERNAL = {"ui_migrated", "ui_start_migrated"}
+
 GROUPS = {
-    "外観と起動": [k for k in DEFAULT_SETTINGS if k.startswith("ui_") and k != "ui_migrated"],
+    "外観と起動": [k for k in DEFAULT_SETTINGS if k.startswith("ui_") and k not in INTERNAL],
     "取扱説明書と使い方の表示": ["guide_mode", "manual_toc", "manual_width",
                                 "manual_font_size", "manual_line_height"],
     "ニュースの表示（ティッカーとRSS）": ["ticker_enabled", "ticker_size", "ticker_speed", "custom_feeds"],
@@ -244,7 +249,6 @@ GROUPS = {
     "値幅制限": ["price_limit_auto_news", "price_limit_eligibility_path", "price_limit_notices_path"],
     "フィボナッチ": [k for k in DEFAULT_SETTINGS if k.startswith("fibo_")],
 }
-INTERNAL = {"ui_migrated"}
 
 
 def public_settings(settings):
