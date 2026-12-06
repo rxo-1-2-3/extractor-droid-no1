@@ -569,6 +569,11 @@ table.mini th{color:var(--muted);font-weight:500}
           <label class="switch"><input type="checkbox" id="exstatsEnabled">取引所HTML統計を有効化（東京・名古屋・大阪・札幌・福岡の公式ページから表を総取り）</label>
           <label class="switch"><input type="checkbox" id="offexchEnabled">立会外取引を有効化（JSDAの月間報告を全時間帯スイープで取得）</label>
           <label class="switch"><input type="checkbox" id="sitescanEnabled">サイト調査を有効化（取引所サイトを巡回し配布ファイルを自動発見）</label>
+          <label class="switch"><input type="checkbox" id="tdnetEnabled">TDnet適時開示を有効化（適時開示情報を取得）</label>
+          <label class="switch"><input type="checkbox" id="jpxRulesEnabled">JPX規則改正を有効化（規則改正情報一覧を取得）</label>
+          <label class="switch"><input type="checkbox" id="jpxRegsEnabled">JPX制度要綱を有効化（制度一覧・要綱ページを取得）</label>
+          <label class="switch"><input type="checkbox" id="jsccEnabled">JSCC統計を有効化（清算・決済統計データを取得）</label>
+          <label class="switch"><input type="checkbox" id="jpxdetailEnabled">JPX銘柄詳細を有効化（上場銘柄詳細ページを個別取得・要コード）</label>
         </div>
 
         <div class="optgrp">
@@ -956,7 +961,7 @@ document.querySelectorAll(".chip").forEach(c => c.onclick = () => {
 
 /* ---------- 設定の保持 ---------- */
 const NUM_IDS = ["smin","smax","bevery","bsleep","waf"];
-const CHK_IDS = ["incremental","headless","autodl","notify","jpxOptional","jaxEnabled","jindexEnabled","odxEnabled","jfutEnabled","jptsEnabled","regionalEnabled","pricerangeEnabled","exstatsEnabled","featuresEnabled","yahooEnabled","jpxnewsEnabled","offexchEnabled","sitescanEnabled","ychartEnabled","jquantsEnabled","kabutanEnabled","kabutanInfoEnabled","jpxquoteEnabled","kabutanChartEnabled","alphavEnabled","massiveEnabled","tvscanEnabled","skipFetched"];
+const CHK_IDS = ["incremental","headless","autodl","notify","jpxOptional","jaxEnabled","jindexEnabled","odxEnabled","jfutEnabled","jptsEnabled","regionalEnabled","pricerangeEnabled","exstatsEnabled","featuresEnabled","yahooEnabled","jpxnewsEnabled","offexchEnabled","sitescanEnabled","ychartEnabled","jquantsEnabled","kabutanEnabled","kabutanInfoEnabled","jpxquoteEnabled","kabutanChartEnabled","alphavEnabled","massiveEnabled","tvscanEnabled","skipFetched","tdnetEnabled","jpxRulesEnabled","jpxRegsEnabled","jsccEnabled","jpxdetailEnabled"];
 const TXT_IDS = ["jqRefresh","jqMail","jqPass","ychartRange","dowIndex","dowJson","dowCookie","fiboLiveSrc","chartCodes","alphavantageApiKey","alphavRequests","massiveApiKey","massiveRequests","massiveAuthMode","massivePagesMax","tvscanMarket","tvscanColumns","tvscanLimit"];   // APIキー・リクエスト等（localStorageに保持）
 function saveCfg(){
   const o = {mode, tickers:$("tickers").value, from:$("from").value, to:$("to").value, fmt:$("fmt").value};
@@ -1006,6 +1011,11 @@ $("yahooEnabled").addEventListener("change", () => { buildModes(); applyMode(); 
 $("jpxnewsEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("offexchEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("sitescanEnabled").addEventListener("change", () => { buildModes(); applyMode(); syncScanOpts(); });
+$("tdnetEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("jpxRulesEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("jpxRegsEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("jsccEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("jpxdetailEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 function syncScanOpts(){ $("scanOpts").classList.toggle("show", $("sitescanEnabled").checked); }
 document.querySelectorAll("[data-scan]").forEach(b =>
   b.addEventListener("click", () => { $("scanBase").value = b.dataset.scan; }));
@@ -1196,6 +1206,11 @@ function collectOptions(){
     jpxnews_enabled: $("jpxnewsEnabled").checked,
     offexch_enabled: $("offexchEnabled").checked,
     sitescan_enabled: $("sitescanEnabled").checked,
+    tdnet_enabled: $("tdnetEnabled").checked,
+    jpx_rules_enabled: $("jpxRulesEnabled").checked,
+    jpx_regs_enabled: $("jpxRegsEnabled").checked,
+    jscc_enabled: $("jsccEnabled").checked,
+    jpxdetail_enabled: $("jpxdetailEnabled").checked,
     ychart_enabled: $("ychartEnabled").checked,
     jquants_enabled: $("jquantsEnabled").checked,
     ychart_range: $("ychartRange") ? $("ychartRange").value : "1y",
