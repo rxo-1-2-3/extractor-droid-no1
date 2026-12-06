@@ -180,7 +180,7 @@ ck("JPX", "HTML表の名前が仕様書に全部ある", all(n in DOC for n in n
 
 # 9-6 更新見張り：ルールの数と「当てる語」が仕様書の表と一致するか
 from core import watch as _watch
-_wrows = [c for c in table_rows(section("### 9-6", "## 第10章")) if c]
+_wrows = [c for c in table_rows(section("### 9-6", "### 9-7")) if c]
 ck("JPX", "見張りルール数が仕様書の表と一致", len(_watch.RULES) == len(_wrows),
    f"コード{len(_watch.RULES)} 表{len(_wrows)}")
 _wdoc = [c[0].split("（")[0].strip() for c in _wrows]

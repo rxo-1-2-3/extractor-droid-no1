@@ -149,6 +149,7 @@ quant_sniper/
 │   ├── dow.py             ダウ平均ほかS&P Global指数API(get-performance-data...dot)。ホルダー別にシート化＋657項目スキャン。既存テーブルに書かず出力のみ。保存JSON取込(dow_json_path)推奨/Cookie(dow_cookie)でライブ可/指数切替(dow_index)
 │   ├── fibo.py            フィボナッチ・リトレースメント抽出。Investing.com保存JSONから各銘柄の水準(既定 23.6/38.2/50/61.8/78.6%、fibo_ratiosで変更可)を計算し、現在値が±許容幅(fibo_tolerance)に乗る銘柄を抽出。スイング範囲は intraday/month/year(fibo_timeframe)。市場区分別に複数JSONを fibo_sources で一括取り込み(JP株/米株/FX/先物/ETF/仮想通貨)。外部通信なし
 │   ├── alphav.py          Alpha Vantage API統合(alphavantage.co)。130+エンドポイントを統一クエリAPIで叩く。alphav_requestsに1行1リクエストで指定(ラベル=function=XXX&...)。制相時のNote/Information/Error Messageを検知して自動停止。JSON/CSV両対応、時系列/Quote/Technical/News/Gainers/経済指標等の各レスポンス形式を自動でDataFrame化。要APIキー(alphavantage_api_key)
+│   ├── jscc.py            JSCC（日本証券クリアリング機構）統計データ自動取得。5対象ページ(定量開示/IRS月次/CDS月次/取引所取引/国債店頭)のHTMLをスクレイピングしxlsx/pdf/zipをdata/raw/jscc/に保存。Excelは読み込んでDataFrame化。jscc_max_files(既定5)/jscc_pagesでDL上限・対象ページ絞り込み
 │   ├── massive.py         Massive API統合(api.massive.com)。158+ RESTエンドポイント(株50/オプション24/先物9/指数13/FX20/仮想通貨20/経済5/代替2/パートナー15)。massive_requestsに1行1リクエストで指定(ラベル=path=/vN/...?a=1&b=2)。Bearer認証(既定・URLにキーを残さない)またはクエリ認証可。next_url/Linkヘッダのページ送りはmassive_pages_maxで制御(既定1)。results配列を自動DataFrame化、status!="OK"を検知。要APIキー(massive_api_key)
 │   ├── jpxsources.py      JPXの取得先一覧（1行足すと取得先が増える）
 │   ├── pdfparse.py        JPXの相場表PDFを表にする。相場表はコードの後ろの注記記号（D/#/N/C/V/T。意味は未確認）も「注記」列に残す
@@ -229,7 +230,8 @@ quant_sniper/
 │   ├── test_market_regressions.py 市場データAPIの回帰（独立したreadonlyライブ疎通含む）
 │   ├── test_operations.py         `core/operations` の集計・取り込み方針・エラー境界の単体テスト
 │   ├── test_operations_browser.py `/operations` 画面経路のブラウザ側テスト（整形・空集合・失敗表示）
-│   └── test_operations_tools.py   プリセット保存・履歴 API の単体テスト
+│   ├── test_operations_tools.py   プリセット保存・履歴 API の単体テスト
+│   └── test_jscc.py               JSCC モジュールの単体テスト（リンク抽出・ソート・フェッチ・BULK/MODES/RSS登録確認）
 ├── .github/workflows/
 │   ├── regression.yml             PR/push 時の pytest 回帰
 │   └── live-smoke-once.yml        隔離環境でのライブ市場データ最小疎通（手動・1回きり）
@@ -240,7 +242,7 @@ quant_sniper/
     ├── .gitkeep
     └── raw/               （空）
 ```
-Pythonファイルは合計 **58個**（`app.py`、`cli.py`、`tools/` の3個、`core/` の47個、`tests/` の6個）。
+Pythonファイルは合計 **60個**（`app.py`、`cli.py`、`tools/` の3個、`core/` の48個、`tests/` の7個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
@@ -311,6 +313,7 @@ quant_sniper/
 | `offexch` | 立会外取引 | bulk | 不要 | なし | JSDA（off-exchange.jp）の立会外取引 月間報告。`findMonthReportEnter`のフォーム項目を読み取り（年月・`_OSIAToken`等は継承）、`inDto.transactionTime`を全19時間帯で差し替えて`monthReportSearch`へPOST→各結果表を解析→改ページ(POST)も追って1枚に連結（`fetch_offexch`）。公式のみ・1.5秒待ち。`opts.offexch_fields`でフォーム項目を上書き（銘柄コード指定時は時間帯スイープせず1回）、`offexch_times`/`offexch_max_pages`。既定オフ。設定 `offexch_enabled` |
 | `features` | 特徴量生成 | bulk | 不要 | なし | DBの株価（`prices`）だけから `core/features.py` で調整後終値・多期間リターン(1/5/20/60日)・対数リターン・ボラ(20/60)・移動平均乖離・出来高比・売買代金・日中値幅・ギャップ・監理/権利落ちフラグ・翌日リターン(目的変数)・日内ランクを計算し、AutoML用の表＋説明＋参考Sharpeを出力。ネット不要。既定オフ。設定 `features_enabled` |
 | `odx` | ODX 日報 | bulk | 不要 | なし | 大阪デジタルエクスチェンジ(PTS)の公式配布を直DL：日報＋信用残高/日々公表/信用現在高＋品貸料率（既定オフ。設定 `odx_enabled`） |
+| `jscc` | JSCC 一括DL | bulk | 不要 | なし | 日本証券クリアリング機構(JSCC)の統計データ(定量開示xlsx/pdf・IRS月次xlsx・CDS月次pdf・取引所取引pdf・国債店頭取引pdf)を自動取得（`core/jscc.py`）。各ページのHTMLをスクレイピングしてダウンロードリンクを収集、xlsx/pdf/zipを`data/raw/jscc/`に保存。Excelは読み込んでDataFrameシートとして返す。`jscc_max_files`でページあたりDL上限(既定5)、`jscc_pages`で対象絞り込み可(例:"IRS月次,CDS月次")。これらoptsは`DEFAULT_SETTINGS`非登録でjob.optsから直読み |
 | `catalog` | 日付指定DL | catalog | 不要 | なし | JPX配布ファイル目録(`core/data/jpx_catalog.csv`)を索引に、ほしい日付・期間・種類を選んで実在ファイルを直DL（公式のみ・1.5秒厳守・取得済みスキップ）。専用ページ `/catalog` で操作 |
 
 `engine` の意味：`browser`＝Playwrightでブラウザを動かす（遅い）／`bulk`＝ファイルを直接ダウンロード（速い）／`local`＝データベースの中だけで処理／`custom`＝任意URLの構造を調べて取得／`batch`＝複数モードを順番に自動実行。
@@ -736,9 +739,10 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 
 やること：1回の見張りで監視元を**1リクエストだけ**読み、更新タイトルにルールが当たったものについて、その**モードだけ**取り直す。
 
-**自動抽出まで動かすフィード（`WATCH_FEEDS`）**：`watch_url` が空のとき、見張りは次の3本を間隔1.5秒で順に読む。(1) `site-updates.xml`（サイト更新情報）、(2) `markets_news.xml`（マーケットニュース）、(3) `equities-suspended.xml`（売買停止・株式関連）。ティッカー表示用の `NEWS_FEEDS` はこれに `jpx-news.xml`（お知らせ）を足したもの。
+**自動抽出まで動かすフィード（`WATCH_FEEDS`）**：`watch_url` が空のとき、見張りは次の5本を間隔1.5秒で順に読む。(1) `site-updates.xml`（サイト更新情報）、(2) `markets_news.xml`（マーケットニュース）、(3) `equities-suspended.xml`（売買停止・株式関連）、(4) `jscc/feed/feed.xml`（JSCC お知らせ）、(5) `jscc/feed/urgent_info.xml`（JSCC 緊急のお知らせ）。ティッカー表示用の `NEWS_FEEDS` はこれに `jpx-news.xml`（お知らせ）を足したもの。
 
 **フィード単位ルール（`FEED_RULES`）**：売買停止フィードは項目タイトルが銘柄名のみ（例「ＫｅｙＨｏｌｄｅｒ（4712）」）で、下の内容ルール表のどの語にも当たらない。そこでURLに `equities-suspended` を含むフィードの各項目は、内容ルールが当たらなければフィード単位で `jpx`（売買停止・銘柄別）として記録・取り直す。jpx は「売買停止情報」ページ（`jpxsources.py`）を含むため整合する。【実物確認：2026-11-18 の売買停止RSSで株式関連の全項目が `jpx` に対応】
+JSCCフィード（`jscc/feed/feed`・`jscc/feed/urgent_info`）は全項目を `jscc` モードとして記録・取り直す（JSCC統計データの更新通知）。
 
 | 更新タイトルに含まれる語 | 取り直すモード | 備考 |
 |---|---|---|
@@ -764,6 +768,11 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 | 新規上場 | `jlist` | 銘柄マスター更新 |
 | 市場区分の変更 | `jlist` | 銘柄マスター更新 |
 | 制限値幅（除外されたもの） | （実行しない） | 先物・オプション等の値幅の話。記録だけ残す |
+| 証拠金 | `jscc` | JSCC 証拠金関連（呼値を含む場合は除外） |
+| 清算基金 | `jscc` | JSCC 清算基金 |
+| 定量的 | `jscc` | JSCC 定量的な情報開示（CPMI-IOSCO） |
+| 金利スワップ | `jscc` | JSCC 金利スワップ統計 |
+| CDS | `jscc` | JSCC CDS統計 |
 
 決まりごと：
 - ルールは**上から順に見て最初に当たったもの**を使う。`exclude` に挙げた語がタイトルに入っていたらそのルールは当たらず次へ進む
@@ -774,6 +783,30 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 - 429/403を受けたらその場で止める（理念1）。外部送信はしない（理念5）
 
 【実物確認：2026/10/30 のサイト更新情報】50件を読み、ルール当たり28件（`jpx` 25・`jlist` 2・通知のみ1）。初回は `jpx`・`jlist` を各1回実行。同じページを2回目に読むと新規0件・実行0件。
+
+### 9-7 JSCC 統計データ（`core/jscc.py`）
+
+日本証券クリアリング機構（JSCC＝ `https://www.jpx.co.jp/jscc/` ）の統計データを自動取得するモジュール。
+
+**対象ページ（5件）**：
+
+| キー | URL（`jpx.co.jp` 配下） | 取得形式 |
+|---|---|---|
+| 定量開示 | `/jscc/kaisya/fmi_pdf2.html` | xlsx / pdf / zip |
+| IRS月次 | `/jscc/toukei_irs.html` | xlsx |
+| CDS月次 | `/jscc/toukei_cds.html` | pdf |
+| 取引所取引 | `/jscc/torihikijyo.html` | pdf |
+| 国債店頭 | `/jscc/tentou.html` | pdf |
+
+**仕組み**：各ページの HTML を `bulk._get()` で取得し、`HTMLParser`（stdlib）で `<a href="...xlsx">` 等のダウンロードリンクを抽出。ダウンロードリンクのパスにはハッシュ値のディレクトリが含まれるため（例：`/jscc/toukei_irs_archive/{hash}-att/irs_toukei_getuji_202611.xlsx`）、URL構築でなくページのスクレイピングが必要。ファイル名中の日付で降順ソートし、最新 N 件をダウンロード。保存先は `data/raw/jscc/`、SHA256 先頭16文字で重複スキップ。xlsx は `openpyxl` で読み込み DataFrame 化してシートとして返す。pdf/zip は raw 保存のみ。
+
+**オプション（`job.opts`）**：
+- `jscc_max_files`：ページあたりのダウンロード上限（既定 5）
+- `jscc_pages`：対象ページの絞り込み（カンマ区切り、例 `"IRS月次,CDS月次"`。空=全対象）
+
+**RSS 監視**：`watch.py` の `WATCH_FEEDS` に `jscc/feed/feed.xml`（お知らせ）と `jscc/feed/urgent_info.xml`（緊急のお知らせ）の2本を追加。`FEED_RULES` でフィード単位で `jscc` モードに対応。内容ルール（`RULES`）に「証拠金」「清算基金」「定量的」「金利スワップ」「CDS」の5語を追加し、サイト更新情報RSS経由でもJSCC関連の更新を検知する。
+
+決まりごと：1.5秒待ち（`bulk._throttle`）・429/403停止・raw保存（`bulk._save_raw`）はbulkモード共通。`stop_flag` による中断に対応。循環import回避のため `_b()` で `bulk` を遅延import。
 
 ---
 

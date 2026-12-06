@@ -29,6 +29,8 @@ WATCH_FEEDS = [
     "https://www.jpx.co.jp/rss/site-updates.xml",     # サイト更新情報（各統計・一覧の更新）
     "https://www.jpx.co.jp/rss/markets_news.xml",     # マーケットニュース（新規上場・制限値幅拡大・上場廃止決定等）
     "https://www.jpx.co.jp/rss/equities-suspended.xml",  # 売買停止（株式関連）＝FEED_RULESでフィード単位に判定
+    "https://www.jpx.co.jp/jscc/feed/feed.xml",           # JSCC お知らせ（清算・証拠金・制度変更等）
+    "https://www.jpx.co.jp/jscc/feed/urgent_info.xml",    # JSCC 緊急のお知らせ
 ]
 # ティッカー表示にも使う追加フィード（お知らせ）
 NEWS_FEEDS = WATCH_FEEDS + [
@@ -41,6 +43,11 @@ FEED_RULES = {
     "equities-suspended": {"mode": "jpx", "label": "売買停止（株式・銘柄別）", "include": ["売買停止情報"],
                            "note": "売買停止フィードは項目が銘柄名のみ。フィード単位で売買停止として"
                                    "記録し、jpxの『売買停止情報』を取り直します"},
+    "jscc/feed/feed": {"mode": "jscc", "label": "JSCC お知らせ",
+                       "note": "JSCC公式のお知らせフィード。証拠金・清算制度・統計更新等の通知を検知し"
+                               "JSCCモードで統計ファイルを取り直します"},
+    "jscc/feed/urgent_info": {"mode": "jscc", "label": "JSCC 緊急のお知らせ",
+                              "note": "JSCC緊急情報フィード。システム障害・臨時措置等の緊急通知"},
 }
 _FEED_GAP = 1.5          # 複数フィードを続けて取るときの間隔（秒・理念1）
 
@@ -92,6 +99,12 @@ RULES = [
     {"match": "制限値幅", "mode": None, "label": "制限値幅（先物・オプション等。内国株ではない）",
      "note": "デリバティブの値幅の話なので内国株の取得は動かしていません。"
              "内容が内国株に関わるなら手で確認してください"},
+    # JSCC（日本証券クリアリング機構）関連。RSSタイトルに以下のキーワードが出たらjsccモードで取得。
+    {"match": "証拠金", "mode": "jscc", "label": "JSCC 証拠金関連", "exclude": ("呼値",)},
+    {"match": "清算基金", "mode": "jscc", "label": "JSCC 清算基金"},
+    {"match": "定量的", "mode": "jscc", "label": "JSCC 定量的な情報開示（CPMI-IOSCO）"},
+    {"match": "金利スワップ", "mode": "jscc", "label": "JSCC 金利スワップ統計"},
+    {"match": "CDS", "mode": "jscc", "label": "JSCC CDS統計"},
 ]
 
 
@@ -99,6 +112,8 @@ def job_options(hit):
     """更新1件に対応する取得項目。項目を特定できない更新は履歴だけに残す。"""
     mode = hit["mode"]
     if mode == "jlist":
+        return {}
+    if mode == "jscc":
         return {}
     if mode not in ("jpx", "taisyaku"):
         return None

@@ -3722,6 +3722,36 @@ def fetch_massive(job):
     return massive.fetch_massive(job)
 
 
+def fetch_jscc(job):
+    """JSCC 統計データ一括DL（core/jscc.py）。遅延importで循環を避ける。"""
+    from . import jscc
+    return jscc.fetch_jscc(job)
+
+
+def fetch_tdnet(job):
+    """TDnet 適時開示一括取得（core/tdnet.py）。遅延importで循環を避ける。"""
+    from . import tdnet
+    return tdnet.fetch_tdnet(job)
+
+
+def fetch_jpx_rules(job):
+    """JPX 規則改正 新旧対照表（core/jpxrules.py）。遅延importで循環を避ける。"""
+    from . import jpxrules
+    return jpxrules.fetch_jpx_rules(job)
+
+
+def fetch_jpx_regs(job):
+    """lexis-asone JPX 定款等諸規則（core/jpxregs.py）。遅延importで循環を避ける。"""
+    from . import jpxregs
+    return jpxregs.fetch_jpx_regs(job)
+
+
+def fetch_jpxdetail(job):
+    """JPX 上場会社詳細（core/jpxdetail.py）。遅延importで循環を避ける。"""
+    from . import jpxdetail
+    return jpxdetail.fetch_jpxdetail(job)
+
+
 BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "jquote": fetch_jquote, "jquote_detail": fetch_jquote_detail,
         "jax": fetch_jax, "jindex": fetch_jindex,
@@ -3732,4 +3762,6 @@ BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "offexch": fetch_offexch, "jlist": fetch_jpx_listed,
         "ychart": fetch_ychart, "jquants": fetch_jquants,
         "dow": fetch_dow, "fibo": fetch_fibo, "alphav": fetch_alphav,
-        "massive": fetch_massive}
+        "massive": fetch_massive, "jscc": fetch_jscc,
+        "tdnet": fetch_tdnet, "jpx_rules": fetch_jpx_rules,
+        "jpx_regs": fetch_jpx_regs, "jpxdetail": fetch_jpxdetail}

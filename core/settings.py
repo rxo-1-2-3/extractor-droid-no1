@@ -129,6 +129,11 @@ MODES = {
         "desc": "api.massive.comのRESTから株(50)/オプション(24)/先物(9)/指数(13)/FX(20)/仮想通貨(20)/経済(5)/代替(2)/パートナー(15)の計158+エンドポイント。massive_requestsに1行1リクエストで指定。要APIキー(massive_api_key)",
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
     },
+    "jscc": {
+        "label": "JSCC 一括DL",
+        "desc": "日本証券クリアリング機構(JSCC)の統計データ(定量開示xlsx/pdf・IRS月次・CDS月次・取引所取引・国債店頭取引)を自動取得。jscc_max_filesでページあたりDL上限(既定5)、jscc_pagesで対象絞り込み可",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+    },
     "jquote_detail": {
         "label": "JPX クオート詳細",
         "desc": "指定銘柄の公式詳細(投資指標・決算・財務・CF・時系列OHLC)。時系列はJPX印でDB格納",
@@ -242,6 +247,34 @@ MODES = {
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
         "gate": "offexch_enabled",
     },
+    # TDnet（適時開示情報閲覧サービス）。日付指定で適時開示一覧を取得。既定オフ
+    "tdnet": {
+        "label": "TDnet 適時開示",
+        "desc": "TDnet(適時開示情報閲覧サービス)の開示一覧を取得。tdnet_dateで日付指定(YYYYMMDD)、tdnet_dl_pdfでPDFも保存(既定オフ)",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "gate": "tdnet_enabled",
+    },
+    # JPX 規則改正 新旧対照表。概要PDF + 新旧対照表PDFを収集・DL。既定オフ
+    "jpx_rules": {
+        "label": "JPX 規則改正",
+        "desc": "JPX規則改正の新旧対照表(概要PDF+新旧対照表PDF)を4組織タブから収集・DL。jpxrules_tabsでタブ絞り込み可(既定オフ)",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "gate": "jpx_rules_enabled",
+    },
+    # lexis-asone JPX 定款等諸規則。規則文書カタログを収集。既定オフ
+    "jpx_regs": {
+        "label": "JPX 諸規則",
+        "desc": "lexis-asone上のJPX定款等諸規則(東証93件+大証29件)の規則文書カタログを収集。jpxregs_dl_htmlで個別HTML保存可(既定オフ)",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "gate": "jpx_regs_enabled",
+    },
+    # JPX 上場会社詳細（JJK010030）。銘柄コード別に基本情報・適時開示・法定開示を収集。既定オフ
+    "jpxdetail": {
+        "label": "JPX 上場会社詳細",
+        "desc": "JPX公式(JJK010030)から銘柄コード別に基本情報・適時開示一覧・法定開示一覧・開示ファイルURLを取得。要・証券コード(既定オフ)",
+        "tickers": True, "engine": "bulk", "period": False, "sec_per_item": 6.0,
+        "gate": "jpxdetail_enabled",
+    },
 }
 
 BROWSER_MODES = [k for k, v in MODES.items() if v["engine"] == "browser"]
@@ -333,6 +366,14 @@ DEFAULT_SETTINGS = {
     "jpxnews_enabled": False,
     # 立会外取引（offexch モード）の有効化。既定オフ＝非表示・実行不可
     "offexch_enabled": False,
+    # TDnet 適時開示（tdnet モード）の有効化。既定オフ＝非表示・実行不可
+    "tdnet_enabled": False,
+    # JPX 規則改正（jpx_rules モード）の有効化。既定オフ＝非表示・実行不可
+    "jpx_rules_enabled": False,
+    # JPX 諸規則（jpx_regs モード）の有効化。既定オフ＝非表示・実行不可
+    "jpx_regs_enabled": False,
+    # JPX 上場会社詳細（jpxdetail モード）の有効化。既定オフ＝非表示・実行不可
+    "jpxdetail_enabled": False,
     # JPXで追加取得する配布ファイル。[["シート名","ページURL","ファイル名パターン"], …]
     # 例 [["立会外分売_旧","https://www.jpx.co.jp/…/index.html","\\d{8}.*\\.xlsx?$"]]
     "jpx_extra_files": [],

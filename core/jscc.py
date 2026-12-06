@@ -1,0 +1,271 @@
+"""JSCC（日本証券クリアリング機構）統計データ自動取得モジュール。
+
+対象ページ（いずれも https://www.jpx.co.jp 配下）:
+  1. 定量的な情報開示   /jscc/kaisya/fmi_pdf2.html   (xlsx/pdf/zip)
+  2. 金利スワップ月次    /jscc/toukei_irs.html         (xlsx)
+  3. CDS 月次           /jscc/toukei_cds.html          (pdf)
+  4. 取引所取引統計      /jscc/torihikijyo.html         (pdf)
+  5. 国債店頭取引統計    /jscc/tentou.html              (pdf)
+
+各ページの HTML をスクレイピングし、ダウンロードリンクを収集して
+xlsx / pdf / zip を ``data/raw/jscc/`` 配下に保存する。
+Excel は読み込んで DataFrame シートとして返す。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+from .utils import safe_sheet_name
+
+# bulk.py 内部ユーティリティの遅延 import（循環回避）
+_bulk = None
+
+
+def _b():
+    global _bulk
+    if _bulk is None:
+        from . import bulk as _m
+        _bulk = _m
+    return _bulk
+
+
+# ── 定数 ─────────────────────────────────────────────────────────────────
+BASE = "https://www.jpx.co.jp"
+
+# スクレイピング対象ページ
+PAGES: list[dict[str, str]] = [
+    {
+        "key": "定量開示",
+        "url": f"{BASE}/jscc/kaisya/fmi_pdf2.html",
+        "desc": "定量的な情報開示（CPMI-IOSCO）",
+    },
+    {
+        "key": "IRS月次",
+        "url": f"{BASE}/jscc/toukei_irs.html",
+        "desc": "金利スワップ取引 月次統計",
+    },
+    {
+        "key": "CDS月次",
+        "url": f"{BASE}/jscc/toukei_cds.html",
+        "desc": "CDS 月次統計",
+    },
+    {
+        "key": "取引所取引",
+        "url": f"{BASE}/jscc/torihikijyo.html",
+        "desc": "取引所取引 清算・決済統計",
+    },
+    {
+        "key": "国債店頭",
+        "url": f"{BASE}/jscc/tentou.html",
+        "desc": "国債店頭取引 清算・決済統計",
+    },
+]
+
+# ダウンロード対象の拡張子
+_DL_EXTS = re.compile(r"\.(xlsx|pdf|zip|csv)$", re.I)
+
+# ファイル名から日付を抽出するパターン
+_DATE_RE = re.compile(r"(\d{4,6})")
+
+
+# ── HTML パーサー ────────────────────────────────────────────────────────
+class _LinkExtractor(HTMLParser):
+    """HTML から href が指定拡張子のリンクを収集する。"""
+
+    def __init__(self, extensions: re.Pattern = _DL_EXTS):
+        super().__init__()
+        self._ext = extensions
+        self.links: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]):
+        if tag != "a":
+            return
+        for k, v in attrs:
+            if k == "href" and v and self._ext.search(v):
+                self.links.append(v)
+
+
+def _extract_links(html: str) -> list[str]:
+    """HTML テキストから xlsx/pdf/zip/csv のダウンロードリンクを抽出。"""
+    p = _LinkExtractor()
+    p.feed(html)
+    # 相対パスを絶対 URL に変換
+    out: list[str] = []
+    for href in p.links:
+        if href.startswith("http"):
+            out.append(href)
+        elif href.startswith("/"):
+            out.append(BASE + href)
+        else:
+            out.append(href)
+    return out
+
+
+def _sort_links_newest(links: list[str]) -> list[str]:
+    """リンクをファイル名中の数字で降順ソート（新しいものが先頭）。"""
+
+    def _key(url: str) -> str:
+        name = url.rsplit("/", 1)[-1]
+        m = _DATE_RE.findall(name)
+        return m[-1] if m else name
+
+    return sorted(links, key=_key, reverse=True)
+
+
+# ── ファイル保存 ─────────────────────────────────────────────────────────
+def _save_dir() -> Path:
+    """保存先ディレクトリを返す（data/raw/jscc/）。"""
+    d = Path("data/raw/jscc")
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()[:16]
+
+
+def _save_file(data: bytes, url: str, job: Any) -> Path | None:
+    """ファイルを保存。SHA256 で重複スキップ。"""
+    name = url.rsplit("/", 1)[-1].split("?")[0]
+    dest = _save_dir() / name
+    h = _sha256(data)
+    if dest.exists():
+        existing_h = _sha256(dest.read_bytes())
+        if existing_h == h:
+            job.log("info", f"  スキップ（同一）: {name}")
+            return None
+    dest.write_bytes(data)
+    job.log("info", f"  保存: {name} ({len(data):,} bytes)")
+    return dest
+
+
+# ── Excel 読み込み ───────────────────────────────────────────────────────
+def _read_xlsx(path: Path, job: Any) -> pd.DataFrame | None:
+    """xlsx を DataFrame として読み込む。"""
+    try:
+        df = pd.read_excel(path, engine="openpyxl")
+        if df.empty:
+            return None
+        return df
+    except Exception as e:
+        job.log("warn", f"  Excel 読み込み失敗 ({path.name}): {e}")
+        return None
+
+
+# ── メインフェッチ ───────────────────────────────────────────────────────
+def fetch_jscc(job: Any) -> dict[str, pd.DataFrame]:
+    """JSCC 統計ページから xlsx/pdf/zip を一括ダウンロードし、
+    Excel は DataFrame として返す。pdf/zip は raw 保存のみ。
+    """
+    b = _b()
+    job.log("info", "JSCC（日本証券クリアリング機構）の統計データを取得します")
+
+    opts = getattr(job, "opts", {}) or {}
+    max_files = int(opts.get("jscc_max_files", 5))  # ページあたりDL上限
+
+    # 対象ページの絞り込み（opts.jscc_pages で指定可能）
+    page_filter = opts.get("jscc_pages")  # 例: "IRS月次,CDS月次"
+    targets = PAGES
+    if page_filter:
+        keys = {k.strip() for k in page_filter.split(",")}
+        targets = [p for p in PAGES if p["key"] in keys]
+        if not targets:
+            job.log("warn", f"指定ページが見つかりません: {page_filter}")
+            targets = PAGES
+
+    payload: dict[str, pd.DataFrame] = {}
+    total_saved = 0
+    total_excel = 0
+
+    for page in targets:
+        if job.stop_flag.is_set():
+            break
+        key = page["key"]
+        url = page["url"]
+        job.log("info", f"── {key}（{page['desc']}）──")
+
+        # ページ HTML を取得（_get は bytes を返す）
+        try:
+            raw_html = b._get(url)
+        except Exception as e:
+            job.log("warn", f"  ページ取得失敗: {e}")
+            continue
+
+        html = raw_html.decode("utf-8", errors="replace") if isinstance(raw_html, bytes) else raw_html
+
+        # ダウンロードリンクを抽出・ソート
+        links = _extract_links(html)
+        if not links:
+            job.log("info", f"  ダウンロードリンクなし")
+            continue
+
+        links = _sort_links_newest(links)
+        job.log("info", f"  {len(links)} 件のリンクを検出（最新 {max_files} 件を取得）")
+
+        # 最新 N 件をダウンロード
+        downloaded = 0
+        for dl_url in links[:max_files]:
+            if job.stop_flag.is_set():
+                break
+            fname = dl_url.rsplit("/", 1)[-1].split("?")[0]
+            ext = os.path.splitext(fname)[1].lower()
+            try:
+                data = b._get(dl_url)  # bytes を返す
+            except Exception as e:
+                job.log("warn", f"  DL失敗 ({fname}): {e}")
+                continue
+
+            if not data:
+                continue
+
+            path = _save_file(data, dl_url, job)
+            if path is None:
+                downloaded += 1  # スキップ（同一ファイル既存）
+                continue
+
+            downloaded += 1
+            total_saved += 1
+
+            # xlsx は DataFrame として読み込み
+            if ext == ".xlsx":
+                df = _read_xlsx(path, job)
+                if df is not None:
+                    sheet = safe_sheet_name(f"JSCC_{key}_{path.stem}")
+                    payload[sheet] = df
+                    total_excel += 1
+                    job.rows = getattr(job, "rows", 0) + len(df)
+
+            # raw 保存（bulk._save_raw 形式: source, sheet, ext, raw, rows）
+            try:
+                b._save_raw("jscc", key, ext, data, 0, source_url=dl_url)
+            except Exception:
+                pass  # 保存失敗は致命的でない
+
+        job.log("info", f"  {key}: {downloaded} 件処理完了")
+
+    # サマリ情報のシートを追加
+    summary_rows = []
+    for page in targets:
+        summary_rows.append({
+            "カテゴリ": page["key"],
+            "説明": page["desc"],
+            "URL": page["url"],
+        })
+    payload["JSCC_対象ページ一覧"] = pd.DataFrame(summary_rows)
+
+    if total_saved == 0 and total_excel == 0:
+        job.log("warn", "ダウンロードしたファイルはありません")
+        payload["JSCC_結果"] = pd.DataFrame([{"結果": "ダウンロードなし（ページ構造変化の可能性）"}])
+    else:
+        job.log("success",
+                f"JSCC 完了: {total_saved} ファイル保存 / {total_excel} Excel読込")
+
+    return payload
