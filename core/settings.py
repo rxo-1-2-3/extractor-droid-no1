@@ -290,6 +290,31 @@ MODES = {
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
         "gate": "offexch_enabled",
     },
+    "tdnet": {
+        "label": "TDnet適時開示", "desc": "TDnetから適時開示情報を取得（既定オフ）",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "gate": "tdnet_enabled",
+    },
+    "jpx_rules": {
+        "label": "JPX規則改正", "desc": "JPX規則改正情報一覧を取得（既定オフ）",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "gate": "jpx_rules_enabled",
+    },
+    "jpx_regs": {
+        "label": "JPX制度要綱", "desc": "JPX制度一覧・要綱ページを取得（既定オフ）",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "gate": "jpx_regs_enabled",
+    },
+    "jscc": {
+        "label": "JSCC統計", "desc": "JSCC清算・決済統計データを取得（既定オフ）",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "gate": "jscc_enabled",
+    },
+    "jpxdetail": {
+        "label": "JPX銘柄詳細", "desc": "JPX上場銘柄詳細ページを個別取得（既定オフ）",
+        "tickers": True, "engine": "bulk", "period": False, "sec_per_item": 5,
+        "gate": "jpxdetail_enabled",
+    },
 }
 
 BROWSER_MODES = [k for k, v in MODES.items() if v["engine"] == "browser"]
@@ -414,6 +439,16 @@ DEFAULT_SETTINGS = {
     "jpxnews_enabled": False,
     # 立会外取引（offexch モード）の有効化。既定オフ＝非表示・実行不可
     "offexch_enabled": False,
+    # TDnet適時開示の有効化。既定オフ
+    "tdnet_enabled": False,
+    # JPX規則改正情報の有効化。既定オフ
+    "jpx_rules_enabled": False,
+    # JPX制度要綱の有効化。既定オフ
+    "jpx_regs_enabled": False,
+    # JSCC統計データの有効化。既定オフ
+    "jscc_enabled": False,
+    # JPX銘柄詳細の有効化。既定オフ
+    "jpxdetail_enabled": False,
     # JPXで追加取得する配布ファイル。[["シート名","ページURL","ファイル名パターン"], …]
     # 例 [["立会外分売_旧","https://www.jpx.co.jp/…/index.html","\\d{8}.*\\.xlsx?$"]]
     "jpx_extra_files": [],

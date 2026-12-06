@@ -1,0 +1,315 @@
+"""TDnet（適時開示情報閲覧サービス）自動取得モジュール。
+
+対象: https://www.tdnet.info/inbs/I_main_00.html
+  ・適時開示の一覧ページ（iframe 内 HTML テーブル）をパースし、
+    開示タイトル・コード・会社名・時刻・XBRL有無・取引所を収集。
+  ・PDF / XBRL zip へのリンクも取得し、raw 保存する。
+
+ページ構造:
+  ・メインページ内 iframe が I_list_001_YYYYMMDD.html を読み込む
+  ・ページは 100 件ずつ、 I_list_002_... と連番
+  ・テーブル行: kjTime, kjCode, kjName, kjTitle, kjXbrl, kjPlace, kjHistroy
+  ・カウント: ``<div class="kaijiSum">1～100件&nbsp;/&nbsp;全219件</div>``
+  ・日付: ``<div id="kaiji-date-1">2026年12月04日</div>``
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from html.parser import HTMLParser
+from typing import Any
+from urllib.parse import urljoin
+
+import pandas as pd
+
+from .utils import safe_sheet_name
+
+# ── 遅延 import ─────────────────────────────────────────────────────────
+_bulk = None
+
+
+def _b():
+    global _bulk
+    if _bulk is None:
+        from . import bulk as _m
+        _bulk = _m
+    return _bulk
+
+
+# ── 定数 ─────────────────────────────────────────────────────────────────
+BASE = "https://www.tdnet.info/inbs/"
+LIST_URL = BASE + "I_list_{page:03d}_{date}.html"
+
+# 開示件数を取得する正規表現  "全219件" など
+_TOTAL_RE = re.compile(r"全\s*(\d[\d,]*)\s*件")
+
+# 日付取得
+_DATE_RE = re.compile(r"(\d{4})年(\d{1,2})月(\d{1,2})日")
+
+# PDF / XBRL ダウンロード拡張子
+_DL_EXTS = re.compile(r"\.(pdf|zip)$", re.I)
+
+
+# ── HTML パーサー ────────────────────────────────────────────────────────
+class _TdnetListParser(HTMLParser):
+    """TDnet iframe 内の開示一覧テーブルをパースする。
+
+    7列構成:
+      kjTime  | kjCode | kjName | kjTitle | kjXbrl | kjPlace | kjHistroy
+      時刻    | コード | 会社名 | 表題    | XBRL   | 取引所  | 更新履歴
+    """
+
+    # テーブル行を検出するCSSクラス接頭辞
+    _ROW_PREFIX = ("oddnew-", "evennew-")
+    _COL_CLASSES = ("kjTime", "kjCode", "kjName", "kjTitle",
+                    "kjXbrl", "kjPlace", "kjHistroy")
+
+    def __init__(self):
+        super().__init__()
+        self.rows: list[dict[str, str]] = []
+        self.pdf_links: list[str] = []
+        self.xbrl_links: list[str] = []
+        self.total_count: int | None = None
+        self.date_str: str = ""
+
+        # 内部状態
+        self._in_row = False
+        self._cur_col: str | None = None
+        self._cur_row: dict[str, str] = {}
+        self._cur_text: list[str] = []
+        self._in_kaiji_sum = False
+        self._in_kaiji_date = False
+        self._sum_text: list[str] = []
+        self._date_text: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]):
+        attr_d = dict(attrs)
+        cls = attr_d.get("class", "") or ""
+
+        # テーブル行 <tr class="oddnew-M oddnew-tit">
+        if tag == "tr":
+            for pfx in self._ROW_PREFIX:
+                if cls.startswith(pfx):
+                    self._in_row = True
+                    self._cur_row = {}
+                    break
+
+        # テーブルセル <td class="kjTitle">
+        if tag == "td" and self._in_row:
+            for col in self._COL_CLASSES:
+                if col in cls:
+                    self._cur_col = col
+                    self._cur_text = []
+                    break
+
+        # <a href="...pdf"> or <a href="...zip">
+        if tag == "a" and self._in_row:
+            href = attr_d.get("href", "")
+            if href:
+                if href.lower().endswith(".pdf"):
+                    self.pdf_links.append(href)
+                    # kjTitle 列のリンクは表題PDF
+                    if self._cur_col == "kjTitle":
+                        self._cur_row["pdf_url"] = href
+                elif href.lower().endswith(".zip"):
+                    self.xbrl_links.append(href)
+                    if self._cur_col == "kjXbrl":
+                        self._cur_row["xbrl_url"] = href
+
+        # kaijiSum
+        if tag == "div" and "kaijiSum" in cls:
+            self._in_kaiji_sum = True
+            self._sum_text = []
+
+        # kaiji-date-1
+        if tag == "div" and attr_d.get("id", "") == "kaiji-date-1":
+            self._in_kaiji_date = True
+            self._date_text = []
+
+    def handle_data(self, data: str):
+        if self._cur_col is not None:
+            self._cur_text.append(data)
+        if self._in_kaiji_sum:
+            self._sum_text.append(data)
+        if self._in_kaiji_date:
+            self._date_text.append(data)
+
+    def handle_endtag(self, tag: str):
+        if tag == "td" and self._cur_col is not None:
+            text = "".join(self._cur_text).strip()
+            self._cur_row[self._cur_col] = text
+            self._cur_col = None
+            self._cur_text = []
+
+        if tag == "tr" and self._in_row:
+            self._in_row = False
+            if self._cur_row:
+                self.rows.append(self._cur_row)
+            self._cur_row = {}
+
+        if tag == "div" and self._in_kaiji_sum:
+            self._in_kaiji_sum = False
+            txt = "".join(self._sum_text)
+            m = _TOTAL_RE.search(txt)
+            if m:
+                self.total_count = int(m.group(1).replace(",", ""))
+
+        if tag == "div" and self._in_kaiji_date:
+            self._in_kaiji_date = False
+            txt = "".join(self._date_text)
+            m = _DATE_RE.search(txt)
+            if m:
+                self.date_str = f"{m.group(1)}{int(m.group(2)):02d}{int(m.group(3)):02d}"
+
+
+def _parse_list_page(html: str) -> _TdnetListParser:
+    """iframe リストページの HTML をパースして結果を返す。"""
+    p = _TdnetListParser()
+    p.feed(html)
+    return p
+
+
+# ── メインフェッチ ───────────────────────────────────────────────────────
+def fetch_tdnet(job: Any) -> dict[str, pd.DataFrame]:
+    """TDnet 適時開示一覧をスクレイピングし、開示情報を DataFrame で返す。
+
+    opts:
+      tdnet_date   : 取得対象日 YYYYMMDD（省略時＝今日）
+      tdnet_max_pages : 最大ページ数（デフォルト 10）
+      tdnet_dl_pdf : PDF をダウンロードするか（デフォルト False）
+    """
+    b = _b()
+    job.log("info", "TDnet（適時開示情報閲覧サービス）のデータを取得します")
+
+    opts = getattr(job, "opts", {}) or {}
+
+    # 取得日
+    import datetime as _dt
+    target_date = opts.get("tdnet_date", "")
+    if not target_date:
+        target_date = _dt.date.today().strftime("%Y%m%d")
+    job.log("info", f"対象日: {target_date}")
+
+    max_pages = int(opts.get("tdnet_max_pages", 10))
+    dl_pdf = str(opts.get("tdnet_dl_pdf", "")).lower() in ("1", "true", "yes")
+
+    all_rows: list[dict[str, str]] = []
+    all_pdf_links: list[str] = []
+    all_xbrl_links: list[str] = []
+    total_count: int | None = None
+    kaiji_date = ""
+
+    page_no = 1
+    while page_no <= max_pages:
+        if job.stop_flag.is_set():
+            break
+
+        url = LIST_URL.format(page=page_no, date=target_date)
+        job.log("info", f"ページ {page_no} を取得: {url}")
+
+        try:
+            raw = b._get(url)
+        except Exception as e:
+            if page_no == 1:
+                job.log("warn", f"最初のページ取得失敗: {e}")
+                break
+            # 2ページ目以降は「ページなし＝全件取得済み」と判断
+            job.log("info", f"ページ {page_no} なし（全件取得済み）")
+            break
+
+        html = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
+
+        parsed = _parse_list_page(html)
+
+        if page_no == 1:
+            total_count = parsed.total_count
+            kaiji_date = parsed.date_str or target_date
+            if total_count is not None:
+                job.log("info", f"全 {total_count} 件の開示があります")
+            if not parsed.rows:
+                job.log("info", "開示情報がありません（休日等の可能性）")
+                break
+
+        if not parsed.rows:
+            job.log("info", f"ページ {page_no} にデータなし、取得終了")
+            break
+
+        all_rows.extend(parsed.rows)
+        all_pdf_links.extend(parsed.pdf_links)
+        all_xbrl_links.extend(parsed.xbrl_links)
+
+        job.log("info", f"  {len(parsed.rows)} 件取得（累計 {len(all_rows)} 件）")
+
+        # 全件取得済みチェック
+        if total_count and len(all_rows) >= total_count:
+            break
+
+        page_no += 1
+
+    # ── DataFrame 構築 ──
+    payload: dict[str, pd.DataFrame] = {}
+
+    if all_rows:
+        df = pd.DataFrame(all_rows)
+        # カラム名を日本語に
+        col_map = {
+            "kjTime": "時刻",
+            "kjCode": "コード",
+            "kjName": "会社名",
+            "kjTitle": "表題",
+            "kjXbrl": "XBRL",
+            "kjPlace": "取引所",
+            "kjHistroy": "更新履歴",
+            "pdf_url": "PDF_URL",
+            "xbrl_url": "XBRL_URL",
+        }
+        df.rename(columns=col_map, inplace=True)
+        sheet = safe_sheet_name(f"TDnet_{kaiji_date}")
+        payload[sheet] = df
+        job.rows = getattr(job, "rows", 0) + len(df)
+        job.log("success", f"開示一覧: {len(df)} 件を取得")
+
+        # raw 保存（CSVテキストとして）
+        csv_bytes = df.to_csv(index=False).encode("utf-8")
+        try:
+            b._save_raw("tdnet", kaiji_date, ".csv", csv_bytes, len(df),
+                         source_url=LIST_URL.format(page=1, date=target_date))
+        except Exception:
+            pass
+
+    # ── PDF ダウンロード（オプション） ──
+    if dl_pdf and all_pdf_links:
+        saved_count = 0
+        for href in all_pdf_links:
+            if job.stop_flag.is_set():
+                break
+            pdf_url = urljoin(BASE, href)
+            fname = href.rsplit("/", 1)[-1].split("?")[0]
+            try:
+                data = b._get(pdf_url)
+                if data:
+                    b._save_raw("tdnet", fname, ".pdf", data, 0,
+                                source_url=pdf_url)
+                    saved_count += 1
+            except Exception as e:
+                job.log("warn", f"  PDF DL 失敗 ({fname}): {e}")
+        if saved_count:
+            job.log("info", f"PDF {saved_count} 件を保存")
+
+    if not payload:
+        payload["TDnet_結果"] = pd.DataFrame([{
+            "対象日": target_date,
+            "結果": "開示情報なし（休日等の可能性）",
+        }])
+
+    # サマリシート
+    payload["TDnet_概要"] = pd.DataFrame([{
+        "対象日": kaiji_date or target_date,
+        "全件数": total_count or 0,
+        "取得件数": len(all_rows),
+        "PDFリンク数": len(all_pdf_links),
+        "XBRLリンク数": len(all_xbrl_links),
+    }])
+
+    return payload

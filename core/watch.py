@@ -29,6 +29,8 @@ WATCH_FEEDS = [
     "https://www.jpx.co.jp/rss/site-updates.xml",     # サイト更新情報（各統計・一覧の更新）
     "https://www.jpx.co.jp/rss/markets_news.xml",     # マーケットニュース（新規上場・制限値幅拡大・上場廃止決定等）
     "https://www.jpx.co.jp/rss/equities-suspended.xml",  # 売買停止（株式関連）＝FEED_RULESでフィード単位に判定
+    "https://www.jscc.co.jp/rss/feed.xml",             # JSCC公式RSSフィード
+    "https://www.jscc.co.jp/rss/urgent_info.xml",      # JSCC緊急情報フィード
 ]
 # ティッカー表示にも使う追加フィード（お知らせ）
 NEWS_FEEDS = WATCH_FEEDS + [
@@ -41,6 +43,8 @@ FEED_RULES = {
     "equities-suspended": {"mode": "jpx", "label": "売買停止（株式・銘柄別）",
                            "note": "売買停止フィードは項目が銘柄名のみ。フィード単位で売買停止として"
                                    "記録し、jpxの『売買停止情報』を取り直します"},
+    "jscc.co.jp/rss/feed": {"mode": "jscc", "label": "JSCC公式RSS更新"},
+    "jscc.co.jp/rss/urgent_info": {"mode": "jscc", "label": "JSCC緊急情報"},
 }
 _FEED_GAP = 1.5          # 複数フィードを続けて取るときの間隔（秒・理念1）
 
@@ -109,6 +113,8 @@ RULES = [
     {"match": "制限値幅", "mode": None, "label": "制限値幅（先物・オプション等。内国株ではない）",
      "note": "デリバティブの値幅の話なので内国株の取得は動かしていません。"
              "内容が内国株に関わるなら手で確認してください"},
+    # JSCC清算・決済関連の更新
+    {"match": "清算", "mode": "jscc", "label": "JSCC清算関連の更新"},
 ]
 
 

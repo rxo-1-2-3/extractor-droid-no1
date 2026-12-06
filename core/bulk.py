@@ -4322,6 +4322,31 @@ def _fetch_jpx_reference(job):
     return jpxreference.fetch(job)
 
 
+def fetch_tdnet(job):
+    from . import tdnet
+    return tdnet.fetch_tdnet(job)
+
+
+def fetch_jpx_rules(job):
+    from . import jpxrules
+    return jpxrules.fetch_jpx_rules(job)
+
+
+def fetch_jpx_regs(job):
+    from . import jpxregs
+    return jpxregs.fetch_jpx_regs(job)
+
+
+def fetch_jscc(job):
+    from . import jscc
+    return jscc.fetch_jscc(job)
+
+
+def fetch_jpxdetail(job):
+    from . import jpxdetail
+    return jpxdetail.fetch_jpxdetail(job)
+
+
 BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "jquote": fetch_jquote, "jquote_detail": fetch_jquote_detail,
         "jax": fetch_jax, "jindex": fetch_jindex,
@@ -4338,4 +4363,7 @@ BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "kabutan_chart": fetch_kabutan_chart,
         "alphav": fetch_alphav, "massive": fetch_massive, "tvscan": fetch_tvscan,
         "karauri": fetch_karauri, "jasdec_fol": fetch_jasdec_fol,
-        **{mode: _fetch_jpx_reference for mode in JPX_REFERENCE_SOURCES}}
+        **{mode: _fetch_jpx_reference for mode in JPX_REFERENCE_SOURCES},
+        "tdnet": fetch_tdnet, "jpx_rules": fetch_jpx_rules,
+        "jpx_regs": fetch_jpx_regs, "jscc": fetch_jscc,
+        "jpxdetail": fetch_jpxdetail}
