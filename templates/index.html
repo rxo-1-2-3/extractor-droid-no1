@@ -853,6 +853,7 @@ function gateOn(v){
   return el ? el.checked : !!SAVED[v.gate];
 }
 const MODE_GROUPS = [
+  ["ストップ高安予想 専用", ["batch_stop", "batch_stop_pre"]],
   ["一括", ["batch", "batch_jpx", "batch_pts"]],
   ["公式取得（JPX・日証金）", ["jlist", "jquote", "jpx", "jindex", "jfut", "taisyaku", "regional"]],
   ["PTS・代替市場", ["pts", "odx", "jax", "jpts"]],
@@ -899,6 +900,8 @@ function applyMode(){
   $("asofPanel").hidden = mode !== "merge";
   $("tickerPanel").hidden = !needsTickers(mode);
   renderItemPick();
+  // 一括の構成は選んだモードで変わる。この関数より後ろで定義されるので window 経由で呼ぶ
+  if(window.renderBatchChildren) window.renderBatchChildren();
   refresh();
 }
 
@@ -1169,17 +1172,31 @@ const BATCH_CHILDREN = (() => {
       if (!seen.has(k)) { seen.add(k); out.push(k); }
   return out;
 })();
-(function renderBatchChildren(){
+// 選んでいる一括の構成だけを出す。関係ないモードが並んでいると、外したつもりが
+// 外れていない（その一括に入っていない）という取り違えが起きる。
+// 外した項目は batchOff に覚えておく。一覧はモードごとに作り直すので、
+// DOMから読むとモードを行き来しただけでチェックが戻ってしまう。
+const batchOff = new Set();
+function renderBatchChildren(){
   const box = $("batchChildren");
   if (!box) return;
-  box.innerHTML = BATCH_CHILDREN.map(k =>
-    `<label><input type="checkbox" class="bchk" value="${k}" checked>`
+  const keys = (MODES[mode] && MODES[mode].batch_modes) || BATCH_CHILDREN;
+  box.innerHTML = keys.map(k =>
+    `<label><input type="checkbox" class="bchk" value="${k}"${batchOff.has(k) ? "" : " checked"}>`
     + `${(MODES[k] && MODES[k].label) || k}</label>`).join("");
-})();
-$("batchAll") && ($("batchAll").onclick = () =>
-  document.querySelectorAll(".bchk").forEach(c => c.checked = true));
+}
+window.renderBatchChildren = renderBatchChildren;
+renderBatchChildren();
+$("batchChildren") && $("batchChildren").addEventListener("change", e => {
+  const c = e.target.closest(".bchk"); if(!c) return;
+  if(c.checked) batchOff.delete(c.value); else batchOff.add(c.value);
+});
+$("batchAll") && ($("batchAll").onclick = () => {
+  batchOff.clear();
+  document.querySelectorAll(".bchk").forEach(c => c.checked = true);
+});
 $("batchNone") && ($("batchNone").onclick = () =>
-  document.querySelectorAll(".bchk").forEach(c => c.checked = false));
+  document.querySelectorAll(".bchk").forEach(c => { c.checked = false; batchOff.add(c.value); }));
 
 /* ---------- 開始・停止・再取得 ---------- */
 $("start").onclick = start;

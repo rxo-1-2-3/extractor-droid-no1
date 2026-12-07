@@ -80,6 +80,44 @@ MODES = {
         "tickers": False, "engine": "batch", "period": False, "sec_per_item": 0,
         "batch_modes": ["pts", "odx", "jax", "jpts", "merge_pts", "merge_margin"],
     },
+    # ── ストップ高・ストップ安予想専用の一括 ────────────────────────────
+    # 構成は予想側の「必要データ」表（必須7本・推奨10本・正解用2本）に合わせてある。
+    # 表に「不要」と書かれたもの（merge系・jquote・taisyaku・pts・odx・地方・デリバ等）は入れない。
+    # 取得タイミングが表で2つに分かれているので、モードも2つに分ける。
+    #   大引け後 … 当日が確定してから取るもの（重いjpxquoteを含む）
+    #   予想直前 … 夜間の値が動くので予想を出す直前に取り直すもの
+    "batch_stop": {
+        "label": "ストップ予想 大引け後",
+        "desc": "ストップ高安予想の材料を大引け後にまとめて取得。銘柄一覧→JPX配布10項目→指数→JAX→Japannext→TDnet→JPX株価情報（内国株全銘柄）。株価情報だけで約100分かかる",
+        "tickers": False, "engine": "batch", "period": False, "sec_per_item": 0,
+        # 軽いものから順に。最後のjpxquoteが最も長い（1銘柄1リクエスト）。
+        # jlistを先頭に置くのは、jpxquoteの対象銘柄をstocksテーブルから作るため。
+        "batch_modes": ["jlist", "jpx", "jindex", "jax", "jpts", "tdnet", "jpxquote"],
+        # モード別の取得項目。jpxは81項目あるので、表に挙がったものだけに絞る。
+        "batch_items": {
+            "jpx": [
+                "空売り規制_トリガー抵触",      # 必須: 条件④（東証の確定分）
+                "制限値幅_該当銘柄",            # 必須: v3.3 ストップ配分・連続日数
+                "売買停止情報",                  # 推奨: 材料(TOB/統合)・停止中の除外
+                "注意喚起情報",                  # 推奨: 材料
+                "自己株式立会外買付",            # 推奨: 材料(自社株買い)
+                "立会外分売",                    # 推奨: 材料(需給)
+                "個別銘柄信用取引残高表",        # 推奨: 新C 踏み上げ（取組比率・売残前日比）
+                "新規上場銘柄一覧",              # 推奨: IPO除外
+                "市場区分の変更銘柄一覧",        # 推奨: 区分補正
+                "権利落_価格調整",              # 推奨: 権利落ち日の条件②の補正
+                "日報_株式相場表",              # 正解用: 後場4本値・前日比
+            ],
+        },
+        # 証券コードが要る子モード（jpxquote）に渡す対象。domestic=内国株式のみ。
+        "batch_tickers": "domestic",
+    },
+    "batch_stop_pre": {
+        "label": "ストップ予想 予想直前",
+        "desc": "夜間の値だけを取り直す。Japannext詳細（FSA四本値_夜）とJapanAlternativeX（空売り規制トリガー抵触_ナイト）。数分で終わる",
+        "tickers": False, "engine": "batch", "period": False, "sec_per_item": 0,
+        "batch_modes": ["jpts", "jax"],
+    },
     # Yahoo系3モードは既定オフ（SPA化で不安定なため）。設定 yahoo_enabled をオンにすると表示・実行可。
     "daily": {
         "label": "最新データ", "desc": "指標と当日株価を1行で",
