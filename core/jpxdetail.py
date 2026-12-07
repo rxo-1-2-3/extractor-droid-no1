@@ -57,8 +57,17 @@ def _clean(val: str | None) -> str:
 
 
 def _canon_code(raw: str) -> str:
-    """5桁コード → 4桁コードに正規化。4桁はそのまま。"""
-    raw = raw.strip()
+    """JPXの検索に渡せる4桁コードに正規化する。
+
+      1301.T → 1301   utils.normalize_ticker がYahoo用に付ける接尾辞を落とす。
+                      これを残すとJPXの検索に一致せず、全銘柄が
+                      「検索結果なし」になる。
+      13010  → 1301   JJKのチェック桁付き5桁を4桁にそろえる。
+      1301   → 1301   そのまま。
+    """
+    raw = str(raw).strip().upper()
+    if "." in raw:                      # 1301.T / 1301.JP などの市場接尾辞
+        raw = raw.split(".", 1)[0].strip()
     m = _CODE_RE.match(raw)
     return m.group(1) if m else raw
 
@@ -408,6 +417,7 @@ def fetch_jpxdetail(job) -> dict[str, pd.DataFrame]:
     all_stat: list[dict[str, str]] = []
     all_files: list[dict[str, str]] = []
     fail_count = 0
+    miss_count = 0                      # 検索に当たらなかった件数
     fail_streak = int(opts.get("fail_streak", 10) or 10)
 
     for idx, raw_code in enumerate(tickers, start=1):
@@ -425,8 +435,16 @@ def fetch_jpxdetail(job) -> dict[str, pd.DataFrame]:
         try:
             result = _fetch_detail_for_ticker(opener, code4, sleep_sec)
             if result is None:
-                job.log("warn", f"  {code4}：検索結果なし（上場廃止等の可能性）")
+                miss_count += 1
+                job.log("warn", f"  {code4}：検索結果なし")
                 fail_count = 0  # 検索結果なしはサーバーエラーではない
+                # 1件も当たらないまま続くのは、廃止銘柄が並んでいるのではなく
+                # コード書式か検索先の問題。延々と空振りする前に知らせる。
+                if not all_basic and miss_count == 20:
+                    job.log("error",
+                            "JPX詳細：20銘柄続けて検索結果なし。コードの書式か"
+                            "検索ページの仕様が変わった可能性があります"
+                            f"（いま送っているコード例: {code4}）")
             else:
                 all_basic.append(result["basic_info"])
                 all_disc.extend(result["disclosures"])

@@ -237,6 +237,23 @@ class TestCanonCode(unittest.TestCase):
         # 130A0 は最後が0（数字）だが先頭4桁に英字あり → パターンマッチ
         self.assertEqual(jpxdetail._canon_code("130A0"), "130A")
 
+    def test_yahoo_suffix_is_dropped(self):
+        """utils.normalize_ticker が付ける .T を落とす。
+
+        これを残すとJPXの検索に一致せず、全銘柄が「検索結果なし
+        （上場廃止等の可能性）」になり、1件も取れない。"""
+        self.assertEqual(jpxdetail._canon_code("1301.T"), "1301")
+        self.assertEqual(jpxdetail._canon_code("7203.T"), "7203")
+        self.assertEqual(jpxdetail._canon_code("130A.T"), "130A")
+        self.assertEqual(jpxdetail._canon_code("1301.JP"), "1301")
+        self.assertEqual(jpxdetail._canon_code("  7203.t  "), "7203")
+
+    def test_normalized_tickers_reach_jpx_as_4digit(self):
+        """画面入力からの一気通貫。normalize_list を通した値がそのまま使えること。"""
+        from core.utils import normalize_list
+        codes = [jpxdetail._canon_code(t) for t in normalize_list("1301,1305,7203,130A")]
+        self.assertEqual(codes, ["1301", "1305", "7203", "130A"])
+
 
 class TestClean(unittest.TestCase):
     """空白正規化のテスト。"""
