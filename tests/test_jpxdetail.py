@@ -10,8 +10,15 @@ from core import jpxdetail
 
 # 実機（www2.jpx.co.jp）から返ってきた検索条件入力フォーム。
 # 検索がこの画面に戻されると全銘柄が0件になるため、本物を固定して検査する。
-FIXTURE_FORM_HTML = (Path(__file__).parent / "fixtures"
-                     / "jpx_search_form.html").read_text(encoding="utf-8")
+def _fixture(name):
+    return (Path(__file__).parent / "fixtures" / name).read_text(encoding="utf-8")
+
+
+# 実機（www2.jpx.co.jp）が返したHTML。推測ではなく本物を置いて固定する。
+FIXTURE_FORM_HTML = _fixture("jpx_search_form.html")              # 詳細検索
+FIXTURE_SIMPLE_FORM_HTML = _fixture("jpx_simple_search_form.html")  # 簡易検索
+FIXTURE_RESULT_HTML = _fixture("jpx_result_list.html")            # 検索結果一覧
+FIXTURE_DETAIL_HTML = _fixture("jpx_detail_1301.html")            # 上場会社詳細
 
 
 # ── テスト用のダミー HTML ────────────────────────────────────────────────
@@ -62,7 +69,8 @@ SAMPLE_SEARCH_EMPTY_HTML = """
 SAMPLE_DETAIL_HTML = """
 <html><body>
 <div id="body_basicInformation">
-  <h1>トヨタ自動車株式会社</h1>
+  <h1 class="fontsizeL">上場会社詳細（基本情報）</h1>
+  <h3 class="fontsizeM">トヨタ自動車株式会社</h3>
   <table>
     <tr><th>市場区分</th><td>プライム</td><th>33業種</th><td>輸送用機器</td></tr>
   </table>
@@ -126,7 +134,10 @@ class TestDetailPageParser(unittest.TestCase):
     """_DetailPageParser のテスト。"""
 
     def test_parse_basic_info(self):
-        """基本情報（h1会社名、th-tdペア）を正しく抽出する。"""
+        """基本情報（h3.fontsizeM の会社名、同じ行に並ぶ th-td）を抽出する。
+
+        h1 は「上場会社詳細（基本情報）」という画面名で、会社名ではない。
+        """
         p = jpxdetail._DetailPageParser("7203")
         p.feed(SAMPLE_DETAIL_HTML)
         info = p.build_basic_info()
@@ -491,32 +502,77 @@ class TestSaveRawSignature(unittest.TestCase):
         self.assertEqual(bad, [], "署名に合わない _save_raw 呼び出しがある")
 
 
-class TestSearchFlow(unittest.TestCase):
-    """検索から詳細までのリクエスト手順を固定する。
+class TestRealDetailPage(unittest.TestCase):
+    """実機が返した上場会社詳細ページ（極洋）で解析結果を固定する。
 
-    実機は検索が成立しないと結果ページではなく「検索条件入力」フォームを返す。
-    過去に全銘柄が0件になった原因は2つで、どちらもここで固定する。
-      ・検索を JJK010010 へ投げていた（正しくは検索フォームと同じ JJK010020）
-      ・フォームのhidden一式を送っていなかった
+    合成HTMLだけだと、こちらの想像どおりに作った資料を自分で解析して
+    通っただけになる。実機のページを置いて行数と値を固定する。
     """
 
-    FORM = FIXTURE_FORM_HTML.encode()          # 実機から返ってきた検索フォーム
-    SEARCH = ("<html><form name=\"JJK010030Form\">"
-              "<input type=\"hidden\" name=\"souKnsu\" value=\"1\">"
-              "</form><table><tr><td>1301</td>"
-              "<td><a href=\"javascript:gotoBaseJh('13010')\">詳細</a></td>"
-              "</tr></table></html>").encode()
-    DETAIL = "<html><body><table></table></body></html>".encode()
+    @classmethod
+    def setUpClass(cls):
+        cls.p = jpxdetail._DetailPageParser("1301")
+        cls.p.feed(FIXTURE_DETAIL_HTML)
+        cls.info = cls.p.build_basic_info()
 
-    def _run(self, code4="1301", search=None):
+    def test_company_name_is_not_the_page_title(self):
+        """会社名は h3.fontsizeM。h1 は「上場会社詳細（基本情報）」という画面名。"""
+        self.assertEqual(self.p.company_name, "極洋")
+
+    def test_basic_info_from_header_row_and_value_row(self):
+        """実機は th だけの行の次に td だけの行が来る。これを対にできること。"""
+        self.assertEqual(self.info["証券コード"], "1301")
+        self.assertEqual(self.info["コード"], "13010")
+        self.assertEqual(self.info["ISINコード"], "JP3257200000")
+        self.assertEqual(self.info["市場区分"], "プライム")
+        self.assertEqual(self.info["業種"], "水産・農林業")
+        self.assertEqual(self.info["代表者氏名"], "井上 誠")
+        self.assertEqual(self.info["上場年月日"], "1949/05/16")
+        self.assertEqual(self.info["発行済株式数 （10月末時点）"], "12,078,283")
+        self.assertGreaterEqual(len(self.info), 25)
+
+    def test_other_sections_do_not_leak_into_basic_info(self):
+        """基本情報の節を抜けたことを見ていないと、他の節の表まで混ざる。"""
+        for key in self.info:
+            self.assertNotIn("開示", key, f"{key} は基本情報の項目ではない")
+
+    def test_row_counts(self):
+        """適時開示・法定開示・開示ファイルの行数を固定する。"""
+        self.assertEqual(len(self.p.disclosures), 65)
+        self.assertEqual(len(self.p.statutory), 75)
+        self.assertEqual(len(self.p.disc_files), 235)
+
+    def test_disclosure_pdf_and_xbrl(self):
+        """1行の中で PDF と iXBRL を取り分けられること。"""
+        d = self.p.disclosures[1]
+        self.assertEqual(d["開示日"], "2026/11/06")
+        self.assertTrue(d["PDF_URL"].endswith(".pdf"))
+        self.assertIn("ixbrl", d["XBRL_URL"])
+
+
+class TestSearchFlow(unittest.TestCase):
+    """検索から詳細までのリクエスト手順を、実機の画面構成で固定する。
+
+    実機の画面は次の3段。全銘柄0件になった原因はここの取り違えだった。
+      JJK010010Action.do … 検索条件入力「簡易検索」
+      JJK010020Action.do … 検索条件入力「詳細検索」
+      JJK010030Action.do … 検索結果一覧。ページ送りと「基本情報」ボタンの宛先
+    詳細ページ自体は JJK010040Form を持つが、取得は JJK010030 への POST。
+    """
+
+    FORM = FIXTURE_SIMPLE_FORM_HTML.encode()
+    RESULT = FIXTURE_RESULT_HTML.encode()
+    DETAIL = FIXTURE_DETAIL_HTML.encode()
+
+    def _run(self, code4="1301", search=None, detail=None):
         from core import bulk
         calls = []
 
         def fake_open(opener, url, data=None, timeout=25):
             calls.append((url, (data or b"").decode()))
             if "JJK010030" in url:
-                return self.DETAIL
-            return (search or self.SEARCH) if data else self.FORM
+                return detail or self.DETAIL
+            return (search or self.RESULT) if data else self.FORM
 
         with patch.object(bulk, "_jlist_open", fake_open), \
              patch.object(bulk, "_save_raw", lambda *a, **k: ""):
@@ -529,14 +585,9 @@ class TestSearchFlow(unittest.TestCase):
     def test_three_steps_in_order(self):
         calls = self._run()
         self.assertEqual(len(calls), 3)
-        self.assertTrue(calls[0][0].endswith("JJK010020Action.do"))
-        self.assertTrue(calls[1][0].endswith("JJK010020Action.do"))   # 同じ画面へ投げ返す
+        self.assertTrue(calls[0][0].endswith("JJK010010Action.do?Show=Show"))
+        self.assertTrue(calls[1][0].endswith("JJK010010Action.do"))
         self.assertTrue(calls[2][0].endswith("JJK010030Action.do"))
-
-    def test_search_goes_to_the_form_url(self):
-        """検索の宛先は検索フォーム自身(JJK010020)。JJK010010 はフォームに戻される。"""
-        for url, _body in self._run():
-            self.assertNotIn("JJK010010", url)
 
     def test_search_uses_4digit_code(self):
         """検索は4桁（eqMgrCd）。ListShow が無いと検索が実行されない。"""
@@ -555,29 +606,35 @@ class TestSearchFlow(unittest.TestCase):
         """未チェックのcheckboxやdisabledのhiddenは送らない。
 
         「上場廃止会社はこちら(jjHisiKbnChkbx)」や市場区分を送ると
-        現役銘柄が1件もヒットしなくなる。Show/Switch も同様に検索を壊す。
+        現役銘柄が1件もヒットしなくなる。Show/Switch も検索を壊す。
         """
         body = self._run("1301")[1][1]
-        for key in ("jjHisiKbnChkbx=", "szkbuChkbx=011", "kssnChkbx=",
+        for key in ("jjHisiKbnChkbx=", "szkbuChkbx=011",
                     "Show=Show", "Switch=Switch", "searchButton="):
             self.assertNotIn(key, body)
 
-    def test_detail_uses_5digit_code(self):
-        """詳細は検索結果の5桁（mgrCd）。4桁を送ると開かない。"""
+    def test_detail_uses_5digit_code_and_flag(self):
+        """詳細は一覧の5桁(mgrCd)と上場廃止フラグ(jjHisiFlg)。4桁では開かない。"""
         body = self._run("1301")[2][1]
         self.assertIn("BaseJh=BaseJh", body)
         self.assertIn("mgrCd=13010", body)
+        self.assertIn("jjHisiFlg=1", body)
 
     def test_detail_keeps_result_page_fields(self):
-        """詳細POSTは結果ページのhiddenを引き継ぐ。"""
-        self.assertIn("souKnsu=1", self._run("1301")[2][1])
+        """詳細POSTは一覧ページのhiddenを引き継ぐ（総件数・遷移元画面IDなど）。"""
+        body = self._run("1301")[2][1]
+        self.assertIn("souKnsu=4449", body)
+        self.assertIn("sniMtGmnId=JJK010010", body)
+
+    def test_detail_picks_the_requested_code(self):
+        """一覧に複数行あっても、頼んだ銘柄の行を選ぶ。"""
+        self.assertIn("mgrCd=130A0", self._run("130A")[2][1])
 
     def test_search_form_returned_is_not_a_miss(self):
         """検索フォームが返ってきたら「該当なし」ではなく例外にする。"""
         from core import bulk
         saved = []
-        with patch.object(bulk, "_jlist_open",
-                          lambda *a, **k: self.FORM), \
+        with patch.object(bulk, "_jlist_open", lambda *a, **k: self.FORM), \
              patch.object(bulk, "_save_raw",
                           lambda source, *a, **k: saved.append(source) or ""):
             with self.assertRaises(jpxdetail.SearchFormReturned):
@@ -587,9 +644,22 @@ class TestSearchFlow(unittest.TestCase):
     def test_real_miss_returns_none(self):
         """結果ページで0件なら該当なし（上場廃止等）として None を返す。"""
         from core import bulk
-        empty = "<html><body><p>該当する銘柄はありません</p></body></html>".encode()
+        empty = "<html><body><p>該当する銘柄がありませんでした。</p></body></html>".encode()
         with patch.object(bulk, "_jlist_open",
                           lambda opener, url, data=None, timeout=25:
                           empty if data else self.FORM), \
              patch.object(bulk, "_save_raw", lambda *a, **k: ""):
             self.assertIsNone(jpxdetail._fetch_detail_for_ticker(None, "1301", 0))
+
+    def test_detail_not_returned_is_reported(self):
+        """詳細を頼んだのに一覧が返ってきたら、成功扱いにせず残して知らせる。"""
+        from core import bulk
+        saved = []
+        with patch.object(bulk, "_jlist_open",
+                          lambda opener, url, data=None, timeout=25:
+                          self.RESULT if data else self.FORM), \
+             patch.object(bulk, "_save_raw",
+                          lambda source, *a, **k: saved.append(source) or ""):
+            with self.assertRaises(jpxdetail.SearchFormReturned):
+                jpxdetail._fetch_detail_for_ticker(None, "1301", 0)
+        self.assertIn("JPX詳細_詳細取得できず", saved)

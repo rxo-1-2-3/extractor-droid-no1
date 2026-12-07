@@ -3537,15 +3537,21 @@ MODE_ITEMS = {
 }
 
 
-# ── JPX/TSE 上場銘柄一覧（銘柄マスター）: 公式検索フォーム JJK010020 ──────────────
+# ── JPX/TSE 上場銘柄一覧（銘柄マスター）: 公式検索 JJK010010 → 一覧 JJK010030 ────
 # 理念: 公式(www2.jpx.co.jp)のみ・標準UA(settings.UA)・ホスト別1.5秒ゲート(_throttle)・
 #       429/403で停止・生HTMLを全ページ保存・ログイン/認証は一切なし。
 # ページ送りに必要な「匿名セッション(JSESSIONID)」とフォームhiddenのみ使用（認証情報は送らない）。
 # 理念2の補足：JPX公式配布の銘柄一覧Excel(data_j.xls)が最良だが -att ハッシュ階層が回り
 #   URLが壊れやすい。本モードはアクションURLが安定した公式検索を使い、生HTMLは必ず残す。
-JLIST_URL = "https://www2.jpx.co.jp/tseHpFront/JJK010020Action.do"
+# 実機の画面構成（保存HTMLで確認）:
+#   JJK010010Action.do … 検索条件入力「簡易検索」。条件を入れずに ListShow で全件検索。
+#   JJK010030Action.do … 検索結果一覧。総件数(souKnsu)を持ち、ページ送りは
+#                        setPage(n) で lstDspPg を書き換え Transition で送る。
+JLIST_URL = "https://www2.jpx.co.jp/tseHpFront/JJK010010Action.do"
+JLIST_RESULT_URL = "https://www2.jpx.co.jp/tseHpFront/JJK010030Action.do"
 _JLIST_HEADERS = {"User-Agent": UA, "Referer": JLIST_URL,
                   "Content-Type": "application/x-www-form-urlencoded"}
+_JLIST_PER_PAGE_CHOICES = (10, 50, 100, 200)   # 表示社数の選択肢（実機のselect）
 _JLIST_CODE_RE = re.compile(r"gotoBaseJh\(\s*'([0-9A-Za-z]{4,5})'")
 _JLIST_CODE_CELL = re.compile(r"^[0-9][0-9A-Za-z]{3,4}$")      # 4桁(1301/130A)・5桁(13010)の両対応
 
@@ -3707,19 +3713,31 @@ def _jlist_to_stocks(df, codes_seen):
 
 
 def fetch_jpx_listed(job):
-    """JPX/TSE 公式検索(JJK010020)から全上場銘柄一覧を取得し、銘柄マスターを更新する。
+    """JPX/TSE 公式検索から全上場銘柄一覧を取得し、銘柄マスターを更新する。
+
+    実機の手順（保存HTMLで確認）:
+      1. GET  JJK010010Action.do?Show=Show … 簡易検索フォーム＋匿名セッション
+      2. POST JJK010010Action.do           … 条件なし＋ListShow＝全件検索
+         → 検索結果一覧(JJK010030Form)が返る。総件数は souKnsu。
+      3. POST JJK010030Action.do           … 2ページ目以降。
+         一覧のhiddenを引き継ぎ lstDspPg を書き換えて Transition で送る。
+
     理念: 公式のみ・標準UA・1.5秒以上の間隔・429/403停止・生HTML全保存・認証なし。
-    opts: jlist_per_page(既定100) / jlist_max_pages(既定200) / sleep_min。"""
+    opts: jlist_per_page(既定100 / 10・50・100・200のみ) / jlist_max_pages(既定200)
+          / sleep_min。
+    """
     opts = getattr(job, "opts", {}) or {}
     sleep = max(float(opts.get("sleep_min", 2.0) or 2.0), _HOST_MIN_INTERVAL)
-    per_page = max(1, int(opts.get("jlist_per_page", 100) or 100))
+    want = max(1, int(opts.get("jlist_per_page", 100) or 100))
+    # 表示社数は実機の select にある値しか効かない。近いものに丸める。
+    per_page = min(_JLIST_PER_PAGE_CHOICES, key=lambda v: (abs(v - want), -v))
     max_pages = max(1, int(opts.get("jlist_max_pages", 200) or 200))
 
     opener = urllib.request.build_opener(
         urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))  # 匿名セッションのみ
 
     try:
-        first_raw = _jlist_open(opener, JLIST_URL)                 # 初期GET（hidden＋匿名セッション）
+        first_raw = _jlist_open(opener, f"{JLIST_URL}?Show=Show")   # 初期GET（hidden＋匿名セッション）
     except Exception as e:
         job.log("error", f"銘柄一覧：初期ページ取得に失敗（{e}）")
         return {"エラー": pd.DataFrame([{"エラー": f"取得失敗: {e}"}])}
@@ -3732,36 +3750,35 @@ def fetch_jpx_listed(job):
     # 結果ではなく検索フォームが返る（output/raw に残っていた p001 がそれ）。
     # 実機の検索ボタンは submitPage(form, form.ListShow) で ListShow を送る。
     payload["ListShow"] = "ListShow"
-    payload["dspSsuPd"] = str(per_page)               # 表示社数（フォーム上の名前）
-    payload["dspGs"] = str(per_page)
-    payload["lstDspPg"] = "1"
+    payload["dspSsuPd"] = str(per_page)               # 表示社数（検索フォーム上の名前）
 
-    try:
-        total = int(re.sub(r"[^0-9]", "", str(payload.get("souKnsu", ""))) or "0")
-    except Exception:
-        total = 0
-    total_pages = (total + per_page - 1) // per_page if total else max_pages
-    total_pages = max(1, min(total_pages, max_pages))
-    job.total = total_pages
+    job.total = max_pages
     job.done = 0
-    job.log("info", f"銘柄一覧：公式検索から取得（総{total or '?'}件 / 1ページ{per_page}件 / "
-                    f"全{total_pages}ページ・{sleep:.1f}秒間隔・公式/標準UA/認証なし）")
+    job.log("info", f"銘柄一覧：公式検索から取得（1ページ{per_page}件・"
+                    f"{sleep:.1f}秒間隔・公式/標準UA/認証なし）")
 
     frames, codes_seen = [], set()
-    for page in range(1, total_pages + 1):
+    total = 0
+    total_pages = max_pages
+    page_html = ""
+    for page in range(1, max_pages + 1):
         if job.stop_flag.is_set():
             job.log("warn", "停止要求を受けました。ここまでを保存します")
             break
-        payload["lstDspPg"] = str(page)
-        # 1ページ目は検索の実行(ListShow)、2ページ目以降はページ遷移(Transition)。
-        # ※ページ送りの指示名は実機で未確認。1ページ目だけでも全件数は取れる。
-        payload.pop("Transition", None)
-        payload.pop("ListShow", None)
-        payload["ListShow" if page == 1 else "Transition"] = (
-            "ListShow" if page == 1 else "Transition")
-        data = urllib.parse.urlencode(payload).encode("utf-8")
+
+        if page == 1:
+            url, body = JLIST_URL, dict(payload)
+        else:
+            # 2ページ目以降は一覧ページのフォームを引き継いでページ送りする
+            body = _jlist_form_fields(page_html, strict=True)
+            body["Transition"] = "Transition"
+            body["lstDspPg"] = str(page)
+            body.setdefault("dspGs", str(per_page))
+            url = JLIST_RESULT_URL
+
+        data = urllib.parse.urlencode(body).encode("utf-8")
         try:
-            raw = _jlist_open(opener, JLIST_URL, data=data)        # 1.5秒ゲートは内部で厳守
+            raw = _jlist_open(opener, url, data=data)              # 1.5秒ゲートは内部で厳守
         except RuntimeError as e:                                  # 429/403等＝停止
             job.log("error", f"銘柄一覧：{page}ページ目で停止（{e}）")
             break
@@ -3771,6 +3788,20 @@ def fetch_jpx_listed(job):
         _save_raw("銘柄一覧", f"p{page:03d}", ".html", raw, 0)     # 理念：生HTMLを必ず残す
         page_html = raw.decode("utf-8", errors="ignore")
         page_codes = _JLIST_CODE_RE.findall(page_html)             # 権威あるコード
+
+        if page == 1:
+            # 総件数は検索結果一覧が持っている（検索フォームには無い）
+            m = re.search(r'name="souKnsu"\s+value="([0-9,]+)"', page_html)
+            total = int(re.sub(r"[^0-9]", "", m.group(1))) if m else 0
+            total_pages = ((total + per_page - 1) // per_page) if total else max_pages
+            total_pages = max(1, min(total_pages, max_pages))
+            job.total = total_pages
+            job.log("info", f"銘柄一覧：総{total or '?'}件 / 全{total_pages}ページ")
+            if not page_codes and "JJK010030Form" not in page_html:
+                job.log("error", "銘柄一覧：検索結果一覧が返ってきませんでした"
+                                 "（検索条件入力画面のまま。生HTML p001 を確認）")
+                break
+
         tbl = _jlist_table(page_html)
         if tbl is not None and not tbl.empty:
             frames.append(tbl.astype(str))
@@ -3782,7 +3813,9 @@ def fetch_jpx_listed(job):
             job.log("info", f"  {page}/{total_pages}ページ（累計 {len(codes_seen):,}銘柄）")
         if not page_codes and (tbl is None or tbl.empty):          # データが尽きた
             break
-        if page < total_pages and not job.stop_flag.is_set():
+        if page >= total_pages:
+            break
+        if not job.stop_flag.is_set():
             time.sleep(sleep)                                      # 理念1：必ず待つ
 
     df = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(

@@ -38,13 +38,21 @@ def _b():
 
 
 # ── 定数 ─────────────────────────────────────────────────────────────────
-_SEARCH_URL = "https://www2.jpx.co.jp/tseHpFront/JJK010020Action.do"
+# 実機の画面構成（保存したHTMLで確認済み）:
+#   JJK010010Action.do … 検索条件入力「簡易検索」(form JJK010010Form)
+#   JJK010020Action.do … 検索条件入力「詳細検索」(form JJK010020Form)
+#   JJK010030Action.do … 検索結果一覧(form JJK010030Form)。ページ送りと
+#                        「基本情報」ボタン(BaseJh)の宛先もここ。
+#   応答として返る詳細ページ自体は form JJK010040Form を持つ。
+_SEARCH_URL = "https://www2.jpx.co.jp/tseHpFront/JJK010010Action.do"
 _DETAIL_URL = "https://www2.jpx.co.jp/tseHpFront/JJK010030Action.do"
 
 # コード正規化: 5桁 → 4桁（末尾チェック桁を落とす）
 _CODE_RE = re.compile(r"^([0-9A-Za-z]{4})[0-9]$")
-# 検索結果から詳細へ飛ぶJS呼出し。銘柄一覧モード(bulk)と同じ形。
+# 検索結果から詳細へ飛ぶJS呼出し。実機は gotoBaseJh('13010', '1') の形で、
+# 第1引数が5桁コード、第2引数が上場廃止フラグ。
 _GOTO_CODE_RE = re.compile(r"gotoBaseJh\(\s*'([0-9A-Za-z]{4,5})'")
+_GOTO_CALL_RE = re.compile(r"gotoBaseJh\(\s*'([0-9A-Za-z]{4,5})'\s*,\s*'([0-9])'")
 
 # 空白正規化
 _WS_RE = re.compile(r"[  \s]+")
@@ -76,14 +84,21 @@ def _canon_code(raw: str) -> str:
 # ── HTML パーサー群 ──────────────────────────────────────────────────────
 
 class _DetailPageParser(HTMLParser):
-    """JJK010030Action.do（銘柄詳細）の HTML から情報を抽出する。
+    """上場会社詳細ページ（フォーム名 JJK010040Form）の HTML から情報を抽出する。
 
     抽出対象:
-      1. 会社名（h1 or h3.fontsizeM 内テキスト）
-      2. 基本情報テーブル（#body_basicInformation 内 th→td ペア）
+      1. 会社名（h3.fontsizeM 内テキスト）
+         ※ h1 は「上場会社詳細（基本情報）」という画面名であって会社名ではない。
+      2. 基本情報テーブル（#body_basicInformation 内）
+         実機は th だけの行の次に td だけの行が来る形で、1行の中で th→td が
+         対になっているわけではない。見出し行を覚えて次の値行と突き合わせる。
       3. 適時開示行（tr id="1101_*"）
       4. 法定開示行（tr id="hotei_*"）
       5. 開示ファイルリンク（a href に /disc/ を含む）
+
+    1ページに基本情報・適時開示・縦覧書類・ガバナンスの4節が入っており、
+    節は id="body_…" の div で区切られる。基本情報の節を抜けたことを
+    見ていないと、他の節の表まで基本情報として取り込んでしまう。
     """
 
     def __init__(self, expected_code: str):
@@ -119,6 +134,7 @@ class _DetailPageParser(HTMLParser):
         self._cur_ths: list[str] = []
         self._cur_tds: list[str] = []
         self._cur_text = ""
+        self._pending_ths: list[str] = []   # 直前の見出し行（td だけの次の行と対にする）
 
         # 開示行用
         self._disc_row_tds: list[str] = []
@@ -129,9 +145,10 @@ class _DetailPageParser(HTMLParser):
         a = dict(attrs)
         tag_l = tag.lower()
 
-        # #body_basicInformation div
-        if tag_l == "div" and a.get("id") == "body_basicInformation":
-            self._in_basic = True
+        # 節の切り替わり（基本情報の節に入る／抜ける）
+        if tag_l == "div" and (a.get("id") or "").startswith("body_"):
+            self._in_basic = a["id"] == "body_basicInformation"
+            self._pending_ths = []
 
         # h1（会社名候補1）
         if tag_l == "h1":
@@ -179,9 +196,7 @@ class _DetailPageParser(HTMLParser):
 
         if tag_l == "h1" and self._in_h1:
             self._in_h1 = False
-            name = _clean(self._cur_text)
-            if name and not self.company_name:
-                self.company_name = name
+            # h1 は「上場会社詳細（基本情報）」等の画面名。会社名ではないので使わない。
 
         if tag_l == "h3" and self._in_h3_fontsizeM:
             self._in_h3_fontsizeM = False
@@ -226,10 +241,17 @@ class _DetailPageParser(HTMLParser):
 
         # tr 終了: 基本情報 th→td ペアリング / 開示行の確定
         if tag_l == "tr":
-            if self._in_basic and self._cur_ths and self._cur_tds:
-                for k, v in zip(self._cur_ths, self._cur_tds):
-                    if k:
-                        self.basic_pairs.append((k, v))
+            if self._in_basic:
+                if self._cur_ths and self._cur_tds:
+                    # 1行の中で見出しと値が並ぶ形
+                    self._pair_basic(self._cur_ths, self._cur_tds)
+                    self._pending_ths = []
+                elif self._cur_ths:
+                    # 見出しだけの行 → 次の値行と対にする（実機はこの形）
+                    self._pending_ths = self._cur_ths
+                elif self._cur_tds and self._pending_ths:
+                    self._pair_basic(self._pending_ths, self._cur_tds)
+                    self._pending_ths = []
             self._cur_ths = []
             self._cur_tds = []
 
@@ -247,6 +269,12 @@ class _DetailPageParser(HTMLParser):
     def handle_data(self, data):
         if self._in_h1 or self._in_h3_fontsizeM or self._in_th or self._in_td or self._in_a:
             self._cur_text += data
+
+    def _pair_basic(self, keys: list[str], vals: list[str]):
+        """基本情報の見出しと値を突き合わせる。空の見出しは捨てる。"""
+        for k, v in zip(keys, vals):
+            if k:
+                self.basic_pairs.append((k, v))
 
     def _finalize_disc_row(self):
         """適時開示行を確定して disclosures に追加。"""
@@ -350,54 +378,81 @@ class SearchFormReturned(Exception):
 
 
 def _is_search_form(html: str) -> bool:
-    """返ってきたHTMLが「検索条件入力」フォームそのものかどうか。"""
-    return ("JJK010020Form" in html) and ('name="eqMgrCd"' in html)
+    """返ってきたHTMLが「検索条件入力」フォームそのものかどうか。
+
+    簡易検索(JJK010010Form)と詳細検索(JJK010020Form)の両方を見る。
+    検索が通らないと東証はこの画面を返すため、結果0件と区別する目印にする。
+    """
+    return (("JJK010010Form" in html or "JJK010020Form" in html)
+            and 'name="eqMgrCd"' in html)
 
 
 def _search_payload(form_html: str, code4: str) -> dict[str, str]:
-    """検索フォームのHTMLから、コード検索のPOST本文を組む。
+    """簡易検索フォームのHTMLから、コード検索のPOST本文を組む。
 
-    実機のボタンは submitPage(form, form.ListShow) で、disabled で置かれた
-    hidden のうち ListShow だけを有効化して JJK010020Action.do へ送る。
-    *MapOut 類の hidden も実機は全部送るので、フォームから丸ごと引き継ぐ。
+    実機のボタンは
+      submitPage(document.forms['JJK010010Form'], ...ListShow)
+    で、disabled で置かれた hidden のうち ListShow だけを有効化して
+    JJK010010Action.do へ送る。*MapOut 類の hidden も実機は全部送るので
+    フォームから丸ごと引き継ぐ。
     strict=True が無いと未チェックの「上場廃止会社はこちら」や市場区分まで
     送ってしまい、現役銘柄が1件も出なくなる。
     """
     payload = _b()._jlist_form_fields(form_html, strict=True)
     payload["ListShow"] = "ListShow"            # 検索の実行指示
     payload["eqMgrCd"] = code4                  # コードは4桁で入れる
-    payload["dspSsuPd"] = "10"
+    payload["dspSsuPd"] = "10"                  # 表示社数（10/50/100/200のみ）
     payload.setdefault("mgrMiTxtBx", "")
     payload.setdefault("sniMtGmnId", "")
     return payload
 
 
-def _detail_payload(result_html: str, code5: str) -> dict[str, str]:
-    """検索結果ページのHTMLから、詳細ページへのPOST本文を組む。
+def _detail_payload(result_html: str, code5: str, hisi_flag: str = "1") -> dict[str, str]:
+    """検索結果一覧のHTMLから、詳細ページへのPOST本文を組む。
 
-    件数やページ番号は結果ページが持っている値を優先し、無い分だけ補う。
+    実機の「基本情報」ボタンは
+      gotoBaseJh(code, jjhsFlg) → mgrCd と jjHisiFlg を書き込んで
+      submitPage(JJK010030Form, JJK010030Form.BaseJh)
+    なので、一覧のフォーム項目をそのまま引き継いで mgrCd / jjHisiFlg /
+    BaseJh だけを載せ替える。件数やページ番号は一覧が持つ値を使う。
     """
     payload = _b()._jlist_form_fields(result_html, strict=True)
     payload["BaseJh"] = "BaseJh"                # 詳細へ遷移する指示
     payload["mgrCd"] = code5                    # 詳細は5桁
-    for key, val in (("jjHisiFlg", "1"), ("lstDspPg", "1"), ("dspGs", "10"),
-                     ("souKnsu", "1"), ("sniMtGmnId", "JJK010020"),
-                     ("dspJnKbn", "0"), ("dspJnKmkNo", "0")):
+    payload["jjHisiFlg"] = hisi_flag
+    for key, val in (("lstDspPg", "1"), ("dspGs", "10"), ("souKnsu", "1"),
+                     ("sniMtGmnId", "JJK010010"), ("dspJnKbn", "0"),
+                     ("dspJnKmkNo", "0")):
         payload.setdefault(key, val)
     return payload
+
+
+def _pick_hit(html: str, found: list[str], code4: str) -> tuple[str, str]:
+    """検索結果から目的の銘柄の5桁コードと上場廃止フラグを選ぶ。
+
+    コード検索でも複数行返ることがあるため、4桁が前方一致する行を優先する。
+    """
+    flags = dict(_GOTO_CALL_RE.findall(html))
+    want = code4.upper()
+    for code5 in found:
+        if code5.upper().startswith(want):
+            return code5, flags.get(code5, "1")
+    return found[0], flags.get(found[0], "1")
 
 
 def _fetch_detail_for_ticker(opener, code4: str, sleep_sec: float) -> dict[str, Any] | None:
     """1銘柄の詳細ページを取得してパース結果を返す。
 
-    遷移（実機から返ってきたHTMLで確認した手順）:
-      1. GET  JJK010020Action.do        … 検索フォーム＋hidden一式＋匿名セッション
-      2. POST JJK010020Action.do        … 同じ画面へ投げ返して検索
+    遷移（実機の保存HTMLで確認した手順）:
+      1. GET  JJK010010Action.do?Show=Show  … 簡易検索フォーム＋匿名セッション
+      2. POST JJK010010Action.do            … 検索実行
          body: フォームのhidden一式 ＋ ListShow=ListShow ＋ eqMgrCd=<4桁>
-      3. POST JJK010030Action.do        … 詳細へ遷移
-         body: 結果ページのhidden一式 ＋ BaseJh=BaseJh ＋ mgrCd=<5桁>
+         → 検索結果一覧(form JJK010030Form)が返る
+      3. POST JJK010030Action.do            … 「基本情報」へ遷移
+         body: 一覧のhidden一式 ＋ BaseJh=BaseJh ＋ mgrCd=<5桁> ＋ jjHisiFlg
+         → 詳細ページ(form JJK010040Form)が返る
 
-    検索は4桁（eqMgrCd=7203）、詳細は検索結果の5桁（mgrCd=72030）を使う。
+    検索は4桁（eqMgrCd=1301）、詳細は一覧の5桁（mgrCd=13010）を使う。
     セッションは Cookie(JSESSIONID) で引き継がれる。実機のフォームの action は
     素のURLなので、URLに ;jsessionid= を足す必要はない。
     """
@@ -405,11 +460,11 @@ def _fetch_detail_for_ticker(opener, code4: str, sleep_sec: float) -> dict[str, 
 
     b = _b()
 
-    # Step 1: 検索フォーム(JJK010020)を GET
-    form_raw = b._jlist_open(opener, _SEARCH_URL)
+    # Step 1: 簡易検索フォームを GET
+    form_raw = b._jlist_open(opener, f"{_SEARCH_URL}?Show=Show")
     form_html = form_raw.decode("utf-8", errors="ignore")
 
-    # Step 2: 同じ JJK010020 へ POST して検索
+    # Step 2: 検索を実行
     search_body = urllib.parse.urlencode(_search_payload(form_html, code4)).encode("utf-8")
     search_raw = b._jlist_open(opener, _SEARCH_URL, data=search_body)
     search_html = search_raw.decode("utf-8", errors="ignore")
@@ -431,19 +486,26 @@ def _fetch_detail_for_ticker(opener, code4: str, sleep_sec: float) -> dict[str, 
                     search_raw, 0, source_url=_SEARCH_URL)
         return None
 
-    # Step 3: 詳細ページ(JJK010030)へ POST
-    target_code5 = sp.found_codes[0]          # 最初のヒット（5桁コード）
-    detail_body = urllib.parse.urlencode(_detail_payload(search_html, target_code5)).encode("utf-8")
+    # Step 3: 「基本情報」へ遷移
+    code5, hisi = _pick_hit(search_html, sp.found_codes, code4)
+    detail_body = urllib.parse.urlencode(
+        _detail_payload(search_html, code5, hisi)).encode("utf-8")
     detail_raw = b._jlist_open(opener, _DETAIL_URL, data=detail_body)
     detail_html = detail_raw.decode("utf-8", errors="ignore")
+
+    # 詳細ページが返らず一覧や検索フォームに戻された場合は捨てずに残す
+    parser = _DetailPageParser(code4)
+    parser.feed(detail_html)
+    if not parser.company_name and not parser.basic_pairs:
+        b._save_raw("JPX詳細_詳細取得できず", safe_sheet_name(code4), ".html",
+                    detail_raw, 0, source_url=_DETAIL_URL)
+        raise SearchFormReturned(
+            f"{code5} の詳細ページが返ってきませんでした"
+            "（生HTML: JPX詳細_詳細取得できず）")
 
     # 生 HTML 保存
     b._save_raw("JPX詳細", safe_sheet_name(code4), ".html", detail_raw, 0,
                 source_url=_DETAIL_URL)
-
-    # パース
-    parser = _DetailPageParser(code4)
-    parser.feed(detail_html)
 
     return {
         "basic_info": parser.build_basic_info(),
