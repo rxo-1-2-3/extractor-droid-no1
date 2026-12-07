@@ -44,6 +44,8 @@ _DETAIL_URL = "https://www2.jpx.co.jp/tseHpFront/JJK010030Action.do"
 
 # コード正規化: 5桁 → 4桁（末尾チェック桁を落とす）
 _CODE_RE = re.compile(r"^([0-9A-Za-z]{4})[0-9]$")
+# 検索結果から詳細へ飛ぶJS呼出し。銘柄一覧モード(bulk)と同じ形。
+_GOTO_CODE_RE = re.compile(r"gotoBaseJh\(\s*'([0-9A-Za-z]{4,5})'")
 
 # 空白正規化
 _WS_RE = re.compile(r"[  \s]+")
@@ -299,6 +301,11 @@ class _SearchResultParser(HTMLParser):
 
     gotoBaseJh('13010') のような JS呼出しからコードを抽出し、
     検索結果の有無を判定する。
+
+    実際のJPXの検索結果では、この呼出しは <script> の中ではなく
+    リンクの href="javascript:gotoBaseJh('13010')" や onclick 属性に入っている。
+    script の中身だけを見ていると1件も拾えず、全銘柄が「検索結果なし」になるため、
+    属性値も走査する（銘柄一覧モードは同じ正規表現をHTML全体に当てて4441件取れている）。
     """
 
     def __init__(self):
@@ -307,17 +314,26 @@ class _SearchResultParser(HTMLParser):
         self._in_script = False
         self._script_text = ""
 
+    def _collect(self, text):
+        for code in _GOTO_CODE_RE.findall(str(text)):
+            if code not in self.found_codes:
+                self.found_codes.append(code)
+
     def handle_starttag(self, tag, attrs):
+        for _name, value in attrs:          # href / onclick などの属性値
+            if value:
+                self._collect(value)
         if tag.lower() == "script":
             self._in_script = True
             self._script_text = ""
 
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+
     def handle_endtag(self, tag):
         if tag.lower() == "script" and self._in_script:
             self._in_script = False
-            self.found_codes.extend(
-                re.findall(r"gotoBaseJh\(\s*'([0-9A-Za-z]{4,5})'", self._script_text)
-            )
+            self._collect(self._script_text)
 
     def handle_data(self, data):
         if self._in_script:
@@ -355,6 +371,10 @@ def _fetch_detail_for_ticker(opener, code4: str, sleep_sec: float) -> dict[str, 
     sp = _SearchResultParser()
     sp.feed(search_html)
     if not sp.found_codes:
+        # 空振りの原因（廃止銘柄なのか、検索ページの仕様変更なのか）は
+        # 返ってきたHTMLを見ないと分からない。捨てずに残す。
+        b._save_raw("JPX詳細_検索空振り", safe_sheet_name(code4), ".html",
+                    search_raw, 0, source_url=_SEARCH_URL)
         return None  # 該当銘柄なし
 
     # Step 3: 詳細ページ(JJK010030)に POST → 最初のヒットの詳細を取得

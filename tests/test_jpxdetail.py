@@ -214,6 +214,30 @@ class TestSearchResultParser(unittest.TestCase):
         p.feed(SAMPLE_SEARCH_HTML)
         self.assertIn("72030", p.found_codes)
 
+    def test_codes_in_link_attributes(self):
+        """実際のJPXは <script> ではなくリンク属性に gotoBaseJh を置く。
+
+        属性を見ていないと1件も拾えず、全銘柄が「検索結果なし」になる。"""
+        html = (
+            "<table>"
+            "<tr><td>7203</td><td>トヨタ</td>"
+            "<td><a href=\"javascript:gotoBaseJh('72030')\">詳細</a></td></tr>"
+            "<tr><td>1301</td><td>極洋</td>"
+            "<td><a onclick=\"gotoBaseJh('13010')\">詳細</a></td></tr>"
+            "</table>"
+        )
+        p = jpxdetail._SearchResultParser()
+        p.feed(html)
+        self.assertEqual(p.found_codes, ["72030", "13010"])
+
+    def test_no_duplicate_codes(self):
+        """同じコードが属性とscriptの両方にあっても1回だけ。"""
+        html = ("<a href=\"javascript:gotoBaseJh('72030')\">詳細</a>"
+                "<script>gotoBaseJh('72030')</script>")
+        p = jpxdetail._SearchResultParser()
+        p.feed(html)
+        self.assertEqual(p.found_codes, ["72030"])
+
     def test_empty_search(self):
         """該当なしの検索結果ではコードが空。"""
         p = jpxdetail._SearchResultParser()
