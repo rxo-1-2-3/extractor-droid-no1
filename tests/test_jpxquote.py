@@ -391,6 +391,29 @@ class TestDateFilter(unittest.TestCase):
                          ("latest", "", ""))      # latest は日付を使わない
 
 
+class TestMarketFallback(unittest.TestCase):
+    """市場区分が空のときに生の LISS で埋める。ETFは LISS_CNV が空で返る。"""
+
+    def test_real_stock_uses_converted_field(self):
+        sheets, _j, _c = run(["1301"])
+        self.assertEqual(sheets["JPX株価_現在値"].iloc[0]["市場区分"], "プライム")
+
+    def test_halfwidth_kana_is_widened(self):
+        row = {"市場区分": ""}
+        jpxquote._fill_market(row, {"LISS": "ｽﾀﾝﾀﾞｰﾄﾞ"})
+        self.assertEqual(row["市場区分"], "スタンダード")
+
+    def test_existing_value_is_kept(self):
+        row = {"市場区分": "グロース"}
+        jpxquote._fill_market(row, {"LISS": "別の値"})
+        self.assertEqual(row["市場区分"], "グロース")
+
+    def test_both_empty_stays_empty(self):
+        row = {"市場区分": ""}
+        jpxquote._fill_market(row, {})
+        self.assertEqual(row["市場区分"], "")      # 無いものは作らない
+
+
 class TestCodeNormalize(unittest.TestCase):
     def test_canon(self):
         for raw, want in (("1301", "1301"), ("1301.T", "1301"), ("13010", "1301"),
