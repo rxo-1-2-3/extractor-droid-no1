@@ -105,12 +105,47 @@ def _throttle(url):
 
 # P1-05 任意URL(/api/fetch-url)のSSRF対策：ホスト名をDNS解決し、内部/プライベート宛を拒否する。
 #  リダイレクトは自動追従せず1ホップずつ検証して追う（公開→内部への踏み台を防ぐ）。
+def _embedded_ipv4(a):
+    """IPv6アドレスに埋め込まれたIPv4を取り出す。無ければ None。
+
+    ・::ffff:a.b.c.d    … IPv4射影アドレス
+    ・64:ff9b::a.b.c.d  … NAT64/DNS64（RFC 6052の既定プレフィックス）。
+      IPv6側から見える公開サイトのアドレスがこの形になる。下位32bitが本来のIPv4。
+    """
+    import ipaddress
+    if a.version != 6:
+        return None
+    mapped = a.ipv4_mapped
+    if mapped is not None:
+        return mapped
+    if a in ipaddress.IPv6Network("64:ff9b::/96"):
+        return ipaddress.IPv4Address(int(a) & 0xFFFFFFFF)
+    return None
+
+
 def _is_public_ip(ip):
+    """このIPへ繋いでよいか。内部/プライベート宛を拒否する。
+
+    IPv4を埋め込んだIPv6は、埋め込まれたIPv4で判定する。
+    NAT64(64:ff9b::/96)を Python は is_reserved と判定するため、そのまま弾くと
+    DNS64環境では公開サイトにも繋がらない（quote.jpx.co.jp が
+    64:ff9b::1241:9405 で返り、全モードが失敗した）。
+    かといって範囲を素通しにすると 64:ff9b::7f00:1（=127.0.0.1）で内部へ
+    届いてしまうので、中身のIPv4を取り出して同じ基準で判定する。
+    6to4(2002::/16)・Teredo(2001::/32) も内部宛を包めるので中身を見る。
+    """
     import ipaddress
     try:
         a = ipaddress.ip_address(ip)
     except ValueError:
         return False
+    if a.version == 6:
+        embedded = _embedded_ipv4(a)
+        if embedded is not None:
+            return _is_public_ip(str(embedded))      # 実際の宛先はこのIPv4
+        for v4 in (a.sixtofour, *(a.teredo or ())):
+            if v4 is not None and not _is_public_ip(str(v4)):
+                return False
     return not (a.is_private or a.is_loopback or a.is_link_local
                 or a.is_reserved or a.is_multicast or a.is_unspecified)
 
