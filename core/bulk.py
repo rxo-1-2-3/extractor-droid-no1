@@ -283,10 +283,11 @@ def _decode_csv(raw):
     return raw.decode("cp932", errors="replace")
 
 
-def _save_raw(source, sheet, ext, raw, rows):
+def _save_raw(source, sheet, ext, raw, rows, source_url=None):
     """原本を保存する。P0-01：既存を上書きしない。
     同一内容なら再利用、内容が異なれば時刻+ハッシュで版を分けて両方残す。
-    書き込みは tmp→fsync→rename の原子的確定で、途中停止でも壊れた原本を残さない。"""
+    書き込みは tmp→fsync→rename の原子的確定で、途中停止でも壊れた原本を残さない。
+    source_url は取得元URL（P1-01の来歴）。省略可。"""
     on = date.today().isoformat()
     d = os.path.join(RAW_DIR, on)
     os.makedirs(d, exist_ok=True)
@@ -296,7 +297,8 @@ def _save_raw(source, sheet, ext, raw, rows):
         try:
             with open(path, "rb") as f:
                 if f.read() == raw:                 # 同一内容＝再取得しただけ。参照のみ更新
-                    store.register_bulk_file(source, sheet, path, rows, on, sha256=digest)
+                    store.register_bulk_file(source, sheet, path, rows, on,
+                                             sha256=digest, source_url=source_url)
                     return path
         except Exception:
             pass
@@ -308,7 +310,8 @@ def _save_raw(source, sheet, ext, raw, rows):
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, path)                           # 原子的に確定
-    store.register_bulk_file(source, sheet, path, rows, on, sha256=digest)
+    store.register_bulk_file(source, sheet, path, rows, on,
+                             sha256=digest, source_url=source_url)
     return path
 
 

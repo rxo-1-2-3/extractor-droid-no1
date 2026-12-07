@@ -435,3 +435,43 @@ class TestRegistration(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSaveRawSignature(unittest.TestCase):
+    """原本保存の呼び出しが実際に通ること。
+
+    _save_raw が source_url を受け取れないまま呼び出されていたため、
+    詳細ページを取れても保存時に TypeError になり「取得失敗」で落ちていた。
+    署名のずれはテストでしか気づけないので固定する。"""
+
+    def test_save_raw_accepts_source_url(self):
+        import inspect
+
+        from core import bulk
+        params = inspect.signature(bulk._save_raw).parameters
+        self.assertIn("source_url", params,
+                      "_save_raw は source_url を受け取れる必要がある（来歴 P1-01）")
+
+    def test_every_call_site_matches_signature(self):
+        """core/ の全 _save_raw 呼び出しが、実際の署名で束縛できること。"""
+        import ast
+        import inspect
+        import pathlib
+
+        from core import bulk
+        sig = inspect.signature(bulk._save_raw)
+        bad = []
+        for path in pathlib.Path("core").glob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                name = getattr(node.func, "attr", getattr(node.func, "id", ""))
+                if name != "_save_raw":
+                    continue
+                try:                      # 値は見ず、引数の形だけ検査する
+                    sig.bind(*["x"] * len(node.args),
+                             **{kw.arg: "x" for kw in node.keywords if kw.arg})
+                except TypeError as exc:
+                    bad.append(f"{path.name}:{node.lineno} {exc}")
+        self.assertEqual(bad, [], "署名に合わない _save_raw 呼び出しがある")
