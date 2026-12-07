@@ -289,7 +289,8 @@ def main():
         if len(basic.columns) < 25:
             bad.append(f"基本情報の項目が{len(basic.columns)}個（実機は31個ほど）")
 
-    for key, want in (("JPX詳細_適時開示", 65), ("JPX詳細_法定開示", 75),
+    for key, want in (("JPX詳細_適時開示", 137), ("JPX詳細_縦覧書類", 27),
+                      ("JPX詳細_法定開示", 75), ("JPX詳細_ガバナンス", 6),
                       ("JPX詳細_開示ファイル", 235)):
         got = len(sheets.get(key, []))
         if got != want:

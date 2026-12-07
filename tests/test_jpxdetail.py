@@ -537,10 +537,51 @@ class TestRealDetailPage(unittest.TestCase):
             self.assertNotIn("開示", key, f"{key} は基本情報の項目ではない")
 
     def test_row_counts(self):
-        """適時開示・法定開示・開示ファイルの行数を固定する。"""
-        self.assertEqual(len(self.p.disclosures), 65)
+        """各表の行数を固定する。
+
+        適時開示は「決算情報」65行と「決定事実 / 発生事実」72行で計137行。
+        1101 の65行だけ見ていた頃は、残り164行を黙って捨てていた。
+        """
+        self.assertEqual(len(self.p.disclosures), 137)
+        self.assertEqual(len(self.p.filings), 27)
         self.assertEqual(len(self.p.statutory), 75)
+        self.assertEqual(len(self.p.governance), 6)
         self.assertEqual(len(self.p.disc_files), 235)
+
+    def test_disclosure_categories(self):
+        """分類ごとの件数。表が分類別に分かれているので全部拾う。"""
+        from collections import Counter
+        self.assertEqual(Counter(d["分類"] for d in self.p.disclosures),
+                         {"決算情報": 65, "決定事実 / 発生事実": 72})
+        self.assertEqual(Counter(d["分類"] for d in self.p.filings),
+                         {"株主総会招集通知 / 株主総会資料": 16,
+                          "ESGに関する報告書": 5,
+                          "独立役員届出書": 4,
+                          "定款": 2})
+
+    def test_unknown_category_is_not_dropped(self):
+        """知らない接頭辞が増えても捨てない。"""
+        self.assertEqual(jpxdetail._disc_category("1199"), ("適時開示", "分類1199"))
+
+    def test_statutory_keeps_edinet_doc_id(self):
+        """法定開示は直接リンクが無く、EDINETの書類管理番号で開く。"""
+        self.assertEqual(self.p.statutory[0]["書類管理番号"], "S100ZE0Y")
+        self.assertTrue(all(r["書類管理番号"] for r in self.p.statutory))
+
+    def test_xbrl_zip_from_onclick(self):
+        """XBRLのzipは href ではなく doDownload() の中にある。"""
+        row = next(d for d in self.p.disclosures if d["XBRL_ZIP_URL"])
+        self.assertTrue(row["XBRL_ZIP_URL"].endswith(".zip"))
+        self.assertIn("/disc/13010/", row["XBRL_ZIP_URL"])
+
+    def test_governance_row(self):
+        """ガバナンス情報の表（組織形態・筆頭株主・役員構成）を拾う。"""
+        g = self.p.governance[0]
+        self.assertEqual(g["組織形態"], "監査役")
+        self.assertEqual(g["親会社"], "無")
+        self.assertEqual(g["筆頭株主比率"], "11.86")
+        self.assertEqual(g["取締役（独立社外）"], "14 (5)")
+        self.assertTrue(g["報告書PDF_URL"].endswith(".pdf"))
 
     def test_disclosure_pdf_and_xbrl(self):
         """1行の中で PDF と iXBRL を取り分けられること。"""

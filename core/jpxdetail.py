@@ -54,6 +54,52 @@ _CODE_RE = re.compile(r"^([0-9A-Za-z]{4})[0-9]$")
 _GOTO_CODE_RE = re.compile(r"gotoBaseJh\(\s*'([0-9A-Za-z]{4,5})'")
 _GOTO_CALL_RE = re.compile(r"gotoBaseJh\(\s*'([0-9A-Za-z]{4,5})'\s*,\s*'([0-9])'")
 
+# 開示行の tr id。接頭辞が分類を表す（例: 1101_0 / 1102_15）。
+_DISC_ID_RE = re.compile(r"^(\d{4})_\d+$")
+# XBRL の zip は href ではなく doDownload('/13010/0812….zip') の中にある。
+_XBRL_ZIP_RE = re.compile(r"'(/[0-9A-Za-z]{4,5}/[^']+\.zip)'")
+# 法定開示は displayPDF(…,'S100ZE0Y') の EDINET 書類管理番号で開く。
+_EDINET_DOC_RE = re.compile(r"'(S[0-9A-Z]{7,})'")
+
+# tr id の接頭辞 → (まとめるシート, 分類名)。実機のページに並ぶ分類。
+_DISC_CATEGORIES = {
+    "1101": ("適時開示", "決算情報"),
+    "1102": ("適時開示", "決定事実 / 発生事実"),
+    "1103": ("適時開示", "上場維持基準への適合に向けた計画"),
+    "1104": ("適時開示", "その他"),
+    "1105": ("縦覧書類", "株主総会招集通知 / 株主総会資料"),
+    "1106": ("縦覧書類", "独立役員届出書"),
+    "1107": ("縦覧書類", "定款"),
+    "1108": ("縦覧書類", "その他"),
+    "1109": ("縦覧書類", "ESGに関する報告書"),
+    "1110": ("縦覧書類", "PR情報"),
+}
+
+# ガバナンス表の列（実機の見出しの順）
+_CG_COLUMNS = ("組織形態", "親会社", "外国人株式所有比率", "筆頭株主",
+               "筆頭株主比率", "取締役（独立社外）", "監査役（独立社外）", "縦覧日")
+
+
+def _disc_zip_url(path: str) -> str:
+    """doDownload('/13010/0812….zip') の値から XBRL zip のURLを組む。
+
+    ページ内の他のファイルは全て /disc/<5桁>/… に置かれているため
+    先頭に /disc を足している。※この補完は実機で未確認。
+    """
+    if not path:
+        return ""
+    return urljoin(_DETAIL_URL, "/disc" + path)
+
+
+def _disc_category(prefix: str) -> tuple[str, str]:
+    """tr id の接頭辞から (シート, 分類名) を返す。
+
+    知らない接頭辞が増えても捨てない。分類名に接頭辞をそのまま入れて
+    「適時開示」側へ寄せる。1101だけ見て164行を落とした失敗の予防。
+    """
+    return _DISC_CATEGORIES.get(prefix, ("適時開示", f"分類{prefix}"))
+
+
 # 空白正規化
 _WS_RE = re.compile(r"[  \s]+")
 
@@ -92,9 +138,15 @@ class _DetailPageParser(HTMLParser):
       2. 基本情報テーブル（#body_basicInformation 内）
          実機は th だけの行の次に td だけの行が来る形で、1行の中で th→td が
          対になっているわけではない。見出し行を覚えて次の値行と突き合わせる。
-      3. 適時開示行（tr id="1101_*"）
-      4. 法定開示行（tr id="hotei_*"）
-      5. 開示ファイルリンク（a href に /disc/ を含む）
+      3. 適時開示行（tr id="1101_*" ほか。分類ごとに接頭辞が違う）
+      4. 縦覧書類・PR情報の行（tr id="1105_*" ほか）
+      5. 法定開示行（tr id="hotei_*"）
+      6. コーポレート・ガバナンス情報（#body_CorporateGovernance の表）
+      7. 開示ファイルリンク（a href に /disc/ を含む）
+
+    開示の表は分類ごとに別テーブルで、tr の id の接頭辞が分類を表す。
+    1101 だけを見ていると、件数の半分以上（決定事実/発生事実の72行など）を
+    黙って捨てることになる。
 
     1ページに基本情報・適時開示・縦覧書類・ガバナンスの4節が入っており、
     節は id="body_…" の div で区切られる。基本情報の節を抜けたことを
@@ -109,11 +161,17 @@ class _DetailPageParser(HTMLParser):
         # 基本情報: th のテキスト群 → td のテキスト群をペアリング
         self.basic_pairs: list[tuple[str, str]] = []
 
-        # 適時開示行 (tr id="1101_*")
+        # 適時開示行 (tr id="1101_*" / "1102_*" ...)
         self.disclosures: list[dict[str, str]] = []
+
+        # 縦覧書類・PR情報の行 (tr id="1105_*" ...)
+        self.filings: list[dict[str, str]] = []
 
         # 法定開示行 (tr id="hotei_*")
         self.statutory: list[dict[str, str]] = []
+
+        # コーポレート・ガバナンス情報 (#body_CorporateGovernance の表)
+        self.governance: list[dict[str, str]] = []
 
         # 開示ファイルリンク (a href に /disc/ を含む)
         self.disc_files: list[dict[str, str]] = []
@@ -121,9 +179,12 @@ class _DetailPageParser(HTMLParser):
 
         # 内部状態
         self._in_basic = False          # #body_basicInformation 内
+        self._in_cg = False             # #body_CorporateGovernance 内
+        self._disc_kind = ""            # 現在の開示行の種類（適時開示/縦覧書類）
+        self._disc_label = ""           # 現在の開示行の分類名
         self._in_h1 = False             # h1 タグ内
         self._in_h3_fontsizeM = False   # h3.fontsizeM 内
-        self._in_disc_tr = False        # tr[id^="1101_"] 内
+        self._in_disc_tr = False        # 開示行の tr 内
         self._in_hotei_tr = False       # tr[id^="hotei_"] 内
         self._in_th = False             # th 内
         self._in_td = False             # td 内
@@ -139,15 +200,21 @@ class _DetailPageParser(HTMLParser):
         # 開示行用
         self._disc_row_tds: list[str] = []
         self._disc_row_links: list[tuple[str, str]] = []  # (href, text)
+        self._disc_row_zip = ""                           # doDownload の XBRL zip
         self._hotei_row_tds: list[str] = []
+        self._hotei_row_doc = ""                          # displayPDF の書類管理番号
+        self._cg_tds: list[str] = []                      # ガバナンス行のセル
+        self._cg_links: list[str] = []                    # ガバナンス行のファイルURL
+        self._cg_zip = ""                                 # ガバナンス行の XBRL zip
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
         tag_l = tag.lower()
 
-        # 節の切り替わり（基本情報の節に入る／抜ける）
+        # 節の切り替わり（基本情報・ガバナンスの節に入る／抜ける）
         if tag_l == "div" and (a.get("id") or "").startswith("body_"):
             self._in_basic = a["id"] == "body_basicInformation"
+            self._in_cg = a["id"] == "body_CorporateGovernance"
             self._pending_ths = []
 
         # h1（会社名候補1）
@@ -160,16 +227,20 @@ class _DetailPageParser(HTMLParser):
             self._in_h3_fontsizeM = True
             self._cur_text = ""
 
-        # 適時開示行
+        # 開示行（分類ごとに tr id の接頭辞が違う）
         if tag_l == "tr":
             tr_id = a.get("id", "")
-            if tr_id.startswith("1101_"):
+            m = _DISC_ID_RE.match(tr_id)
+            if m:
+                self._disc_kind, self._disc_label = _disc_category(m.group(1))
                 self._in_disc_tr = True
                 self._disc_row_tds = []
                 self._disc_row_links = []
+                self._disc_row_zip = ""
             elif tr_id.startswith("hotei_"):
                 self._in_hotei_tr = True
                 self._hotei_row_tds = []
+                self._hotei_row_doc = ""
 
         # th / td
         if tag_l == "th":
@@ -178,6 +249,29 @@ class _DetailPageParser(HTMLParser):
         elif tag_l == "td":
             self._in_td = True
             self._cur_text = ""
+
+        # onclick に埋まっている XBRL zip と EDINET 書類管理番号を拾う。
+        # これらは href ではなく JS 呼び出しの中にある。
+        if self._in_cg and not self._cg_zip:
+            for _name, value in attrs:
+                if value:
+                    mz = _XBRL_ZIP_RE.search(value)
+                    if mz:
+                        self._cg_zip = mz.group(1)
+                        break
+
+        if self._in_disc_tr or self._in_hotei_tr:
+            for _name, value in attrs:
+                if not value:
+                    continue
+                if self._in_disc_tr and not self._disc_row_zip:
+                    mz = _XBRL_ZIP_RE.search(value)
+                    if mz:
+                        self._disc_row_zip = mz.group(1)
+                if self._in_hotei_tr and not self._hotei_row_doc:
+                    md = _EDINET_DOC_RE.search(value)
+                    if md:
+                        self._hotei_row_doc = md.group(1)
 
         # a[href]
         if tag_l == "a" and a.get("href"):
@@ -216,6 +310,8 @@ class _DetailPageParser(HTMLParser):
                 self._disc_row_tds.append(text)
             if self._in_hotei_tr:
                 self._hotei_row_tds.append(text)
+            if self._in_cg:
+                self._cg_tds.append(text)
 
         if tag_l == "a" and self._in_a:
             self._in_a = False
@@ -236,6 +332,8 @@ class _DetailPageParser(HTMLParser):
             # 開示行内リンク
             if self._in_disc_tr:
                 self._disc_row_links.append((full_url, link_text))
+            if self._in_cg and "/disc/" in self._a_href:
+                self._cg_links.append(full_url)
 
             self._a_href = ""
 
@@ -263,6 +361,10 @@ class _DetailPageParser(HTMLParser):
                 self._in_hotei_tr = False
                 self._finalize_hotei_row()
 
+            if self._in_cg and len(self._cg_tds) >= len(_CG_COLUMNS):
+                self._finalize_cg_row(self._cg_tds)
+            self._cg_tds = []
+
         # div 終了は追跡しない（ネストが深いため body_basicInformation は
         # 一度入ったら最後まで維持する。次の大きなセクションで自然に切れる）
 
@@ -277,31 +379,44 @@ class _DetailPageParser(HTMLParser):
                 self.basic_pairs.append((k, v))
 
     def _finalize_disc_row(self):
-        """適時開示行を確定して disclosures に追加。"""
+        """開示行を確定する。分類によって適時開示／縦覧書類へ振り分ける。
+
+        列の並びは分類によって違うが、どの分類も1列目が日付、2列目が表題。
+        「掲載情報はありません。」の行は id が付かないので入ってこない。
+        """
         tds = self._disc_row_tds
         if len(tds) < 2:
             return
-        disc_date = tds[0]
-        title = tds[1] if len(tds) > 1 else ""
 
         pdf_url = ""
         xbrl_url = ""
         for href, _text in self._disc_row_links:
-            if href.lower().endswith(".pdf"):
+            low = href.lower()
+            if low.endswith(".pdf"):
                 pdf_url = pdf_url or href
-            elif "ixbrl" in href.lower() or "xbrl" in href.lower():
+            elif "ixbrl" in low or "xbrl" in low:
                 xbrl_url = xbrl_url or href
 
-        self.disclosures.append({
+        row = {
             "証券コード": self.code4,
-            "開示日": disc_date,
-            "表題": title,
+            "分類": self._disc_label,
+            "開示日" if self._disc_kind == "適時開示" else "縦覧日": tds[0],
+            "表題": tds[1],
             "PDF_URL": pdf_url,
             "XBRL_URL": xbrl_url,
-        })
+            "XBRL_ZIP_URL": _disc_zip_url(self._disc_row_zip),
+        }
+        if self._disc_kind == "縦覧書類":
+            self.filings.append(row)
+        else:
+            self.disclosures.append(row)
 
     def _finalize_hotei_row(self):
-        """法定開示行を確定して statutory に追加。"""
+        """法定開示行を確定して statutory に追加。
+
+        実機は直接リンクではなく displayPDF(…,'S100ZE0Y') で開くため、
+        URLではなく EDINET の書類管理番号を残す。
+        """
         tds = self._hotei_row_tds
         if len(tds) < 2:
             return
@@ -309,7 +424,21 @@ class _DetailPageParser(HTMLParser):
             "証券コード": self.code4,
             "提出日": tds[0],
             "提出書類": tds[1],
+            "書類管理番号": self._hotei_row_doc,
         })
+
+    def _finalize_cg_row(self, tds: list[str]):
+        """コーポレート・ガバナンス情報の1行を確定する。"""
+        row = {"証券コード": self.code4}
+        row.update(dict(zip(_CG_COLUMNS, tds)))
+        pdf = next((u for u in self._cg_links if u.lower().endswith(".pdf")), "")
+        html = next((u for u in self._cg_links if u.lower().endswith((".html", ".htm"))), "")
+        row["報告書PDF_URL"] = pdf
+        row["報告書HTML_URL"] = html
+        row["XBRL_ZIP_URL"] = _disc_zip_url(self._cg_zip)
+        self.governance.append(row)
+        self._cg_links = []
+        self._cg_zip = ""
 
     def build_basic_info(self) -> dict[str, str]:
         """基本情報を辞書にまとめる。"""
@@ -510,7 +639,9 @@ def _fetch_detail_for_ticker(opener, code4: str, sleep_sec: float) -> dict[str, 
     return {
         "basic_info": parser.build_basic_info(),
         "disclosures": parser.disclosures,
+        "filings": parser.filings,
         "statutory": parser.statutory,
+        "governance": parser.governance,
         "disc_files": parser.disc_files,
         "company_name": parser.company_name,
     }
@@ -558,7 +689,9 @@ def fetch_jpxdetail(job) -> dict[str, pd.DataFrame]:
 
     all_basic: list[dict[str, str]] = []
     all_disc: list[dict[str, str]] = []
+    all_filings: list[dict[str, str]] = []
     all_stat: list[dict[str, str]] = []
+    all_gov: list[dict[str, str]] = []
     all_files: list[dict[str, str]] = []
     fail_count = 0
     miss_count = 0                      # 検索に当たらなかった件数
@@ -592,14 +725,18 @@ def fetch_jpxdetail(job) -> dict[str, pd.DataFrame]:
             else:
                 all_basic.append(result["basic_info"])
                 all_disc.extend(result["disclosures"])
+                all_filings.extend(result["filings"])
                 all_stat.extend(result["statutory"])
+                all_gov.extend(result["governance"])
                 all_files.extend(result["disc_files"])
                 fail_count = 0
                 if idx % 10 == 0 or idx == len(tickers):
                     job.log("info", f"  {idx}/{len(tickers)}銘柄"
                                     f"（累計: 基本{len(all_basic)} / "
                                     f"適時開示{len(all_disc)} / "
+                                    f"縦覧{len(all_filings)} / "
                                     f"法定{len(all_stat)} / "
+                                    f"ガバナンス{len(all_gov)} / "
                                     f"ファイル{len(all_files)}件）")
 
         except RuntimeError as e:
@@ -638,14 +775,19 @@ def fetch_jpxdetail(job) -> dict[str, pd.DataFrame]:
         sheets[safe_sheet_name("JPX詳細_基本情報")] = pd.DataFrame(all_basic)
     if all_disc:
         sheets[safe_sheet_name("JPX詳細_適時開示")] = pd.DataFrame(all_disc)
+    if all_filings:
+        sheets[safe_sheet_name("JPX詳細_縦覧書類")] = pd.DataFrame(all_filings)
     if all_stat:
         sheets[safe_sheet_name("JPX詳細_法定開示")] = pd.DataFrame(all_stat)
+    if all_gov:
+        sheets[safe_sheet_name("JPX詳細_ガバナンス")] = pd.DataFrame(all_gov)
     if all_files:
         sheets[safe_sheet_name("JPX詳細_開示ファイル")] = pd.DataFrame(all_files)
 
     if not sheets:
         sheets["JPX詳細"] = pd.DataFrame([{"結果": "取得なし（銘柄なし or 全件失敗）"}])
 
-    total_rows = len(all_basic) + len(all_disc) + len(all_stat) + len(all_files)
+    total_rows = (len(all_basic) + len(all_disc) + len(all_filings)
+                  + len(all_stat) + len(all_gov) + len(all_files))
     job.log("success", f"JPX詳細：{len(all_basic)}銘柄 / 合計{total_rows}行を取得しました")
     return sheets
