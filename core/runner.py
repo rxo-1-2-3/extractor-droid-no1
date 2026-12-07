@@ -8,7 +8,7 @@ from .exporter import export
 from . import jobs as jobmod
 from .jobs import BlockedError
 from .scrapers import MARGIN_JP, PRICE_JP, SCRAPERS, to_jp, with_names
-from .settings import MODES, WAF_BACKOFF, load_settings
+from .settings import MODES, SLEEP_FLOOR, WAF_BACKOFF, load_settings
 from .utils import jitter, sleep_interruptible
 
 
@@ -170,6 +170,27 @@ BATCH_MODES = ["jquote", "jpx", "jindex", "jfut", "taisyaku",
                "features"]
 
 
+def batch_child_tickers(job, mode):
+    """子モードに渡す証券コード。
+
+    コードが要らないモードは ['BULK']（従来どおり）。
+    要るモード（jpxquote など）は MODES[親]['batch_tickers'] の指定に従って
+    銘柄マスター(stocks)から作る。domestic=内国株式のみ、all=登録されている全銘柄。
+    マスターが空のときは None を返す。呼び元はそのステップを飛ばす。
+    勝手に ['BULK'] を渡すと「BULK」という銘柄を探しに行って必ず失敗するため。
+    """
+    if not MODES[mode].get("tickers"):
+        return ["BULK"]
+    scope = MODES[job.mode].get("batch_tickers") or ""
+    given = [str(t).strip() for t in (job.tickers or []) if str(t).strip() not in ("", "BULK")]
+    if given:
+        return given                       # 画面でコードを指定された場合はそれを優先
+    if not scope:
+        return None
+    codes = store.filter_stocks(domestic=(scope == "domestic"))
+    return codes or None
+
+
 def run_batch(job, fmt):
     """一括抽出。指定モード群を順番に実行し、最後にDBから株価・指標を書き出す。
     モード群は MODES[mode]['batch_modes']（無ければ全部=BATCH_MODES）。
@@ -194,6 +215,7 @@ def run_batch(job, fmt):
             job.log("warn", "一括：選択がこの構成に該当しないため、全項目を実行します")
     # このバッチに含まれるゲート付きモードは、一括では自動でオンにする
     force_gates = {MODES[m]["gate"] for m in batch_modes if MODES.get(m, {}).get("gate")}
+    batch_items = MODES[job.mode].get("batch_items") or {}
 
     results = []
     steps = len(batch_modes) + 2
@@ -214,7 +236,28 @@ def run_batch(job, fmt):
                 opts[g] = True
             if mode == "offexch" and "offexch_exec" not in job.opts:
                 opts["offexch_exec"] = False     # 一括では重い約定情報(18区分)は既定スキップ（相場表CSV/気配/月次のみ）
-            child = jobmod.create(mode, ["BULK"], opts)
+            # モード別の取得項目。指定があるモードはその項目だけ、無いモードは全項目。
+            # include はモードをまたいで使える名前なので、持ち越すと別モードで
+            # 1件も一致せず全スキップになる。該当しないモードでは必ず落とす。
+            items = batch_items.get(mode)
+            if items:
+                opts["include"] = list(items)
+                job.log("info", f"[一括] {label}: {len(items)} 項目に絞って取得します")
+            else:
+                opts.pop("include", None)
+            tickers = batch_child_tickers(job, mode)
+            if tickers is None:
+                job.log("warn", f"[一括] {label}: 対象銘柄が無いため飛ばしました。"
+                                f"「JPX 上場銘柄一覧」を先に取得するか、銘柄ファイルを取り込んでください")
+                results.append({"ステップ": label, "状態": "skipped", "行数": 0,
+                                "ファイル": "対象銘柄なし"})
+                job.done += 1
+                continue
+            if MODES[mode].get("tickers"):
+                secs = len(tickers) * float(MODES[mode].get("sec_per_item") or SLEEP_FLOOR)
+                job.log("info", f"[一括] {label}: 対象 {len(tickers)} 銘柄"
+                                f"（1銘柄ずつ取るため目安 約{round(secs / 60)}分）")
+            child = jobmod.create(mode, tickers, opts)
             child.is_child = True           # running_job から除外（親が実行中ジョブ）
             child.logs = job.logs           # 子のログを親のログに合流（＝単体実行と同じ詳細）
             child.stop_flag = job.stop_flag  # 親の停止要求を子へ引き継ぐ
