@@ -450,6 +450,22 @@ table.mini th{color:var(--muted);font-weight:500}
       </div>
     </section>
 
+    <section class="panel" id="jpxqPanel" hidden>
+      <h2>日足の日付（銘柄ごと）</h2>
+      <p class="hint">1銘柄1リクエストで日足がまとめて返るので、日付を狭めてもJPXへのアクセス回数は変わりません。狭まるのは「JPX株価_日足」の行数だけです。応答のJSONは全期間ぶん <code>output/raw/</code> に残るので、あとから別の日付がほしくなっても取り直さずに作れます。</p>
+      <div><label class="f" for="jpxqRange">出す日付</label>
+        <select id="jpxqRange">
+          <option value="all">取得できる日付のすべて（約360営業日）</option>
+          <option value="range">ほしい日付（下で指定）</option>
+          <option value="latest">現在の最新データだけ（日足は最新1日）</option>
+        </select></div>
+      <div class="two" id="jpxqDates" style="margin-top:10px">
+        <div><label class="f" for="jpxqFrom">開始日</label><input type="date" id="jpxqFrom"></div>
+        <div><label class="f" for="jpxqTo">終了日</label><input type="date" id="jpxqTo"></div>
+      </div>
+      <p class="hint" id="jpxqHint">同じ日を両方に入れればその1日だけ。片方だけでも「以降」「以前」で効きます。空のままなら「取得できる日付のすべて」になります。</p>
+    </section>
+
     <section class="panel" id="periodPanel" hidden>
       <h2>取得期間</h2>
       <p class="hint">この範囲を外れたページに達すると自動で打ち切ります。空欄なら取得済みの続きから遡ります。</p>
@@ -871,8 +887,15 @@ $("modes").addEventListener("click", e => {
   $("modes").querySelectorAll(".mode").forEach(x => x.classList.toggle("on", x === b));
   applyMode(); saveCfg();
 });
+function syncJpxqPanel(){
+  const on = mode === "jpxquote";
+  $("jpxqPanel").hidden = !on;
+  // .two は display:grid なので hidden 属性では消えない。display を直接触る
+  if(on) $("jpxqDates").style.display = $("jpxqRange").value === "range" ? "grid" : "none";
+}
 function applyMode(){
   $("periodPanel").hidden = !needsPeriod(mode);
+  syncJpxqPanel();
   $("asofPanel").hidden = mode !== "merge";
   $("tickerPanel").hidden = !needsTickers(mode);
   renderItemPick();
@@ -962,7 +985,7 @@ document.querySelectorAll(".chip").forEach(c => c.onclick = () => {
 /* ---------- 設定の保持 ---------- */
 const NUM_IDS = ["smin","smax","bevery","bsleep","waf"];
 const CHK_IDS = ["incremental","headless","autodl","notify","jpxOptional","jaxEnabled","jindexEnabled","odxEnabled","jfutEnabled","jptsEnabled","regionalEnabled","pricerangeEnabled","exstatsEnabled","featuresEnabled","yahooEnabled","jpxnewsEnabled","offexchEnabled","sitescanEnabled","ychartEnabled","jquantsEnabled","kabutanEnabled","kabutanInfoEnabled","jpxquoteEnabled","kabutanChartEnabled","alphavEnabled","massiveEnabled","tvscanEnabled","skipFetched","tdnetEnabled","jpxRulesEnabled","jpxRegsEnabled","jsccEnabled","jpxdetailEnabled"];
-const TXT_IDS = ["jqRefresh","jqMail","jqPass","ychartRange","dowIndex","dowJson","dowCookie","fiboLiveSrc","chartCodes","alphavantageApiKey","alphavRequests","massiveApiKey","massiveRequests","massiveAuthMode","massivePagesMax","tvscanMarket","tvscanColumns","tvscanLimit"];   // APIキー・リクエスト等（localStorageに保持）
+const TXT_IDS = ["jqRefresh","jqMail","jqPass","ychartRange","jpxqRange","jpxqFrom","jpxqTo","dowIndex","dowJson","dowCookie","fiboLiveSrc","chartCodes","alphavantageApiKey","alphavRequests","massiveApiKey","massiveRequests","massiveAuthMode","massivePagesMax","tvscanMarket","tvscanColumns","tvscanLimit"];   // APIキー・リクエスト等（localStorageに保持）
 function saveCfg(){
   const o = {mode, tickers:$("tickers").value, from:$("from").value, to:$("to").value, fmt:$("fmt").value};
   NUM_IDS.forEach(i => o[i] = $(i).value);
@@ -976,6 +999,9 @@ function loadCfg(){
   $("waf").value = SAVED.waf_retry; $("fmt").value = SAVED.export_format || "xlsx";
   $("incremental").checked = !!SAVED.incremental; $("headless").checked = !!SAVED.headless;
   $("autodl").checked = true; $("notify").checked = false;
+  $("jpxqRange").value = SAVED.jpxquote_range || "all";       // 設定ページの値を初期値に
+  $("jpxqFrom").value = SAVED.jpxquote_from || "";
+  $("jpxqTo").value = SAVED.jpxquote_to || "";
   let o; try{ o = JSON.parse(localStorage.getItem(LS_CFG) || "{}"); }catch{ o = {}; }
   NUM_IDS.forEach(i => { if(o[i] != null && o[i] !== "") $(i).value = o[i]; });
   CHK_IDS.forEach(i => { if(o[i] != null) $(i).checked = o[i]; });
@@ -996,6 +1022,8 @@ $("odxEnabled").addEventListener("change", () => { buildModes(); applyMode(); })
 $("kabutanEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("kabutanInfoEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("jpxquoteEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+["jpxqRange","jpxqFrom","jpxqTo"].forEach(i =>
+  $(i).addEventListener("change", () => { syncJpxqPanel(); saveCfg(); }));
 $("kabutanChartEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("alphavEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("massiveEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
@@ -1182,6 +1210,9 @@ function collectOptions(){
     kabutan_enabled: $("kabutanEnabled").checked,
     kabutan_info_enabled: $("kabutanInfoEnabled").checked,
     jpxquote_enabled: $("jpxquoteEnabled").checked,
+    jpxquote_range: $("jpxqRange") ? $("jpxqRange").value : "all",
+    jpxquote_from: $("jpxqFrom") ? $("jpxqFrom").value : "",
+    jpxquote_to: $("jpxqTo") ? $("jpxqTo").value : "",
     kabutan_chart_enabled: $("kabutanChartEnabled").checked,
     chart_codes: $("chartCodes") ? $("chartCodes").value : "",
     alphav_enabled: $("alphavEnabled").checked,

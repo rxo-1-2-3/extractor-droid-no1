@@ -93,6 +93,12 @@ def cmd_run(args):
         opts["start_date"] = args.start
     if args.end:
         opts["end_date"] = args.end
+    if args.mode == "jpxquote":
+        # 日足の日付。--jpx-latest が最優先。--start/--end を渡されたら絞る意図とみなす
+        if getattr(args, "jpx_latest", False):
+            opts["jpxquote_range"] = "latest"
+        elif (args.start or args.end) and str(opts.get("jpxquote_range") or "all") == "all":
+            opts["jpxquote_range"] = "range"
     if args.mode == "merge" and getattr(args, "as_of", None):
         opts["as_of"] = args.as_of
     if meta["period"]:
@@ -355,6 +361,8 @@ def main():
     r.add_argument("--format", choices=["xlsx", "csv", "parquet"])
     r.add_argument("--start"); r.add_argument("--end")
     r.add_argument("--as-of", dest="as_of", help="merge の基準日 (YYYY-MM-DD)")
+    r.add_argument("--jpx-latest", dest="jpx_latest", action="store_true",
+                   help="jpxquote: 日足は現在の最新1日だけにする（既定は取得できる日付のすべて）")
     r.set_defaults(func=cmd_run)
 
     e = sub.add_parser("export", help="DBから書き出す")

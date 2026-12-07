@@ -302,6 +302,95 @@ class TestOddResponses(unittest.TestCase):
         self.assertLessEqual(job.done, 1)
 
 
+class TestDateFilter(unittest.TestCase):
+    """日足の日付の絞り込み。本物の応答（1301・2025/06/13〜2026/12/04の360行）で見る。"""
+
+    def test_default_is_all_dates(self):
+        sheets, _j, _c = run(["1301"])
+        self.assertEqual(len(sheets["JPX株価_日足"]), 360)
+
+    def test_latest_keeps_only_newest_day(self):
+        sheets, job, calls = run(["1301"], jpxquote_range="latest")
+        df = sheets["JPX株価_日足"]
+        self.assertEqual(len(df), 1)
+        self.assertEqual(df.iloc[0]["日付"], "2026/12/04")
+        self.assertEqual(len(calls), 1)          # 絞ってもリクエスト数は変わらない
+        self.assertEqual(len(sheets["JPX株価_現在値"]), 1)
+
+    def test_range_both_ends(self):
+        sheets, _j, _c = run(["1301"], jpxquote_range="range",
+                             jpxquote_from="2026-11-04", jpxquote_to="2026-11-10")
+        got = list(sheets["JPX株価_日足"]["日付"])
+        self.assertEqual(got, ["2026/11/04", "2026/11/05", "2026/11/06",
+                               "2026/11/09", "2026/11/10"])   # 11/07・08は土日で営業日なし
+
+    def test_range_single_day(self):
+        sheets, _j, _c = run(["1301"], jpxquote_range="range",
+                             jpxquote_from="2026-12-04", jpxquote_to="2026-12-04")
+        self.assertEqual(list(sheets["JPX株価_日足"]["日付"]), ["2026/12/04"])
+
+    def test_range_open_ended(self):
+        sheets, _j, _c = run(["1301"], jpxquote_range="range", jpxquote_from="2026-12-01")
+        self.assertEqual(list(sheets["JPX株価_日足"]["日付"]),
+                         ["2026/12/01", "2026/12/02", "2026/12/03", "2026/12/04"])
+        sheets, _j, _c = run(["1301"], jpxquote_range="range", jpxquote_to="2025-06-16")
+        self.assertEqual(list(sheets["JPX株価_日足"]["日付"]),
+                         ["2025/06/13", "2025/06/16"])
+
+    def test_reversed_ends_are_swapped(self):
+        """開始と終了が逆でも0行にしない。打ち間違いで空の表を渡すのは不親切。"""
+        sheets, _j, _c = run(["1301"], jpxquote_range="range",
+                             jpxquote_from="2026-11-10", jpxquote_to="2026-11-04")
+        self.assertEqual(len(sheets["JPX株価_日足"]), 5)
+
+    def test_range_without_dates_falls_back_to_all(self):
+        sheets, job, _c = run(["1301"], jpxquote_range="range")
+        self.assertEqual(len(sheets["JPX株価_日足"]), 360)
+        self.assertTrue(any("空欄" in m for _l, m in job.logs))
+
+    def test_period_panel_dates_are_used_when_mode_fields_empty(self):
+        """画面の「取得期間」に入っている日付も拾う。"""
+        sheets, _j, _c = run(["1301"], jpxquote_range="range",
+                             start_date="2026-12-03", end_date="2026-12-04")
+        self.assertEqual(list(sheets["JPX株価_日足"]["日付"]), ["2026/12/03", "2026/12/04"])
+
+    def test_no_match_warns_with_available_span(self):
+        """指定日に無ければ、取れる範囲をログで知らせる。黙って0行にしない。"""
+        sheets, job, _c = run(["1301"], jpxquote_range="range",
+                              jpxquote_from="2020-01-01", jpxquote_to="2020-01-31")
+        self.assertNotIn("JPX株価_日足", sheets)
+        self.assertIn("JPX株価_現在値", sheets)        # 現在値は絞り込みの対象外
+        self.assertTrue(any("2025/06/13" in m and "2026/12/04" in m for _l, m in job.logs))
+
+    def test_available_span_is_logged(self):
+        _s, job, _c = run(["1301"])
+        self.assertTrue(any("取得できた日付の幅" in m and "2025/06/13" in m
+                            for _l, m in job.logs))
+
+    def test_unknown_range_value_is_treated_as_all(self):
+        sheets, _j, _c = run(["1301"], jpxquote_range="でたらめ")
+        self.assertEqual(len(sheets["JPX株価_日足"]), 360)
+
+    def test_rows_without_a_date_are_kept(self):
+        """日付が読めない行は絞り込みで落とさない。"""
+        rows = [{"日付": "2026/12/04"}, {"日付": ""}, {"日付": "2026/11/04"}]
+        kept = jpxquote._filter_history(rows, "range", "20261201", "")
+        self.assertEqual(len(kept), 2)
+        self.assertEqual(kept[1]["日付"], "")
+
+    def test_canon_date(self):
+        for raw, want in (("2026/12/04", "20261204"), ("2026-12-04", "20261204"),
+                          ("20261204", "20261204"), ("2026/1/4", "20260104"),
+                          ("", ""), ("—", ""), ("12/04", "")):
+            self.assertEqual(jpxquote._canon_date(raw), want)
+
+    def test_resolve_range(self):
+        self.assertEqual(jpxquote._resolve_range({}), ("all", "", ""))
+        self.assertEqual(jpxquote._resolve_range({"jpxquote_range": "latest",
+                                                  "jpxquote_from": "2026-01-01"}),
+                         ("latest", "", ""))      # latest は日付を使わない
+
+
 class TestCodeNormalize(unittest.TestCase):
     def test_canon(self):
         for raw, want in (("1301", "1301"), ("1301.T", "1301"), ("13010", "1301"),
