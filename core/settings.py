@@ -192,8 +192,8 @@ MODES = {
         "gate": "jasdec_fol_enabled",
     },
     "jpxquote": {
-        "label": "JPX株価検索", "desc": "JPX公式(quote.jpx.co.jp)の一覧を取得。現在値/前日比/売買高/ROE/PER/PBR。既定オフ",
-        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "label": "JPX株価情報", "desc": "JPX公式(quote.jpx.co.jp)の株価JSONを銘柄ごとに取得。現在値・日足約360営業日・PER/PBR/ROE/配当。既定オフ",
+        "tickers": True, "engine": "bulk", "period": False, "sec_per_item": 2,
         "gate": "jpxquote_enabled",
     },
     "kabutan_chart": {

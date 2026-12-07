@@ -4165,23 +4165,14 @@ def _jpxquote_parse(html):
 
 
 def fetch_jpxquote(job):
-    """JPX株価検索（quote.jpx.co.jp）の公開一覧を取得する。
-    注：当ページはASP.NETのフォーム/JSページングのため、GETで得られる既定の表示範囲を取得する。
-    全ページ巡回には実リクエスト（POST/パラメータ）の確認が必要で、確認でき次第ページングを拡張する。"""
-    try:
-        html = fetch_public_url(JPXQUOTE_URL).decode("utf-8", errors="ignore")
-    except Exception as e:
-        job.log("warn", "JPX株価検索の取得で停止: %s" % e)
-        return {"JPX株価検索": pd.DataFrame([{"Message": "取得失敗: %s" % e}])}
-    rows = _jpxquote_parse(html)
-    if rows:
-        df = pd.DataFrame(rows)
-        job.rows = len(df)
-        _save_raw("jpxquote", "JPX株価検索", ".csv", df.to_csv(index=False).encode("utf-8-sig"), len(df))
-        job.log("success", "JPX株価検索を %d 件取得（公式・公開値。既定の表示範囲）" % len(df))
-        return {"JPX株価検索": df}
-    job.log("warn", "JPX株価検索の表が見つかりませんでした（ページ構成変更の可能性）")
-    return {"JPX株価検索": pd.DataFrame([{"Message": "データなし"}])}
+    """JPX株価情報（quote.jpx.co.jp の公式JSON）。実装は core/jpxquote.py。
+
+    旧実装は index.aspx のHTMLから表を探していたが、あのページは見出しだけの
+    空の器で、値は JavaScript が別のJSONから差し込んでいる。HTMLを解析しても
+    「-」しか取れないため、JSONを直接取る方式に差し替えた。
+    """
+    from . import jpxquote
+    return jpxquote.fetch_jpxquote(job)
 
 
 # ── 株探チャートAPI（機能枠・未検証）────────────────────────────

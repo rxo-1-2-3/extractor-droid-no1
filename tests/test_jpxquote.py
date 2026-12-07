@@ -1,0 +1,245 @@
+"""JPX株価情報（quote.jpx.co.jp の公式JSON）の取得・解析を固定する。
+
+実機のネットワーク記録から取得した本物の応答JSONを tests/fixtures に置き、
+それを使って検査する。合成データだと「想像どおりに作った資料を自分で解析して
+通っただけ」になるため。
+
+なお本モードは fetch_public_url（SSRF対策でグローバルIP宛のみ許可）を通るので、
+ローカルの模擬サーバ(127.0.0.1)では試せない。ここでは fetch_public_url を
+差し替えて、送信先と解析結果を固定する。
+"""
+
+import json
+import threading
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from core import bulk, jpxquote
+
+FIXTURE = (Path(__file__).parent / "fixtures" / "jpx_quote_1301.json").read_text(encoding="utf-8")
+
+
+def make_job(tickers, **opts):
+    logs = []
+    return SimpleNamespace(
+        tickers=list(tickers),
+        opts={"sleep_min": 0.0, **opts},
+        stop_flag=threading.Event(),
+        log=lambda level, msg: logs.append((level, msg)),
+        logs=logs, total=0, done=0, rows=0, current="",
+    )
+
+
+def run(tickers, body=None, **opts):
+    """モードを1回動かして (シート, ジョブ, 送信したURL一覧) を返す。"""
+    raw = (body if body is not None else FIXTURE).encode("utf-8")
+    calls = []
+
+    def fake_fetch(url, timeout=30, max_hops=4, headers=None):
+        calls.append((url, dict(headers or {})))
+        return raw
+
+    with patch.object(bulk, "fetch_public_url", fake_fetch), \
+         patch.object(bulk, "_save_raw", lambda *a, **k: ""):
+        job = make_job(tickers, **opts)
+        sheets = jpxquote.fetch_jpxquote(job)
+    return sheets, job, calls
+
+
+class TestRequest(unittest.TestCase):
+    """送信先を固定する。HTMLページではなくJSONのエンドポイントを叩くこと。"""
+
+    def test_one_request_per_ticker(self):
+        _s, _j, calls = run(["1301", "7203"])
+        self.assertEqual(len(calls), 2)
+
+    def test_url_shape(self):
+        _s, _j, calls = run(["1301"])
+        url = calls[0][0]
+        self.assertIn("quote.jpx.co.jp/jpxhp/jcgi/wrap/qjsonp.aspx", url)
+        self.assertIn("F=ctl/stock_detail", url)
+        self.assertTrue(url.endswith("qcode=1301"))
+
+    def test_not_the_html_page(self):
+        """index.aspx のHTMLは空の器なので、そこを叩いてはいけない。"""
+        _s, _j, calls = run(["1301"])
+        self.assertNotIn("index.aspx", calls[0][0])
+
+    def test_duplicates_fetched_once(self):
+        """1301 / 1301.T / 13010 は同じ銘柄。二度取らない（理念4）。"""
+        _s, _j, calls = run(["1301", "1301.T", "13010", "7203"])
+        self.assertEqual([u for u, _h in calls],
+                         ["https://quote.jpx.co.jp/jpxhp/jcgi/wrap/qjsonp.aspx"
+                          "?F=ctl/stock_detail&qcode=1301",
+                          "https://quote.jpx.co.jp/jpxhp/jcgi/wrap/qjsonp.aspx"
+                          "?F=ctl/stock_detail&qcode=7203"])
+
+    def test_max_tickers(self):
+        _s, _j, calls = run(["1301", "7203", "6758"], max_tickers=2)
+        self.assertEqual(len(calls), 2)
+
+
+class TestQuoteSheet(unittest.TestCase):
+    """現在値シートの値を実機の応答で固定する。"""
+
+    @classmethod
+    def setUpClass(cls):
+        sheets, _j, _c = run(["1301"])
+        cls.row = sheets["JPX株価_現在値"].iloc[0]
+
+    def test_identity(self):
+        self.assertEqual(self.row["証券コード"], "1301")
+        self.assertEqual(self.row["銘柄名"], "極洋")        # NAME は全角空白入りなので FLLN を使う
+        self.assertEqual(self.row["ISINコード"], "JP3257200000")
+        self.assertEqual(self.row["市場区分"], "プライム")   # LISS は半角カナ(ﾌﾟﾗｲﾑ)
+        self.assertEqual(self.row["業種"], "水産・農林業")
+        self.assertEqual(self.row["売買単位"], "100")
+
+    def test_prices(self):
+        self.assertEqual(self.row["日付"], "2026/12/07")
+        self.assertEqual(self.row["現在値"], "4,545")
+        self.assertEqual(self.row["始値"], "4,545")
+        self.assertEqual(self.row["高値"], "4,560")
+        self.assertEqual(self.row["安値"], "4,510")
+        self.assertEqual(self.row["前日終値"], "4,530")
+        self.assertEqual(self.row["前日比"], "+15")
+
+    def test_volume_and_cap(self):
+        self.assertEqual(self.row["売買高"], "20,500")
+        self.assertEqual(self.row["売買代金"], "93,099,500")
+        self.assertEqual(self.row["時価総額"], "54,714,621,990.0")
+        self.assertEqual(self.row["発行済株式数"], "12,078,283")
+
+    def test_year_range(self):
+        self.assertEqual(self.row["年初来高値"], "5,450")
+        self.assertEqual(self.row["年初来高値日"], "2026/02/27")
+        self.assertEqual(self.row["年初来安値"], "4,165")
+        self.assertEqual(self.row["年初来安値日"], "2026/06/04")
+
+
+class TestHistorySheet(unittest.TestCase):
+    """日足（A_HISTDAYL）の分解を固定する。"""
+
+    @classmethod
+    def setUpClass(cls):
+        sheets, _j, _c = run(["1301"])
+        cls.df = sheets["JPX株価_日足"]
+
+    def test_row_count(self):
+        self.assertEqual(len(self.df), 360)
+
+    def test_first_row(self):
+        r = self.df.iloc[0]
+        self.assertEqual(r["日付"], "2025/06/13")
+        self.assertEqual((r["始値"], r["高値"], r["安値"], r["終値"]),
+                         ("4570.0", "4595.0", "4510.0", "4545.0"))
+        self.assertEqual(r["売買高"], "38400")
+
+    def test_margin_columns_are_shares_and_yen_pairs(self):
+        """列7×終値≒列9、列8×終値≒列10。この対応が崩れたら列の意味が変わった合図。
+
+        信用売残/買残という割り当て自体は大小関係からの推定で、実機では未確認。
+        """
+        checked = 0
+        for _i, r in self.df.iterrows():
+            if r["信用売残"] and r["信用売残金額"]:
+                est = float(r["信用売残"]) * float(r["終値"])
+                self.assertLess(abs(est - float(r["信用売残金額"])) / float(r["信用売残金額"]), 0.15)
+                checked += 1
+            if r["信用買残"] and r["信用買残金額"]:
+                est = float(r["信用買残"]) * float(r["終値"])
+                self.assertLess(abs(est - float(r["信用買残金額"])) / float(r["信用買残金額"]), 0.15)
+        self.assertEqual(checked, 47)
+
+    def test_extra_columns_are_not_dropped(self):
+        """列が増えても捨てない。黙って落とすと気づけない。"""
+        rows = jpxquote._history_rows("1301", "2026/12/04,1,2,3,4,5,,,,,,99,100")
+        self.assertEqual(rows[0]["列12"], "99")
+        self.assertEqual(rows[0]["列13"], "100")
+
+    def test_short_rows_are_kept(self):
+        rows = jpxquote._history_rows("1301", "2026/12/04,1,2,3,4,5")
+        self.assertEqual(rows[0]["終値"], "4")
+        self.assertEqual(rows[0]["信用売残"], "")
+
+
+class TestIndexSheet(unittest.TestCase):
+    """投資指標（INDEX_INFOMATION）を固定する。"""
+
+    @classmethod
+    def setUpClass(cls):
+        sheets, _j, _c = run(["1301"])
+        cls.df = sheets["JPX株価_投資指標"]
+
+    def test_rows(self):
+        self.assertEqual(len(self.df), 4)
+        self.assertEqual(list(self.df["連単種別"]), ["連結", "単体", "中連", "中間"])
+
+    def test_consolidated_values(self):
+        r = self.df.iloc[0]
+        self.assertEqual(r["決算期"], "2026/03")
+        self.assertEqual(r["EPS"], "576.02")
+        self.assertEqual(r["1株当たり純資産"], "6,511.31")
+        self.assertEqual(r["ROE"], "9.5")
+        self.assertEqual(r["PER"], "7.86")
+        self.assertEqual(r["PBR"], "0.70")
+
+    def test_dividend_on_unconsolidated_row(self):
+        self.assertEqual(self.df.iloc[1]["年間配当金"], "150.00")
+
+
+class TestOddResponses(unittest.TestCase):
+    """応答が想定と違うときに、黙って空を返さないこと。"""
+
+    def test_jsonp_wrapper_is_tolerated(self):
+        """エンドポイント名は qjsonp。callback(...) で包まれても読めること。"""
+        sheets, _j, _c = run(["1301"], body="cb(" + FIXTURE + ");")
+        self.assertEqual(len(sheets["JPX株価_現在値"]), 1)
+
+    def test_no_hit_is_reported(self):
+        body = json.dumps({"section1": {"data": {}, "hitcount": 0, "status": 0},
+                           "status": 0, "ver": "2.0.0"})
+        sheets, job, _c = run(["9999"], body=body)
+        self.assertIn("JPX株価情報", sheets)
+        self.assertIn("取得なし", str(sheets["JPX株価情報"].iloc[0, 0]))
+        self.assertTrue(any("該当データなし" in m for _l, m in job.logs))
+
+    def test_no_hit_saves_raw(self):
+        """該当なしでも生JSONを残す（理念3）。何が返ったか後から追えるように。"""
+        body = json.dumps({"section1": {"data": {}, "hitcount": 0, "status": 0}, "status": 0})
+        saved = []
+        with patch.object(bulk, "fetch_public_url",
+                          lambda *a, **k: body.encode()), \
+             patch.object(bulk, "_save_raw",
+                          lambda source, *a, **k: saved.append(source) or ""):
+            jpxquote.fetch_jpxquote(make_job(["9999"]))
+        self.assertIn("JPX株価_該当なし", saved)
+
+    def test_no_tickers_returns_error(self):
+        with patch.object(bulk, "fetch_public_url", lambda *a, **k: b"{}"):
+            result = jpxquote.fetch_jpxquote(make_job([]))
+        self.assertIn("エラー", result)
+
+    def test_access_limit_stops(self):
+        """429/403 は RuntimeError で上がってくる。即停止する。"""
+        def boom(*a, **k):
+            raise RuntimeError("HTTP 429")
+        with patch.object(bulk, "fetch_public_url", boom), \
+             patch.object(bulk, "_save_raw", lambda *a, **k: ""):
+            job = make_job(["1301", "7203", "6758"])
+            jpxquote.fetch_jpxquote(job)
+        self.assertTrue(any("で停止" in m for _l, m in job.logs))
+        self.assertLessEqual(job.done, 1)
+
+
+class TestCodeNormalize(unittest.TestCase):
+    def test_canon(self):
+        for raw, want in (("1301", "1301"), ("1301.T", "1301"), ("13010", "1301"),
+                          ("130A", "130A"), ("130A0", "130A"), (" 1301 ", "1301")):
+            self.assertEqual(jpxquote._canon_code(raw), want)
+
+
+if __name__ == "__main__":
+    unittest.main()
