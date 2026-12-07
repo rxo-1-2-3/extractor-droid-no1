@@ -473,6 +473,19 @@ def fetch_jpxdetail(job) -> dict[str, pd.DataFrame]:
         job.log("error", "JPX詳細：対象の証券コードがありません")
         return {"エラー": pd.DataFrame([{"エラー": "対象の証券コードがありません"}])}
 
+    # 4桁に正規化してから重複を落とす（理念4：同じものを二度取らない）。
+    # 銘柄マスターは 1301 と 1301.T のように同じ銘柄を別表記で持つことがあり、
+    # そのまま回すと同じページを二度叩き、出力も二重になる。
+    uniq, seen = [], set()
+    for raw in tickers:
+        code = _canon_code(str(raw).strip())
+        if code and code not in seen:
+            seen.add(code)
+            uniq.append(code)
+    if len(uniq) < len(tickers):
+        job.log("info", f"JPX詳細：重複を除いて {len(tickers)}件 → {len(uniq)}銘柄にまとめました")
+    tickers = uniq
+
     if max_tickers > 0:
         tickers = tickers[:max_tickers]
 

@@ -3725,9 +3725,14 @@ def fetch_jpx_listed(job):
         return {"エラー": pd.DataFrame([{"エラー": f"取得失敗: {e}"}])}
 
     first_html = first_raw.decode("utf-8", errors="ignore")
-    payload = _jlist_form_fields(first_html)          # hidden以外も含む全フォーム項目（空検索＝全件）
-    payload["Transition"] = "Transition"
-    payload["Show"] = "Show"
+    # strict=True：ブラウザが送らない項目を落とす。未チェックの
+    # 「上場廃止会社はこちら(jjHisiKbnChkbx)」や市場区分を送ると現役銘柄が出ない。
+    payload = _jlist_form_fields(first_html, strict=True)   # 条件を入れない＝全件検索
+    # Show は「検索条件入力画面を表示」。これを送ると検索は実行されず、
+    # 結果ではなく検索フォームが返る（output/raw に残っていた p001 がそれ）。
+    # 実機の検索ボタンは submitPage(form, form.ListShow) で ListShow を送る。
+    payload["ListShow"] = "ListShow"
+    payload["dspSsuPd"] = str(per_page)               # 表示社数（フォーム上の名前）
     payload["dspGs"] = str(per_page)
     payload["lstDspPg"] = "1"
 
@@ -3748,6 +3753,12 @@ def fetch_jpx_listed(job):
             job.log("warn", "停止要求を受けました。ここまでを保存します")
             break
         payload["lstDspPg"] = str(page)
+        # 1ページ目は検索の実行(ListShow)、2ページ目以降はページ遷移(Transition)。
+        # ※ページ送りの指示名は実機で未確認。1ページ目だけでも全件数は取れる。
+        payload.pop("Transition", None)
+        payload.pop("ListShow", None)
+        payload["ListShow" if page == 1 else "Transition"] = (
+            "ListShow" if page == 1 else "Transition")
         data = urllib.parse.urlencode(payload).encode("utf-8")
         try:
             raw = _jlist_open(opener, JLIST_URL, data=data)        # 1.5秒ゲートは内部で厳守

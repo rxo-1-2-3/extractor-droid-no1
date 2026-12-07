@@ -317,6 +317,14 @@ class TestFetchJpxdetail(unittest.TestCase):
         result = jpxdetail.fetch_jpxdetail(job)
         self.assertIn("エラー", result)
 
+    @patch.object(jpxdetail, "_fetch_detail_for_ticker", return_value=None)
+    def test_duplicate_tickers_fetched_once(self, mock_fetch):
+        """1301 と 1301.T は同じ銘柄。二度取らない（理念4）。"""
+        job = self._make_job(["1301", "1301.T", "13010", "7203", "1301"])
+        jpxdetail.fetch_jpxdetail(job)
+        got = [call.args[1] for call in mock_fetch.call_args_list]
+        self.assertEqual(got, ["1301", "7203"])
+
     @patch.object(jpxdetail, "_b")
     def test_successful_fetch(self, mock_b):
         """正常な3段階遷移で1銘柄分の結果を返す。"""
