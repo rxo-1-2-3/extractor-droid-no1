@@ -342,29 +342,63 @@ class _SearchResultParser(HTMLParser):
 
 # ── メイン取得関数 ──────────────────────────────────────────────────────
 
+def _jsessionid(opener, html: str) -> str:
+    """セッションIDを取り出す。
+
+    東証の画面は Cookie の JSESSIONID と、フォーム action の
+    ;jsessionid=... を一致させないと検索フォームへ戻される。
+    Cookie を優先し、無ければ HTML の action から拾う。
+    """
+    for handler in getattr(opener, "handlers", []):
+        jar = getattr(handler, "cookiejar", None)
+        if jar is None:
+            continue
+        for cookie in jar:
+            if cookie.name.upper() == "JSESSIONID" and cookie.value:
+                return cookie.value
+    m = re.search(r";jsessionid=([0-9A-Za-z._-]+)", html, re.IGNORECASE)
+    return m.group(1) if m else ""
+
+
+def _with_session(url: str, sid: str) -> str:
+    """URLのパス末尾に ;jsessionid=... を付ける（東証の画面はこれを見る）。"""
+    if not sid:
+        return url
+    head, sep, query = url.partition("?")
+    return f"{head};jsessionid={sid}{sep}{query}"
+
+
 def _fetch_detail_for_ticker(opener, code4: str, sleep_sec: float) -> dict[str, Any] | None:
     """1銘柄の詳細ページを取得してパース結果を返す。
 
-    遷移: JJK010010(GET) → JJK010020(POST, eqMgrCd=code) → JJK010030(POST, 詳細)
+    遷移（実機で確認されている手順）:
+      1. GET  JJK010010Action.do?Show=Show        … セッション確立
+      2. POST JJK010010Action.do;jsessionid=…     … 4桁コードで検索
+         body: ListShow=ListShow&eqMgrCd=<4桁>&mgrMiTxtBx=&dspSsuPd=10
+      3. POST JJK010030Action.do;jsessionid=…     … 詳細へ遷移
+         body: BaseJh=BaseJh&mgrCd=<5桁>&jjHisiFlg=1&lstDspPg=1&dspGs=10
+               &souKnsu=1&sniMtGmnId=JJK010010&dspJnKbn=0&dspJnKmkNo=0
+
+    検索は4桁（eqMgrCd=7203）、詳細は末尾に0を足した5桁（mgrCd=72030）を使う。
+    セッションがずれると検索フォームに戻され、結果が0件に見えるので必ず引き継ぐ。
     """
+    import urllib.parse
+
     b = _b()
 
-    # Step 1: エントリページ(JJK010010)を GET → hidden fields 取得
-    entry_raw = b._jlist_open(opener, _ENTRY_URL)
+    # Step 1: エントリページ(JJK010010)を GET → セッション確立
+    entry_raw = b._jlist_open(opener, f"{_ENTRY_URL}?Show=Show")
     entry_html = entry_raw.decode("utf-8", errors="ignore")
-    entry_fields = b._jlist_form_fields(entry_html)
+    sid = _jsessionid(opener, entry_html)
 
-    # Step 2: 検索ページ(JJK010020)に POST → 銘柄コードで検索
-    # eqMgrCd に4桁コードを設定（JJK010010のフォームフィールドに追加）
-    import urllib.parse
-    search_fields = dict(entry_fields)
-    search_fields["eqMgrCd"] = code4
-    # フォーム遷移用の標準フィールド
-    search_fields["Transition"] = "Transition"
-    search_fields["Show"] = "Show"
-    search_data = urllib.parse.urlencode(search_fields).encode("utf-8")
-
-    search_raw = b._jlist_open(opener, _SEARCH_URL, data=search_data)
+    # Step 2: 同じ JJK010010 へ POST して検索
+    search_body = urllib.parse.urlencode({
+        "ListShow": "ListShow",
+        "eqMgrCd": code4,
+        "mgrMiTxtBx": "",
+        "dspSsuPd": "10",
+    }).encode("utf-8")
+    search_raw = b._jlist_open(opener, _with_session(_ENTRY_URL, sid), data=search_body)
     search_html = search_raw.decode("utf-8", errors="ignore")
 
     # 検索結果にコードがあるか確認
@@ -374,18 +408,23 @@ def _fetch_detail_for_ticker(opener, code4: str, sleep_sec: float) -> dict[str, 
         # 空振りの原因（廃止銘柄なのか、検索ページの仕様変更なのか）は
         # 返ってきたHTMLを見ないと分からない。捨てずに残す。
         b._save_raw("JPX詳細_検索空振り", safe_sheet_name(code4), ".html",
-                    search_raw, 0, source_url=_SEARCH_URL)
+                    search_raw, 0, source_url=_ENTRY_URL)
         return None  # 該当銘柄なし
 
-    # Step 3: 詳細ページ(JJK010030)に POST → 最初のヒットの詳細を取得
-    detail_fields = b._jlist_form_fields(search_html)
-    # 詳細遷移のための追加フィールド
-    target_code5 = sp.found_codes[0]  # 最初のヒット（5桁コード）
-    detail_fields["eqMgrCd"] = target_code5
-    detail_fields["Transition"] = "Transition"
-    detail_data = urllib.parse.urlencode(detail_fields).encode("utf-8")
-
-    detail_raw = b._jlist_open(opener, _DETAIL_URL, data=detail_data)
+    # Step 3: 詳細ページ(JJK010030)へ POST
+    target_code5 = sp.found_codes[0]          # 最初のヒット（5桁コード）
+    detail_body = urllib.parse.urlencode({
+        "BaseJh": "BaseJh",
+        "mgrCd": target_code5,
+        "jjHisiFlg": "1",
+        "lstDspPg": "1",
+        "dspGs": "10",
+        "souKnsu": "1",
+        "sniMtGmnId": "JJK010010",
+        "dspJnKbn": "0",
+        "dspJnKmkNo": "0",
+    }).encode("utf-8")
+    detail_raw = b._jlist_open(opener, _with_session(_DETAIL_URL, sid), data=detail_body)
     detail_html = detail_raw.decode("utf-8", errors="ignore")
 
     # 生 HTML 保存

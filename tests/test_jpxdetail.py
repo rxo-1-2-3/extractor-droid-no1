@@ -475,3 +475,60 @@ class TestSaveRawSignature(unittest.TestCase):
                 except TypeError as exc:
                     bad.append(f"{path.name}:{node.lineno} {exc}")
         self.assertEqual(bad, [], "署名に合わない _save_raw 呼び出しがある")
+
+
+class TestSearchFlow(unittest.TestCase):
+    """検索から詳細までのリクエスト手順を固定する。
+
+    以前は JJK010020 へ別ページのhidden項目をPOSTしており、セッションが
+    合わないため常に検索フォームへ戻され、全銘柄が「検索結果なし」になった。
+    送信先とbodyがずれると同じことが起きるので、ここで固定する。
+    """
+
+    ENTRY = ('<html><form name="JJK010010" '
+             'action="/tseHpFront/JJK010010Action.do;jsessionid=SID999"></form></html>').encode()
+    SEARCH = ("<html><table><tr><td>1301</td>"
+              "<td><a href=\"javascript:gotoBaseJh('13010')\">詳細</a></td>"
+              "</tr></table></html>").encode()
+    DETAIL = "<html><body><table></table></body></html>".encode()
+
+    def _run(self, code4="1301"):
+        from core import bulk
+        calls = []
+
+        def fake_open(opener, url, data=None, timeout=25):
+            calls.append((url, (data or b"").decode()))
+            if "JJK010030" in url:
+                return self.DETAIL
+            return self.SEARCH if data else self.ENTRY
+
+        with patch.object(bulk, "_jlist_open", fake_open), \
+             patch.object(bulk, "_save_raw", lambda *a, **k: ""):
+            jpxdetail._fetch_detail_for_ticker(None, code4, 0)
+        return calls
+
+    def test_three_steps_in_order(self):
+        calls = self._run()
+        self.assertEqual(len(calls), 3)
+        self.assertTrue(calls[0][0].endswith("JJK010010Action.do?Show=Show"))
+        self.assertIn("JJK010010Action.do;jsessionid=SID999", calls[1][0])
+        self.assertIn("JJK010030Action.do;jsessionid=SID999", calls[2][0])
+
+    def test_search_uses_4digit_code(self):
+        """検索は4桁（eqMgrCd）。ListShow が無いと検索が実行されない。"""
+        body = self._run("1301")[1][1]
+        self.assertIn("ListShow=ListShow", body)
+        self.assertIn("eqMgrCd=1301", body)
+        self.assertIn("dspSsuPd=10", body)
+
+    def test_detail_uses_5digit_code(self):
+        """詳細は検索結果の5桁（mgrCd）。4桁を送ると開かない。"""
+        body = self._run("1301")[2][1]
+        self.assertIn("BaseJh=BaseJh", body)
+        self.assertIn("mgrCd=13010", body)
+        self.assertIn("sniMtGmnId=JJK010010", body)
+
+    def test_session_is_carried_over(self):
+        """Cookieが無くても、フォームのactionから jsessionid を引き継ぐ。"""
+        for url, _body in self._run()[1:]:
+            self.assertIn(";jsessionid=SID999", url)
