@@ -2,10 +2,16 @@
 
 import threading
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch, MagicMock
 
 from core import jpxdetail
+
+# 実機（www2.jpx.co.jp）から返ってきた検索条件入力フォーム。
+# 検索がこの画面に戻されると全銘柄が0件になるため、本物を固定して検査する。
+FIXTURE_FORM_HTML = (Path(__file__).parent / "fixtures"
+                     / "jpx_search_form.html").read_text(encoding="utf-8")
 
 
 # ── テスト用のダミー HTML ────────────────────────────────────────────────
@@ -480,19 +486,21 @@ class TestSaveRawSignature(unittest.TestCase):
 class TestSearchFlow(unittest.TestCase):
     """検索から詳細までのリクエスト手順を固定する。
 
-    以前は JJK010020 へ別ページのhidden項目をPOSTしており、セッションが
-    合わないため常に検索フォームへ戻され、全銘柄が「検索結果なし」になった。
-    送信先とbodyがずれると同じことが起きるので、ここで固定する。
+    実機は検索が成立しないと結果ページではなく「検索条件入力」フォームを返す。
+    過去に全銘柄が0件になった原因は2つで、どちらもここで固定する。
+      ・検索を JJK010010 へ投げていた（正しくは検索フォームと同じ JJK010020）
+      ・フォームのhidden一式を送っていなかった
     """
 
-    ENTRY = ('<html><form name="JJK010010" '
-             'action="/tseHpFront/JJK010010Action.do;jsessionid=SID999"></form></html>').encode()
-    SEARCH = ("<html><table><tr><td>1301</td>"
+    FORM = FIXTURE_FORM_HTML.encode()          # 実機から返ってきた検索フォーム
+    SEARCH = ("<html><form name=\"JJK010030Form\">"
+              "<input type=\"hidden\" name=\"souKnsu\" value=\"1\">"
+              "</form><table><tr><td>1301</td>"
               "<td><a href=\"javascript:gotoBaseJh('13010')\">詳細</a></td>"
               "</tr></table></html>").encode()
     DETAIL = "<html><body><table></table></body></html>".encode()
 
-    def _run(self, code4="1301"):
+    def _run(self, code4="1301", search=None):
         from core import bulk
         calls = []
 
@@ -500,19 +508,27 @@ class TestSearchFlow(unittest.TestCase):
             calls.append((url, (data or b"").decode()))
             if "JJK010030" in url:
                 return self.DETAIL
-            return self.SEARCH if data else self.ENTRY
+            return (search or self.SEARCH) if data else self.FORM
 
         with patch.object(bulk, "_jlist_open", fake_open), \
              patch.object(bulk, "_save_raw", lambda *a, **k: ""):
-            jpxdetail._fetch_detail_for_ticker(None, code4, 0)
+            try:
+                jpxdetail._fetch_detail_for_ticker(None, code4, 0)
+            except jpxdetail.SearchFormReturned:
+                pass
         return calls
 
     def test_three_steps_in_order(self):
         calls = self._run()
         self.assertEqual(len(calls), 3)
-        self.assertTrue(calls[0][0].endswith("JJK010010Action.do?Show=Show"))
-        self.assertIn("JJK010010Action.do;jsessionid=SID999", calls[1][0])
-        self.assertIn("JJK010030Action.do;jsessionid=SID999", calls[2][0])
+        self.assertTrue(calls[0][0].endswith("JJK010020Action.do"))
+        self.assertTrue(calls[1][0].endswith("JJK010020Action.do"))   # 同じ画面へ投げ返す
+        self.assertTrue(calls[2][0].endswith("JJK010030Action.do"))
+
+    def test_search_goes_to_the_form_url(self):
+        """検索の宛先は検索フォーム自身(JJK010020)。JJK010010 はフォームに戻される。"""
+        for url, _body in self._run():
+            self.assertNotIn("JJK010010", url)
 
     def test_search_uses_4digit_code(self):
         """検索は4桁（eqMgrCd）。ListShow が無いと検索が実行されない。"""
@@ -521,14 +537,51 @@ class TestSearchFlow(unittest.TestCase):
         self.assertIn("eqMgrCd=1301", body)
         self.assertIn("dspSsuPd=10", body)
 
+    def test_search_carries_form_hidden_fields(self):
+        """実機のhidden(*MapOut等)を引き継ぐ。欠けると検索フォームへ戻される。"""
+        body = self._run("1301")[1][1]
+        self.assertIn("dspSsuPdMapOut=", body)
+        self.assertIn("szkbuChkbxMapOut=", body)
+
+    def test_search_does_not_send_unchecked_or_disabled(self):
+        """未チェックのcheckboxやdisabledのhiddenは送らない。
+
+        「上場廃止会社はこちら(jjHisiKbnChkbx)」や市場区分を送ると
+        現役銘柄が1件もヒットしなくなる。Show/Switch も同様に検索を壊す。
+        """
+        body = self._run("1301")[1][1]
+        for key in ("jjHisiKbnChkbx=", "szkbuChkbx=011", "kssnChkbx=",
+                    "Show=Show", "Switch=Switch", "searchButton="):
+            self.assertNotIn(key, body)
+
     def test_detail_uses_5digit_code(self):
         """詳細は検索結果の5桁（mgrCd）。4桁を送ると開かない。"""
         body = self._run("1301")[2][1]
         self.assertIn("BaseJh=BaseJh", body)
         self.assertIn("mgrCd=13010", body)
-        self.assertIn("sniMtGmnId=JJK010010", body)
 
-    def test_session_is_carried_over(self):
-        """Cookieが無くても、フォームのactionから jsessionid を引き継ぐ。"""
-        for url, _body in self._run()[1:]:
-            self.assertIn(";jsessionid=SID999", url)
+    def test_detail_keeps_result_page_fields(self):
+        """詳細POSTは結果ページのhiddenを引き継ぐ。"""
+        self.assertIn("souKnsu=1", self._run("1301")[2][1])
+
+    def test_search_form_returned_is_not_a_miss(self):
+        """検索フォームが返ってきたら「該当なし」ではなく例外にする。"""
+        from core import bulk
+        saved = []
+        with patch.object(bulk, "_jlist_open",
+                          lambda *a, **k: self.FORM), \
+             patch.object(bulk, "_save_raw",
+                          lambda source, *a, **k: saved.append(source) or ""):
+            with self.assertRaises(jpxdetail.SearchFormReturned):
+                jpxdetail._fetch_detail_for_ticker(None, "1301", 0)
+        self.assertIn("JPX詳細_検索フォーム戻り", saved)
+
+    def test_real_miss_returns_none(self):
+        """結果ページで0件なら該当なし（上場廃止等）として None を返す。"""
+        from core import bulk
+        empty = "<html><body><p>該当する銘柄はありません</p></body></html>".encode()
+        with patch.object(bulk, "_jlist_open",
+                          lambda opener, url, data=None, timeout=25:
+                          empty if data else self.FORM), \
+             patch.object(bulk, "_save_raw", lambda *a, **k: ""):
+            self.assertIsNone(jpxdetail._fetch_detail_for_ticker(None, "1301", 0))

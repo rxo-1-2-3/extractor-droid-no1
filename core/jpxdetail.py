@@ -5,9 +5,9 @@
     基本情報・適時開示一覧・法定開示一覧・開示ファイルURLを収集。
 
 ページ遷移フロー:
-  ・JJK010010Action.do (エントリ: 検索入口) → GET で hidden を取得
-  ・JJK010020Action.do (銘柄コード検索) → POST で eqMgrCd にコード指定
-  ・JJK010030Action.do (銘柄詳細)       → POST で詳細ページへ遷移
+  ・JJK010020Action.do (検索条件入力) → GET で hidden一式と匿名セッションを取得
+  ・JJK010020Action.do (銘柄コード検索) → 同じ画面へ POST（ListShow＋eqMgrCd=4桁）
+  ・JJK010030Action.do (銘柄詳細)       → POST で詳細ページへ遷移（mgrCd=5桁）
 
 理念: 公式(www2.jpx.co.jp)のみ・標準UA(settings.UA)・ホスト別1.5秒ゲート(_throttle)
       429/403で停止・生HTMLを全ページ保存・ログイン/認証は一切なし。
@@ -38,7 +38,6 @@ def _b():
 
 
 # ── 定数 ─────────────────────────────────────────────────────────────────
-_ENTRY_URL = "https://www2.jpx.co.jp/tseHpFront/JJK010010Action.do"
 _SEARCH_URL = "https://www2.jpx.co.jp/tseHpFront/JJK010020Action.do"
 _DETAIL_URL = "https://www2.jpx.co.jp/tseHpFront/JJK010030Action.do"
 
@@ -342,89 +341,100 @@ class _SearchResultParser(HTMLParser):
 
 # ── メイン取得関数 ──────────────────────────────────────────────────────
 
-def _jsessionid(opener, html: str) -> str:
-    """セッションIDを取り出す。
+class SearchFormReturned(Exception):
+    """検索が成立せず「検索条件入力」フォームが返ってきた。
 
-    東証の画面は Cookie の JSESSIONID と、フォーム action の
-    ;jsessionid=... を一致させないと検索フォームへ戻される。
-    Cookie を優先し、無ければ HTML の action から拾う。
+    東証は検索が通らないと結果ページではなく検索フォームを返す。これを
+    「該当銘柄なし」と同じ扱いにすると仕様変更に気づけないため、例外で分ける。
     """
-    for handler in getattr(opener, "handlers", []):
-        jar = getattr(handler, "cookiejar", None)
-        if jar is None:
-            continue
-        for cookie in jar:
-            if cookie.name.upper() == "JSESSIONID" and cookie.value:
-                return cookie.value
-    m = re.search(r";jsessionid=([0-9A-Za-z._-]+)", html, re.IGNORECASE)
-    return m.group(1) if m else ""
 
 
-def _with_session(url: str, sid: str) -> str:
-    """URLのパス末尾に ;jsessionid=... を付ける（東証の画面はこれを見る）。"""
-    if not sid:
-        return url
-    head, sep, query = url.partition("?")
-    return f"{head};jsessionid={sid}{sep}{query}"
+def _is_search_form(html: str) -> bool:
+    """返ってきたHTMLが「検索条件入力」フォームそのものかどうか。"""
+    return ("JJK010020Form" in html) and ('name="eqMgrCd"' in html)
+
+
+def _search_payload(form_html: str, code4: str) -> dict[str, str]:
+    """検索フォームのHTMLから、コード検索のPOST本文を組む。
+
+    実機のボタンは submitPage(form, form.ListShow) で、disabled で置かれた
+    hidden のうち ListShow だけを有効化して JJK010020Action.do へ送る。
+    *MapOut 類の hidden も実機は全部送るので、フォームから丸ごと引き継ぐ。
+    strict=True が無いと未チェックの「上場廃止会社はこちら」や市場区分まで
+    送ってしまい、現役銘柄が1件も出なくなる。
+    """
+    payload = _b()._jlist_form_fields(form_html, strict=True)
+    payload["ListShow"] = "ListShow"            # 検索の実行指示
+    payload["eqMgrCd"] = code4                  # コードは4桁で入れる
+    payload["dspSsuPd"] = "10"
+    payload.setdefault("mgrMiTxtBx", "")
+    payload.setdefault("sniMtGmnId", "")
+    return payload
+
+
+def _detail_payload(result_html: str, code5: str) -> dict[str, str]:
+    """検索結果ページのHTMLから、詳細ページへのPOST本文を組む。
+
+    件数やページ番号は結果ページが持っている値を優先し、無い分だけ補う。
+    """
+    payload = _b()._jlist_form_fields(result_html, strict=True)
+    payload["BaseJh"] = "BaseJh"                # 詳細へ遷移する指示
+    payload["mgrCd"] = code5                    # 詳細は5桁
+    for key, val in (("jjHisiFlg", "1"), ("lstDspPg", "1"), ("dspGs", "10"),
+                     ("souKnsu", "1"), ("sniMtGmnId", "JJK010020"),
+                     ("dspJnKbn", "0"), ("dspJnKmkNo", "0")):
+        payload.setdefault(key, val)
+    return payload
 
 
 def _fetch_detail_for_ticker(opener, code4: str, sleep_sec: float) -> dict[str, Any] | None:
     """1銘柄の詳細ページを取得してパース結果を返す。
 
-    遷移（実機で確認されている手順）:
-      1. GET  JJK010010Action.do?Show=Show        … セッション確立
-      2. POST JJK010010Action.do;jsessionid=…     … 4桁コードで検索
-         body: ListShow=ListShow&eqMgrCd=<4桁>&mgrMiTxtBx=&dspSsuPd=10
-      3. POST JJK010030Action.do;jsessionid=…     … 詳細へ遷移
-         body: BaseJh=BaseJh&mgrCd=<5桁>&jjHisiFlg=1&lstDspPg=1&dspGs=10
-               &souKnsu=1&sniMtGmnId=JJK010010&dspJnKbn=0&dspJnKmkNo=0
+    遷移（実機から返ってきたHTMLで確認した手順）:
+      1. GET  JJK010020Action.do        … 検索フォーム＋hidden一式＋匿名セッション
+      2. POST JJK010020Action.do        … 同じ画面へ投げ返して検索
+         body: フォームのhidden一式 ＋ ListShow=ListShow ＋ eqMgrCd=<4桁>
+      3. POST JJK010030Action.do        … 詳細へ遷移
+         body: 結果ページのhidden一式 ＋ BaseJh=BaseJh ＋ mgrCd=<5桁>
 
-    検索は4桁（eqMgrCd=7203）、詳細は末尾に0を足した5桁（mgrCd=72030）を使う。
-    セッションがずれると検索フォームに戻され、結果が0件に見えるので必ず引き継ぐ。
+    検索は4桁（eqMgrCd=7203）、詳細は検索結果の5桁（mgrCd=72030）を使う。
+    セッションは Cookie(JSESSIONID) で引き継がれる。実機のフォームの action は
+    素のURLなので、URLに ;jsessionid= を足す必要はない。
     """
     import urllib.parse
 
     b = _b()
 
-    # Step 1: エントリページ(JJK010010)を GET → セッション確立
-    entry_raw = b._jlist_open(opener, f"{_ENTRY_URL}?Show=Show")
-    entry_html = entry_raw.decode("utf-8", errors="ignore")
-    sid = _jsessionid(opener, entry_html)
+    # Step 1: 検索フォーム(JJK010020)を GET
+    form_raw = b._jlist_open(opener, _SEARCH_URL)
+    form_html = form_raw.decode("utf-8", errors="ignore")
 
-    # Step 2: 同じ JJK010010 へ POST して検索
-    search_body = urllib.parse.urlencode({
-        "ListShow": "ListShow",
-        "eqMgrCd": code4,
-        "mgrMiTxtBx": "",
-        "dspSsuPd": "10",
-    }).encode("utf-8")
-    search_raw = b._jlist_open(opener, _with_session(_ENTRY_URL, sid), data=search_body)
+    # Step 2: 同じ JJK010020 へ POST して検索
+    search_body = urllib.parse.urlencode(_search_payload(form_html, code4)).encode("utf-8")
+    search_raw = b._jlist_open(opener, _SEARCH_URL, data=search_body)
     search_html = search_raw.decode("utf-8", errors="ignore")
 
     # 検索結果にコードがあるか確認
     sp = _SearchResultParser()
     sp.feed(search_html)
     if not sp.found_codes:
-        # 空振りの原因（廃止銘柄なのか、検索ページの仕様変更なのか）は
-        # 返ってきたHTMLを見ないと分からない。捨てずに残す。
+        if _is_search_form(search_html):
+            # 検索が成立していない（＝仕様変更か送信内容の不足）。
+            # 上場廃止と取り違えないよう、別名で残して例外にする。
+            b._save_raw("JPX詳細_検索フォーム戻り", safe_sheet_name(code4), ".html",
+                        search_raw, 0, source_url=_SEARCH_URL)
+            raise SearchFormReturned(
+                "検索条件入力フォームが返ってきました"
+                "（検索が成立していません。生HTML: JPX詳細_検索フォーム戻り）")
+        # 本当に該当銘柄がない（上場廃止等）。捨てずに残す。
         b._save_raw("JPX詳細_検索空振り", safe_sheet_name(code4), ".html",
-                    search_raw, 0, source_url=_ENTRY_URL)
-        return None  # 該当銘柄なし
+                    search_raw, 0, source_url=_SEARCH_URL)
+        return None
 
     # Step 3: 詳細ページ(JJK010030)へ POST
     target_code5 = sp.found_codes[0]          # 最初のヒット（5桁コード）
-    detail_body = urllib.parse.urlencode({
-        "BaseJh": "BaseJh",
-        "mgrCd": target_code5,
-        "jjHisiFlg": "1",
-        "lstDspPg": "1",
-        "dspGs": "10",
-        "souKnsu": "1",
-        "sniMtGmnId": "JJK010010",
-        "dspJnKbn": "0",
-        "dspJnKmkNo": "0",
-    }).encode("utf-8")
-    detail_raw = b._jlist_open(opener, _with_session(_DETAIL_URL, sid), data=detail_body)
+    detail_body = urllib.parse.urlencode(_detail_payload(search_html, target_code5)).encode("utf-8")
+    detail_raw = b._jlist_open(opener, _DETAIL_URL, data=detail_body)
     detail_html = detail_raw.decode("utf-8", errors="ignore")
 
     # 生 HTML 保存
@@ -495,13 +505,13 @@ def fetch_jpxdetail(job) -> dict[str, pd.DataFrame]:
             result = _fetch_detail_for_ticker(opener, code4, sleep_sec)
             if result is None:
                 miss_count += 1
-                job.log("warn", f"  {code4}：検索結果なし")
-                fail_count = 0  # 検索結果なしはサーバーエラーではない
+                job.log("warn", f"  {code4}：該当銘柄なし（上場廃止等の可能性）")
+                fail_count = 0  # 該当なしはサーバーエラーではない
                 # 1件も当たらないまま続くのは、廃止銘柄が並んでいるのではなく
                 # コード書式か検索先の問題。延々と空振りする前に知らせる。
                 if not all_basic and miss_count == 20:
                     job.log("error",
-                            "JPX詳細：20銘柄続けて検索結果なし。コードの書式か"
+                            "JPX詳細：20銘柄続けて該当なし。コードの書式か"
                             "検索ページの仕様が変わった可能性があります"
                             f"（いま送っているコード例: {code4}）")
             else:
@@ -521,6 +531,17 @@ def fetch_jpxdetail(job) -> dict[str, pd.DataFrame]:
             # 429/403 等のアクセス制限 → 即停止
             job.log("error", f"JPX詳細：{code4} で停止（{e}）")
             break
+
+        except SearchFormReturned as e:
+            # 検索自体が通っていない。全銘柄で同じことが起きるので早めに止める。
+            fail_count += 1
+            job.log("warn", f"  {code4}：{e}")
+            if fail_count >= 3:
+                job.log("error",
+                        "JPX詳細：検索が成立していません（検索条件入力フォームが返ってきます）。"
+                        f"保存した JPX詳細_検索フォーム戻り_{code4}.html を確認してください。"
+                        "取得を停止します")
+                break
 
         except Exception as e:
             fail_count += 1

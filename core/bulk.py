@@ -3557,6 +3557,9 @@ class _FormFieldsParser(HTMLParser):
     def __init__(self):
         super().__init__()
         self.forms = []          # [(form_name, {field: value}), ...]
+        self.disabled = set()    # disabled 属性付き（ブラウザは送らない）項目名
+        self.unchecked = set()   # 未チェックの checkbox/radio（ブラウザは送らない）項目名
+        self.buttons = set()     # type=button/submit/reset/image（押したものだけ送られる）
         self._cur = None         # 現在のフォーム (name, dict)
         self._sel = None         # 現在の <select> 名
 
@@ -3570,9 +3573,15 @@ class _FormFieldsParser(HTMLParser):
             nm = a.get("name")
             if nm:
                 t = (a.get("type") or "text").lower()
+                if "disabled" in a:
+                    self.disabled.add(nm)
+                if t in ("button", "submit", "reset", "image"):
+                    self.buttons.add(nm)
                 if t in ("checkbox", "radio") and "checked" not in a:
+                    self.unchecked.add(nm)
                     self._cur[1].setdefault(nm, a.get("value", "") or "")   # 未選択は空で確保のみ
                 else:
+                    self.unchecked.discard(nm)                              # 1つでも選択済みなら送る
                     self._cur[1][nm] = a.get("value", "") or ""
         elif self._cur is not None and tag == "select" and a.get("name"):
             self._sel = a["name"]
@@ -3590,14 +3599,27 @@ class _FormFieldsParser(HTMLParser):
             self._sel = None
 
 
-def _jlist_form_fields(html_text):
-    """検索フォーム(JJK…)を優先し、無ければ最多フィールドのフォームの name→値を返す。"""
+def _jlist_form_fields(html_text, strict=False):
+    """検索フォーム(JJK…)を優先し、無ければ最多フィールドのフォームの name→値を返す。
+
+    strict=True でブラウザが実際に送らない項目を落とす（既定は従来どおり全項目）。
+      ・disabled 項目（東証の Show/ListShow/Switch は disabled で置かれ、
+        submitPage() が押された1つだけを有効化して送る）
+      ・未チェックの checkbox/radio（そのまま送ると
+        「上場廃止会社はこちら(jjHisiKbnChkbx)」や市場区分の絞り込みが勝手に効き、
+        現役銘柄が1件も出なくなる）
+      ・押していないボタン（searchButton=検索 など）
+    """
     p = _FormFieldsParser()
     p.feed(html_text)
     if not p.forms:
         return {}
     name, fields = max(p.forms, key=lambda f: len(f[1]) + (10000 if "JJK0100" in f[0] else 0))
-    return dict(fields)
+    fields = dict(fields)
+    if strict:
+        for key in (p.disabled | p.unchecked | p.buttons):
+            fields.pop(key, None)
+    return fields
 
 
 def _jlist_open(opener, url, data=None, timeout=25):

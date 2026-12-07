@@ -1,0 +1,692 @@
+
+
+
+
+
+
+
+
+
+
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+
+<html>
+<head>
+<meta content="text/javascript" http-equiv="Content-Script-Type" />
+<meta content="text/css" http-equiv="Content-Style-Type" />
+<meta name="copyright" content="Copyright (C) Tokyo Stock Exchange, Inc. All rights reserved." />
+<meta name="description" content="" />
+<meta name="keywords" content="" />
+<meta name="GENERATOR" content="MSHTML 8.00.7601.18210" />
+<title>東京証券取引所　東証上場会社情報サービス</title>
+<link rel="stylesheet" type="text/css" href="/common/css/HPLCDS_import_listed.css" charset="shift_jis" media="all" />
+<link rel="stylesheet" type="text/css" href="/common/css/HPLCDS_listed.css" charset="shift_jis" media="all" />
+<script type="text/javascript" src="/common/js/verchk.js" charset="utf-8" ></script>
+<script type="text/javascript" src="/common/js/default.js" charset="utf-8" ></script>
+<script type="text/javascript" src="/common/js/gnavi.js" charset="utf-8" ></script>
+<script type="text/javascript" src="/common/js/page_1column01.js" charset="utf-8" ></script>
+<script type="text/javascript" src="/common/js/TWJ_Common.js" charset="utf-8" ></script>
+<script type="text/javascript">
+function changeTab() {
+	submitPage(document.forms['JJK010020Form'],document.forms['JJK010020Form'].Switch);
+}
+</script>
+</head>
+<body onload="init();" >
+<div id="pagelayout">
+	
+
+
+
+
+
+
+
+
+	
+
+	<div class="header_douteki">
+	
+		<img alt="image" src="/common/images/lc_header.png"/>
+	
+	</div>
+	<div id="pankuzuArea">
+	    <div id="pankuzubox">
+	    	
+	    		<span class="pankuzulink">検索条件入力</span>
+	    	
+	    	
+	    	
+	    </div>
+	</div>
+
+	<div id="bodycontents">
+		<div id="leftnavi"></div>
+		<div class="pagecontents">
+			<div class="title1">
+				<h1 class="fontsizeL">東証上場会社情報サービス</h1>
+			</div>
+			<div class="printbtn">
+				<img src="/common/images/bt_print.gif" alt="印刷" width="81" height="20" id="bt_print0" class="cursorHand" onclick="print_out()" onmouseover="javascript:this.src='/common/images/bt_print_a.gif';" onmouseout="javascript:this.src='/common/images/bt_print.gif';" />
+			</div>
+			
+			<p class="boxNaviPagetop" align="right">
+				<a target="_blank" href="https://www.jpx.co.jp/listing/co-search/01.html" class="txtLink fontsizeS">
+					データ利用上の注意事項
+				</a>
+			</p>
+			
+			
+			<h2 class="fontsizeM">検索条件入力</h2>
+			<p class="fontsizeS">検索条件を入力してください。</p>
+			<form name="JJK010020Form" method="POST" action="/tseHpFront/JJK010020Action.do">
+		
+				<input type="hidden" name="Show" value="Show" disabled="disabled">
+			
+				<input type="hidden" name="ListShow" value="ListShow" disabled="disabled">
+			
+				<input type="hidden" name="Switch" value="Switch" disabled="disabled">
+				
+				<!-- 遷移元画面ID --><input type="hidden" name="sniMtGmnId" value="">
+			
+				<ul class="ulStyleListed01">
+					<li><a href="javascript:changeTab();">簡易検索</a></li>
+					<li><strong>詳細検索</strong></li>
+				</ul>
+				<br class="clearFloat" />
+				
+				<div class="boxOptListed03">
+					<div class="boxDelisting fontsizeS">
+						<label>
+							<!-- 上場廃止チェックボックス -->
+							
+							<input type="checkbox" name="jjHisiKbnChkbx" value="on">上場廃止会社はこちら
+							 
+						</label>
+					</div>
+					<table class="tableStyle01" border="0" cellspacing="0" cellpadding="0" width="800">
+						<tbody>
+							<!-- 表示社数 -->
+							<tr>
+								<th width="35%" nowrap="nowrap" align="left"><span class="fontsizeS">表示社数</span></th>
+							    <td width="65%"><span class="fontsizeS">
+								    <select name="dspSsuPd"><option value="10" selected="selected">10件</option>
+<option value="50">50件</option>
+<option value="100">100件</option>
+<option value="200">200件</option></select>
+									<input type="hidden" name="dspSsuPdMapOut" value="10&gt;10件&lt;50&gt;50件&lt;100&gt;100件&lt;200&gt;200件&lt;">
+								</span></td>
+							</tr>
+						    <!-- 銘柄名（会社名） -->
+						    <tr>
+						    	<th nowrap="nowrap" align="left"><span class="fontsizeS">銘柄名（会社名）</span></th>
+							    <td><span class="fontsizeS">
+							    	<input type="text" name="mgrMiTxtBx" maxlength="150" size="60" value="">
+							    </span></td>
+						    </tr>
+						    <!-- コード -->
+						    <tr>
+						    	<th nowrap="nowrap" align="left"><span class="fontsizeS">コード</span></th>
+							    <td><span class="fontsizeS">
+							    	<input type="text" name="eqMgrCd" maxlength="5" size="12" value="">
+							    </span></td>
+						    </tr>
+						    <!-- 本社所在地 -->
+						    <tr>
+						    	<th nowrap="nowrap" align="left"><span class="fontsizeS">本社所在地</span></th>
+							    <td><span class="fontsizeS">
+								    <select name="hnsShzitPd"><option value=" "></option>
+<option value="01">北海道</option>
+<option value="02">青森</option>
+<option value="03">岩手</option>
+<option value="04">宮城</option>
+<option value="05">秋田</option>
+<option value="06">山形</option>
+<option value="07">福島</option>
+<option value="08">茨城</option>
+<option value="09">栃木</option>
+<option value="10">群馬</option>
+<option value="11">埼玉</option>
+<option value="12">千葉</option>
+<option value="13">東京</option>
+<option value="14">神奈川</option>
+<option value="15">新潟</option>
+<option value="16">富山</option>
+<option value="17">石川</option>
+<option value="18">福井</option>
+<option value="19">山梨</option>
+<option value="20">長野</option>
+<option value="21">岐阜</option>
+<option value="22">静岡</option>
+<option value="23">愛知</option>
+<option value="24">三重</option>
+<option value="25">滋賀</option>
+<option value="26">京都</option>
+<option value="27">大阪</option>
+<option value="28">兵庫</option>
+<option value="29">奈良</option>
+<option value="30">和歌山</option>
+<option value="31">鳥取</option>
+<option value="32">島根</option>
+<option value="33">岡山</option>
+<option value="34">広島</option>
+<option value="35">山口</option>
+<option value="36">徳島</option>
+<option value="37">香川</option>
+<option value="38">愛媛</option>
+<option value="39">高知</option>
+<option value="40">福岡</option>
+<option value="41">佐賀</option>
+<option value="42">長崎</option>
+<option value="43">熊本</option>
+<option value="44">大分</option>
+<option value="45">宮崎</option>
+<option value="46">鹿児島</option>
+<option value="47">沖縄</option></select>
+									<input type="hidden" name="hnsShzitPdMapOut" value=" &gt;&lt;01&gt;北海道&lt;02&gt;青森&lt;03&gt;岩手&lt;04&gt;宮城&lt;05&gt;秋田&lt;06&gt;山形&lt;07&gt;福島&lt;08&gt;茨城&lt;09&gt;栃木&lt;10&gt;群馬&lt;11&gt;埼玉&lt;12&gt;千葉&lt;13&gt;東京&lt;14&gt;神奈川&lt;15&gt;新潟&lt;16&gt;富山&lt;17&gt;石川&lt;18&gt;福井&lt;19&gt;山梨&lt;20&gt;長野&lt;21&gt;岐阜&lt;22&gt;静岡&lt;23&gt;愛知&lt;24&gt;三重&lt;25&gt;滋賀&lt;26&gt;京都&lt;27&gt;大阪&lt;28&gt;兵庫&lt;29&gt;奈良&lt;30&gt;和歌山&lt;31&gt;鳥取&lt;32&gt;島根&lt;33&gt;岡山&lt;34&gt;広島&lt;35&gt;山口&lt;36&gt;徳島&lt;37&gt;香川&lt;38&gt;愛媛&lt;39&gt;高知&lt;40&gt;福岡&lt;41&gt;佐賀&lt;42&gt;長崎&lt;43&gt;熊本&lt;44&gt;大分&lt;45&gt;宮崎&lt;46&gt;鹿児島&lt;47&gt;沖縄&lt;">
+						    	</span></td>
+						    </tr>	
+						    <!-- 市場区分 -->
+						    <tr>
+						    	<th nowrap="nowrap" align="left"><span class="fontsizeS">市場区分</span></th>
+							    <td><span class="fontsizeS"><span class="checkboxField">
+									
+										
+											
+												<label>
+													<input type="checkbox" name="szkbuChkbx" value="011">
+													プライム
+												</label>
+											
+									
+										
+											
+												<label>
+													<input type="checkbox" name="szkbuChkbx" value="012">
+													スタンダード
+												</label>
+											
+									
+										
+											
+												<label>
+													<input type="checkbox" name="szkbuChkbx" value="013">
+													グロース
+												</label>
+											
+									
+										
+											
+												<label>
+													<input type="checkbox" name="szkbuChkbx" value="008">
+													TOKYO PRO Market
+												</label>
+											
+									
+										
+											
+												<br />
+											
+									
+										
+											
+											 <!-- 英語画面のみ表示 -->
+											
+									
+										
+											
+												<label>
+													<input type="checkbox" name="szkbuChkbx" value="111">
+													外国株プライム
+												</label>
+											
+									
+										
+											
+												<label>
+													<input type="checkbox" name="szkbuChkbx" value="112">
+													外国株スタンダード
+												</label>
+											
+									
+										
+											
+												<label>
+													<input type="checkbox" name="szkbuChkbx" value="113">
+													外国株グロース
+												</label>
+											
+									
+										
+											
+												<br />
+											
+									
+										
+											
+											 <!-- 英語画面のみ表示 -->
+											
+									
+										
+											
+												<label>
+													<input type="checkbox" name="szkbuChkbx" value="ETF">
+													ETF
+												</label>
+											
+									
+										
+											
+												<label>
+													<input type="checkbox" name="szkbuChkbx" value="ETN">
+													ETN
+												</label>
+											
+									
+										
+											
+												<label>
+													<input type="checkbox" name="szkbuChkbx" value="RET">
+													不動産投資信託(REIT)
+												</label>
+											
+									
+										
+											
+												<label>
+													<input type="checkbox" name="szkbuChkbx" value="IFD">
+													インフラファンド
+												</label>
+											
+									
+										
+											
+												<label>
+													<input type="checkbox" name="szkbuChkbx" value="999">
+													その他
+												</label>
+											
+									
+									<input type="hidden" name="szkbuChkbxMapOut" value="011&gt;プライム&lt;012&gt;スタンダード&lt;013&gt;グロース&lt;008&gt;TOKYO PRO Market&lt;bj1&gt;－&lt;be1&gt;－&lt;111&gt;外国株プライム&lt;112&gt;外国株スタンダード&lt;113&gt;外国株グロース&lt;bj2&gt;－&lt;be2&gt;－&lt;ETF&gt;ETF&lt;ETN&gt;ETN&lt;RET&gt;不動産投資信託(REIT)&lt;IFD&gt;インフラファンド&lt;999&gt;その他&lt;">
+							    </span></span></td>
+						    </tr>
+						    <!-- 業種分類 -->
+						    <tr>
+						    	<th nowrap="nowrap" align="left"><span class="fontsizeS">業種分類</span></th>
+							    <td><span class="fontsizeS">
+								    <select name="gyshKbnPd"><option value=" "></option>
+<option value="0050">水産・農林業</option>
+<option value="1050">鉱業</option>
+<option value="2050">建設業</option>
+<option value="3050">食料品</option>
+<option value="3100">繊維製品</option>
+<option value="3150">パルプ・紙</option>
+<option value="3200">化学</option>
+<option value="3250">医薬品</option>
+<option value="3300">石油・石炭製品</option>
+<option value="3350">ゴム製品</option>
+<option value="3400">ガラス・土石製品</option>
+<option value="3450">鉄鋼</option>
+<option value="3500">非鉄金属</option>
+<option value="3550">金属製品</option>
+<option value="3600">機械</option>
+<option value="3650">電気機器</option>
+<option value="3700">輸送用機器</option>
+<option value="3750">精密機器</option>
+<option value="3800">その他製品</option>
+<option value="4050">電気・ガス業</option>
+<option value="5050">陸運業</option>
+<option value="5100">海運業</option>
+<option value="5150">空運業</option>
+<option value="5200">倉庫・運輸関連業</option>
+<option value="5250">情報・通信業</option>
+<option value="6050">卸売業</option>
+<option value="6100">小売業</option>
+<option value="7050">銀行業</option>
+<option value="7100">証券、商品先物取引業</option>
+<option value="7150">保険業</option>
+<option value="7200">その他金融業</option>
+<option value="8050">不動産業</option>
+<option value="9050">サービス業</option>
+<option value="9999">その他</option></select>
+									<input type="hidden" name="gyshKbnPdMapOut" value=" &gt;&lt;0050&gt;水産・農林業&lt;1050&gt;鉱業&lt;2050&gt;建設業&lt;3050&gt;食料品&lt;3100&gt;繊維製品&lt;3150&gt;パルプ・紙&lt;3200&gt;化学&lt;3250&gt;医薬品&lt;3300&gt;石油・石炭製品&lt;3350&gt;ゴム製品&lt;3400&gt;ガラス・土石製品&lt;3450&gt;鉄鋼&lt;3500&gt;非鉄金属&lt;3550&gt;金属製品&lt;3600&gt;機械&lt;3650&gt;電気機器&lt;3700&gt;輸送用機器&lt;3750&gt;精密機器&lt;3800&gt;その他製品&lt;4050&gt;電気・ガス業&lt;5050&gt;陸運業&lt;5100&gt;海運業&lt;5150&gt;空運業&lt;5200&gt;倉庫・運輸関連業&lt;5250&gt;情報・通信業&lt;6050&gt;卸売業&lt;6100&gt;小売業&lt;7050&gt;銀行業&lt;7100&gt;証券、商品先物取引業&lt;7150&gt;保険業&lt;7200&gt;その他金融業&lt;8050&gt;不動産業&lt;9050&gt;サービス業&lt;9999&gt;その他&lt;">
+							    </span></td>
+						    </tr>
+						    <!-- 売買単位 -->
+						    <tr>
+						    	<th nowrap="nowrap" align="left"><span class="fontsizeS">売買単位</span></th>
+							    <td><span class="fontsizeS">
+									<select name="bibiTniPd"><option value=" "> </option>
+<option value="1">1</option>
+<option value="10">10</option>
+<option value="50">50</option>
+<option value="100">100</option>
+<option value="500">500</option>
+<option value="1000">1000</option>
+<option value="3000">3000</option>
+<option value="-1">その他</option></select>
+									<input type="hidden" name="bibiTniPdMapOut" value=" &gt; &lt;1&gt;1&lt;10&gt;10&lt;50&gt;50&lt;100&gt;100&lt;500&gt;500&lt;1000&gt;1000&lt;3000&gt;3000&lt;-1&gt;その他&lt;">
+							    </span></td>
+						    </tr>
+						    <!-- 決算期 -->
+						    <tr>
+						    	<th nowrap="nowrap" align="left"><span class="fontsizeS">決算期</span></th>
+							    <td><span class="fontsizeS">
+								    決算期1
+									<select name="kssnKiPd"><option value=" "> </option>
+<option value="01">1月</option>
+<option value="02">2月</option>
+<option value="03">3月</option>
+<option value="04">4月</option>
+<option value="05">5月</option>
+<option value="06">6月</option>
+<option value="07">7月</option>
+<option value="08">8月</option>
+<option value="09">9月</option>
+<option value="10">10月</option>
+<option value="11">11月</option>
+<option value="12">12月</option></select>
+									<input type="hidden" name="kssnKiPdMapOut" value=" &gt; &lt;01&gt;1月&lt;02&gt;2月&lt;03&gt;3月&lt;04&gt;4月&lt;05&gt;5月&lt;06&gt;6月&lt;07&gt;7月&lt;08&gt;8月&lt;09&gt;9月&lt;10&gt;10月&lt;11&gt;11月&lt;12&gt;12月&lt;">
+								    決算期2
+									<select name="kssnKi2Pd"><option value=" "> </option>
+<option value="01">1月</option>
+<option value="02">2月</option>
+<option value="03">3月</option>
+<option value="04">4月</option>
+<option value="05">5月</option>
+<option value="06">6月</option>
+<option value="07">7月</option>
+<option value="08">8月</option>
+<option value="09">9月</option>
+<option value="10">10月</option>
+<option value="11">11月</option>
+<option value="12">12月</option></select>
+									<input type="hidden" name="kssnKi2PdMapOut" value=" &gt; &lt;01&gt;1月&lt;02&gt;2月&lt;03&gt;3月&lt;04&gt;4月&lt;05&gt;5月&lt;06&gt;6月&lt;07&gt;7月&lt;08&gt;8月&lt;09&gt;9月&lt;10&gt;10月&lt;11&gt;11月&lt;12&gt;12月&lt;">
+							    </span></td>
+						    </tr>
+							<tr>
+								<th align="left" nowrap="nowrap"><span class="fontsizeS">決算発表予定日</span></th>
+								<td><span class="fontsizeS">
+									<label><input type="checkbox" name="kssnChkbx" value="on">決算</label>
+									<label><input type="checkbox" name="diyhkChkbx" value="on">第一四半期</label>
+									<label><input type="checkbox" name="midChkbx" value="on">第二四半期</label>
+									<label><input type="checkbox" name="dsyhkChkbx" value="on">第三四半期</label>
+									<br />
+									<select name="kssnHpuYtiDayFrmYearPd"><option value=" "> </option>
+<option value="2025">2025年</option>
+<option value="2026">2026年</option>
+<option value="2027">2027年</option></select>
+									<input type="hidden" name="kssnHpuYtiDayFrmYearPdMapOut" value=" &gt; &lt;2025&gt;2025年&lt;2026&gt;2026年&lt;2027&gt;2027年&lt;">
+									<select name="kssnHpuYtiDayFrmTskPd"><option value=" "> </option>
+<option value="01">1月</option>
+<option value="02">2月</option>
+<option value="03">3月</option>
+<option value="04">4月</option>
+<option value="05">5月</option>
+<option value="06">6月</option>
+<option value="07">7月</option>
+<option value="08">8月</option>
+<option value="09">9月</option>
+<option value="10">10月</option>
+<option value="11">11月</option>
+<option value="12">12月</option></select>
+									<input type="hidden" name="kssnHpuYtiDayFrmTskPdMapOut" value=" &gt; &lt;01&gt;1月&lt;02&gt;2月&lt;03&gt;3月&lt;04&gt;4月&lt;05&gt;5月&lt;06&gt;6月&lt;07&gt;7月&lt;08&gt;8月&lt;09&gt;9月&lt;10&gt;10月&lt;11&gt;11月&lt;12&gt;12月&lt;">
+									<select name="kssnHpuYtiDayFrmDayPd"><option value=" "> </option>
+<option value="01">1日</option>
+<option value="02">2日</option>
+<option value="03">3日</option>
+<option value="04">4日</option>
+<option value="05">5日</option>
+<option value="06">6日</option>
+<option value="07">7日</option>
+<option value="08">8日</option>
+<option value="09">9日</option>
+<option value="10">10日</option>
+<option value="11">11日</option>
+<option value="12">12日</option>
+<option value="13">13日</option>
+<option value="14">14日</option>
+<option value="15">15日</option>
+<option value="16">16日</option>
+<option value="17">17日</option>
+<option value="18">18日</option>
+<option value="19">19日</option>
+<option value="20">20日</option>
+<option value="21">21日</option>
+<option value="22">22日</option>
+<option value="23">23日</option>
+<option value="24">24日</option>
+<option value="25">25日</option>
+<option value="26">26日</option>
+<option value="27">27日</option>
+<option value="28">28日</option>
+<option value="29">29日</option>
+<option value="30">30日</option>
+<option value="31">31日</option></select>
+									<input type="hidden" name="kssnHpuYtiDayFrmDayPdMapOut" value=" &gt; &lt;01&gt;1日&lt;02&gt;2日&lt;03&gt;3日&lt;04&gt;4日&lt;05&gt;5日&lt;06&gt;6日&lt;07&gt;7日&lt;08&gt;8日&lt;09&gt;9日&lt;10&gt;10日&lt;11&gt;11日&lt;12&gt;12日&lt;13&gt;13日&lt;14&gt;14日&lt;15&gt;15日&lt;16&gt;16日&lt;17&gt;17日&lt;18&gt;18日&lt;19&gt;19日&lt;20&gt;20日&lt;21&gt;21日&lt;22&gt;22日&lt;23&gt;23日&lt;24&gt;24日&lt;25&gt;25日&lt;26&gt;26日&lt;27&gt;27日&lt;28&gt;28日&lt;29&gt;29日&lt;30&gt;30日&lt;31&gt;31日&lt;">
+									～
+									<select name="kssnHpuYtiDayToYearPd"><option value=" "> </option>
+<option value="2025">2025年</option>
+<option value="2026">2026年</option>
+<option value="2027">2027年</option></select>
+									<input type="hidden" name="kssnHpuYtiDayToYearPdMapOut" value=" &gt; &lt;2025&gt;2025年&lt;2026&gt;2026年&lt;2027&gt;2027年&lt;">
+									<select name="kssnHpuYtiDayToTskPd"><option value=" "> </option>
+<option value="01">1月</option>
+<option value="02">2月</option>
+<option value="03">3月</option>
+<option value="04">4月</option>
+<option value="05">5月</option>
+<option value="06">6月</option>
+<option value="07">7月</option>
+<option value="08">8月</option>
+<option value="09">9月</option>
+<option value="10">10月</option>
+<option value="11">11月</option>
+<option value="12">12月</option></select>
+									<input type="hidden" name="kssnHpuYtiDayToTskPdMapOut" value=" &gt; &lt;01&gt;1月&lt;02&gt;2月&lt;03&gt;3月&lt;04&gt;4月&lt;05&gt;5月&lt;06&gt;6月&lt;07&gt;7月&lt;08&gt;8月&lt;09&gt;9月&lt;10&gt;10月&lt;11&gt;11月&lt;12&gt;12月&lt;">
+									<select name="kssnHpuYtiDayToDayPd"><option value=" "> </option>
+<option value="01">1日</option>
+<option value="02">2日</option>
+<option value="03">3日</option>
+<option value="04">4日</option>
+<option value="05">5日</option>
+<option value="06">6日</option>
+<option value="07">7日</option>
+<option value="08">8日</option>
+<option value="09">9日</option>
+<option value="10">10日</option>
+<option value="11">11日</option>
+<option value="12">12日</option>
+<option value="13">13日</option>
+<option value="14">14日</option>
+<option value="15">15日</option>
+<option value="16">16日</option>
+<option value="17">17日</option>
+<option value="18">18日</option>
+<option value="19">19日</option>
+<option value="20">20日</option>
+<option value="21">21日</option>
+<option value="22">22日</option>
+<option value="23">23日</option>
+<option value="24">24日</option>
+<option value="25">25日</option>
+<option value="26">26日</option>
+<option value="27">27日</option>
+<option value="28">28日</option>
+<option value="29">29日</option>
+<option value="30">30日</option>
+<option value="31">31日</option></select>
+									<input type="hidden" name="kssnHpuYtiDayToDayPdMapOut" value=" &gt; &lt;01&gt;1日&lt;02&gt;2日&lt;03&gt;3日&lt;04&gt;4日&lt;05&gt;5日&lt;06&gt;6日&lt;07&gt;7日&lt;08&gt;8日&lt;09&gt;9日&lt;10&gt;10日&lt;11&gt;11日&lt;12&gt;12日&lt;13&gt;13日&lt;14&gt;14日&lt;15&gt;15日&lt;16&gt;16日&lt;17&gt;17日&lt;18&gt;18日&lt;19&gt;19日&lt;20&gt;20日&lt;21&gt;21日&lt;22&gt;22日&lt;23&gt;23日&lt;24&gt;24日&lt;25&gt;25日&lt;26&gt;26日&lt;27&gt;27日&lt;28&gt;28日&lt;29&gt;29日&lt;30&gt;30日&lt;31&gt;31日&lt;">				
+								</span></td>
+							</tr>
+							<tr>
+								<th align="left" nowrap="nowrap"><span class="fontsizeS">株主総会開催予定日</span></th>
+								<td><span class="fontsizeS">
+									<select name="eqnsskKaisiDayFrmYearPd"><option value=" "> </option>
+<option value="2025">2025年</option>
+<option value="2026">2026年</option>
+<option value="2027">2027年</option></select>
+									<input type="hidden" name="eqnsskKaisiDayFrmYearPdMapOut" value=" &gt; &lt;2025&gt;2025年&lt;2026&gt;2026年&lt;2027&gt;2027年&lt;">
+									<select name="eqnsskKaisiDayFrmTskPd"><option value=" "> </option>
+<option value="01">1月</option>
+<option value="02">2月</option>
+<option value="03">3月</option>
+<option value="04">4月</option>
+<option value="05">5月</option>
+<option value="06">6月</option>
+<option value="07">7月</option>
+<option value="08">8月</option>
+<option value="09">9月</option>
+<option value="10">10月</option>
+<option value="11">11月</option>
+<option value="12">12月</option></select>
+									<input type="hidden" name="eqnsskKaisiDayFrmTskPdMapOut" value=" &gt; &lt;01&gt;1月&lt;02&gt;2月&lt;03&gt;3月&lt;04&gt;4月&lt;05&gt;5月&lt;06&gt;6月&lt;07&gt;7月&lt;08&gt;8月&lt;09&gt;9月&lt;10&gt;10月&lt;11&gt;11月&lt;12&gt;12月&lt;">
+									<select name="eqnsskKaisiDayFrmDayPd"><option value=" "> </option>
+<option value="01">1日</option>
+<option value="02">2日</option>
+<option value="03">3日</option>
+<option value="04">4日</option>
+<option value="05">5日</option>
+<option value="06">6日</option>
+<option value="07">7日</option>
+<option value="08">8日</option>
+<option value="09">9日</option>
+<option value="10">10日</option>
+<option value="11">11日</option>
+<option value="12">12日</option>
+<option value="13">13日</option>
+<option value="14">14日</option>
+<option value="15">15日</option>
+<option value="16">16日</option>
+<option value="17">17日</option>
+<option value="18">18日</option>
+<option value="19">19日</option>
+<option value="20">20日</option>
+<option value="21">21日</option>
+<option value="22">22日</option>
+<option value="23">23日</option>
+<option value="24">24日</option>
+<option value="25">25日</option>
+<option value="26">26日</option>
+<option value="27">27日</option>
+<option value="28">28日</option>
+<option value="29">29日</option>
+<option value="30">30日</option>
+<option value="31">31日</option></select>
+									<input type="hidden" name="eqnsskKaisiDayFrmDayPdMapOut" value=" &gt; &lt;01&gt;1日&lt;02&gt;2日&lt;03&gt;3日&lt;04&gt;4日&lt;05&gt;5日&lt;06&gt;6日&lt;07&gt;7日&lt;08&gt;8日&lt;09&gt;9日&lt;10&gt;10日&lt;11&gt;11日&lt;12&gt;12日&lt;13&gt;13日&lt;14&gt;14日&lt;15&gt;15日&lt;16&gt;16日&lt;17&gt;17日&lt;18&gt;18日&lt;19&gt;19日&lt;20&gt;20日&lt;21&gt;21日&lt;22&gt;22日&lt;23&gt;23日&lt;24&gt;24日&lt;25&gt;25日&lt;26&gt;26日&lt;27&gt;27日&lt;28&gt;28日&lt;29&gt;29日&lt;30&gt;30日&lt;31&gt;31日&lt;">
+									～
+									<select name="eqnsskKaisiDayToYearPd"><option value=" "> </option>
+<option value="2025">2025年</option>
+<option value="2026">2026年</option>
+<option value="2027">2027年</option></select>
+									<input type="hidden" name="eqnsskKaisiDayToYearPdMapOut" value=" &gt; &lt;2025&gt;2025年&lt;2026&gt;2026年&lt;2027&gt;2027年&lt;">
+									<select name="eqnsskKaisiDayToTskPd"><option value=" "> </option>
+<option value="01">1月</option>
+<option value="02">2月</option>
+<option value="03">3月</option>
+<option value="04">4月</option>
+<option value="05">5月</option>
+<option value="06">6月</option>
+<option value="07">7月</option>
+<option value="08">8月</option>
+<option value="09">9月</option>
+<option value="10">10月</option>
+<option value="11">11月</option>
+<option value="12">12月</option></select>
+									<input type="hidden" name="eqnsskKaisiDayToTskPdMapOut" value=" &gt; &lt;01&gt;1月&lt;02&gt;2月&lt;03&gt;3月&lt;04&gt;4月&lt;05&gt;5月&lt;06&gt;6月&lt;07&gt;7月&lt;08&gt;8月&lt;09&gt;9月&lt;10&gt;10月&lt;11&gt;11月&lt;12&gt;12月&lt;">
+									<select name="eqnsskKaisiDayToDayPd"><option value=" "> </option>
+<option value="01">1日</option>
+<option value="02">2日</option>
+<option value="03">3日</option>
+<option value="04">4日</option>
+<option value="05">5日</option>
+<option value="06">6日</option>
+<option value="07">7日</option>
+<option value="08">8日</option>
+<option value="09">9日</option>
+<option value="10">10日</option>
+<option value="11">11日</option>
+<option value="12">12日</option>
+<option value="13">13日</option>
+<option value="14">14日</option>
+<option value="15">15日</option>
+<option value="16">16日</option>
+<option value="17">17日</option>
+<option value="18">18日</option>
+<option value="19">19日</option>
+<option value="20">20日</option>
+<option value="21">21日</option>
+<option value="22">22日</option>
+<option value="23">23日</option>
+<option value="24">24日</option>
+<option value="25">25日</option>
+<option value="26">26日</option>
+<option value="27">27日</option>
+<option value="28">28日</option>
+<option value="29">29日</option>
+<option value="30">30日</option>
+<option value="31">31日</option></select>
+									<input type="hidden" name="eqnsskKaisiDayToDayPdMapOut" value=" &gt; &lt;01&gt;1日&lt;02&gt;2日&lt;03&gt;3日&lt;04&gt;4日&lt;05&gt;5日&lt;06&gt;6日&lt;07&gt;7日&lt;08&gt;8日&lt;09&gt;9日&lt;10&gt;10日&lt;11&gt;11日&lt;12&gt;12日&lt;13&gt;13日&lt;14&gt;14日&lt;15&gt;15日&lt;16&gt;16日&lt;17&gt;17日&lt;18&gt;18日&lt;19&gt;19日&lt;20&gt;20日&lt;21&gt;21日&lt;22&gt;22日&lt;23&gt;23日&lt;24&gt;24日&lt;25&gt;25日&lt;26&gt;26日&lt;27&gt;27日&lt;28&gt;28日&lt;29&gt;29日&lt;30&gt;30日&lt;31&gt;31日&lt;">
+								</span></td>
+							</tr>
+							<tr>
+								<th align="left" nowrap="nowrap"><span class="fontsizeS">財務会計基準機構への加入有無</span></th>
+								<td><span class="fontsizeS">
+									<select name="zmkkKjnKkPd"><option value=" "> </option>
+<option value="2">-</option>
+<option value="1">加入</option>
+<option value="0">非加入</option></select>
+									<input type="hidden" name="zmkkKjnKkPdMapOut" value=" &gt; &lt;2&gt;-&lt;1&gt;加入&lt;0&gt;非加入&lt;">
+								</span></td>
+							</tr>
+							
+							<input type="hidden" name="jirissPd" value="">
+							
+							<tr>
+								<th align="left" nowrap="nowrap"><span class="fontsizeS">継続企業の前提の注記の有無</span></th>
+								<td><span class="fontsizeS">
+									<label><span class="bgColorTdDark">
+									<select name="kizkKguZntCukPd"><option value=" "> </option>
+<option value="1">有り</option>
+<option value="0">無し</option></select>
+									<input type="hidden" name="kizkKguZntCukPdMapOut" value=" &gt; &lt;1&gt;有り&lt;0&gt;無し&lt;">
+									</span> </label>
+								</span></td>
+							</tr>
+							<tr>
+								<th align="left" nowrap="nowrap"><span class="fontsizeS">支配株主等の有無</span></th>
+								<td><span class="fontsizeS">
+									<label><span class="bgColorTdDark">
+									<select name="shiEqnsJkuPd"><option value=" "> </option>
+<option value="1">有り</option>
+<option value="0">無し</option></select>
+									<input type="hidden" name="shiEqnsJkuPdMapOut" value=" &gt; &lt;1&gt;有り&lt;0&gt;無し&lt;">
+									</span> </label>
+								</span></td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+				<p class="fontsizeM center">
+					<input type="button" name="searchButton" value="検索" onclick="submitPage(document.forms['JJK010020Form'],document.forms['JJK010020Form'].ListShow);" class="activeButton" />
+				</p>
+				<div class="boxOptUser01"></div>
+			</form>
+		</div>
+	</div>
+	
+
+
+
+
+<div class="boxOptUser01"></div>
+<div class="clearFooterFloat right"></div>
+<div id="footerarea">
+	<iframe title="footer" id="footer04" height="60" marginheight="0" src="/common/html/footer04.html" frameborder="0" width="920" name="footer04" marginwidth="0" scrolling="no">
+		<img alt="image" id="bt_pagetop" class="btpagetop" src="/common/images/bt_pagetop.gif" width="0" height="0" />
+	</iframe>
+</div>
+</div>
+</body>
+</html>
