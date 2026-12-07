@@ -101,6 +101,102 @@ _INDEX_FIELDS = (
 _HIST_COLUMNS = ("日付", "始値", "高値", "安値", "終値", "売買高", "備考コード",
                  "信用売残", "信用買残", "信用売残金額", "信用買残金額")
 
+# 日付の表記ゆれを吸収する。JSONは "2026/12/04"、画面の input[type=date] は "2026-12-04"。
+_DATE_RE = re.compile(r"(\d{4})\D?(\d{1,2})\D?(\d{1,2})")
+
+# 日足の絞り込みの選び方。
+#   all    取得できる日付のすべて（JSONが返す約360営業日ぶん）
+#   range  ほしい日付（開始日〜終了日。片方だけでも効く。同じ日を入れれば単日）
+#   latest 現在の最新データだけ（日足は最新1行のみ）
+_RANGE_MODES = ("all", "range", "latest")
+_RANGE_LABELS = {"all": "取得できる日付のすべて",
+                 "range": "ほしい日付",
+                 "latest": "現在の最新データだけ"}
+
+
+def _canon_date(raw) -> str:
+    """2026/12/04・2026-12-04・20261204 → "20261204"。日付として読めなければ空。"""
+    m = _DATE_RE.match(str(raw or "").strip())
+    if not m:
+        return ""
+    y, mo, d = m.groups()
+    return f"{int(y):04d}{int(mo):02d}{int(d):02d}"
+
+
+def _fmt_date(ymd: str) -> str:
+    """"20261204" → "2026/12/04"（ログ表示用）。"""
+    return f"{ymd[0:4]}/{ymd[4:6]}/{ymd[6:8]}" if len(ymd) == 8 else (ymd or "—")
+
+
+def _resolve_range(opts: dict) -> tuple[str, str, str]:
+    """日足の絞り込み設定を (モード, 開始, 終了) に正規化する。
+
+    日付の指定が無いまま range を選ばれても落とさない。絞り込めないので all に倒す。
+    開始と終了が逆でも入れ替えて通す（打ち間違いで0行になるのを避ける）。
+    """
+    mode = str(opts.get("jpxquote_range") or "all").strip().lower()
+    if mode not in _RANGE_MODES:
+        mode = "all"
+    dfrom = _canon_date(opts.get("jpxquote_from") or opts.get("start_date") or "")
+    dto = _canon_date(opts.get("jpxquote_to") or opts.get("end_date") or "")
+    if dfrom and dto and dfrom > dto:
+        dfrom, dto = dto, dfrom
+    if mode == "range" and not dfrom and not dto:
+        mode = "all"
+    if mode != "range":
+        dfrom = dto = ""
+    return mode, dfrom, dto
+
+
+def _range_note(mode: str, dfrom: str, dto: str) -> str:
+    """絞り込み設定を1行の日本語にする。"""
+    if mode == "latest":
+        return "日足は最新1日だけ"
+    if mode == "range":
+        if dfrom and dto:
+            span = f"{_fmt_date(dfrom)}〜{_fmt_date(dto)}"
+        elif dfrom:
+            span = f"{_fmt_date(dfrom)}以降"
+        else:
+            span = f"{_fmt_date(dto)}以前"
+        return f"日足は {span}"
+    return "日足は取得できる日付のすべて"
+
+
+def _span(rows: list[dict[str, str]]) -> tuple[str, str]:
+    """行の集まりから (最古, 最新) を取り出す。日付が読めない行は無視する。"""
+    dates = sorted(d for d in (_canon_date(r.get("日付")) for r in rows) if d)
+    return (dates[0], dates[-1]) if dates else ("", "")
+
+
+def _filter_history(rows: list[dict[str, str]], mode: str,
+                    dfrom: str, dto: str) -> list[dict[str, str]]:
+    """日足を日付で絞る。
+
+    絞るのは出力の行だけで、応答JSONは丸ごと生保存してある（理念3）。
+    あとから別の日付がほしくなっても、取り直さずに原本から作れる。
+    日付として読めない行は捨てない。黙って落とすと気づけない。
+    """
+    if mode == "all" or not rows:
+        return rows
+    if mode == "latest":
+        newest = max((_canon_date(r.get("日付")) for r in rows), default="")
+        if not newest:
+            return rows                       # 日付が1つも読めない＝絞りようがない
+        return [r for r in rows if _canon_date(r.get("日付")) == newest]
+    out = []
+    for row in rows:
+        d = _canon_date(row.get("日付"))
+        if not d:
+            out.append(row)
+            continue
+        if dfrom and d < dfrom:
+            continue
+        if dto and d > dto:
+            continue
+        out.append(row)
+    return out
+
 
 def _canon_code(raw: str) -> str:
     """1301 / 1301.T / 13010 → 1301 に正規化する。"""
@@ -218,8 +314,11 @@ def _check_notice(job, code4: str) -> str:
 def fetch_jpxquote(job):
     """JPX株価情報（公式JSON）から現在値・日足・投資指標を取得する。
 
-    opts: max_tickers / sleep_min
+    opts: max_tickers / sleep_min / jpxquote_range / jpxquote_from / jpxquote_to
     出力シート: JPX株価_現在値 / JPX株価_日足 / JPX株価_投資指標
+
+    日付の絞り込みは取得後に行う。1銘柄1リクエストで日足がまとめて返る作りなので、
+    日付を狭めてもリクエスト数は変わらない（JPXへの負荷は同じ）。狭まるのは出力の行数だけ。
     """
     import time
 
@@ -246,10 +345,16 @@ def fetch_jpxquote(job):
     if max_tickers > 0:
         tickers = tickers[:max_tickers]
 
+    rmode, dfrom, dto = _resolve_range(opts)
+    if str(opts.get("jpxquote_range") or "").strip().lower() == "range" and rmode == "all":
+        job.log("warn", "JPX株価情報：ほしい日付が空欄なので、取得できる日付のすべてにしました")
+
     job.total = len(tickers)
     job.done = 0
     job.log("info", f"JPX株価情報：{len(tickers)}銘柄を取得開始"
                     f"（{sleep:.1f}秒間隔・公式/標準UA/認証なし）")
+    job.log("info", f"JPX株価情報：{_range_note(rmode, dfrom, dto)}"
+                    f"{'' if rmode == 'all' else '（原本のJSONは全期間ぶん残します）'}")
 
     _check_notice(job, tickers[0])                    # 配信停止・遅延のお知らせを1回だけ確認
     time.sleep(sleep)
@@ -258,6 +363,9 @@ def fetch_jpxquote(job):
     hist: list[dict[str, str]] = []
     index_rows: list[dict[str, str]] = []
     miss = fail = 0
+    avail_from = avail_to = ""      # 取得できた日付の全体の幅（絞り込み前）
+    dropped = 0                     # 絞り込みで出力から外した行数
+    empty_codes: list[str] = []     # 指定日に1行も無かった銘柄
 
     for idx, code4 in enumerate(tickers, 1):
         if job.stop_flag.is_set():
@@ -286,7 +394,19 @@ def fetch_jpxquote(job):
                     row[name] = str(rec.get(key, "") or "")
                 quotes.append(row)
 
-                hist.extend(_history_rows(code4, rec.get("A_HISTDAYL", "")))
+                all_rows = _history_rows(code4, rec.get("A_HISTDAYL", ""))
+                lo, hi = _span(all_rows)
+                if lo and (not avail_from or lo < avail_from):
+                    avail_from = lo
+                if hi and (not avail_to or hi > avail_to):
+                    avail_to = hi
+                kept = _filter_history(all_rows, rmode, dfrom, dto)
+                dropped += len(all_rows) - len(kept)
+                if all_rows and not kept:
+                    empty_codes.append(code4)
+                    job.log("warn", f"  {code4}：指定した日付に日足がありません"
+                                    f"（この銘柄で取れるのは {_fmt_date(lo)}〜{_fmt_date(hi)}）")
+                hist.extend(kept)
 
                 for item in (rec.get("INDEX_INFOMATION") or []):
                     if not isinstance(item, dict):
@@ -326,6 +446,16 @@ def fetch_jpxquote(job):
         sheets[safe_sheet_name("JPX株価_日足")] = pd.DataFrame(hist)
     if index_rows:
         sheets[safe_sheet_name("JPX株価_投資指標")] = pd.DataFrame(index_rows)
+
+    if avail_from or avail_to:
+        job.log("info", f"JPX株価情報：取得できた日付の幅は "
+                        f"{_fmt_date(avail_from)}〜{_fmt_date(avail_to)}")
+    if rmode != "all" and dropped:
+        job.log("info", f"JPX株価情報：{_range_note(rmode, dfrom, dto)}に絞り、"
+                        f"日足{dropped}行を出力から外しました（原本のJSONには残っています）")
+    if empty_codes:
+        head = "・".join(empty_codes[:10]) + ("…" if len(empty_codes) > 10 else "")
+        job.log("warn", f"JPX株価情報：指定日に日足が無い銘柄が{len(empty_codes)}件（{head}）")
 
     total_rows = len(quotes) + len(hist) + len(index_rows)
     if not sheets:

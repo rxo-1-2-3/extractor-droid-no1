@@ -69,6 +69,8 @@ CHOICES = {
     "fibo_timeframe": {"intraday": "当日", "month": "1か月", "year": "1年"},
     "dow_index": {"dow": "DJI", "dow_tr": "DJITR", "dow_ntr": "DJINR", "sp500": "S&P 500"},
     "ychart_range": {key: key for key in ("6mo", "1y", "2y", "5y", "max")},
+    "jpxquote_range": {"all": "取得できる日付のすべて", "range": "ほしい日付（範囲で指定）",
+                       "latest": "現在の最新データだけ"},
     "massive_auth_mode": {"header": "Bearer ヘッダー", "query": "クエリパラメーター"},
     "trigger_mode": {k: v["label"] for k, v in MODES.items() if not v["tickers"] and k != "catalog"},
 }
@@ -125,6 +127,9 @@ LABELS = {
     "dow_enabled": "ダウ平均の取得を使う",
     "dow_index": "ダウ平均 取得する指数",
     "ychart_range": "yChart 取得する期間",
+    "jpxquote_range": "JPX株価情報 日足の日付",
+    "jpxquote_from": "JPX株価情報 ほしい日付（開始）",
+    "jpxquote_to": "JPX株価情報 ほしい日付（終了）",
     "gspread_key": "Googleスプレッドシートのキー",
     "gsheet_name": "書き込み先のシート名",
     "recycle_every": "ブラウザを作り直す間隔（銘柄）",
@@ -187,6 +192,12 @@ HELP = {
     "dow_enabled": "ダウ平均（dowモード）を使えるようにします。切ると画面にボタンが出ません。",
     "dow_index": "ダウ平均で取る指数。DJI は価格指数、DJITR は配当込み、DJINR は税引後配当込みです。",
     "ychart_range": "yChartで取る期間の長さ。max は取れるだけ全部です。",
+    "jpxquote_range": "JPX株価情報の「JPX株価_日足」に出す日付です。"
+                      "絞り込みは取得したあとで行います。1銘柄1リクエストで日足が全部返る作りなので、"
+                      "日付を狭めてもJPXへのリクエスト数は変わりません。"
+                      "応答のJSONは全期間ぶん生保存されるので、あとから別の日付がほしくなっても取り直さずに作れます。",
+    "jpxquote_from": "「ほしい日付」を選んだときの開始日です。空なら画面の「取得期間」の開始日を使います。",
+    "jpxquote_to": "「ほしい日付」を選んだときの終了日です。開始日と同じ日を入れればその1日だけになります。",
     "gspread_key": "【要準備】Apps Scriptを配置し、GSCRIPT_URL と GSCRIPT_SECRET を環境変数に入れてある場合のみ効きます。書き込み先のキー（URLの /d/ と /edit の間）。空ならモードごとにスプレッドシートを作ります。",
     "gsheet_name": "そのスプレッドシートの中の、書き込むシート（タブ）の名前です。",
     "jpxdata_catalog_path": "JPxDataの銘柄情報カタログを保存したJSONの置き場所。"

@@ -192,7 +192,7 @@ MODES = {
         "gate": "jasdec_fol_enabled",
     },
     "jpxquote": {
-        "label": "JPX株価情報", "desc": "JPX公式(quote.jpx.co.jp)の株価JSONを銘柄ごとに取得。現在値・日足約360営業日・PER/PBR/ROE/配当。既定オフ",
+        "label": "JPX株価情報", "desc": "JPX公式(quote.jpx.co.jp)の株価JSONを銘柄ごとに取得。現在値・日足約360営業日・PER/PBR/ROE/配当。日足は「すべて／ほしい日付／最新だけ」で絞れる。既定オフ",
         "tickers": True, "engine": "bulk", "period": False, "sec_per_item": 2,
         "gate": "jpxquote_enabled",
     },
@@ -392,6 +392,15 @@ DEFAULT_SETTINGS = {
     "jasdec_fol_enabled": False,
     # JPX株価検索（jpxquote モード）の有効化。既定オフ＝ボタン非表示・実行不可
     "jpxquote_enabled": False,
+    # JPX株価情報の日足をどの日付で出すか。
+    #   all=取得できる日付のすべて / range=ほしい日付（下の2つで指定）/ latest=現在の最新データだけ
+    # 絞り込みは取得後に行う。1銘柄1リクエストで日足が全部返るため、
+    # 日付を狭めてもJPXへのリクエスト数は変わらず、原本JSONも全期間ぶん残る。
+    "jpxquote_range": "all",
+    # ほしい日付の開始・終了（YYYY-MM-DD）。片方だけでも効く。同じ日を入れれば単日。
+    # 空のままなら、画面の「取得期間」の開始日・終了日を使う。
+    "jpxquote_from": "",
+    "jpxquote_to": "",
     # 株探チャートAPI（kabutan_chart モード・未検証）の有効化。既定オフ
     "kabutan_chart_enabled": False,
     # 株探チャートAPIで取得する証券コード（カンマ区切り。例: 7203,6758）
