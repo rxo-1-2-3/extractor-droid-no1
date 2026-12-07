@@ -34,6 +34,13 @@ from .utils import safe_sheet_name
 
 QUOTE_JSON_URL = "https://quote.jpx.co.jp/jpxhp/jcgi/wrap/qjsonp.aspx?F=ctl/stock_detail&qcode=%s"
 
+# 株価情報ページがもう1つ叩いているエンドポイント。返るのは {"status":0,"message":""} だけで
+# 銘柄のデータは入っていない。ページ上部に出す「お知らせ」の本文で、配信停止や遅延が
+# あるときにここへ文章が入る。値が空で返る理由がこれで分かることがあるため、
+# 実行の最初に1回だけ見て、中身があればログに出す。銘柄ごとには叩かない。
+QUOTE_ALERT_URL = ("https://quote.jpx.co.jp/jpxhp/jcgi/wrap/alertmessage.aspx"
+                   "?template=stock_detail&disptype=information&quote=%s")
+
 # コード正規化: 5桁 → 4桁（末尾チェック桁を落とす）／1301.T のような接尾辞も外す
 _CODE_RE = re.compile(r"^([0-9A-Za-z]{4})[0-9]$")
 # qjsonp という名前だが実機は素のJSONを返す。万一 callback(...) で包まれても読めるようにする。
@@ -177,6 +184,37 @@ def _fetch_one(code4: str) -> tuple[dict[str, Any] | None, bytes]:
     return _pick_record(payload, code4), raw
 
 
+def _check_notice(job, code4: str) -> str:
+    """JPXのお知らせを1回だけ見て、本文があればログに出す。返り値は本文。
+
+    取得できなくても本体の取得は続ける。お知らせが読めないことは
+    株価が取れないことではない。
+    """
+    b = _b()
+    url = QUOTE_ALERT_URL % code4
+    try:
+        raw = b.fetch_public_url(url, headers={
+            "Referer": "https://quote.jpx.co.jp/jpxhp/main/index.aspx"
+                       "?F=stock_detail&disptype=information&qcode=%s" % code4,
+            "Accept": "application/json, text/javascript, */*",
+        })
+        payload = _loads(raw)
+    except Exception as e:
+        job.log("info", f"JPX株価情報：お知らせの確認を省略しました（{e}）")
+        return ""
+
+    message = str(payload.get("message") or "").strip()
+    status = payload.get("status")
+    if message or status not in (0, "0", None):
+        b._save_raw("JPX株価_お知らせ", safe_sheet_name(code4), ".json", raw, 0,
+                    source_url=url)
+    if message:
+        job.log("warn", f"JPX株価情報：JPXからのお知らせ「{message}」")
+    elif status not in (0, "0", None):
+        job.log("warn", f"JPX株価情報：お知らせの status が {status} です")
+    return message
+
+
 def fetch_jpxquote(job):
     """JPX株価情報（公式JSON）から現在値・日足・投資指標を取得する。
 
@@ -212,6 +250,9 @@ def fetch_jpxquote(job):
     job.done = 0
     job.log("info", f"JPX株価情報：{len(tickers)}銘柄を取得開始"
                     f"（{sleep:.1f}秒間隔・公式/標準UA/認証なし）")
+
+    _check_notice(job, tickers[0])                    # 配信停止・遅延のお知らせを1回だけ確認
+    time.sleep(sleep)
 
     quotes: list[dict[str, str]] = []
     hist: list[dict[str, str]] = []

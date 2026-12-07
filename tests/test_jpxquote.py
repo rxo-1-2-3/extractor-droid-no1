@@ -32,20 +32,88 @@ def make_job(tickers, **opts):
     )
 
 
-def run(tickers, body=None, **opts):
-    """モードを1回動かして (シート, ジョブ, 送信したURL一覧) を返す。"""
+def run(tickers, body=None, notice=None, sleeps=None, **opts):
+    """モードを1回動かして (シート, ジョブ, 株価JSONのURL一覧) を返す。
+
+    実行の最初に1回だけ入る「お知らせ」のリクエストは calls から外して返す。
+    待ち時間は潰す（間隔を守っているかは TestThrottle で別に見る）。
+    """
     raw = (body if body is not None else FIXTURE).encode("utf-8")
+    alert = (notice if notice is not None else '{"status":0,"message":""}').encode("utf-8")
     calls = []
 
     def fake_fetch(url, timeout=30, max_hops=4, headers=None):
         calls.append((url, dict(headers or {})))
-        return raw
+        return alert if "alertmessage.aspx" in url else raw
 
     with patch.object(bulk, "fetch_public_url", fake_fetch), \
-         patch.object(bulk, "_save_raw", lambda *a, **k: ""):
+         patch.object(bulk, "_save_raw", lambda *a, **k: ""), \
+         patch("time.sleep", lambda s: (sleeps.append(s) if sleeps is not None else None)):
         job = make_job(tickers, **opts)
         sheets = jpxquote.fetch_jpxquote(job)
-    return sheets, job, calls
+    return sheets, job, [c for c in calls if "qjsonp.aspx" in c[0]]
+
+
+class TestNotice(unittest.TestCase):
+    """お知らせのエンドポイント。銘柄データは入っておらず status と message だけ。"""
+
+    def _all_calls(self, tickers, notice):
+        calls = []
+
+        def fake_fetch(url, timeout=30, max_hops=4, headers=None):
+            calls.append(url)
+            return (notice if "alertmessage.aspx" in url else FIXTURE).encode("utf-8")
+
+        with patch.object(bulk, "fetch_public_url", fake_fetch), \
+             patch.object(bulk, "_save_raw", lambda *a, **k: ""), \
+             patch("time.sleep", lambda s: None):
+            job = make_job(tickers)
+            jpxquote.fetch_jpxquote(job)
+        return calls, job
+
+    def test_checked_once_not_per_ticker(self):
+        """銘柄ごとには叩かない。データが入っていないので回数を増やす意味がない。"""
+        calls, _job = self._all_calls(["1301", "7203", "6758"], '{"status":0,"message":""}')
+        self.assertEqual(sum(1 for u in calls if "alertmessage.aspx" in u), 1)
+        self.assertEqual(sum(1 for u in calls if "qjsonp.aspx" in u), 3)
+
+    def test_checked_before_fetching(self):
+        calls, _job = self._all_calls(["1301"], '{"status":0,"message":""}')
+        self.assertIn("alertmessage.aspx", calls[0])
+
+    def test_empty_message_is_not_logged(self):
+        _calls, job = self._all_calls(["1301"], '{"status":0,"message":""}')
+        self.assertFalse(any("お知らせ" in m for _l, m in job.logs))
+
+    def test_message_is_surfaced(self):
+        """配信停止や遅延の本文が入ったら必ずログに出す。値が空で返る理由になる。"""
+        _calls, job = self._all_calls(
+            ["1301"], '{"status":0,"message":"相場情報の配信を停止しています"}')
+        self.assertTrue(any("相場情報の配信を停止しています" in m for _l, m in job.logs))
+
+    def test_failure_does_not_stop_the_run(self):
+        """お知らせが読めないことは株価が取れないことではない。"""
+        def fake_fetch(url, timeout=30, max_hops=4, headers=None):
+            if "alertmessage.aspx" in url:
+                raise OSError("timeout")
+            return FIXTURE.encode("utf-8")
+
+        with patch.object(bulk, "fetch_public_url", fake_fetch), \
+             patch.object(bulk, "_save_raw", lambda *a, **k: ""), \
+             patch("time.sleep", lambda s: None):
+            job = make_job(["1301"])
+            sheets = jpxquote.fetch_jpxquote(job)
+        self.assertEqual(len(sheets["JPX株価_現在値"]), 1)
+
+
+class TestThrottle(unittest.TestCase):
+    """理念1：ホスト別1.5秒以上の間隔を空ける。"""
+
+    def test_waits_at_least_the_gate(self):
+        sleeps = []
+        run(["1301", "7203"], sleeps=sleeps, sleep_min=0.0)
+        self.assertTrue(sleeps)
+        self.assertTrue(all(s >= 1.5 for s in sleeps), sleeps)
 
 
 class TestRequest(unittest.TestCase):
