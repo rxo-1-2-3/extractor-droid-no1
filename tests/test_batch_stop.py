@@ -35,6 +35,9 @@ class FakeJob:
         self.child = None
         self.is_child = False
         self.stop_flag = threading.Event()
+        self.steps = []                  # 一括の各ステップの実績（本物の Job と同じ）
+        self.step_started = None
+        self.started = __import__("time").time()
 
     def log(self, level, msg):
         self.logs.append((level, msg))

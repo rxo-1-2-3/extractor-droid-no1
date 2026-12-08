@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """ジョブ実行。モードに応じて bulk / browser / local を振り分ける。"""
 
+import time
 import traceback
 
 from . import bulk, merge, store
@@ -170,6 +171,24 @@ BATCH_MODES = ["jquote", "jpx", "jindex", "jfut", "taisyaku",
                "features"]
 
 
+def _hhmmss(seconds):
+    """秒 → 「00時間03分25秒」。経過時間の表示用。"""
+    s = max(int(seconds or 0), 0)
+    return f"{s // 3600:02d}時間{s % 3600 // 60:02d}分{s % 60:02d}秒"
+
+
+def _add_step(job, label, mode, state, rows):
+    """一括抽出の1ステップの実績を親ジョブに残す（子に切り替わっても消えない）。
+    戻り値はそのステップの所要秒。"""
+    started = getattr(job, "step_started", None) or time.time()
+    secs = max(time.time() - started, 0.0)
+    job.steps.append({"label": label, "mode": mode, "state": state,
+                      "rows": int(rows or 0), "seconds": int(secs),
+                      "elapsed_text": _hhmmss(secs),
+                      "at": time.strftime("%H:%M:%S")})
+    return secs
+
+
 def batch_child_tickers(job, mode):
     """子モードに渡す証券コード。
 
@@ -228,6 +247,7 @@ def run_batch(job, fmt):
             break
         label = MODES[mode]["label"]
         job.current = label
+        job.step_started = time.time()       # サイト別タイマーの起点（全体は親の started）
         pct = round(job.done / steps * 100)
         job.log("info", f"[一括 {job.done + 1}/{steps} {pct}%] {label} を実行します")
         try:
@@ -251,6 +271,7 @@ def run_batch(job, fmt):
                                 f"「JPX 上場銘柄一覧」を先に取得するか、銘柄ファイルを取り込んでください")
                 results.append({"ステップ": label, "状態": "skipped", "行数": 0,
                                 "ファイル": "対象銘柄なし"})
+                _add_step(job, label, mode, "skipped", 0)
                 job.done += 1
                 continue
             if MODES[mode].get("tickers"):
@@ -266,12 +287,16 @@ def run_batch(job, fmt):
             results.append({"ステップ": label, "状態": child.state,
                             "行数": child.rows, "ファイル": os.path.basename(child.file or "")})
             lvl = "success" if child.state == "done" else "warn"
-            job.log(lvl, f"[一括] {label}: {child.state} / {child.rows} 行")
+            secs = _add_step(job, label, mode, child.state, child.rows)
+            job.log(lvl, f"[一括] {label}: {child.state} / {child.rows} 行"
+                         f"（{_hhmmss(secs)}／ここまで合計 {_hhmmss(time.time() - job.started)}）")
         except Exception as e:
             results.append({"ステップ": label, "状態": "error", "行数": 0, "ファイル": str(e)[:80]})
+            _add_step(job, label, mode, "error", 0)
             job.log("error", f"[一括] {label}: {e}")
         finally:
             job.child = None
+            job.step_started = None
         job.done += 1
 
     # 12・13：DBから株価・指標を書き出す

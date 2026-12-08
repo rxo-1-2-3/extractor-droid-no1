@@ -432,8 +432,11 @@ DEFAULT_SETTINGS = {
     "karauri_enabled": False,
     # 外国人保有制限銘柄 JASDEC（jasdec_fol モード）の有効化。既定オフ＝ボタン非表示・実行不可
     "jasdec_fol_enabled": False,
-    # JPX株価検索（jpxquote モード）の有効化。既定オフ＝ボタン非表示・実行不可
-    "jpxquote_enabled": False,
+    # JPX株価情報（jpxquote モード）の有効化。既定オン＝初回起動から画面に出る。
+    # 公式JSONを1銘柄1リクエストで取る（現在値・日足・投資指標）。
+    # すでに settings.json に false を保存している場合はその設定が優先される
+    # （明示的に変えた設定は尊重する）。出したいときは設定画面でオンにする。
+    "jpxquote_enabled": True,
     # JPX株価情報の日足をどの日付で出すか。
     #   all=取得できる日付のすべて / range=ほしい日付（下の2つで指定）/ latest=現在の最新データだけ
     # 絞り込みは取得後に行う。1銘柄1リクエストで日足が全部返るため、
@@ -498,8 +501,10 @@ DEFAULT_SETTINGS = {
     "jpx_regs_enabled": False,
     # JSCC統計データの有効化。既定オフ
     "jscc_enabled": False,
-    # JPX銘柄詳細の有効化。既定オフ
-    "jpxdetail_enabled": False,
+    # JPX銘柄詳細の有効化。既定オン＝初回起動から画面に出る。
+    # 上場会社詳細（基本情報・適時開示・縦覧書類・法定開示・ガバナンス）。
+    # すでに settings.json に false を保存している場合はその設定が優先される。
+    "jpxdetail_enabled": True,
     # JPXで追加取得する配布ファイル。[["シート名","ページURL","ファイル名パターン"], …]
     # 例 [["立会外分売_旧","https://www.jpx.co.jp/…/index.html","\\d{8}.*\\.xlsx?$"]]
     "jpx_extra_files": [],
