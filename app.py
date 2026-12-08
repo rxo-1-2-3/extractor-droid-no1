@@ -1767,9 +1767,20 @@ def _watch_run(cfg, fire=None):
     for h in new:                                    # まず全部記録する（実行可否に関わらず）
         store.add_watch({**h, "fired": "", "job_id": ""})
     fired = []
-    if fire and new:
+    # 「ほかのジョブが実行中」で見送った分は、空いたときに自動で取り直す。
+    # これが無いと、長い取得（JPX株価情報は2時間級）の最中に来た更新が、
+    # 人が画面で押すまで取れないまま残る。見送り理由が実行中のものだけを拾う
+    # （休業日は休業日のまま、取得失敗や0件は繰り返しても同じなので拾わない）。
+    retry = []
+    if fire:
+        try:
+            retry = [r for r in store.pending_watch(200)
+                     if r.get("retryable") and "実行中" in str(r.get("fired") or "")]
+        except Exception as exc:                     # 取り直しの調査で本体を止めない
+            print(f"  [見張り] 見送り分の確認に失敗: {exc}", flush=True)
+    if fire and (new or retry):
         modes, order = {}, []
-        for h in new:                                # 同じモードは1回だけ（jpxは重いので）
+        for h in list(new) + list(retry):            # 同じモードは1回だけ（jpxは重いので）
             if h["mode"] and h["mode"] in MODES and not MODES[h["mode"]]["tickers"]:
                 if h["mode"] not in modes:
                     modes[h["mode"]] = []
@@ -1780,7 +1791,9 @@ def _watch_run(cfg, fire=None):
             for k in modes[mode]:
                 store.set_watch_fired(k, "実行" if ok else f"未実行（{why}）", job_id)
             fired.append({"mode": mode, "label": MODES[mode]["label"],
-                          "ok": ok, "job_id": job_id, "reason": why})
+                          "ok": ok, "job_id": job_id, "reason": why,
+                          "retry": all(k not in {h["key"] for h in new}
+                                       for k in modes[mode])})
     # 新着0件でも必ず残す。これが無いと「動いていない」のか
     # 「動いたが新着が無かった」のか画面から区別できない。
     store.log_watch_run(feeds=len(feeds), total=res.get("total", 0), hits=len(hits),
@@ -2482,48 +2495,54 @@ def _scheduler_loop():
     import time as _t
     from datetime import datetime
 
+    from core import scheduler
     from core.utils import is_business_day
+
+    def _mode_ok(m):
+        return m in MODES and not MODES[m]["tickers"]
+
+    def _start(mode):
+        job = jobmod.create(mode, ["BULK"], _build_opts({}))
+        threading.Thread(target=run_job, args=(job,), daemon=True).start()
+        return job
+
     fired = set()
     while True:
         try:
             cfg = load_settings()
-            if cfg.get("trigger_enabled"):
-                now = datetime.now()
-                hhmm, key = now.strftime("%H:%M"), now.strftime("%Y-%m-%d %H:%M")
-                times = [str(t).strip() for t in (cfg.get("trigger_times") or [])]
-                if hhmm in times and key not in fired:
-                    fired.add(key)
-                    mode = cfg.get("trigger_mode", "batch")
-                    if cfg.get("trigger_holiday_skip", True) and not is_business_day(now.date()):
-                        print(f"  [トリガー] {hhmm} 休業日のためスキップ", flush=True)
-                    elif jobmod.running_job():
-                        print(f"  [トリガー] {hhmm} 実行中のためスキップ", flush=True)
-                    elif mode not in MODES or MODES[mode]["tickers"]:
-                        print(f"  [トリガー] {hhmm} モード {mode} は自動実行に非対応", flush=True)
-                    else:
-                        job = jobmod.create(mode, ["BULK"], _build_opts({}))
-                        threading.Thread(target=run_job, args=(job,), daemon=True).start()
-                        print(f"  [トリガー] {hhmm} {MODES[mode]['label']} を自動実行します", flush=True)
-            # 銘柄マスターの月次更新：決めた日に、その月まだ取れていなければ1回だけ。
-            # 上場・廃止・市場区分の変更を取り込み直さないと、他の集計が古い一覧で走る。
-            if cfg.get("jlist_monthly_enabled"):
-                now = datetime.now()
-                day = max(1, min(28, int(cfg.get("jlist_monthly_day", 1) or 1)))
-                month_key = f"jlist-{now:%Y-%m}"
-                if (now.day == day and month_key not in fired
-                        and is_business_day(now.date())
-                        and not jobmod.running_job()):
-                    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-                    if store.completed_mode_since("jlist", month_start):
-                        fired.add(month_key)        # 今月はもう取れている
-                    else:
-                        fired.add(month_key)
-                        job = jobmod.create("jlist", ["BULK"], _build_opts({}))
-                        threading.Thread(target=run_job, args=(job,), daemon=True).start()
-                        print(f"  [月次] 銘柄マスターを更新します（毎月{day}日）", flush=True)
+            now = datetime.now()
+            # 時刻の判断は core/scheduler.py に出してある（時刻を差し替えて試せるように）。
+            # 「ちょうど一致」ではなく「過ぎてから追いかける」方式。見張りの通信で
+            # ループが1分以上遅れても取りこぼさない。
+            for d in scheduler.due_triggers(cfg, now, fired, running=bool(jobmod.running_job()),
+                                            is_business=is_business_day, mode_ok=_mode_ok):
+                fired.add(d["key"])
+                if d["skip"]:
+                    print(f"  [トリガー] {d['time']} {d['skip']}のためスキップ", flush=True)
+                else:
+                    _start(d["mode"])
+                    print(f"  [トリガー] {d['time']} {MODES[d['mode']]['label']} を自動実行します",
+                          flush=True)
 
-            if len(fired) > 1000:
-                fired.clear()
+            # 銘柄マスターの月次更新：決めた日以降の最初の営業日に、その月まだ取れて
+            # いなければ1回だけ。上場・廃止・市場区分の変更を取り込み直さないと、
+            # 他の集計が古い一覧で走る。
+            month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+            d = scheduler.due_monthly(
+                cfg, now, fired, running=bool(jobmod.running_job()),
+                is_business=is_business_day,
+                done_this_month=(cfg.get("jlist_monthly_enabled")
+                                 and store.completed_mode_since("jlist", month_start)))
+            if d:
+                fired.add(d["key"])
+                if d["skip"]:
+                    print(f"  [月次] 銘柄マスターの更新を見送りました（{d['skip']}）", flush=True)
+                else:
+                    _start("jlist")
+                    print(f"  [月次] 銘柄マスターを更新します（毎月{d['day']}日以降の営業日）",
+                          flush=True)
+
+            fired = scheduler.prune_fired(fired)
         except Exception as e:
             print(f"  [トリガー] エラー: {e}", flush=True)
 

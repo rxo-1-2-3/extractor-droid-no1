@@ -19,16 +19,22 @@ import urllib.error
 import urllib.request
 from datetime import datetime
 from html.parser import HTMLParser
+from urllib.parse import urljoin
 
 from .settings import UA
 
 WATCH_URL = "https://www.jpx.co.jp/rss/site-updates.xml"
 
 # 自動抽出まで動かす見張り対象（抽出できる更新種別を含むJPX公式RSS。2026-11-18取得確認）
+# JPXのRSS一覧（公式ページ）に載っているのは6本。
+#   markets_news / jpx-news / equities-suspended / derivatives-suspended / alerts / site-updates
+# このうち derivatives-suspended（先物・オプションの売買停止）は個別株のストップに
+# 関係しないので見張らない。残り5本と、JSCCの2本を見る。
 WATCH_FEEDS = [
     "https://www.jpx.co.jp/rss/site-updates.xml",     # サイト更新情報（各統計・一覧の更新）
     "https://www.jpx.co.jp/rss/markets_news.xml",     # マーケットニュース（新規上場・制限値幅拡大・上場廃止決定等）
     "https://www.jpx.co.jp/rss/equities-suspended.xml",  # 売買停止（株式関連）＝FEED_RULESでフィード単位に判定
+    "https://www.jpx.co.jp/rss/alerts.xml",            # 注意喚起（不明確な情報等）＝同じくフィード単位
     "https://www.jscc.co.jp/rss/feed.xml",             # JSCC公式RSSフィード
     "https://www.jscc.co.jp/rss/urgent_info.xml",      # JSCC緊急情報フィード
 ]
@@ -40,7 +46,12 @@ NEWS_FEEDS = WATCH_FEEDS + [
 # フィード単位のルール：項目タイトルにキーワードが無いフィード用（売買停止は項目が銘柄名のみ）。
 # URLにこのキーを含むフィードの各項目は、内容ルールが当たらなければこのルールを当てる。
 FEED_RULES = {
+    "rss/alerts": {"mode": "jpx", "label": "注意喚起（不明確な情報等）",
+                   "include": ("注意喚起情報",),
+                   "note": "注意喚起フィードは項目が銘柄名のみ。フィード単位で判定し、"
+                           "jpxの『注意喚起情報』を取り直します"},
     "equities-suspended": {"mode": "jpx", "label": "売買停止（株式・銘柄別）",
+                           "include": ("売買停止情報",),
                            "note": "売買停止フィードは項目が銘柄名のみ。フィード単位で売買停止として"
                                    "記録し、jpxの『売買停止情報』を取り直します"},
     "jscc.co.jp/rss/feed": {"mode": "jscc", "label": "JSCC公式RSS更新"},
@@ -169,16 +180,23 @@ def _iso(d):
     return s
 
 
-def _abs_url(u):
+def _abs_url(u, base=None):
+    """相対リンクを絶対URLにする。
+
+    基準はそのフィード自身のURL。JPX決め打ちにすると、JSCCのフィードが
+    相対リンクを返したときに jpx.co.jp の存在しないURLになる。
+    """
     u = (u or "").strip()
+    if not u:
+        return ""
     if u.startswith("//"):
         return "https:" + u
     if u.startswith("/"):
-        return "https://www.jpx.co.jp" + u
+        return urljoin(base or WATCH_URL, u)
     return u
 
 
-def _parse_rss(text):
+def _parse_rss(text, base=None):
     """RSS/AtomのXMLから item/entry を取り出す（タグ名だけ見る簡易版）。"""
     rows = []
     for blk in re.findall(r"<(?:item|entry)\b.*?</(?:item|entry)>", text, re.S | re.I):
@@ -195,17 +213,17 @@ def _parse_rss(text):
         title = pick("title")
         date = pick("pubDate", "updated", "published", "dc:date")
         if title:
-            rows.append({"url": _abs_url(link), "date": _iso(date),
+            rows.append({"url": _abs_url(link, base), "date": _iso(date),
                          "category": pick("category"), "title": title})
     return rows
 
 
-def parse_updates(raw):
+def parse_updates(raw, base=None):
     """監視元の中身（bytes）→ [{date, category, title, url}]。XMLでもHTMLでも読む。"""
     text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)
     head = text[:400].lstrip().lower()
     if "<rss" in head or "<feed" in head or ("<?xml" in head and "<html" not in head):
-        rows = _parse_rss(text)
+        rows = _parse_rss(text, base)
         if rows:
             return rows
     p = _UpdatesParser()
@@ -216,7 +234,7 @@ def parse_updates(raw):
     out, seen = [], set()
     for r in p.rows:
         r["date"] = _iso(r["date"])
-        r["url"] = _abs_url(r["url"])
+        r["url"] = _abs_url(r["url"], base)
         k = (r["date"], r["title"], r["url"])
         if k in seen:
             continue
@@ -286,7 +304,7 @@ def check(url=None, rules=None, raw=None):
     used = url or WATCH_URL
     if raw is None:
         raw, used = fetch(url)
-    entries = parse_updates(raw)
+    entries = parse_updates(raw, used)
     feed_rule = _feed_rule(used)        # フィード単位ルール（例：売買停止フィード）
     hits = []
     for e in entries:
@@ -344,7 +362,7 @@ def latest_items(feeds=None, limit=40):
         except Exception:
             continue
         ftitle = _feed_title(raw) or u
-        for e in parse_updates(raw):
+        for e in parse_updates(raw, u):
             k = (e.get("date", ""), e.get("title", ""), e.get("url", ""))
             if k in seen:
                 continue
