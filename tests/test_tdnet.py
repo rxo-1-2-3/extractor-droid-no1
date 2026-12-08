@@ -184,6 +184,40 @@ class TestFetchTdnet(unittest.TestCase):
         self.assertEqual(summary["取得件数"].iloc[0], 3)
 
 
+class TestEndpoint(unittest.TestCase):
+    """接続先。www.tdnet.info を見ていて名前解決に失敗していた（実行ログの Errno 11001）。
+
+    正しいホストは release 付き。DNSでも www.tdnet.info は引けず、
+    www.release.tdnet.info は引ける。日本証券業協会と金融経済教育推進機構の
+    案内、および一覧ページの列クラス（kjTime/kjCode/kjName/kjTitle/kjXbrl/
+    kjPlace/kjHistroy）が release 付きの構造と一致する。
+    """
+
+    def test_host_has_release(self):
+        self.assertEqual(tdnet.BASE, "https://www.release.tdnet.info/inbs/")
+
+    def test_list_url_shape(self):
+        self.assertEqual(tdnet.LIST_URL.format(page=1, date="20261208"),
+                         "https://www.release.tdnet.info/inbs/I_list_001_20261208.html")
+        self.assertEqual(tdnet.LIST_URL.format(page=12, date="20261208"),
+                         "https://www.release.tdnet.info/inbs/I_list_012_20261208.html")
+
+    def test_dns_failure_is_explained(self):
+        """名前解決の失敗を「休日で開示なし」と取り違えないこと。"""
+        logs = []
+        job = SimpleNamespace(
+            mode="tdnet", state="running", rows=0, opts={"tdnet_date": "20261208"},
+            done=0, stop_flag=threading.Event(),
+            log=lambda level, msg: logs.append((level, msg)))
+        mock_bulk = MagicMock()
+        mock_bulk._get.side_effect = OSError("[Errno 11001] getaddrinfo failed")
+        with patch.object(tdnet, "_bulk", mock_bulk):
+            tdnet.fetch_tdnet(job)
+        self.assertTrue(any(lv == "error" and "ホスト名を解決できません" in m
+                            for lv, m in logs), logs)
+        self.assertFalse(any("開示情報がありません" in m for _lv, m in logs))
+
+
 class TestBulkRegistration(unittest.TestCase):
     """bulk.py と settings.py に tdnet が登録されているか確認。"""
 

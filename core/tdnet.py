@@ -1,6 +1,8 @@
 """TDnet（適時開示情報閲覧サービス）自動取得モジュール。
 
-対象: https://www.tdnet.info/inbs/I_main_00.html
+対象: https://www.release.tdnet.info/inbs/I_main_00.html
+  ・ホストは release 付き。www.tdnet.info は存在しない（DNSが引けない）。
+    日本証券業協会・金融経済教育推進機構の案内も release 付きを示している。
   ・適時開示の一覧ページ（iframe 内 HTML テーブル）をパースし、
     開示タイトル・コード・会社名・時刻・XBRL有無・取引所を収集。
   ・PDF / XBRL zip へのリンクも取得し、raw 保存する。
@@ -38,7 +40,7 @@ def _b():
 
 
 # ── 定数 ─────────────────────────────────────────────────────────────────
-BASE = "https://www.tdnet.info/inbs/"
+BASE = "https://www.release.tdnet.info/inbs/"
 LIST_URL = BASE + "I_list_{page:03d}_{date}.html"
 
 # 開示件数を取得する正規表現  "全219件" など
@@ -213,6 +215,13 @@ def fetch_tdnet(job: Any) -> dict[str, pd.DataFrame]:
         except Exception as e:
             if page_no == 1:
                 job.log("warn", f"最初のページ取得失敗: {e}")
+                # 名前解決に失敗＝通信にも行けていない。接続先が変わった可能性が高いので
+                # 「休日で開示なし」と取り違えないよう、切り分けを書いておく。
+                if "getaddrinfo" in str(e) or "Name or service not known" in str(e) \
+                        or "11001" in str(e):
+                    job.log("error", f"TDnet：ホスト名を解決できませんでした。"
+                                     f"接続先（{BASE}）が変わった可能性があります。"
+                                     f"休日で開示が無いのとは別の原因です")
                 break
             # 2ページ目以降は「ページなし＝全件取得済み」と判断
             job.log("info", f"ページ {page_no} なし（全件取得済み）")
