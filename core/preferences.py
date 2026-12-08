@@ -87,6 +87,9 @@ LABELS = {
     "waf_retry": "アクセス制限時の再試行", "fail_streak": "連続失敗で停止する件数",
     "headless": "取得中のブラウザを非表示にする", "incremental": "取得済み日付をスキップ",
     "freshness_skip": "最新データがある銘柄はスキップ", "skip_fetched": "当日取得済みをスキップ",
+    "reuse_raw": "原本を再利用して通信しない（2回目が速い）", "reuse_raw_days": "原本を使う日数（0＝当日のみ）",
+    "chunk_rows": "この行数で一旦保存して続ける（0で無効）", "resume_enabled": "途中で止まったら続きから取る",
+    "fields": "抽出する項目の選択",
     "export_format": "出力形式", "auto_download": "完了時に自動ダウンロード", "desktop_notify": "完了時にデスクトップ通知",
     "gsave": "Googleに送信", "gmode": "Googleへの書き込み方式", "pdf_autoconvert": "PDFを自動でExcelに変換",
     "trigger_enabled": "自動トリガー", "trigger_mode": "自動取得のモード", "trigger_times": "実行時刻",
@@ -159,6 +162,19 @@ LABELS = {
 
 # 各項目が何をするものかの説明。設定画面でラベルの下に出す。
 HELP = {
+    "reuse_raw": "抽出した生データ（output/raw）は毎回そのまま残しています。同じ日に同じものを"
+                 "取り直すとき、残っている原本を読んで通信しません。相手サーバーへの負荷が"
+                 "ゼロになり、2回目の実行がほぼ待ち時間なしで終わります。"
+                 "待機時間の下限（1.5秒）は一切変えません。",
+    "reuse_raw_days": "何日前までの原本を使うかです。0なら当日ぶんだけ。"
+                      "1以上にすると前日以前の原本も使うので、その日からの値動きは反映されません。"
+                      "過去分の日足をもう一度並べ直したいときだけ伸ばしてください。",
+    "chunk_rows": "全銘柄×過去全期間のように行数が多いとき、この行数に達した時点で"
+                  "いったんファイルに保存し、メモリを空にして続きを取ります。"
+                  "Excelの1シート上限は1,048,576行です。0にすると分割しません。",
+    "resume_enabled": "途中で止まった（停止・エラー・パソコンを閉じた）とき、どこまで取ったかを"
+                      "記録しておき、次に同じ条件で動かすと済みの銘柄を飛ばして続きから取ります。"
+                      "条件（銘柄・日付の絞り込み・項目の選択）を変えると最初から取り直します。",
     "jquote_maxdisp": "JPXのクオート一覧を1ページあたり何件で読むか。既定の25は実績のある値で、"
                       "増やして受け付けるかは未確認です。",
     "jquote_max_pages": "何ページまで読んだら打ち切るか。暴走よけです。全銘柄でおよそ179ページになります。",
@@ -253,7 +269,8 @@ ADVANCED = {
 }
 
 # 画面に出さない内部の印（設定項目ではない）
-INTERNAL = {"ui_migrated", "ui_start_migrated"}
+INTERNAL = {"ui_migrated", "ui_start_migrated",
+            "fields"}          # 専用の画面（抽出する項目を選ぶ）で設定する
 
 GROUPS = {
     "外観と起動": [k for k in DEFAULT_SETTINGS if k.startswith("ui_") and k not in INTERNAL],
@@ -263,9 +280,11 @@ GROUPS = {
     "取得モード": sorted({v["gate"] for v in MODES.values() if v.get("gate")}),
     "アクセス制御と重複取得防止": [
         "sleep_min", "sleep_max", "bulk_every", "bulk_sleep", "headless", "incremental", "waf_retry",
-        "fail_streak", "freshness_skip", "skip_fetched", "recycle_every", "wait_timeout_ms",
+        "fail_streak", "freshness_skip", "skip_fetched", "reuse_raw", "reuse_raw_days",
+        "recycle_every", "wait_timeout_ms",
         "wait_switch_after", "extract_switch_after", "max_pages",
     ],
+    "大量抽出（分割保存と続きから）": ["chunk_rows", "resume_enabled"],
     "自動取得と営業日": ["trigger_enabled", "trigger_mode", "trigger_times", "trigger_holiday_skip", "jlist_monthly_enabled", "jlist_monthly_day",
                        "holidays", "schedule", "schedule_modes"],
     "出力・PDF・保存先": ["export_format", "pdf_autoconvert", "auto_download", "desktop_notify",
@@ -351,6 +370,8 @@ def validate_preferences(patch):
             value = _clean_feeds(value)
         if key == "change_alert_rules":
             value = _clean_change_rules(value)
+        if key == "fields":
+            value = _clean_fields(value)
         valid[key] = value
     return valid
 
@@ -365,6 +386,44 @@ FEED_PLACES = {
     "bottom": "本文のいちばん下に一覧で出す",
     "side": "画面の右下に小さく出す",
 }
+
+
+def _clean_fields(conf):
+    """抽出する項目の選択を {モード: {表名: [列...]}} に整える。
+
+    画面から来た値をそのまま設定に入れないための関門。
+    形の違うものは落とし、空になった枝は残さない（空＝全項目の意味を保つ）。
+    """
+    if not isinstance(conf, dict):
+        raise ValueError("fields: モードごとの辞書で指定してください")
+    if len(conf) > 80:
+        raise ValueError("fields: モードが多すぎます")
+    out = {}
+    for mode, sheets in conf.items():
+        if not isinstance(mode, str) or not mode.strip():
+            raise ValueError("fields: モード名が不正です")
+        if not isinstance(sheets, dict):
+            raise ValueError(f"fields: {mode} は表ごとの辞書で指定してください")
+        per = {}
+        for sheet, cols in sheets.items():
+            if not isinstance(sheet, str) or not sheet.strip():
+                raise ValueError(f"fields: {mode} の表名が不正です")
+            if not isinstance(cols, (list, tuple)):
+                raise ValueError(f"fields: {mode}/{sheet} は列名のリストで指定してください")
+            if len(cols) > 400:
+                raise ValueError(f"fields: {mode}/{sheet} の列が多すぎます")
+            names = []
+            for col in cols:
+                if not isinstance(col, str):
+                    raise ValueError(f"fields: {mode}/{sheet} の列名は文字列です")
+                name = col.strip()[:120]
+                if name and name not in names:
+                    names.append(name)
+            if names:
+                per[sheet.strip()[:120]] = names
+        if per:
+            out[mode.strip()[:60]] = per
+    return out
 
 
 def _clean_change_rules(rules):

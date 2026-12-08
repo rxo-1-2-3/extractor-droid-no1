@@ -18,6 +18,8 @@ from datetime import date
 import pandas as pd
 from flask import Flask, jsonify, render_template, request, redirect, send_file
 
+from core import chunk as chunkmod
+from core import fields as fieldsmod
 from core import jobs as jobmod
 from core import store
 from core.preferences import (FEED_PAGES, FEED_PLACES, INTERNAL, SECRETS, TABS,
@@ -553,6 +555,66 @@ def api_post_settings():
     except (TypeError, ValueError, OverflowError) as exc:
         return jsonify({"error": str(exc)}), 400
     return _settings_response(save_settings(patch))
+
+
+# ── 抽出する項目の選択（設定本体とは別の口。dict なので一般フォームには出さない）──
+@app.get("/api/fields")
+def api_get_fields():
+    cfg = load_settings()
+    sel = cfg.get("fields")
+    labels = {m: v.get("label", m) for m, v in MODES.items()}
+    response = jsonify({"catalog": fieldsmod.catalog(),
+                        "selected": sel if isinstance(sel, dict) else {},
+                        "labels": labels})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.post("/api/fields")
+def api_post_fields():
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or not isinstance(body.get("fields"), dict):
+        return jsonify({"error": "項目の選択は {\"fields\": {...}} で指定してください"}), 400
+    try:
+        patch = validate_preferences({"fields": body["fields"]})
+    except (TypeError, ValueError, OverflowError) as exc:
+        return jsonify({"error": str(exc)}), 400
+    cfg = save_settings(patch)
+    return jsonify({"selected": cfg.get("fields") or {}})
+
+
+# ── 途中から再開の記録 ───────────────────────────────────────────────────
+@app.get("/api/resume")
+def api_get_resume():
+    items = []
+    try:
+        names = sorted(os.listdir(chunkmod.RESUME_DIR))
+    except OSError:
+        names = []
+    for name in names:
+        if not name.endswith(".json"):
+            continue
+        mode = name[:-5]
+        st = chunkmod.load(mode)
+        if not st:
+            continue
+        items.append({"mode": mode,
+                      "label": (MODES.get(mode) or {}).get("label", mode),
+                      "done": len(st.get("done") or []),
+                      "parts": len(st.get("parts") or []),
+                      "rows": int(st.get("rows") or 0),
+                      "updated": st.get("updated", "")})
+    response = jsonify({"items": items})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.post("/api/resume/clear/<mode>")
+def api_clear_resume(mode):
+    if not re.fullmatch(r"[A-Za-z0-9_\-]{1,40}", mode or ""):
+        return jsonify({"error": "モード名が不正です"}), 400
+    chunkmod.clear(mode)
+    return jsonify({"ok": True, "mode": mode})
 
 
 @app.post("/api/settings/migrate")

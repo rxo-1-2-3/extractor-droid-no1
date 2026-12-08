@@ -8,6 +8,8 @@ data/*.db-wal
 data/*.db-shm
 data/backups/
 data/by_source/
+# 前回出力した列の記録（実行時データ）
+data/field_catalog.json
 output/*
 !output/.gitkeep
 *.log
