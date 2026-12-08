@@ -92,6 +92,81 @@ class TestBanner(unittest.TestCase):
         self.assertTrue(any("更新の確認" in ln for ln in lines))
 
 
+class TestRunningInstance(unittest.TestCase):
+    """二重起動の検知。先に動いている（古いフォルダの）方をブラウザが開くと、
+    画面が変わらないので「更新が反映されない」ように見える。"""
+
+    def test_nobody_there(self):
+        with mock.patch.object(version.socket if hasattr(version, "socket") else version,
+                               "socket", create=True):
+            pass
+        with mock.patch("socket.create_connection", side_effect=OSError("refused")):
+            self.assertIsNone(version.running_instance(port=59999))
+
+    def test_our_app(self):
+        body = ('{"name": "抽出ロイド君1号", "root": "C:/a", "label": "1.0.0",'
+                ' "started_at": "17:00"}').encode("utf-8")
+        with mock.patch("socket.create_connection"), \
+             mock.patch("urllib.request.urlopen", _fake_url(body)):
+            got = version.running_instance(port=5000)
+        self.assertTrue(got["ours"])
+        self.assertEqual(got["root"], "C:/a")
+
+    def test_some_other_software_on_the_port(self):
+        with mock.patch("socket.create_connection"), \
+             mock.patch("urllib.request.urlopen", _fake_url(b"<html>nginx</html>")):
+            got = version.running_instance(port=5000)
+        self.assertFalse(got["ours"])
+        self.assertTrue(got["port_busy"])
+
+    def test_port_open_but_no_answer(self):
+        with mock.patch("socket.create_connection"), \
+             mock.patch("urllib.request.urlopen", side_effect=OSError("timeout")):
+            got = version.running_instance(port=5000)
+        self.assertFalse(got["ours"])
+
+
+class TestAlreadyRunningMessage(unittest.TestCase):
+
+    FOUND = {"ours": True, "port": 5000, "root": r"C:\a\extractor-droid-no1-main",
+             "label": "1.0.0", "started_at": "17:00"}
+
+    def test_other_folder_is_called_out(self):
+        msg = version.already_running_message(self.FOUND, root=r"C:\a\extractor-droid-no1")
+        self.assertIn("別のフォルダ", msg)
+        self.assertIn("extractor-droid-no1-main", msg)
+        self.assertIn("更新が反映されません", msg)
+
+    def test_same_folder_says_restart(self):
+        msg = version.already_running_message(dict(self.FOUND, root=r"C:\a"), root=r"C:\a")
+        self.assertNotIn("別のフォルダ", msg)
+        self.assertIn("開き直して", msg)
+
+    def test_case_differences_are_the_same_folder(self):
+        msg = version.already_running_message(dict(self.FOUND, root=r"C:\A"), root=r"c:\a")
+        self.assertNotIn("別のフォルダ", msg)
+
+    def test_other_software(self):
+        msg = version.already_running_message({"ours": False, "port_busy": True, "port": 5000})
+        self.assertIn("別のソフト", msg)
+
+    def test_nothing_found(self):
+        self.assertEqual(version.already_running_message(None), "")
+
+
+def _fake_url(body):
+    class _Resp:
+        def read(self, *_a):
+            return body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_a):
+            return False
+    return lambda *a, **k: _Resp()
+
+
 class TestApi(unittest.TestCase):
 
     def test_api_version_shape(self):

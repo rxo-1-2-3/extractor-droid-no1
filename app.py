@@ -26,7 +26,8 @@ from core.preferences import (FEED_PAGES, FEED_PLACES, INTERNAL, SECRETS, TABS,
 from core.runner import run_job
 from core.settings import DEFAULT_SETTINGS, MODES, SLEEP_FLOOR, load_settings, save_settings
 from core.stocklist import read_stock_bytes
-from core.version import build_info, console_banner, stale_hint
+from core.version import (already_running_message, build_info, console_banner,
+                          running_instance, stale_hint)
 from core.utils import normalize_list, normalize_ticker, parse_jp_date
 
 app = Flask(__name__)
@@ -2594,6 +2595,15 @@ def _scheduler_loop():
 
 
 if __name__ == "__main__":
+    # 二重起動の確認。先に動いている方（古いフォルダかもしれない）をブラウザが
+    # 開いてしまうと、画面が変わらないので「更新が反映されない」ように見える。
+    _found = running_instance(5000)
+    if _found:
+        print("=" * 62)
+        print(already_running_message(_found, BUILD["root"]))
+        print("=" * 62)
+        raise SystemExit(1)
+
     print("=" * 62)
     for line in console_banner(BUILD):
         print(line)

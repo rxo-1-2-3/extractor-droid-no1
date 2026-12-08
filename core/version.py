@@ -12,6 +12,7 @@ git があればコミットを、無ければ（ZIPで配った場合）ソー�
 表示は変わらない。それが「再起動していない」の手がかりになる。
 """
 
+import os
 import subprocess
 import time
 from datetime import datetime
@@ -101,6 +102,72 @@ def stale_hint(info, now=None):
         return (f"起動後にソースが更新されています（{name} が {when}）。"
                 f"Pythonを再起動すると新しいコードで動きます")
     return ""
+
+
+def running_instance(port=5000, timeout=1.0):
+    """すでに同じポートで動いている本体を調べる。
+
+    「更新したのに直っていない」のもう一つの原因がこれ。二重に起動すると、
+    後から起動した方はポートを取れずに落ち、ブラウザは先に動いている
+    （古いフォルダの）方を開く。画面は何も変わらないので更新が効いていないように見える。
+
+    返り値
+      None                       … 誰も使っていない
+      {"ours": True,  ...}       … 本体が動いている（root にそのフォルダ）
+      {"ours": False, "port_busy": True} … 別のソフトがポートを使っている
+    """
+    import json
+    import socket
+    import urllib.error
+    import urllib.request
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=timeout):
+            pass
+    except OSError:
+        return None                                  # 誰もいない
+    try:
+        with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/api/version", timeout=timeout) as r:
+            body = json.loads(r.read(64 * 1024).decode("utf-8", "replace"))
+    except (OSError, ValueError, urllib.error.URLError):
+        return {"ours": False, "port_busy": True, "port": port}
+    if not isinstance(body, dict) or body.get("name") != APP_NAME:
+        return {"ours": False, "port_busy": True, "port": port}
+    return {"ours": True, "port": port, "root": body.get("root", ""),
+            "label": body.get("label", ""), "started_at": body.get("started_at", "")}
+
+
+def _same_folder(a, b):
+    """同じフォルダか。Windows想定で大文字小文字と区切り文字の違いは同じ扱いにする
+    （C:\\A と c:/a は同じ）。Linuxで動かしても判定を変えない。"""
+    def norm(p):
+        return os.path.abspath(str(p or "")).replace("\\", "/").rstrip("/").lower()
+    return norm(a) == norm(b)
+
+
+def already_running_message(found, root=None):
+    """running_instance() の結果を、そのまま表示できる文にする。"""
+    root = str(root or _ROOT)
+    if not found:
+        return ""
+    port = found.get("port", 5000)
+    if not found.get("ours"):
+        return (f"ポート {port} が別のソフトに使われています。"
+                f"そのソフトを終了してから、もう一度実行してください。")
+    other = found.get("root", "")
+    lines = [f"すでに起動しています（ポート {port}）。二重に起動はできません。"]
+    if other and _same_folder(other, root) is False:
+        lines += [
+            f"  動いているのは: {other}",
+            f"  いま実行したのは: {root}",
+            "別のフォルダの方が動いています。画面を見ても更新が反映されません。",
+            "動いている方のウィンドウを閉じてから、こちらをもう一度実行してください。",
+        ]
+    else:
+        lines += [f"  フォルダ: {other or root}",
+                  f"  起動: {found.get('started_at', '')}  版: {found.get('label', '')}",
+                  "コードを入れ替えた場合は、そのウィンドウを閉じて開き直してください。"]
+    return "\n".join(lines)
 
 
 def console_banner(info):
