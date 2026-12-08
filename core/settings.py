@@ -347,6 +347,12 @@ MODES = {
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
         "gate": "jpx_regs_enabled",
     },
+    "feedfind": {
+        "label": "RSSを探す",
+        "desc": "リンク集の組織のサイトを順に開いてRSSの在りかを探す（既定オフ・調査用）",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 2,
+        "gate": "feedfind_enabled",
+    },
     "jscc": {
         "label": "JSCC統計", "desc": "JSCC清算・決済統計データを取得（既定オフ）",
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
@@ -394,6 +400,8 @@ DEFAULT_SETTINGS = {
     "freshness_skip": True,    # 最新分を持っている銘柄はアクセスせずにスキップ（理念1・4）
     "skip_fetched": False,     # 本日すでに取得済みの一括データは再取得しない（重複スキップ）
     # 理念4：同じ日に取った原本（output/raw）があれば読んで通信しない。2回目がほぼ0秒になる
+    "feedfind_enabled": False,  # RSS探索（調査用。普段は不要なので既定オフ）
+    "feedfind_pages": [],       # 調べるリンク集のページ（空＝feedfinder.LINK_PAGES）
     "reuse_raw": True,
     "reuse_raw_days": 0,       # 何日前の原本まで使うか（0＝当日のみ）
     # 大量抽出：溜まった行がこの数に達したら一旦ファイルに保存して続きを取る（0で無効）
