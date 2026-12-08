@@ -20,7 +20,7 @@ import os
 from datetime import date, timedelta
 
 from .settings import RAW_DIR
-from .utils import safe_sheet_name
+from .utils import clean_file_stem, safe_sheet_name
 
 
 def enabled(opts) -> bool:
@@ -52,7 +52,9 @@ def find(source, sheet, ext, opts=None, on=None):
     if opts is not None and not enabled(opts):
         return None
     days = max_age_days(opts) if opts is not None else 0
-    base = f"{source}_{safe_sheet_name(sheet)}"
+    # 保存側（bulk._save_raw）と同じ名前の作り方にそろえる。
+    # ここがずれると、原本があるのに見つからず毎回取りに行くことになる。
+    base = clean_file_stem(f"{source}_{safe_sheet_name(sheet)}", ext)
     today = date.fromisoformat(on) if on else date.today()
     for back in range(days + 1):
         d = _dir_for((today - timedelta(days=back)).isoformat())

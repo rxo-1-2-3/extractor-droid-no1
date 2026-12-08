@@ -8,7 +8,7 @@ from datetime import datetime
 
 import pandas as pd
 
-from .settings import OUT_DIR, OUTPUT_PREFIX
+from .settings import OUT_DIR, OUTPUT_PREFIX, load_settings
 from .utils import safe_sheet_name
 
 
@@ -115,10 +115,20 @@ def _split_rows(name, df):
     return out
 
 
+def _prefix():
+    """出力ファイル名の接頭辞。設定が空なら既定（抽出roid君1号）。"""
+    try:
+        v = str(load_settings().get("output_prefix") or "").strip()
+    except Exception:
+        v = ""
+    from .utils import clean_file_stem
+    return clean_file_stem(v) if v else OUTPUT_PREFIX
+
+
 def export(mode, payload, fmt="xlsx"):
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     frames = _frames(payload)
-    base = os.path.join(OUT_DIR, f"{OUTPUT_PREFIX}_{mode}_{ts}")
+    base = os.path.join(OUT_DIR, f"{_prefix()}_{mode}_{ts}")
 
     if fmt == "csv":
         if len(frames) == 1:
@@ -197,7 +207,7 @@ def export_market(summary, sources):
     summary: market_datasets() の行（メタ情報）, sources: {source_id: [market_record...]}。
     先頭に _sources サマリーシート、以降ソースごとに1シート（payloadは列に展開）。"""
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    path = os.path.join(OUT_DIR, f"{OUTPUT_PREFIX}_market_{ts}.xlsx")
+    path = os.path.join(OUT_DIR, f"{_prefix()}_market_{ts}.xlsx")
     used = set()
     with pd.ExcelWriter(path, engine="openpyxl") as xw:
         meta_cols = ["source_id", "region", "url_status", "enabled", "fetches",

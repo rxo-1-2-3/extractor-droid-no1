@@ -25,7 +25,11 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(BASE_DIR, "output")
 RAW_DIR = os.path.join(OUT_DIR, "raw")
 DATA_DIR = os.path.join(BASE_DIR, "data")
-OUTPUT_PREFIX = "抽出roid君1号"      # 出力ファイル名の接頭辞（例 抽出roid君1号_merge_YYYYMMDD_HHMMSS.xlsx）
+# 出力ファイル名の接頭辞（例 抽出roid君1号_merge_YYYYMMDD_HHMMSS.xlsx）。
+# アプリ名は「抽出ロイド君1号」だがファイル名は半角の「抽出roid君1号」で出してきた。
+# 既存の出力やスクリプトが前者の名前で並んでいるため既定は変えない。
+# 設定「出力ファイル名の接頭辞」で変更できる（空にすると既定値に戻る）。
+OUTPUT_PREFIX = "抽出roid君1号"
 DB_PATH = os.path.join(DATA_DIR, "quantsniper.db")
 CFG_PATH = os.path.join(BASE_DIR, "settings.json")
 
@@ -395,6 +399,7 @@ DEFAULT_SETTINGS = {
     # 大量抽出：溜まった行がこの数に達したら一旦ファイルに保存して続きを取る（0で無効）
     "chunk_rows": 300000,
     "resume_enabled": True,    # 途中で止まったら、次回は済みの銘柄を飛ばして続きから
+    "output_prefix": "",       # 出力ファイル名の接頭辞（空＝既定の「抽出roid君1号」）
     "fields": {},              # 抽出する項目の選択 {"モード": {"表名": ["列", ...]}}。空＝全項目
     "recycle_every": 50,       # 何銘柄ごとにブラウザを作り直すか（メモリ解放。0で無効）
     "wait_timeout_ms": 8000,   # 表が出るまで待つ上限（ミリ秒）

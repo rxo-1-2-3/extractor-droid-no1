@@ -3,6 +3,7 @@
 
 import random
 import re
+import unicodedata
 import time
 from datetime import date, datetime, timedelta, timezone
 
@@ -78,15 +79,34 @@ def bare_code(ticker):
     return str(ticker).split(".")[0].strip()
 
 
+# 「数字が無い」ことを表す書き方。取得元ごとに違うので全部ここで受ける。
+#   -       … JPX先物（1,607回）
+#   *       … jpx 個別銘柄信用取引残高表（74回）
+#   ー      … fse 福証_新規上場（カタカナの長音。56回）
+#   なし    … jpx 注意喚起情報・立会外分売（28回）
+# NFKC で全角数字「１２３，４５６」や全角マイナスも半角に落ちるので、
+# 判定はすべて正規化したあとで行う（全角のまま float() に渡すと必ず失敗する）。
+_MISSING = {"", "-", "--", "---", "ー", "−", "‐", "—", "―", "*", "**", "***",
+            "N/A", "NA", "nan", "NaN", "None", "なし", "該当なし", "無し",
+            "非該当", "―", "/", "...", "…"}
+
+
 def to_num(v):
-    """'1,234' -> 1234 / '2.5倍' -> 2.5 / '1,234億円' -> 123400000000 / '---' -> None"""
+    """'1,234' -> 1234 / '2.5倍' -> 2.5 / '1,234億円' -> 123400000000 / '---' -> None
+
+    全角数字（'１２３，４５６'）も読む。欠損の書き方（- * ー なし 等）は None。
+    数値に見えないものは元の値をそのまま返す（情報を捨てない）。
+    """
     if v is None:
         return None
     if isinstance(v, (int, float)):
         return v
-    s = str(v).strip().replace(",", "").replace("+", "").replace(" ", "")
-    if s in ("", "---", "--", "-", "N/A", "‐", "—", "nan", "None"):
+    s = unicodedata.normalize("NFKC", str(v)).strip()
+    s = s.replace(",", "").replace("+", "").replace(" ", "")
+    if s in _MISSING or s.upper() in _MISSING:
         return None
+    if s.startswith("△") or s.startswith("▲"):      # 会計表記の負数
+        s = "-" + s[1:]
     mult = 1
     for mark, m in _UNITS:            # 単位を落とさず展開する
         if mark in s:
@@ -282,6 +302,44 @@ def safe_sheet_name(name, used=None):
         i += 1
     used.add(s)
     return s
+
+
+# ファイル名に使えない文字と、名前が汚れる形
+_FN_BAD = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+_FN_EXTS = ("csv", "xls", "xlsx", "xlsm", "pdf", "json", "html", "htm", "txt", "zip", "dat")
+
+
+def clean_file_stem(stem, ext=""):
+    """保存ファイル名の「拡張子より前」を整える。
+
+    直すもの（実際に出ていた形）:
+      jpx_指数_topixyear_j.xls + .xls → 二重拡張子      → 末尾の同じ拡張子を落とす
+      jsda_日次 債券関係…_csv.csv    → 元名の_csv残留  → 末尾の _csv / _xlsx 等を落とす
+      pts_…_マーケットムーバー_.csv  → 末尾の_         → 落とす
+      jsda_日次 債券関係（…）.csv    → 名前に空白      → _ にする
+      …急成長10.pdf                  → 全角括弧が開いたまま → 対の無い括弧を落とす
+    拡張子（ext）は ".csv" のように点付きで渡す。中身の意味は変えない。
+    """
+    s = str(stem or "").strip()
+    s = _FN_BAD.sub("_", s)
+    s = re.sub(r"[\s\u3000]+", "_", s)                       # 半角/全角スペース → _
+    e = str(ext or "").lstrip(".").lower()
+    for _ in range(3):                                       # .xls.xls.xls のような重なりも剥がす
+        low = s.lower()
+        if e and low.endswith("." + e):
+            s = s[: -(len(e) + 1)]
+            continue
+        hit = next((x for x in _FN_EXTS if low.endswith("_" + x)), None)
+        if hit:
+            s = s[: -(len(hit) + 1)]
+            continue
+        break
+    if s.count("（") > s.count("）"):                         # 閉じていない全角括弧
+        s = s.rsplit("（", 1)[0]
+    if s.count("(") > s.count(")"):
+        s = s.rsplit("(", 1)[0]
+    s = re.sub(r"_{2,}", "_", s).strip("_. ")
+    return s or "data"
 
 
 def row_cells(row):
