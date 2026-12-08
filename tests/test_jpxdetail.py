@@ -453,9 +453,12 @@ class TestRegistration(unittest.TestCase):
         self.assertEqual(mode["gate"], "jpxdetail_enabled")
 
     def test_default_settings_has_gate(self):
+        """既定オン（初回起動から画面に出す）。settings.json に false を保存して
+        あればそれが優先されるので、明示的に切った人の設定は変わらない。"""
         from core.settings import DEFAULT_SETTINGS
         self.assertIn("jpxdetail_enabled", DEFAULT_SETTINGS)
-        self.assertFalse(DEFAULT_SETTINGS["jpxdetail_enabled"])
+        self.assertTrue(DEFAULT_SETTINGS["jpxdetail_enabled"])
+        self.assertTrue(DEFAULT_SETTINGS["jpxquote_enabled"])
 
 
 if __name__ == "__main__":

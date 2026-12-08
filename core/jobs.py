@@ -51,6 +51,10 @@ class Job:
         self.stop_flag = threading.Event()
         self.child = None            # 一括抽出：いま実行中の子ジョブ（進捗をこの親に映す）
         self.is_child = False        # 一括抽出の内部ジョブか（running_job から除外する）
+        # 一括抽出の各ステップの実績。[{"label","mode","seconds","rows","state"}]
+        # 子ジョブに切り替わっても全体の時間が分かるようにするため、親が持つ。
+        self.steps = []
+        self.step_started = None     # いまのステップを始めた時刻（サイト別タイマーの起点）
 
     # ── 秘密情報の伏せ字 ───────────────────────────────────────────────
     def _secret_patterns(self):
@@ -118,6 +122,34 @@ class Job:
             pass
 
     # ── 進捗 ──────────────────────────────────────────────────────────
+    def batch_progress(self, child=None):
+        """一括抽出の全体の進み具合。子ジョブに切り替わってもリセットしない。
+
+        サイト別のタイマー（snapshot の elapsed）はそのまま残し、こちらは
+        一括を始めてからの合計を持つ。待機・リトライ・保存の時間も含まれる
+        （開始時刻と現在時刻の差なので、内訳を問わず全部入る）。
+        """
+        now = time.time()
+        total_elapsed = (self.finished or now) - self.started
+        done_steps = len(self.steps)
+        step_elapsed = (now - self.step_started) if (self.step_started and not self.finished) \
+            else None
+        return {
+            "started_at": time.strftime("%H:%M:%S", time.localtime(self.started)),
+            "finished_at": (time.strftime("%H:%M:%S", time.localtime(self.finished))
+                            if self.finished else None),
+            "elapsed": int(total_elapsed),            # 合計経過時間（秒）
+            "step": min(done_steps + (1 if child is not None else 0), max(self.total, 1)),
+            "steps": self.total,                      # 対象サイト数
+            "done_steps": done_steps,                 # 完了サイト数
+            "left_steps": max(self.total - done_steps, 0),   # 残りサイト数
+            "percent": int(done_steps * 100 / self.total) if self.total else 0,
+            "label": self.current,                    # 現在の抽出先
+            "mode": child.mode if child is not None else "",
+            "site_elapsed": int(step_elapsed) if step_elapsed is not None else None,
+            "history": self.steps[-40:],              # 各サイトの所要時間
+        }
+
     def snapshot(self, full=False, log_offset=0):
         # 一括抽出：いま実行中の子ジョブがあれば、その詳細進捗をこの親の進捗として返す
         # （＝単体でそのモードを動かしたときと同じ「3/120ページ」等の表示・ログになる）
@@ -128,8 +160,8 @@ class Job:
             s["id"], s["mode"], s["state"] = self.id, self.mode, self.state
             s["note"] = self.note
             s["logs"] = self.logs[log_offset:]
-            s["batch"] = {"step": self.done + 1, "steps": self.total,
-                          "label": self.current, "mode": child.mode}
+            # 子の elapsed はサイト別タイマー。全体は batch 側に入れる
+            s["batch"] = self.batch_progress(child)
             s["error_urls"] = (child.error_urls + self.error_urls)[-200:]
             return s
 
@@ -149,6 +181,9 @@ class Job:
             "logs": self.logs[log_offset:],
             "error_urls": self.error_urls[-200:],
         }
+        # 一括抽出は、終わったあとも合計経過時間と各サイトの所要時間を見られるようにする
+        if self.steps or self.total and self.mode.startswith("batch"):
+            s["batch"] = self.batch_progress()
         # 大きな配列は完了時のみ返す（ポーリング帯域の節約）
         if finished or full:
             s["remaining"] = self.remaining

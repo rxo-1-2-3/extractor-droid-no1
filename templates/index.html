@@ -180,6 +180,18 @@ details.adv[open] summary::before{content:"− "}
   background:linear-gradient(90deg,var(--gold),var(--gold-lit));box-shadow:0 0 12px rgba(201,162,39,.5)}
 .nowline{font-size:12.5px;color:var(--muted);min-height:20px}
 .nowline b{color:var(--text);font-variant-numeric:tabular-nums}
+/* 一括抽出の全体時計。サイト別の「経過」とは別に、合計を止めずに出す */
+.batchClock{margin:10px 0 2px;padding:10px 12px;border-radius:10px;
+  background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08)}
+.batchClock__row{display:flex;flex-wrap:wrap;gap:8px 22px}
+.batchClock__row>div{display:flex;flex-direction:column;gap:2px}
+.batchClock__row span{font-size:11px;color:var(--muted);letter-spacing:.03em}
+.batchClock__row b{font-size:13px;color:var(--text);font-variant-numeric:tabular-nums}
+.batchClock details{margin-top:8px}
+.batchClock summary{font-size:11.5px;color:var(--muted);cursor:pointer}
+.batchClock__table{width:100%;margin-top:6px;border-collapse:collapse;font-size:11.5px}
+.batchClock__table td{padding:3px 6px;border-top:1px solid rgba(255,255,255,.06);
+  color:var(--muted);font-variant-numeric:tabular-nums}
 .actions{display:flex;gap:10px;margin-top:16px;margin-bottom:16px;flex-wrap:wrap}
 .actions .btn{flex:1;min-width:140px;padding:11px}
 
@@ -694,6 +706,23 @@ table.mini th{color:var(--muted);font-weight:500}
       </div>
       <div class="bar"><i id="barFill"></i></div>
       <div class="nowline" id="now">開始するとここに進捗が出ます。</div>
+      {# 一括抽出のときだけ。サイトが切り替わっても止まらない全体の時計。
+         上の「経過」はサイト別（切り替えで0に戻る）なので、両方を別に出す。 #}
+      <div class="batchClock" id="batchClock" hidden>
+        <div class="batchClock__row">
+          <div><span>開始</span><b id="bcStart">—</b></div>
+          <div><span>合計経過</span><b id="bcTotal">—</b></div>
+          <div><span>現在の抽出先</span><b id="bcNow">—</b></div>
+          <div><span>サイト別経過</span><b id="bcSite">—</b></div>
+          <div><span>抽出進捗</span><b id="bcSteps">—</b></div>
+          <div><span>進捗率</span><b id="bcPct">—</b></div>
+          <div id="bcEndWrap" style="display:none"><span>終了</span><b id="bcEnd">—</b></div>
+        </div>
+        <details id="bcHistWrap">
+          <summary>各サイトの所要時間</summary>
+          <table class="batchClock__table"><tbody id="bcHist"></tbody></table>
+        </details>
+      </div>
       <div class="actions">
         <button class="btn danger" id="stop" disabled>停止して保存</button>
         <button class="btn" id="download" disabled>ファイルを保存</button>
@@ -829,6 +858,38 @@ function mmss(s){
                  : `${m}:${String(r).padStart(2,"0")}`;
 }
 function esc(s){ return String(s).replace(/[<>&]/g, c => ({"<":"&lt;",">":"&gt;","&":"&amp;"}[c])); }
+// 「00時間03分25秒」。一括抽出の合計経過時間はこの形で出す（時間単位になるため）
+function hms(s){
+  if(s == null || isNaN(s)) return "—";
+  s = Math.max(Math.floor(s), 0);
+  return `${String(Math.floor(s/3600)).padStart(2,"0")}時間`
+       + `${String(Math.floor(s%3600/60)).padStart(2,"0")}分`
+       + `${String(s%60).padStart(2,"0")}秒`;
+}
+// 一括抽出の全体時計。サイトが切り替わってもリセットしない（サーバ側の batch を出すだけ）
+function paintBatchClock(s){
+  const box = $("batchClock"); if(!box) return;
+  const b = s.batch;
+  if(!b){ box.hidden = true; return; }
+  box.hidden = false;
+  $("bcStart").textContent = b.started_at || "—";
+  $("bcTotal").textContent = hms(b.elapsed);
+  $("bcNow").textContent   = b.label || (s.state === "running" ? "準備中" : "—");
+  $("bcSite").textContent  = b.site_elapsed == null ? "—" : mmss(b.site_elapsed);
+  $("bcSteps").textContent = `${b.done_steps} / ${b.steps}サイト`
+                           + (b.left_steps ? `（残り ${b.left_steps}）` : "");
+  $("bcPct").textContent   = `${b.percent}%`;
+  // .batchClock__row>div は display:flex なので hidden 属性では消えない
+  $("bcEndWrap").style.display = b.finished_at ? "flex" : "none";
+  $("bcEnd").textContent = b.finished_at || "—";
+  const rows = (b.history || []).map(h =>
+    `<tr><td>${esc(h.at || "")}</td><td>${esc(h.label || "")}</td>`
+    + `<td style="text-align:right">${esc(h.elapsed_text || "")}</td>`
+    + `<td style="text-align:right">${(h.rows||0).toLocaleString()}行</td>`
+    + `<td>${esc(PILL[h.state] || h.state || "")}</td></tr>`).join("");
+  $("bcHist").innerHTML = rows || `<tr><td colspan="5" style="opacity:.6">まだありません</td></tr>`;
+  $("bcHistWrap").hidden = !(b.history || []).length;
+}
 function jobDur(j){
   if(!j || !j.started_at || !j.finished_at) return "—";
   const a = Date.parse(j.started_at), b = Date.parse(j.finished_at);
@@ -1369,6 +1430,7 @@ async function poll(){
     $("sEta").textContent = s.state === "running" ? mmss(s.eta) : "—";
   const pct = s.total ? Math.round(s.done / s.total * 100) : 0;
   $("barFill").style.width = pct + "%";
+  paintBatchClock(s);
   const bpfx = s.batch ? `<span style="opacity:.75">[一括 ${s.batch.step}/${s.batch.steps}] </span>` : "";
   $("now").innerHTML = s.current
     ? `${bpfx}取得中 <b>${esc(s.current)}</b> — <b>${pct}%</b>（${s.done}/${s.total}・残り <b>${s.total - s.done}</b>）`
