@@ -75,3 +75,14 @@ button:disabled { cursor: default; opacity: .5; }
 .fieldsSheet h4 { margin: .3rem 0; font-size: .95rem; }
 .fieldsCols { display: flex; flex-wrap: wrap; gap: .3rem 1rem; }
 .fieldsCols label { display: inline-flex; align-items: center; gap: .3rem; font-weight: 400; white-space: nowrap; }
+
+/* おすすめのRSS（設定ページ） */
+#feed-osusume { margin: .6rem 0 1rem; }
+#feed-osusume > summary { cursor: pointer; font-weight: 700; }
+#feed-osusume-list { display: grid; gap: .5rem; margin-top: .5rem; }
+.osusume { border: 1px solid var(--stroke); border-radius: .6rem; padding: .5rem .7rem; }
+.osusume.is-added { opacity: .6; }
+.osusume__head { display: flex; align-items: center; gap: .6rem; justify-content: space-between; }
+.osusume__why { font-size: .9rem; margin-top: .2rem; }
+.osusume__url { font-size: .8rem; color: var(--muted); word-break: break-all; margin-top: .2rem; }
+.osusume__tag { font-size: .8rem; color: var(--muted); }

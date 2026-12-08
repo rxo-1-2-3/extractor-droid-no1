@@ -783,6 +783,21 @@ _FEED_CACHE = {}          # url -> (取得した時刻, 記事のリスト)
 _FEED_TTL = 300           # 5分は取り直さない（相手サイトに負担をかけない）
 
 
+@app.get("/api/feeds/recommended")
+def api_feeds_recommended():
+    """おすすめRSSの一覧。すでに足しているものには added を付けて返す。
+
+    ここで返すのは各機関のRSS案内ページに載っている公式のURLだけ。
+    追加するかどうかは利用者が決める（既定では1本も足さない）。
+    """
+    from core import watch
+
+    current = [f.get("url") for f in (load_settings().get("custom_feeds") or [])]
+    response = jsonify({"items": watch.recommended_feeds(current)})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @app.get("/api/feeds/fetch")
 def api_feeds_fetch():
     """設定に登録したRSSを1本読む。`?url=`（設定済みのものに限る）と `?limit=`。
