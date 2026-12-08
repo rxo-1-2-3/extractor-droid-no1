@@ -406,6 +406,10 @@ DEFAULT_SETTINGS = {
     "trigger_times": ["08:45"],        # 実行時刻（24時間表記 HH:MM。複数可）
     "trigger_mode": "batch",           # 実行するモード（既定は一括抽出）
     "trigger_holiday_skip": True,      # 土日・休業日(holidays)はスキップ
+    # 設定時刻を過ぎても、この分数までは追いかけて実行する。
+    # 常駐ループはRSSの見張りと同じ周回なので、通信待ちで1分以上遅れることがある。
+    # 「ちょうど一致」だけを見ると、その1分を飛ばしたまま二度と動かない。
+    "trigger_catchup_min": 10,
     # JPXクオート一括（jquote モード）
     "jquote_maxdisp": 25,      # 1ページの件数。25超を受け付けるかは未確認（既定は実績値25）
     "jquote_max_pages": 300,   # 取得ページ数の上限（暴走よけ。全銘柄で約179ページ）
