@@ -23,6 +23,7 @@ from urllib.parse import urljoin
 
 import pandas as pd
 
+from . import cache, chunk, fields
 from .utils import safe_sheet_name
 
 # ── 遅延 import ─────────────────────────────────────────────────────────
@@ -569,8 +570,29 @@ def _pick_hit(html: str, found: list[str], code4: str) -> tuple[str, str]:
     return found[0], flags.get(found[0], "1")
 
 
-def _fetch_detail_for_ticker(opener, code4: str, sleep_sec: float) -> dict[str, Any] | None:
+def _parse_detail(code4: str, detail_html: str):
+    """詳細ページのHTMLからパース結果を作る。中身が無ければ None。"""
+    parser = _DetailPageParser(code4)
+    parser.feed(detail_html)
+    if not parser.company_name and not parser.basic_pairs:
+        return None
+    return {
+        "basic_info": parser.build_basic_info(),
+        "disclosures": parser.disclosures,
+        "filings": parser.filings,
+        "statutory": parser.statutory,
+        "governance": parser.governance,
+        "disc_files": parser.disc_files,
+        "company_name": parser.company_name,
+    }
+
+
+def _fetch_detail_for_ticker(opener, code4: str, sleep_sec: float,
+                             opts=None, counter=None) -> dict[str, Any] | None:
     """1銘柄の詳細ページを取得してパース結果を返す。
+
+    理念4：同じ日に取った詳細HTMLが output/raw に残っていれば、そこから読む。
+    1銘柄につき3リクエスト（検索フォーム→検索→詳細）が丸ごと不要になる。
 
     遷移（実機の保存HTMLで確認した手順）:
       1. GET  JJK010010Action.do?Show=Show  … 簡易検索フォーム＋匿名セッション
@@ -588,6 +610,17 @@ def _fetch_detail_for_ticker(opener, code4: str, sleep_sec: float) -> dict[str, 
     import urllib.parse
 
     b = _b()
+
+    if opts is not None:
+        cached = cache.load("JPX詳細", safe_sheet_name(code4), ".html", opts=opts)
+        if cached:
+            got = _parse_detail(code4, cached.decode("utf-8", errors="ignore"))
+            if got is not None:
+                if counter is not None:
+                    counter.hit(float((opts or {}).get("sleep_min", 2.0) or 2.0) * 3)
+                return got
+    if counter is not None:
+        counter.miss()
 
     # Step 1: 簡易検索フォームを GET
     form_raw = b._jlist_open(opener, f"{_SEARCH_URL}?Show=Show")
@@ -623,9 +656,8 @@ def _fetch_detail_for_ticker(opener, code4: str, sleep_sec: float) -> dict[str, 
     detail_html = detail_raw.decode("utf-8", errors="ignore")
 
     # 詳細ページが返らず一覧や検索フォームに戻された場合は捨てずに残す
-    parser = _DetailPageParser(code4)
-    parser.feed(detail_html)
-    if not parser.company_name and not parser.basic_pairs:
+    got = _parse_detail(code4, detail_html)
+    if got is None:
         b._save_raw("JPX詳細_詳細取得できず", safe_sheet_name(code4), ".html",
                     detail_raw, 0, source_url=_DETAIL_URL)
         raise SearchFormReturned(
@@ -635,16 +667,7 @@ def _fetch_detail_for_ticker(opener, code4: str, sleep_sec: float) -> dict[str, 
     # 生 HTML 保存
     b._save_raw("JPX詳細", safe_sheet_name(code4), ".html", detail_raw, 0,
                 source_url=_DETAIL_URL)
-
-    return {
-        "basic_info": parser.build_basic_info(),
-        "disclosures": parser.disclosures,
-        "filings": parser.filings,
-        "statutory": parser.statutory,
-        "governance": parser.governance,
-        "disc_files": parser.disc_files,
-        "company_name": parser.company_name,
-    }
+    return got
 
 
 def fetch_jpxdetail(job) -> dict[str, pd.DataFrame]:
@@ -682,6 +705,15 @@ def fetch_jpxdetail(job) -> dict[str, pd.DataFrame]:
     if max_tickers > 0:
         tickers = tickers[:max_tickers]
 
+    sp = chunk.Splitter("jpxdetail", job, opts, tickers, label="JPX詳細")
+    all_n = len(tickers)
+    tickers = sp.start(tickers)
+    if not tickers:
+        job.log("success", "JPX詳細：前回でぜんぶ取り終わっています（取る銘柄がありません）")
+        sp.finish(complete=True)
+        return {"JPX詳細": pd.DataFrame([{"結果": f"前回で{all_n}銘柄すべて取得済み"}])}
+    hits = cache.Counter("JPX詳細")
+
     job.total = len(tickers)
     job.done = 0
     job.log("info", f"JPX詳細：{len(tickers)}銘柄を取得開始"
@@ -696,6 +728,12 @@ def fetch_jpxdetail(job) -> dict[str, pd.DataFrame]:
     fail_count = 0
     miss_count = 0                      # 検索に当たらなかった件数
     fail_streak = int(opts.get("fail_streak", 10) or 10)
+    sp.add({safe_sheet_name("JPX詳細_基本情報"): all_basic,
+            safe_sheet_name("JPX詳細_適時開示"): all_disc,
+            safe_sheet_name("JPX詳細_縦覧書類"): all_filings,
+            safe_sheet_name("JPX詳細_法定開示"): all_stat,
+            safe_sheet_name("JPX詳細_ガバナンス"): all_gov,
+            safe_sheet_name("JPX詳細_開示ファイル"): all_files})
 
     for idx, raw_code in enumerate(tickers, start=1):
         if job.stop_flag.is_set():
@@ -709,8 +747,10 @@ def fetch_jpxdetail(job) -> dict[str, pd.DataFrame]:
         opener = urllib.request.build_opener(
             urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 
+        ok = True                 # 失敗した銘柄は「済み」にしない（次回やり直す）
         try:
-            result = _fetch_detail_for_ticker(opener, code4, sleep_sec)
+            result = _fetch_detail_for_ticker(opener, code4, sleep_sec,
+                                              opts=opts, counter=hits)
             if result is None:
                 miss_count += 1
                 job.log("warn", f"  {code4}：該当銘柄なし（上場廃止等の可能性）")
@@ -741,11 +781,13 @@ def fetch_jpxdetail(job) -> dict[str, pd.DataFrame]:
 
         except RuntimeError as e:
             # 429/403 等のアクセス制限 → 即停止
+            ok = False
             job.log("error", f"JPX詳細：{code4} で停止（{e}）")
             break
 
         except SearchFormReturned as e:
             # 検索自体が通っていない。全銘柄で同じことが起きるので早めに止める。
+            ok = False
             fail_count += 1
             job.log("warn", f"  {code4}：{e}")
             if fail_count >= 3:
@@ -756,6 +798,7 @@ def fetch_jpxdetail(job) -> dict[str, pd.DataFrame]:
                 break
 
         except Exception as e:
+            ok = False
             fail_count += 1
             job.log("warn", f"  {code4}：取得失敗（{e}）")
             if fail_streak > 0 and fail_count >= fail_streak:
@@ -768,8 +811,12 @@ def fetch_jpxdetail(job) -> dict[str, pd.DataFrame]:
         job.rows = (len(all_basic) + len(all_disc) + len(all_filings)
                     + len(all_stat) + len(all_gov) + len(all_files))
 
+        if ok:
+            sp.done(code4)             # 上限行数に達したら一旦ファイルに保存して続ける
         if idx < len(tickers) and not job.stop_flag.is_set():
             time.sleep(sleep_sec)
+
+    sp.finish(complete=not (job.stop_flag.is_set() or job.done < len(tickers)))
 
     # 結果を DataFrame にまとめる
     sheets: dict[str, pd.DataFrame] = {}
@@ -787,10 +834,25 @@ def fetch_jpxdetail(job) -> dict[str, pd.DataFrame]:
     if all_files:
         sheets[safe_sheet_name("JPX詳細_開示ファイル")] = pd.DataFrame(all_files)
 
-    if not sheets:
-        sheets["JPX詳細"] = pd.DataFrame([{"結果": "取得なし（銘柄なし or 全件失敗）"}])
+    sheets = fields.apply_frames(opts, "jpxdetail", sheets)
+    fields.remember("jpxdetail", sheets)
+
+    if hits.note():
+        job.log("success", hits.note())
+    if sp.note():
+        job.log("info", sp.note())
 
     total_rows = (len(all_basic) + len(all_disc) + len(all_filings)
-                  + len(all_stat) + len(all_gov) + len(all_files))
-    job.log("success", f"JPX詳細：{len(all_basic)}銘柄 / 合計{total_rows}行を取得しました")
+                  + len(all_stat) + len(all_gov) + len(all_files) + sp.flushed_rows)
+    if not sheets:
+        if sp.parts:
+            job.rows = total_rows
+            job.log("success", f"JPX詳細：合計{total_rows:,}行を{len(sp.parts)}本のファイルに保存しました")
+            return {"JPX詳細": pd.DataFrame(
+                [{"結果": f"{len(sp.parts)}本に分割して保存", "合計行数": total_rows}])}
+        sheets["JPX詳細"] = pd.DataFrame([{"結果": "取得なし（銘柄なし or 全件失敗）"}])
+
+    job.rows = total_rows
+    done_note = f"（済み {sp.skipped}銘柄は前回ぶん）" if sp.skipped else ""
+    job.log("success", f"JPX詳細：{len(all_basic)}銘柄 / 合計{total_rows:,}行を取得しました{done_note}")
     return sheets

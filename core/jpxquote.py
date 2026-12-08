@@ -25,11 +25,13 @@ JPX銘柄詳細（3リクエスト／銘柄）より軽い。
 from __future__ import annotations
 
 import json
+import os
 import re
 from typing import Any
 
 import pandas as pd
 
+from . import cache, chunk, fields
 from .utils import safe_sheet_name
 
 QUOTE_JSON_URL = "https://quote.jpx.co.jp/jpxhp/jcgi/wrap/qjsonp.aspx?F=ctl/stock_detail&qcode=%s"
@@ -287,8 +289,26 @@ def _fill_market(row: dict[str, str], rec: dict[str, Any]) -> None:
         row["市場区分"] = unicodedata.normalize("NFKC", raw).strip()
 
 
-def _fetch_one(code4: str) -> tuple[dict[str, Any] | None, bytes]:
-    """1銘柄ぶんのJSONを取得して (レコード, 生バイト) を返す。"""
+def _fetch_one(code4: str, opts=None, counter=None) -> tuple[dict[str, Any] | None, bytes]:
+    """1銘柄ぶんのJSONを取得して (レコード, 生バイト) を返す。
+
+    理念4：同じ日に取った原本が output/raw に残っていれば、それを読んで通信しない。
+    """
+    if opts is not None:
+        cached = cache.load("JPX株価", safe_sheet_name(code4), ".json", opts=opts)
+        if cached:
+            try:
+                payload = _loads(cached)
+                if payload.get("status") in (0, "0", None):
+                    section = payload.get("section1") or {}
+                    if str(section.get("hitcount", "")) not in ("0", ""):
+                        if counter is not None:
+                            counter.hit(float((opts or {}).get("sleep_min", 2.0) or 2.0))
+                        return _pick_record(payload, code4), cached
+            except Exception:
+                pass            # 読めない原本は無いものとして取りに行く
+    if counter is not None:
+        counter.miss()
     b = _b()
     url = QUOTE_JSON_URL % code4
     raw = b.fetch_public_url(url, headers={                 # 1.5秒ゲートは内部で厳守
@@ -374,6 +394,20 @@ def fetch_jpxquote(job):
     if str(opts.get("jpxquote_range") or "").strip().lower() == "range" and rmode == "all":
         job.log("warn", "JPX株価情報：ほしい日付が空欄なので、取得できる日付のすべてにしました")
 
+    # 続きから（前回が途中で終わっていれば、済みの銘柄を飛ばす）
+    sp = chunk.Splitter("jpxquote", job, opts, tickers,
+                        extra={"range": rmode, "from": dfrom, "to": dto,
+                               "fields": (opts.get("fields") or {}).get("jpxquote")},
+                        label="JPX株価情報")
+    all_n = len(tickers)
+    tickers = sp.start(tickers)
+    if not tickers:
+        job.log("success", "JPX株価情報：前回でぜんぶ取り終わっています（取る銘柄がありません）")
+        sp.finish(complete=True)
+        return {"JPX株価情報": pd.DataFrame([{"結果": f"前回で{all_n}銘柄すべて取得済み"}])}
+
+    hits = cache.Counter("JPX株価情報")
+
     job.total = len(tickers)
     job.done = 0
     job.log("info", f"JPX株価情報：{len(tickers)}銘柄を取得開始"
@@ -381,12 +415,21 @@ def fetch_jpxquote(job):
     job.log("info", f"JPX株価情報：{_range_note(rmode, dfrom, dto)}"
                     f"{'' if rmode == 'all' else '（原本のJSONは全期間ぶん残します）'}")
 
+    if chunk.chunk_rows(opts):
+        job.log("info", f"JPX株価情報：溜まった行が {chunk.chunk_rows(opts):,}行に達したら"
+                        f"一旦ファイルに保存して、そのまま続きを取ります")
+
     _check_notice(job, tickers[0])                    # 配信停止・遅延のお知らせを1回だけ確認
     time.sleep(sleep)
 
     quotes: list[dict[str, str]] = []
     hist: list[dict[str, str]] = []
     index_rows: list[dict[str, str]] = []
+    seen_keys: dict = {}              # 応答に入っていた項目（次に選べるようにするため）
+    SH_Q = safe_sheet_name("JPX株価_現在値")
+    SH_H = safe_sheet_name("JPX株価_日足")
+    SH_I = safe_sheet_name("JPX株価_投資指標")
+    sp.add({SH_Q: quotes, SH_H: hist, SH_I: index_rows})
     miss = fail = 0
     avail_from = avail_to = ""      # 取得できた日付の全体の幅（絞り込み前）
     dropped = 0                     # 絞り込みで出力から外した行数
@@ -398,8 +441,9 @@ def fetch_jpxquote(job):
             break
         job.current = f"{code4}（{idx}/{len(tickers)}）"
 
+        ok = True                 # 失敗した銘柄は「済み」にしない（次回やり直す）
         try:
-            rec, raw = _fetch_one(code4)
+            rec, raw = _fetch_one(code4, opts=opts, counter=hits)
             if rec is None:
                 # 該当なし。捨てずに残して、何が返ったか後から追えるようにする。
                 miss += 1
@@ -419,6 +463,9 @@ def fetch_jpxquote(job):
                     row[name] = str(rec.get(key, "") or "")
                 _fill_market(row, rec)
                 quotes.append(row)
+                if len(seen_keys) < 400:        # 応答のキーを拾う（上限つき）
+                    fields.collect_keys(seen_keys, rec,
+                                        mapped_keys=[k for _, k in _QUOTE_FIELDS])
 
                 all_rows = _history_rows(code4, rec.get("A_HISTDAYL", ""))
                 lo, hi = _span(all_rows)
@@ -447,10 +494,12 @@ def fetch_jpxquote(job):
 
         except RuntimeError as e:
             # 429/403 等のアクセス制限 → 即停止
+            ok = False
             job.log("error", f"JPX株価情報：{code4} で停止（{e}）")
             break
 
         except Exception as e:
+            ok = False
             fail += 1
             job.log("warn", f"  {code4}：取得失敗（{e}）")
             if fail >= 10:
@@ -462,16 +511,36 @@ def fetch_jpxquote(job):
             job.log("info", f"  {idx}/{len(tickers)}銘柄"
                             f"（現在値{len(quotes)} / 日足{len(hist)} / "
                             f"指標{len(index_rows)}行）")
+        # 行数が上限に達していればここでファイルに書き出し、quotes/hist/index_rows を空にする
+        if ok:
+            sp.done(code4)
         if idx < len(tickers) and not job.stop_flag.is_set():
             time.sleep(sleep)                             # 理念1：必ず待つ
 
+    stopped = job.stop_flag.is_set() or job.done < len(tickers)
+    sp.finish(complete=not stopped)
+
     sheets: dict[str, pd.DataFrame] = {}
     if quotes:
-        sheets[safe_sheet_name("JPX株価_現在値")] = pd.DataFrame(quotes)
+        sheets[SH_Q] = pd.DataFrame(quotes)
     if hist:
-        sheets[safe_sheet_name("JPX株価_日足")] = pd.DataFrame(hist)
+        sheets[SH_H] = pd.DataFrame(hist)
     if index_rows:
-        sheets[safe_sheet_name("JPX株価_投資指標")] = pd.DataFrame(index_rows)
+        sheets[SH_I] = pd.DataFrame(index_rows)
+    kf = fields.keys_frame(seen_keys)
+    if kf is not None:
+        sheets[safe_sheet_name("JPX株価_応答項目一覧")] = kf
+
+    # 項目の選択（未設定なら全項目。キー列は必ず残る）
+    for name in (SH_Q, SH_H, SH_I):
+        if name in sheets:
+            out = fields.dropped(opts, "jpxquote", name, list(sheets[name].columns))
+            if out:
+                job.log("info", f"JPX株価情報：{name} は選んだ項目だけにしました"
+                                f"（外した項目 {len(out)}件：{'・'.join(out[:8])}"
+                                f"{'…' if len(out) > 8 else ''}）")
+    sheets = fields.apply_frames(opts, "jpxquote", sheets)
+    fields.remember("jpxquote", sheets)
 
     if avail_from or avail_to:
         job.log("info", f"JPX株価情報：取得できた日付の幅は "
@@ -483,11 +552,24 @@ def fetch_jpxquote(job):
         head = "・".join(empty_codes[:10]) + ("…" if len(empty_codes) > 10 else "")
         job.log("warn", f"JPX株価情報：指定日に日足が無い銘柄が{len(empty_codes)}件（{head}）")
 
-    total_rows = len(quotes) + len(hist) + len(index_rows)
+    if hits.note():
+        job.log("success", hits.note())
+    if sp.note():
+        job.log("info", sp.note())
+
+    total_rows = len(quotes) + len(hist) + len(index_rows) + sp.flushed_rows
     if not sheets:
+        if sp.parts:                    # 全部を分割ファイルに書き出し終えた形
+            job.rows = total_rows
+            job.log("success", f"JPX株価情報：合計{total_rows:,}行を"
+                               f"{len(sp.parts)}本のファイルに保存しました")
+            return {"JPX株価情報": pd.DataFrame(
+                [{"結果": f"{len(sp.parts)}本に分割して保存", "合計行数": total_rows,
+                  "ファイル": "／".join(os.path.basename(p) for p in sp.parts)}])}
         job.log("warn", "JPX株価情報：取得できた銘柄がありませんでした")
         return {"JPX株価情報": pd.DataFrame([{"Message": "取得なし（該当銘柄なし or 全件失敗）"}])}
 
     job.rows = total_rows
-    job.log("success", f"JPX株価情報：{len(quotes)}銘柄 / 合計{total_rows}行を取得しました")
+    done_note = f"（済み {sp.skipped}銘柄は前回ぶん）" if sp.skipped else ""
+    job.log("success", f"JPX株価情報：{len(quotes)}銘柄 / 合計{total_rows:,}行を取得しました{done_note}")
     return sheets

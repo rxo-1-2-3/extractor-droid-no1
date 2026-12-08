@@ -28,7 +28,7 @@ import urllib.request
 
 import pandas as pd
 
-from . import store
+from . import cache, fields, store
 from .settings import UA
 from .utils import safe_sheet_name, to_num
 
@@ -49,8 +49,47 @@ _HEADERS = {
 }
 
 
-def _fetch_page(page, maxdisp, timeout=30):
-    """stock_list の1ページ分を取り、純JSONとして読む。"""
+def _page_url(page, maxdisp):
+    qs = urllib.parse.urlencode({
+        "F": "ctl/stock_list",
+        "key3": JQUOTE_SECTORS,
+        "page": page,
+        "refindex": "+TTCODE",
+        "maxdisp": maxdisp,
+    })
+    return f"{JQUOTE_URL}?{qs}"
+
+
+def _parse(raw):
+    """応答バイト列を純JSONとして読む（callback(...) 包みも剥がす）。"""
+    text = raw.decode("utf-8", errors="replace").lstrip()
+    if not text.startswith("{"):
+        lo, hi = text.find("{"), text.rfind("}")
+        if lo < 0 or hi < 0:
+            raise ValueError("JSONを取り出せません")
+        text = text[lo:hi + 1]
+    return json.loads(text)
+
+
+def _fetch_page(page, maxdisp, timeout=30, opts=None, counter=None):
+    """stock_list の1ページ分を取り、純JSONとして読む。
+
+    理念4：同じ日に取った原本が output/raw に残っていればそれを読み、通信しない。
+    理念3：取った原本はページ単位でそのまま残す。
+    """
+    sheet = f"p{int(page):03d}"
+    if opts is not None:
+        cached = cache.load("JPXクオート", sheet, ".json", opts=opts)
+        if cached:
+            try:
+                js = _parse(cached)
+                if counter is not None:
+                    counter.hit(float((opts or {}).get("sleep_min", 2.0) or 2.0))
+                return js
+            except Exception:
+                pass
+    if counter is not None:
+        counter.miss()
     qs = urllib.parse.urlencode({
         "F": "ctl/stock_list",
         "key3": JQUOTE_SECTORS,
@@ -58,17 +97,18 @@ def _fetch_page(page, maxdisp, timeout=30):
         "refindex": "+TTCODE",   # urlencode が +TTCODE を %2BTTCODE にする
         "maxdisp": maxdisp,
     })
-    req = urllib.request.Request(f"{JQUOTE_URL}?{qs}", headers=_HEADERS)
+    url = f"{JQUOTE_URL}?{qs}"
+    req = urllib.request.Request(url, headers=_HEADERS)
     with urllib.request.urlopen(req, timeout=timeout) as res:
         raw = res.read()
-    text = raw.decode("utf-8", errors="replace").lstrip()
-    # qjsonp が万一 callback(...) でラップした場合に備えて外側を剥がす
-    if not text.startswith("{"):
-        lo, hi = text.find("{"), text.rfind("}")
-        if lo < 0 or hi < 0:
-            raise ValueError("JSONを取り出せません")
-        text = text[lo:hi + 1]
-    return json.loads(text)
+    js = _parse(raw)                     # 読めない応答は原本を残さずここで落とす
+    try:
+        from .bulk import _save_raw
+        n = len(((js.get("section1") or {}).get("data")) or [])
+        _save_raw("JPXクオート", sheet, ".json", raw, n, source_url=url)
+    except Exception:
+        pass                             # 原本保存の失敗で抽出は止めない
+    return js
 
 
 def _iso(zxd):
@@ -82,6 +122,10 @@ def _iso(zxd):
 
 # 出力列（確実なものだけ日本語列にする。DV は単位未確認のため推定名で残す）
 # 注意：stock_list API は始値/高値/安値/終値/出来高/時価総額/財務を返さない。それらは jquote_detail で取る。
+# 表に出しているJSONキー（これ以外が応答に入っていたら「応答項目一覧」に出す）
+_MAPPED_KEYS = ("TTCODE2", "FLLN", "FLLNE", "LISS_CNV", "JSEC", "JSEC_CNV", "ZXD",
+                "DPP", "DPPT", "DYWP", "DYRP", "DV", "PER", "PBR", "ROE")
+
 JQUOTE_COLS = ["証券コード", "銘柄名", "銘柄名(英)", "市場区分", "33業種", "日付", "時刻",
                "現在値", "前日比", "前日比(%)", "DV_売買代金推定",
                "PER", "PBR", "ROE"]
@@ -127,9 +171,12 @@ def fetch_jquote(job):
     sleep = max(float(opts.get("sleep_min", 2.0) or 2.0), 1.5)   # 理念1：下限1.5秒
     max_pages = int(opts.get("jquote_max_pages", 300) or 300)    # 暴走よけの上限
 
+    hits = cache.Counter("JPXクオート")
+    seen_keys: dict = {}
+
     # 1ページ目で総ページ数を知る
     try:
-        first = _fetch_page(1, maxdisp)
+        first = _fetch_page(1, maxdisp, opts=opts, counter=hits)
     except Exception as e:
         job.log("error", f"JPXクオート：1ページ目を取得できません（{e}）")
         return {"エラー": pd.DataFrame([{"エラー": f"取得失敗: {e}"}])}
@@ -150,6 +197,8 @@ def fetch_jquote(job):
         nonlocal ind_n, data_date
         got = 0
         for rec in (section.get("data") or []):
+            if len(seen_keys) < 400:      # 応答に何が入っているかを拾う（高値・安値の有無など）
+                fields.collect_keys(seen_keys, rec, mapped_keys=_MAPPED_KEYS)
             out, ind, stock = _row_from_record(rec)
             if out is None:
                 continue
@@ -171,7 +220,7 @@ def fetch_jquote(job):
             break
         time.sleep(sleep)                                   # 理念1：必ず待つ
         try:
-            js = _fetch_page(pno, maxdisp)
+            js = _fetch_page(pno, maxdisp, opts=opts, counter=hits)
         except Exception as e:
             job.log("warn", f"JPXクオート：{pno}ページ目を飛ばします（{e}）")
             continue
@@ -192,10 +241,28 @@ def fetch_jquote(job):
 
     job.log("info", f"JPXクオート：{len(rows):,}銘柄を取得（指標DBへ {ind_n:,} 件保存"
                     f"／データ日付 {data_date or '不明'}）")
+    if hits.note():
+        job.log("success", hits.note())
     if not rows:
         return {"JPXクオート": pd.DataFrame([{"Message": "データなし"}])}
-    df = pd.DataFrame(rows, columns=JQUOTE_COLS)
-    return {safe_sheet_name("JPXクオート"): df}
+
+    name = safe_sheet_name("JPXクオート")
+    out = {name: pd.DataFrame(rows, columns=JQUOTE_COLS)}
+    kf = fields.keys_frame(seen_keys)
+    if kf is not None:
+        out[safe_sheet_name("JPXクオート_応答項目一覧")] = kf
+        extra = [r["キー"] for r in seen_keys.values() if r["表に出している"] == "いいえ"]
+        if extra:
+            job.log("info", f"JPXクオート：表に出していない項目が応答に {len(extra)}件ありました"
+                            f"（{'・'.join(extra[:12])}{'…' if len(extra) > 12 else ''}）。"
+                            f"「応答項目一覧」シートに値の例つきで出しています")
+    gone = fields.dropped(opts, "jquote", name, JQUOTE_COLS)
+    if gone:
+        job.log("info", f"JPXクオート：選んだ項目だけにしました"
+                        f"（外した項目：{'・'.join(gone[:8])}{'…' if len(gone) > 8 else ''}）")
+    out = fields.apply_frames(opts, "jquote", out)
+    fields.remember("jquote", out)
+    return out
 
 
 # ── JPXクオート 詳細（銘柄ごとの公式ページ：現在値・投資指標・決算・財務・CF・時系列）──

@@ -124,6 +124,40 @@
   {% endfor %}
   <div class="actions"><button type="submit" class="primary">設定を保存</button></div>
 </form>
+<section class="box" id="fields">
+  <h2>抽出する項目を選ぶ</h2>
+  <p>表に出す項目（列）をモードごとに選べます。何も選ばなければ全項目のままです。
+     証券コード・日付などのキー列は、選ばなくても必ず残ります。</p>
+  <p class="muted">項目を減らしても<strong>リクエスト数は変わりません</strong>。
+     1回の応答に全項目が入っているためです。小さくなるのはファイルとメモリです。
+     待機時間の下限（{{ "%.1f"|format(sleep_floor) }}秒）は変わりません。</p>
+  <p class="muted">一度抽出したモードは、そのとき出した列がここに出ます。
+     応答に入っていたのに表に無い項目は、出力の「応答項目一覧」シートで確認できます。</p>
+  <p id="fields-status" role="status" aria-live="polite"></p>
+  <div id="fields-list">読み込み中…</div>
+  <div class="actions">
+    <button type="button" id="fields-all">このモードを全選択</button>
+    <button type="button" id="fields-none">全解除（＝全項目）</button>
+    <button type="button" class="primary" id="fields-save">項目の設定を保存</button>
+  </div>
+</section>
+
+<section class="box" id="resume">
+  <h2>途中から再開（大量抽出）</h2>
+  <p>全銘柄×過去全期間のような長い抽出が途中で止まったとき、どこまで取ったかを
+     記録しています。同じ条件でもう一度動かすと、済みの銘柄を飛ばして続きから取ります。</p>
+  <p class="muted">行数が設定の上限に達すると、その時点までを自動でファイルに保存してから
+     続きを取ります（「大量抽出（分割保存と続きから）」の設定）。
+     原本（output/raw）は毎銘柄そのまま残ります。</p>
+  <p id="resume-status" role="status" aria-live="polite"></p>
+  <div class="table-wrap">
+    <table id="resume-table">
+      <thead><tr><th>モード</th><th>済み</th><th>保存済みファイル</th><th>記録した時刻</th><th>操作</th></tr></thead>
+      <tbody><tr><td colspan="5">読み込み中…</td></tr></tbody>
+    </table>
+  </div>
+</section>
+
 <section class="box" id="feeds">
   <h2>RSSの追加と表示場所</h2>
   <p>好きなRSSを足して、どのページのどこに、何件出すかまで決められます。
@@ -227,4 +261,5 @@
 <script src="{{ url_for('static', filename='feeds-editor.js') }}" defer></script>
 <script src="{{ url_for('static', filename='backups.js') }}" defer></script>
 <script src="{{ url_for('static', filename='change-alerts.js') }}" defer></script>
+<script src="{{ url_for('static', filename='fields-editor.js') }}" defer></script>
 {% endblock %}

@@ -1,0 +1,259 @@
+# -*- coding: utf-8 -*-
+"""大量抽出の分割保存と「続きから」。
+
+何のためか
+  全銘柄×過去全期間を取ると、行数も使うメモリも大きくなる。
+  たとえば日足は 3,900銘柄 × 約360営業日 = 約140万行で、Excelの1シート上限
+  （1,048,576行）を超える。途中で落ちればそこまでの数十分が消える。
+
+やること
+  ・溜まった行が上限に達したら、その時点までを1本のファイルに書き出して
+    メモリを空にする（＝一旦ダウンロードだけさせる）。
+  ・どこまで終わったかを output/resume/<モード>.json に残す。
+  ・次に同じ条件で動かすと、済みの銘柄を飛ばして続きから取る。
+  ・最後まで終わったら resume は消す（次は最初から）。
+
+決まり
+  ・条件（銘柄の並び・日付の絞り込み・項目の選択）が変わったら続きからにしない。
+    別物を混ぜないため、指紋（fingerprint）で判定する。
+  ・保存は exporter.export をそのまま使う。形式はいつもの設定どおり。
+  ・分割しても原本（raw）は毎銘柄そのまま残る（理念3）。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import threading
+import time
+
+from .settings import OUT_DIR
+
+RESUME_DIR = os.path.join(OUT_DIR, "resume")
+DEFAULT_CHUNK_ROWS = 300_000          # この行数に達したら一旦書き出す
+_LOCK = threading.Lock()
+
+
+# ── 設定の読み出し ───────────────────────────────────────────────────────
+def chunk_rows(opts) -> int:
+    """分割の行数。0以下・読めない値なら0（＝分割しない）。未設定は既定値。"""
+    raw = (opts or {}).get("chunk_rows", DEFAULT_CHUNK_ROWS)
+    if raw in (None, ""):
+        return DEFAULT_CHUNK_ROWS
+    try:
+        n = int(raw)
+    except Exception:
+        return DEFAULT_CHUNK_ROWS
+    return n if n > 0 else 0
+
+
+def resume_enabled(opts) -> bool:
+    v = (opts or {}).get("resume_enabled", True)
+    return not (v is False or str(v).lower() in ("false", "0", "no", "off"))
+
+
+def fingerprint(mode, tickers=(), extra=None) -> str:
+    """条件の指紋。銘柄の並び・絞り込み・項目が同じなら同じ値になる。"""
+    h = hashlib.sha256()
+    h.update(str(mode).encode("utf-8"))
+    h.update(b"\x00")
+    h.update(",".join(str(t) for t in (tickers or ())).encode("utf-8"))
+    h.update(b"\x00")
+    h.update(json.dumps(extra or {}, ensure_ascii=False, sort_keys=True,
+                        default=str).encode("utf-8"))
+    return h.hexdigest()[:16]
+
+
+# ── 続きからの記録 ───────────────────────────────────────────────────────
+def _path(mode) -> str:
+    return os.path.join(RESUME_DIR, f"{mode}.json")
+
+
+def load(mode, fp=None):
+    """保存された途中状態。無い・壊れている・指紋が違うなら None。"""
+    try:
+        with open(_path(mode), encoding="utf-8") as f:
+            st = json.load(f)
+    except Exception:
+        return None
+    if not isinstance(st, dict) or not isinstance(st.get("done"), list):
+        return None
+    if fp is not None and str(st.get("fingerprint") or "") != str(fp):
+        return None
+    return st
+
+
+def save(mode, fp, done, parts=(), rows=0, note="") -> None:
+    """途中状態を書く。原子的に置き換える（途中停止で壊れた記録を残さない）。"""
+    st = {"mode": str(mode), "fingerprint": str(fp), "done": [str(d) for d in done],
+          "parts": [str(p) for p in parts], "rows": int(rows),
+          "note": str(note), "updated": time.strftime("%Y-%m-%d %H:%M:%S")}
+    try:
+        with _LOCK:
+            os.makedirs(RESUME_DIR, exist_ok=True)
+            tmp = _path(mode) + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(st, f, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, _path(mode))
+    except Exception:
+        pass
+
+
+def clear(mode) -> None:
+    """最後まで終わったとき。残っていても次回に影響しないよう消す。"""
+    try:
+        os.remove(_path(mode))
+    except Exception:
+        pass
+
+
+def remaining(tickers, done):
+    """まだ取っていない銘柄だけを、元の並びのまま返す。"""
+    skip = {str(d) for d in (done or ())}
+    return [t for t in tickers if str(t) not in skip]
+
+
+# ── 本体 ────────────────────────────────────────────────────────────────
+class Splitter:
+    """行が増えたら書き出し、どこまで済んだかを覚える係。
+
+    使い方（抽出側）:
+        sp = chunk.Splitter("jpxquote", job, opts, tickers)
+        tickers = sp.start(tickers)              # 続きから。飛ばす分はここで消える
+        for code in tickers:
+            ...                                  # 取得
+            sp.done(code, {"表名": 行リスト, ...})  # 行数が上限を超えたら自動で書き出す
+        sp.finish()                              # 残りは呼び出し側が通常どおり返す
+    """
+
+    def __init__(self, mode, job, opts=None, tickers=(), extra=None, label=""):
+        self.mode = str(mode)
+        self.job = job
+        self.opts = opts or {}
+        self.label = label or self.mode
+        self.limit = chunk_rows(self.opts)
+        self.fp = fingerprint(mode, tickers, extra)
+        self.done_codes: list[str] = []
+        self.parts: list[str] = []
+        self.flushed_rows = 0
+        self.skipped = 0
+        self._since_save = 0
+        self._buffers: dict[str, list] = {}
+
+    # -- ログ（job が無くても落ちない） --
+    def _log(self, level, msg):
+        log = getattr(self.job, "log", None)
+        if callable(log):
+            try:
+                log(level, msg)
+            except Exception:
+                pass
+
+    def start(self, tickers):
+        """続きからの判定。飛ばす銘柄を除いた一覧を返す。"""
+        tickers = list(tickers)
+        if not resume_enabled(self.opts):
+            clear(self.mode)
+            return tickers
+        st = load(self.mode, self.fp)
+        if not st or not st.get("done"):
+            return tickers
+        left = remaining(tickers, st["done"])
+        self.skipped = len(tickers) - len(left)
+        if not self.skipped:
+            return tickers
+        self.done_codes = [str(d) for d in st["done"]]
+        self.parts = [str(p) for p in st.get("parts") or []]
+        self.flushed_rows = int(st.get("rows") or 0)
+        self._log("info", f"{self.label}：前回の続きから始めます"
+                          f"（済み {self.skipped}銘柄を飛ばし、残り {len(left)}銘柄）")
+        if self.parts:
+            self._log("info", f"{self.label}：前回までの保存ぶん {len(self.parts)}本"
+                              f"（{self.flushed_rows:,}行）はそのまま残ります")
+        return left
+
+    def add(self, buffers):
+        """いまの行をもらう（表の名前 → 行リスト）。参照を持つだけで複製しない。"""
+        self._buffers = buffers or {}
+
+    def rows(self) -> int:
+        return sum(len(v) for v in (self._buffers or {}).values())
+
+    def done(self, code, buffers=None):
+        """1銘柄ぶん終わった。上限を超えていれば書き出して空にする。
+
+        戻り値：書き出したら True（呼び出し側は自分の行リストを空にする）。
+        """
+        if buffers is not None:
+            self.add(buffers)
+        self.done_codes.append(str(code))
+        self._since_save += 1
+        if self._since_save >= 25:            # 毎回書くと遅いのでまとめて
+            self._persist()
+        if self.limit and self.rows() >= self.limit:
+            return self.flush(reason="上限")
+        return False
+
+    def flush(self, reason="") -> bool:
+        """溜まっている行をファイルにして、メモリを空にする。"""
+        n = self.rows()
+        if not n:
+            return False
+        import pandas as pd
+
+        from . import exporter
+        sheets = {}
+        for name, rows in self._buffers.items():
+            if rows:
+                sheets[name] = pd.DataFrame(rows)
+        if not sheets:
+            return False
+        part = len(self.parts) + 1
+        try:
+            fmt = str(self.opts.get("export_format") or self.opts.get("format") or "xlsx")
+            path = exporter.export(f"{self.mode}_分割{part:02d}", sheets, fmt)
+        except Exception as e:
+            self._log("error", f"{self.label}：分割保存に失敗しました（{e}）。"
+                               f"続けて集めます（データは捨てません）")
+            return False
+        self.parts.append(path)
+        self.flushed_rows += n
+        for rows in self._buffers.values():
+            del rows[:]                        # 呼び出し側のリストをそのまま空にする
+        why = f"{reason}に達したので" if reason else ""
+        self._log("success", f"{self.label}：{why}ここまでの {n:,}行を保存しました"
+                             f"（{len(self.parts)}本目／累計 {self.flushed_rows:,}行）"
+                             f" → {os.path.basename(path)}")
+        self._log("info", f"{self.label}：このまま続きを取ります")
+        self._persist()
+        return True
+
+    def _persist(self):
+        self._since_save = 0
+        if resume_enabled(self.opts):
+            save(self.mode, self.fp, self.done_codes, self.parts, self.flushed_rows)
+
+    def finish(self, complete=True):
+        """最後まで行ったら記録を消す。途中で止めたときは残して次回に備える。"""
+        if complete:
+            clear(self.mode)
+            if self.parts:
+                self._log("info", f"{self.label}：分割 {len(self.parts)}本＋最後のぶんで完了です")
+        else:
+            self._persist()
+            if resume_enabled(self.opts):
+                self._log("warn", f"{self.label}：ここまでを記録しました。"
+                                  f"同じ条件でもう一度動かすと続きから取ります"
+                                  f"（済み {len(self.done_codes)}銘柄）")
+
+    def note(self) -> str:
+        """最後のログに足す1行。分割していなければ空。"""
+        if not self.parts:
+            return ""
+        names = "・".join(os.path.basename(p) for p in self.parts[:3])
+        more = "…" if len(self.parts) > 3 else ""
+        return (f"{self.label}：大きいので {len(self.parts)}本に分けて保存しました"
+                f"（{self.flushed_rows:,}行／{names}{more}）")
