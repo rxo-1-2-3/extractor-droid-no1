@@ -185,6 +185,107 @@ class TestFetchTdnet(unittest.TestCase):
         self.assertEqual(summary["取得件数"].iloc[0], 3)
 
 
+class TestRealListPage(unittest.TestCase):
+    """実機2026/12/08の一覧ページ（全154件・1ページ100件）で解析を確かめる。
+
+    このページでは <tr> に class が無く、行の色分けは
+    <td class="oddnew-L kjTime"> のように td 側に付いていた。
+    tr の class を見ていた旧実装はここで0行になる。
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        import pathlib
+        cls.html = (pathlib.Path(__file__).parent / "fixtures"
+                    / "tdnet_list_001_20261208.html").read_text(encoding="utf-8")
+        cls.parsed = tdnet._parse_list_page(cls.html)
+
+    def test_rows_are_found_without_tr_class(self):
+        self.assertEqual(len(self.parsed.rows), 100)
+
+    def test_header_and_pager_rows_are_not_picked_up(self):
+        """見出し(header-L/M/R)とページャー(pagerTd)は kj* を持たないので入らない。"""
+        for row in self.parsed.rows:
+            self.assertIn("kjTime", row)
+            self.assertNotIn("時刻", row.get("kjTime", ""))
+
+    def test_total_and_date(self):
+        self.assertEqual(self.parsed.total_count, 154)       # 「1～100件 / 全154件」
+        self.assertEqual(self.parsed.date_str, "20261208")
+
+    def test_first_row(self):
+        row = self.parsed.rows[0]
+        self.assertEqual(row["kjTime"], "17:20")
+        self.assertEqual(row["kjCode"], "28590")
+        self.assertEqual(row["kjName"], "ＳＴＯＸＸヘッジ有")   # 全角空白の詰めは落とす
+        self.assertEqual(row["kjTitle"], "ETFの収益分配のお知らせ")
+        self.assertEqual(row["pdf_url"], "140120261208593433.pdf")
+        self.assertEqual(row["kjPlace"], "東")
+        self.assertEqual(row["kjHistroy"], "")               # 全角空白だけの列
+
+    def test_multi_exchange_listing(self):
+        """複数市場は「東名」「東札」「東福」のように連なる。"""
+        places = {r["kjPlace"] for r in self.parsed.rows}
+        self.assertIn("東名", places)
+        self.assertTrue({"東", "福"} <= places)
+
+    def test_xbrl_rows(self):
+        """XBRLがある行だけ zip のリンクを持つ。決算短信は0812、業績修正は0912。"""
+        xbrl = [r for r in self.parsed.rows if r.get("xbrl_url")]
+        self.assertEqual(len(xbrl), 10)
+        self.assertEqual(len(self.parsed.xbrl_links), 10)
+        self.assertTrue(all(r["xbrl_url"].endswith(".zip") for r in xbrl))
+        self.assertIn("081220261208593290.zip", self.parsed.xbrl_links)
+
+    def test_every_row_has_a_pdf(self):
+        self.assertEqual(len(self.parsed.pdf_links), 100)
+        self.assertTrue(all(r.get("pdf_url") for r in self.parsed.rows))
+
+    def test_code4_is_added_for_joining(self):
+        for raw, want in (("28590", "2859"), ("486A0", "486A"), ("13054", "1305"),
+                          ("587A4", "587A"), ("", ""), ("1301", "1301")):
+            self.assertEqual(tdnet._code4(raw), want)
+
+    def test_dataframe_has_both_codes(self):
+        logs = []
+        job = SimpleNamespace(
+            mode="tdnet", state="running", rows=0, opts={"tdnet_date": "20261208"},
+            done=0, stop_flag=threading.Event(),
+            log=lambda level, msg: logs.append((level, msg)))
+        mock_bulk = MagicMock()
+        mock_bulk._get.return_value = self.html.encode("utf-8")
+        with patch.object(tdnet, "_bulk", mock_bulk):
+            out = tdnet.fetch_tdnet(job)
+        df = out["TDnet_20261208"]
+        self.assertEqual(list(df.columns)[:3], ["時刻", "証券コード", "コード"])
+        self.assertEqual(df.iloc[0]["証券コード"], "2859")
+        self.assertEqual(df.iloc[0]["コード"], "28590")
+
+    def test_paging_follows_total_count(self):
+        """全154件なので1ページ100件では足りず、2ページ目を取りに行く。"""
+        logs = []
+        job = SimpleNamespace(
+            mode="tdnet", state="running", rows=0, opts={"tdnet_date": "20261208"},
+            done=0, stop_flag=threading.Event(),
+            log=lambda level, msg: logs.append((level, msg)))
+        mock_bulk = MagicMock()
+        mock_bulk._get.return_value = self.html.encode("utf-8")
+        with patch.object(tdnet, "_bulk", mock_bulk):
+            tdnet.fetch_tdnet(job)
+        urls = [m for _l, m in logs if "I_list_" in m]
+        self.assertEqual(len(urls), 2)
+        self.assertIn("I_list_002_20261208.html", urls[1])
+
+    def test_revision_flag_from_tr_class(self):
+        """表題の訂正・削除は tr の class で示される（赤=削除・緑=更新）。"""
+        html = self.html.replace('<tr>\n<td class="oddnew-L kjTime" noWrap>17:20</td>',
+                                 '<tr class="hyodaiUpd">\n'
+                                 '<td class="oddnew-L kjTime" noWrap>17:20</td>', 1)
+        rows = tdnet._parse_list_page(html).rows
+        self.assertEqual(rows[0].get("変更区分"), "更新")
+        self.assertNotIn("変更区分", rows[1])
+
+
 class TestEndpoint(unittest.TestCase):
     """接続先。www.tdnet.info を見ていて名前解決に失敗していた（実行ログの Errno 11001）。
 

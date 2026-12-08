@@ -60,6 +60,17 @@ _DATE_RE = re.compile(r"(\d{4})年(\d{1,2})月(\d{1,2})日")
 # PDF / XBRL ダウンロード拡張子
 _DL_EXTS = re.compile(r"\.(pdf|zip)$", re.I)
 
+# TDnetのコードは5桁（4桁＋1桁）。実機では 28590・486A0・13054・587A4 などが出る。
+# 他モードは4桁なので、突き合わせ用に4桁も持たせる。
+_TD_CODE_RE = re.compile(r"^([0-9A-Za-z]{4})[0-9]$")
+
+
+def _code4(raw: str) -> str:
+    """TDnetの5桁コードを他モードと同じ4桁にする（28590→2859、486A0→486A）。"""
+    s = str(raw or "").strip()
+    m = _TD_CODE_RE.match(s)
+    return m.group(1) if m else s
+
 
 # ── HTML パーサー ────────────────────────────────────────────────────────
 class _TdnetListParser(HTMLParser):
@@ -70,10 +81,16 @@ class _TdnetListParser(HTMLParser):
       時刻    | コード | 会社名 | 表題    | XBRL   | 取引所  | 更新履歴
     """
 
-    # テーブル行を検出するCSSクラス接頭辞
-    _ROW_PREFIX = ("oddnew-", "evennew-")
+    # 実機2026/12/08のページでは <tr> に class が無く、行の色分けは
+    # <td class="oddnew-L kjTime"> のように td 側に付いている。
+    # そのため tr の class で行を見つけることはできない。
+    # どの tr も行の候補として扱い、kj* 列を1つでも拾えたものだけ採用する。
+    # 見出し行(header-L/M/R)やページャー(pagerTd)は kj* を持たないので入らない。
+    _ROW_PREFIX = ("oddnew-", "evennew-")      # 旧版の tr class（残っていても動く）
     _COL_CLASSES = ("kjTime", "kjCode", "kjName", "kjTitle",
                     "kjXbrl", "kjPlace", "kjHistroy")
+    # 表題の訂正・削除は tr の class で示される（赤=削除、緑=更新）
+    _TR_FLAGS = {"hyodaiDel": "削除", "hyodaiUpd": "更新"}
 
     def __init__(self):
         super().__init__()
@@ -97,12 +114,13 @@ class _TdnetListParser(HTMLParser):
         attr_d = dict(attrs)
         cls = attr_d.get("class", "") or ""
 
-        # テーブル行 <tr class="oddnew-M oddnew-tit">
+        # どの tr も行の候補にする。採用は </tr> で kj* 列の有無で決める
         if tag == "tr":
-            for pfx in self._ROW_PREFIX:
-                if cls.startswith(pfx):
-                    self._in_row = True
-                    self._cur_row = {}
+            self._in_row = True
+            self._cur_row = {}
+            for flag, label in self._TR_FLAGS.items():
+                if flag in cls:
+                    self._cur_row["変更区分"] = label
                     break
 
         # テーブルセル <td class="kjTitle">
@@ -154,7 +172,8 @@ class _TdnetListParser(HTMLParser):
 
         if tag == "tr" and self._in_row:
             self._in_row = False
-            if self._cur_row:
+            # kj* 列を1つも拾えていない行は見出しやページャー。採らない
+            if any(c in self._cur_row for c in self._COL_CLASSES):
                 self.rows.append(self._cur_row)
             self._cur_row = {}
 
@@ -321,6 +340,10 @@ def fetch_tdnet(job: Any) -> dict[str, pd.DataFrame]:
             "xbrl_url": "XBRL_URL",
         }
         df.rename(columns=col_map, inplace=True)
+        if "コード" in df.columns:
+            # 他モード（JPX株価情報・JAXなど）と突き合わせるための4桁を足す。
+            # 元の5桁も残す（TDnetのPDF名などと対応を取るため）
+            df.insert(1, "証券コード", df["コード"].map(_code4))
         sheet = safe_sheet_name(f"TDnet_{kaiji_date}")
         payload[sheet] = df
         job.rows = getattr(job, "rows", 0) + len(df)
