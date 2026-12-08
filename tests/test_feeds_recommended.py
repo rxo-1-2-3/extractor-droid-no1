@@ -52,12 +52,16 @@ class TestJpxFeeds:
 
 
 class TestRecommended:
+    # 公的機関・取引所・業界団体の公式ドメインだけ。探索で読めたものを足している
+    HOSTS = {"www.fsa.go.jp", "www.boj.or.jp", "www.jpx.co.jp", "www.jscc.co.jp",
+             "www.jsda.or.jp", "www.nse.or.jp", "www.sse.or.jp", "www.t2fifa.or.jp",
+             "www.zenginkyo.or.jp", "www.cftc.gov", "www.fca.org.uk"}
+
     def test_公式ドメインのhttpsだけ(self):
         for f in watch.RECOMMENDED_FEEDS:
             assert f["url"].startswith("https://"), f["url"]
             host = re.match(r"https://([^/]+)/", f["url"]).group(1)
-            assert host in ("www.fsa.go.jp", "www.boj.or.jp", "www.jpx.co.jp",
-                            "www.jscc.co.jp"), host
+            assert host in self.HOSTS, host
 
     def test_必要な項目がそろっている(self):
         # page / place は画面側の一覧（FEED_PAGES / FEED_PLACES）の値でなければ
@@ -79,8 +83,8 @@ class TestRecommended:
         assert len(got) == len(rows)
 
     def test_RSSの上限を超えない(self):
-        # custom_feeds は20件まで。おすすめだけで埋めてしまわない
-        assert len(watch.RECOMMENDED_FEEDS) <= 10
+        # custom_feeds は20件まで。おすすめを全部足しても余裕を残す
+        assert len(watch.RECOMMENDED_FEEDS) <= 15
 
     def test_理由が書いてある(self):
         # 「なぜ株に関係するのか」が無いおすすめは出さない
@@ -175,6 +179,35 @@ class TestApi:
     def test_キャッシュさせない(self, client):
         res = client.get("/api/feeds/recommended")
         assert res.headers.get("Cache-Control") == "no-store"
+
+
+class TestDateFormats:
+    """探索で実際に出てきた日付の書き方（読めないと最新順が崩れる）。"""
+
+    def test_月名が先に来る書き方(self):
+        # 英国FCAのフィードがこの形
+        assert watch._iso("Monday, December 7, 2026 - 08:34") == "2026-12-07"
+        assert watch._iso("December 7, 2026") == "2026-12-07"
+        assert watch._iso("Dec 7, 2026") == "2026-12-07"
+
+    def test_日が先に来る書き方(self):
+        assert watch._iso("Tue, 09 Dec 2026 15:00:00 +0900") == "2026-12-09"
+
+    def test_年月日(self):
+        assert watch._iso("2026年11月27日") == "2026-11-27"
+
+    def test_令和(self):
+        assert watch._iso("令和8年11月27日") == "2026-11-27"
+        assert watch._iso("令和 8年 1月 5日") == "2026-01-05"
+
+    def test_ISO形式(self):
+        assert watch._iso("2026-12-09T15:00:00+09:00") == "2026-12-09"
+        assert watch._iso("2026/12/09") == "2026-12-09"
+
+    def test_読めなければそのまま(self):
+        assert watch._iso("なにか") == "なにか"
+        assert watch._iso("") == ""
+        assert watch._iso(None) == ""
 
 
 if __name__ == "__main__":
