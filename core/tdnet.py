@@ -9,7 +9,9 @@
 
 ページ構造:
   ・メインページ内 iframe が I_list_001_YYYYMMDD.html を読み込む
+    （実機2026/12/08のHTMLで確認。src は同じディレクトリの相対パス）
   ・ページは 100 件ずつ、 I_list_002_... と連番
+  ・トップページの「公開日」セレクタに、掲載されている31日分の日付が並ぶ
   ・テーブル行: kjTime, kjCode, kjName, kjTitle, kjXbrl, kjPlace, kjHistroy
   ・カウント: ``<div class="kaijiSum">1～100件&nbsp;/&nbsp;全219件</div>``
   ・日付: ``<div id="kaiji-date-1">2026年12月04日</div>``
@@ -41,6 +43,12 @@ def _b():
 
 # ── 定数 ─────────────────────────────────────────────────────────────────
 BASE = "https://www.release.tdnet.info/inbs/"
+MAIN_URL = BASE + "I_main_00.html"
+
+# トップページの「公開日」セレクタ。掲載されている日付が新しい順に31個並ぶ。
+# <option value="I_list_001_20261208.html">2026/12/08(火)</option>
+# 土日の分も入っている（開示が無くてもページ自体はある）。
+_DAY_OPTION_RE = re.compile(r'value="I_list_001_(\d{8})\.html"')
 LIST_URL = BASE + "I_list_{page:03d}_{date}.html"
 
 # 開示件数を取得する正規表現  "全219件" など
@@ -173,6 +181,44 @@ def _parse_list_page(html: str) -> _TdnetListParser:
 
 
 # ── メインフェッチ ───────────────────────────────────────────────────────
+def _is_dns_error(err: Exception) -> bool:
+    """名前解決の失敗か。Windowsは Errno 11001、Linuxは Errno -2/-5。"""
+    s = str(err)
+    return ("getaddrinfo" in s or "Name or service not known" in s
+            or "11001" in s or "No address associated" in s)
+
+
+def available_dates(html_text: str) -> list[str]:
+    """トップページの「公開日」セレクタから掲載日を取り出す（新しい順・YYYYMMDD）。"""
+    return list(dict.fromkeys(_DAY_OPTION_RE.findall(html_text or "")))
+
+
+def _hint_available_dates(job: Any, b: Any, target_date: str) -> None:
+    """一覧が取れなかったとき、掲載されている日付を調べて知らせる。
+
+    掲載は31日分で、それを過ぎた日付のページは無い。日付の指定間違いと、
+    通信そのものの失敗を分けるために、失敗したときだけトップページを見る
+    （正常時は余計なリクエストを出さない）。
+    """
+    try:
+        raw = b._get(MAIN_URL)
+    except Exception as e:
+        job.log("warn", f"TDnet：掲載日の確認もできませんでした（{e}）")
+        return
+    text = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
+    dates = available_dates(text)
+    if not dates:
+        job.log("warn", "TDnet：トップページに公開日の一覧が見つかりません。"
+                        "ページの作りが変わった可能性があります")
+        return
+    if target_date in dates:
+        job.log("warn", f"TDnet：{target_date} は掲載日の一覧に入っています。"
+                        f"一時的な失敗の可能性があるので、時間をおいて試してください")
+    else:
+        job.log("error", f"TDnet：{target_date} は掲載期間を過ぎています。"
+                         f"いま載っているのは {dates[-1]}〜{dates[0]} の{len(dates)}日分です")
+
+
 def fetch_tdnet(job: Any) -> dict[str, pd.DataFrame]:
     """TDnet 適時開示一覧をスクレイピングし、開示情報を DataFrame で返す。
 
@@ -217,11 +263,12 @@ def fetch_tdnet(job: Any) -> dict[str, pd.DataFrame]:
                 job.log("warn", f"最初のページ取得失敗: {e}")
                 # 名前解決に失敗＝通信にも行けていない。接続先が変わった可能性が高いので
                 # 「休日で開示なし」と取り違えないよう、切り分けを書いておく。
-                if "getaddrinfo" in str(e) or "Name or service not known" in str(e) \
-                        or "11001" in str(e):
+                if _is_dns_error(e):
                     job.log("error", f"TDnet：ホスト名を解決できませんでした。"
                                      f"接続先（{BASE}）が変わった可能性があります。"
                                      f"休日で開示が無いのとは別の原因です")
+                else:
+                    _hint_available_dates(job, b, target_date)
                 break
             # 2ページ目以降は「ページなし＝全件取得済み」と判断
             job.log("info", f"ページ {page_no} なし（全件取得済み）")

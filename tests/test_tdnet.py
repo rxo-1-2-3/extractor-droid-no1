@@ -1,6 +1,7 @@
 """TDnet モジュールのユニットテスト。"""
 
 import threading
+import urllib.error
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch, MagicMock
@@ -201,6 +202,75 @@ class TestEndpoint(unittest.TestCase):
                          "https://www.release.tdnet.info/inbs/I_list_001_20261208.html")
         self.assertEqual(tdnet.LIST_URL.format(page=12, date="20261208"),
                          "https://www.release.tdnet.info/inbs/I_list_012_20261208.html")
+
+    def test_day_selector_of_the_real_page(self):
+        """実機2026/12/08のトップページHTMLから掲載日を読む。"""
+        import pathlib
+        html = (pathlib.Path(__file__).parent / "fixtures"
+                / "tdnet_main_00.html").read_text(encoding="utf-8")
+        dates = tdnet.available_dates(html)
+        self.assertEqual(len(dates), 31)              # 掲載は31日分
+        self.assertEqual(dates[0], "20261208")        # 新しい順
+        self.assertEqual(dates[-1], "20261108")
+        self.assertIn("20261206", dates)              # 土日のページもある
+        self.assertIn('src="I_list_001_20261208.html"', html)   # iframeは相対パス
+
+    def test_available_dates_on_junk(self):
+        self.assertEqual(tdnet.available_dates(""), [])
+        self.assertEqual(tdnet.available_dates("<html></html>"), [])
+
+    def test_out_of_window_date_is_explained(self):
+        """31日より前の日付を指定したとき、掲載期間を過ぎたことを知らせる。"""
+        import pathlib
+        main_html = (pathlib.Path(__file__).parent / "fixtures"
+                     / "tdnet_main_00.html").read_bytes()
+        logs = []
+        job = SimpleNamespace(
+            mode="tdnet", state="running", rows=0, opts={"tdnet_date": "20260401"},
+            done=0, stop_flag=threading.Event(),
+            log=lambda level, msg: logs.append((level, msg)))
+        mock_bulk = MagicMock()
+        mock_bulk._get.side_effect = [
+            urllib.error.HTTPError("u", 404, "Not Found", None, None),   # 一覧ページ
+            main_html,                                                   # トップページ
+        ]
+        with patch.object(tdnet, "_bulk", mock_bulk):
+            tdnet.fetch_tdnet(job)
+        self.assertTrue(any(lv == "error" and "掲載期間を過ぎています" in m
+                            and "20261108" in m and "20261208" in m for lv, m in logs), logs)
+
+    def test_transient_failure_is_distinguished(self):
+        """掲載日の一覧に入っているなら、日付の誤りではなく一時的な失敗と言う。"""
+        import pathlib
+        main_html = (pathlib.Path(__file__).parent / "fixtures"
+                     / "tdnet_main_00.html").read_bytes()
+        logs = []
+        job = SimpleNamespace(
+            mode="tdnet", state="running", rows=0, opts={"tdnet_date": "20261208"},
+            done=0, stop_flag=threading.Event(),
+            log=lambda level, msg: logs.append((level, msg)))
+        mock_bulk = MagicMock()
+        mock_bulk._get.side_effect = [
+            urllib.error.HTTPError("u", 503, "Service Unavailable", None, None),
+            main_html,
+        ]
+        with patch.object(tdnet, "_bulk", mock_bulk):
+            tdnet.fetch_tdnet(job)
+        self.assertTrue(any("一時的な失敗" in m for _lv, m in logs), logs)
+        self.assertFalse(any("掲載期間を過ぎています" in m for _lv, m in logs))
+
+    def test_dns_failure_does_not_fetch_top_page(self):
+        """名前解決できないのにトップページを取りに行っても無駄。"""
+        logs = []
+        job = SimpleNamespace(
+            mode="tdnet", state="running", rows=0, opts={"tdnet_date": "20261208"},
+            done=0, stop_flag=threading.Event(),
+            log=lambda level, msg: logs.append((level, msg)))
+        mock_bulk = MagicMock()
+        mock_bulk._get.side_effect = OSError("[Errno 11001] getaddrinfo failed")
+        with patch.object(tdnet, "_bulk", mock_bulk):
+            tdnet.fetch_tdnet(job)
+        self.assertEqual(mock_bulk._get.call_count, 1)
 
     def test_dns_failure_is_explained(self):
         """名前解決の失敗を「休日で開示なし」と取り違えないこと。"""
