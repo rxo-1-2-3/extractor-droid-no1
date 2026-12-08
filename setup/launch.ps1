@@ -127,3 +127,11 @@ Start-Job -ScriptBlock {
 } -ArgumentList $Url | Out-Null
 
 & $VenvPy (Join-Path $Root "app.py")
+
+# 本体が起動できなかったとき（二重起動・ポート使用中など）は、説明を読む間だけ窓を残す
+if ($LASTEXITCODE -ne 0) {
+  Say ""
+  Say "本体を起動できませんでした。上の説明をお読みください。" "Yellow"
+  Read-Host "Enter で閉じます"
+  exit 1
+}
