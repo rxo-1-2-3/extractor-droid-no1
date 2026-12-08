@@ -763,7 +763,10 @@ def fetch_jpxdetail(job) -> dict[str, pd.DataFrame]:
                 break
 
         job.done = idx
-        job.rows = len(all_basic)
+        # 出力する全シートの合計。基本情報だけを入れると、ジョブ一覧の「行数」が
+        # 他モード（全シート合計）と意味が違ってしまい、取得量を読み違える。
+        job.rows = (len(all_basic) + len(all_disc) + len(all_filings)
+                    + len(all_stat) + len(all_gov) + len(all_files))
 
         if idx < len(tickers) and not job.stop_flag.is_set():
             time.sleep(sleep_sec)

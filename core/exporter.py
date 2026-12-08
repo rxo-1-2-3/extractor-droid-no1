@@ -97,6 +97,24 @@ def _split_by_period(df, years=1, threshold=100000):
     return out or None
 
 
+def _split_rows(name, df):
+    """Excelの行上限を超える表を「続き」シートに分ける。
+
+    _fit_excel は上限を超えた行を黙って捨てる（列は _切詰 列で知らせるのに、行は
+    何も出ない）。集めたデータを落とさない（理念3）ため、ここで分けてから渡す。
+    日足は _split_by_period で年ごとに分かれるが、銘柄数が増えると1年ぶんでも
+    超える（約4,300銘柄×245営業日＝1,053,500行）ので、その先の受け皿が要る。
+    """
+    limit = XL_MAX_ROWS - 1
+    if len(df) <= limit:
+        return [(name, df)]
+    out = []
+    for i in range(0, len(df), limit):
+        part = i // limit + 1
+        out.append((name if part == 1 else f"{name}_続き{part}", df.iloc[i:i + limit]))
+    return out
+
+
 def export(mode, payload, fmt="xlsx"):
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     frames = _frames(payload)
@@ -137,6 +155,7 @@ def export(mode, payload, fmt="xlsx"):
             try:
                 split = _split_by_period(df)
                 items = list(split.items()) if split else [(name, df)]
+                items = [p for sname, sdf in items for p in _split_rows(sname, sdf)]
                 for sname, sdf in items:
                     _fit_excel(sdf).to_excel(
                         xw, sheet_name=safe_sheet_name(sname, used), index=False)
