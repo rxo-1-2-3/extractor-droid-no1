@@ -40,7 +40,7 @@ from .jquote import fetch_jquote, fetch_jquote_detail
 from .ychart import fetch_ychart
 from .jquants import fetch_jquants
 from .settings import RAW_DIR, UA
-from .utils import safe_sheet_name, to_num
+from .utils import clean_file_stem, safe_sheet_name, to_num
 
 HEADERS = {"User-Agent": UA}
 
@@ -318,7 +318,39 @@ def _decode_csv(raw):
     return raw.decode("cp932", errors="replace")
 
 
-def _save_raw(source, sheet, ext, raw, rows, source_url=None):
+def _same_content_warning(job, sheet, digest):
+    """同じ取得の中で、中身が1バイトも違わないファイルが2つ出たら知らせる。
+
+    実際に起きていたこと：
+      ・jax_全銘柄_ナイト が jax_全銘柄_デイ と完全一致（夜間のデータが無い）
+      ・jsda 債券関係 の 12/03 と 12/04 が完全一致（日付指定が効いていない）
+    どちらも名前は違うのに中身は同じで、エラーも出ないので気づけない。
+    ハッシュが衝突したときだけログに出す（取得は止めない。原本は両方残す）。
+    """
+    if job is None or not digest:
+        return
+    seen = getattr(job, "_raw_digests", None)
+    if seen is None:
+        seen = {}
+        try:
+            job._raw_digests = seen
+        except Exception:
+            return
+    first = seen.get(digest)
+    if first is None:
+        seen[digest] = sheet
+        return
+    if first == sheet:
+        return
+    try:
+        job.log("warn", f"中身が同一：『{sheet}』は『{first}』と1バイトも違いません。"
+                        f"取得元が同じ内容を返している（URLの取り違えか、"
+                        f"日付指定が効いていない）可能性があります")
+    except Exception:
+        pass
+
+
+def _save_raw(source, sheet, ext, raw, rows, source_url=None, job=None):
     """原本を保存する。P0-01：既存を上書きしない。
     同一内容なら再利用、内容が異なれば時刻+ハッシュで版を分けて両方残す。
     書き込みは tmp→fsync→rename の原子的確定で、途中停止でも壊れた原本を残さない。
@@ -327,7 +359,10 @@ def _save_raw(source, sheet, ext, raw, rows, source_url=None):
     d = os.path.join(RAW_DIR, on)
     os.makedirs(d, exist_ok=True)
     digest = hashlib.sha256(raw).hexdigest()        # P1-01：来歴にハッシュを残す
-    path = os.path.join(d, f"{source}_{safe_sheet_name(sheet)}{ext}")
+    _same_content_warning(job, sheet, digest)       # 名前違い・中身同じを見つける
+    # 名前を整える（二重拡張子・元名の _csv 残留・末尾の _ ・空白・閉じ忘れ括弧）
+    stem = clean_file_stem(f"{source}_{safe_sheet_name(sheet)}", ext)
+    path = os.path.join(d, f"{stem}{ext}")
     if os.path.exists(path):
         try:
             with open(path, "rb") as f:
@@ -507,7 +542,7 @@ def fetch_taisyaku(job):
             if url.lower().endswith(".zip"):
                 raw = _zip_safe_first_bytes(raw)        # 展開爆弾ガード付きで先頭エントリを読む
             df = _df_from_csv_text(_decode_csv(raw))
-            _save_raw("taisyaku", sheet, ".csv", raw, len(df))
+            _save_raw("taisyaku", sheet, ".csv", raw, len(df), job=job)
             payload[sheet] = df
             total += len(df)
             job.log("success", f"{sheet} — {len(df)} 行")
@@ -526,10 +561,27 @@ from .jpxsources import (JPX_FILE_TARGETS, JPX_HTML_TARGETS, JPX_JS_TARGETS,
                          JPX_JSON_FILE_TARGETS, JPX_PDF_TARGETS, JSDA_FILE_TARGETS)
 
 
+# 分かりにくい名前を直したときの読み替え表（旧名で保存された項目選択を効かせるため）。
+# 名前を変えても、利用者が前に外した項目が勝手に復活しないようにする。
+RENAMED_SHEETS = {
+    "銘柄ディレクトリ_昼U": "銘柄ディレクトリ_Uマーケット昼",
+    "FSA四本値_昼U": "FSA四本値_Uマーケット昼",
+}
+
+
 def _included(job, name):
-    """項目選択フィルタ。opts['include'] が空なら全取得、指定があればその名前だけ取得する。"""
+    """項目選択フィルタ。opts['include'] が空なら全取得、指定があればその名前だけ取得する。
+
+    名前を変えた項目は、旧名で保存された選択でも通す（後方互換）。
+    """
     inc = (getattr(job, "opts", {}) or {}).get("include")
-    return True if not inc else (name in set(inc))
+    if not inc:
+        return True
+    names = set(inc)
+    if name in names:
+        return True
+    olds = [o for o, new in RENAMED_SHEETS.items() if new == name]
+    return any(o in names for o in olds)
 
 
 def _dedup_keep(seq):
@@ -786,7 +838,7 @@ def _fetch_jpx_files(job, payload, page_cache, targets=None, source="jpx"):
                     job.log("warn", f"{sheet}: 申込日を特定できず、時系列蓄積はスキップ")
                 job.log("success", f"{sheet} — {len(special)} 行（整形）({fname})")
             else:
-                _save_raw(source, sheet, ext, raw, len(df))
+                _save_raw(source, sheet, ext, raw, len(df), job=job)
                 payload[sheet] = _promote_header(df)       # タイトル・注記行で見出しがずれるのを補正
                 job.log("success", f"{sheet} — {len(payload[sheet])} 行 ({fname})")
         except Exception as e:
@@ -987,7 +1039,7 @@ def _fetch_jpx_json_files(job, payload, targets=None, source="jpx"):
             ext = os.path.splitext(urllib.parse.urlparse(url).path)[1].lower() or ".dat"
             df = (_df_from_csv_text(_decode_csv(fraw)) if ext == ".csv"
                   else _read_excel_bytes(fraw, ext))
-            _save_raw(source, sheet, ext, fraw, len(df))
+            _save_raw(source, sheet, ext, fraw, len(df), job=job)
             payload[sheet] = _promote_header(df)
             job.log("success", f"{sheet} — {len(payload[sheet])} 行 ({fname}／"
                                f"{d[:4]}-{d[4:6]}-{d[6:]} 分・全{len(cands)}日掲載)")
@@ -1127,7 +1179,7 @@ def _fetch_jpx_pdf(job, payload, page_cache):
                     job.log("info", f"{sheet}: 代替手法で取得（{method}）")
                 else:
                     job.log("info", f"{sheet} ← {fname}")
-            _save_raw("jpx", sheet, ".pdf", raw, 0)
+            _save_raw("jpx", sheet, ".pdf", raw, 0, job=job)
             df, used = _parse_pdf_best(raw, t["parser"])   # 読める可能性の高い順に試す
             if df.empty:
                 raise RuntimeError("PDFは取得できたが表として解釈できません"
@@ -1256,7 +1308,7 @@ def _fetch_jpx_index_files(job, payload, page_cache, cap=40):
             break
         try:
             raw = _get(u, timeout=60)
-            _save_raw("jpx", f"指数_{label[:24]}", "." + ext, raw, 0)
+            _save_raw("jpx", f"指数_{label[:24]}", "." + ext, raw, 0, job=job)
             if ext == "csv":
                 df = _df_from_csv_text(_decode_csv(raw))
             elif ext.startswith("xls"):
@@ -1402,7 +1454,7 @@ def fetch_pts(job):
         "出来高TOP50": top("出来高", False),
     }
     raw = df.to_csv(index=False).encode("utf-8-sig")
-    _save_raw("pts", "全銘柄", ".csv", raw, len(df))
+    _save_raw("pts", "全銘柄", ".csv", raw, len(df), job=job)
     job.log("success", f"{len(df)} 銘柄を集計しました（騰落率は始値比。基準値段は非配布）")
     return payload
 
@@ -1472,7 +1524,7 @@ def fetch_jax(job):
             if df.empty:                              # 0件（売買停止なしの日など）は正常
                 job.log("info", f"{name}: 0件（本日該当なし）")
                 continue
-            _save_raw("jax", name, ".csv", raw, len(df))
+            _save_raw("jax", name, ".csv", raw, len(df), job=job)
             payload[name] = df
             job.log("success", f"{name} — {len(df)} 行")
         except Exception as e:
@@ -1494,7 +1546,7 @@ def fetch_jax(job):
             tidy = _find_header(df)
             if tidy is not None and not tidy.empty:
                 df = tidy
-            _save_raw("jax", name, ".xlsx", raw, len(df))
+            _save_raw("jax", name, ".xlsx", raw, len(df), job=job)
             payload[name] = df.astype(str)
             job.log("success", f"{name} — {len(df)} 行（{u.rsplit('/', 1)[-1]}）")
         except Exception as e:
@@ -1641,7 +1693,7 @@ def _fetch_jindex_aux(job):
         if df is not None and not df.empty:
             out[f"指数_{label}"] = df.astype(str)
             _save_raw("jindex", f"指数_{label}", ".csv",
-                      df.to_csv(index=False).encode("utf-8-sig"), len(df))
+                      df.to_csv(index=False).encode("utf-8-sig"), len(df), job=job)
             job.log("success", f"指数補助({label}) {len(df)}行を取得")
     return asof, out
 
@@ -1712,7 +1764,7 @@ def fetch_jindex(job):
     df = pd.DataFrame(rows)
     if asof:
         df.insert(0, "データ時刻", asof)
-    _save_raw("jindex", "市場指数", ".csv", df.to_csv(index=False).encode("utf-8-sig"), len(df))
+    _save_raw("jindex", "市場指数", ".csv", df.to_csv(index=False).encode("utf-8-sig"), len(df), job=job)
     job.rows = len(df)
     job.log("success", f"{len(df)} 指数を取得しました（{asof or '時刻不明'}）")
     out = {"市場指数": df}
@@ -1839,7 +1891,7 @@ def fetch_odx(job):
             raw, url = _odx_get(cand)
             if raw is not None:
                 df, ext = _odx_parse(raw, path)
-                _save_raw("odx", f"ODX日報_{date_s}", ext, raw, len(df))
+                _save_raw("odx", f"ODX日報_{date_s}", ext, raw, len(df), job=job)
                 payload[f"ODX日報_{date_s}"] = df.astype(str)
                 total += len(df)
                 job.log("success", f"ODX日報_{date_s} — {len(df)} 行（{url.rsplit('/', 1)[-1]}）")
@@ -1870,7 +1922,7 @@ def fetch_odx(job):
                 continue
             df, ext = _odx_parse(raw, fname or furl)
             name = f"{sheet}_{fupd}" if fupd else sheet
-            _save_raw("odx", name, ext, raw, len(df))
+            _save_raw("odx", name, ext, raw, len(df), job=job)
             payload[sheet] = df.astype(str)
             total += len(df)
             cc = ""
@@ -1893,7 +1945,7 @@ def fetch_odx(job):
                 job.log("warn", f"{sheet}({code}): 表が空でした")
                 continue
             name = f"{sheet}_{tupd[:10]}" if tupd else sheet
-            _save_raw("odx", name, ".csv", df.to_csv(index=False).encode("utf-8-sig"), len(df))
+            _save_raw("odx", name, ".csv", df.to_csv(index=False).encode("utf-8-sig"), len(df), job=job)
             payload[sheet] = df.astype(str)
             total += len(df)
             job.log("success", f"{sheet} — {len(df)} 行（table {code}）")
@@ -1944,7 +1996,7 @@ def fetch_jfut(job):
                 continue
             df = pd.DataFrame(rows)
             _save_raw("jfut", f"JPX先物_{label}", ".csv",
-                      df.to_csv(index=False).encode("utf-8-sig"), len(df))
+                      df.to_csv(index=False).encode("utf-8-sig"), len(df), job=job)
             payload[f"JPX先物_{label}"] = df.astype(str)
             total += len(df)
             job.log("success", f"JPX先物_{label} — {len(df)} 行 / {len(groups)} 商品")
@@ -1974,7 +2026,8 @@ JPTS_CSV = [
     ("売買代金別", f"{_CS}/dnd_by_turnover"),
     ("市場シェア別", f"{_CS}/dnd_by_marketshare"),
     ("ヒストリカル売買代金", f"{_CS}/dnd_historical_turnover"),
-    ("銘柄ディレクトリ_昼U", f"{_CS}/dnd_sec_directory/DAYU"),
+    # DAYU=U-Market。制限値幅が東証の約2倍（同社の公表資料）。名前に出しておく
+    ("銘柄ディレクトリ_Uマーケット昼", f"{_CS}/dnd_sec_directory/DAYU"),
     ("銘柄ディレクトリ_夜", f"{_CS}/dnd_sec_directory/NGHT"),
     ("歩み値_夜", f"{_CS}/dnd_ha/NGHT"),
     ("空売り規制CB_夜", f"{_CS}/dnd_ss_cb/NGHT"),
@@ -1993,7 +2046,7 @@ JPTS_CSV = [
 JPTS_DATED_CSV = [
     ("FSA日報_株式", f"{_PB}/fsa_daily_reports/jnx_daily_report_EQUITIES_{{date}}.csv"),
     ("FSA日報_JGB", f"{_PB}/fsa_daily_reports/jnx_daily_report_JGB_{{date}}.csv"),
-    ("FSA四本値_昼U", f"{_PB}/fsa_daily_reports/jnx_daily_stock_quotation_DAYU_{{date}}.csv"),
+    ("FSA四本値_Uマーケット昼", f"{_PB}/fsa_daily_reports/jnx_daily_stock_quotation_DAYU_{{date}}.csv"),
     ("FSA四本値_昼X", f"{_PB}/fsa_daily_reports/jnx_daily_stock_quotation_DAYX_{{date}}.csv"),
     ("FSA四本値_昼", f"{_PB}/fsa_daily_reports/jnx_daily_stock_quotation_DAY_{{date}}.csv"),
     ("FSA四本値_JGB", f"{_PB}/fsa_daily_reports/jnx_daily_stock_quotation_JGB_{{date}}.csv"),
@@ -2007,20 +2060,81 @@ JPTS_DATED_XLSX = [
 ]
 
 
+_DATE_IN_DATA = re.compile(r"^(date|日付|取引日|basedate|trade.?date)$", re.I)
+
+
+def _note_internal_date(job, sheet, df, expect=None):
+    """表の中に入っている日付を見て、取得日と違えば知らせる。
+
+    日付なしのURL（当日ぶんを返す口）は、相手の都合で古い日を返すことがある。
+    実際に、同じ1回の取得の中で 12-07・12-04・11-20 の3つが混ざっていた。
+    ファイル名からは分からないので、中の日付をログと戻り値で見えるようにする。
+    """
+    if job is None or df is None or getattr(df, "empty", True):
+        return None
+    cols = [c for c in df.columns if _DATE_IN_DATA.match(str(c).split(".")[-1].strip())]
+    if not cols:
+        return None
+    vals = (df[cols[0]].dropna().astype(str).str.strip()
+            .replace("", pd.NA).dropna().unique().tolist())
+    if not vals:
+        return None
+    inside = sorted(vals)[-1][:10]
+    expect = expect or date.today().isoformat()
+    if inside and inside != expect:
+        try:
+            job.log("warn", f"{sheet}: 中の日付は {inside} です"
+                            f"（取得日 {expect} と違います。相手が直近営業日ぶんを"
+                            f"返しているか、更新が止まっている可能性）")
+        except Exception:
+            pass
+    return inside
+
+
 def _jpts_csv_df(raw):
     """Japannext CSV をDataFrameに。先頭の `TIME,...` メタ行があれば落とす。"""
     text = _decode_csv(raw)
     lines = text.splitlines()
     if lines and lines[0].upper().startswith("TIME,"):
         text = "\n".join(lines[1:])
-    return _df_from_csv_text(text)
+    return _jpts_fix_session(_df_from_csv_text(text))
+
+
+# セッションが入る列。CSVは Market、JSONは Group。
+_SESSION_COLS = ("group", "market", "session", "セッション区分")
+
+
+def _jpts_fix_session(df):
+    """セッション列の表記をそろえ、説明列を足す。
+
+    CSVの Market は 'DAY'、JSONの Group は 'DAY '（末尾に半角スペース）で来る。
+    == 'DAY' で絞るとJSON側が0件になり、気づかないまま「データが無い」と読める。
+    値を正規化し、先頭に「セッション」列（U-Marketなら値幅が東証の約2倍と明記）を足す。
+    """
+    from . import normalize
+
+    hits = [c for c in df.columns
+            if str(c).split(".")[-1].strip().lower() in _SESSION_COLS]
+    if not hits:
+        return df
+    df = df.copy()
+    for col in hits:
+        df[col] = df[col].map(
+            lambda v: normalize.canon_session(v) if isinstance(v, str) else v)
+    if "セッション" not in df.columns:
+        label = df[hits[0]].map(
+            lambda v: normalize.session_label(v) if isinstance(v, str) and v else None)
+        if label.notna().any():
+            df.insert(min(len(df.columns), 1), "セッション", label)
+    return df
 
 
 def _jpts_master_df(raw):
     """JNX_MASTER_*.json（配列）から Orderbook 行を取り出して表にする。"""
     data = json.loads(_decode_csv(raw))
     rows = [r for r in data if isinstance(r, dict) and r.get("MessageType") == "Orderbook"]
-    return pd.json_normalize(rows) if rows else pd.json_normalize(data)
+    df = pd.json_normalize(rows) if rows else pd.json_normalize(data)
+    return _jpts_fix_session(df)
 
 
 # 福証/札証/名証は「存在しない日付ファイル」に対し 404 ではなく HTTP 200 でサイトの通常
@@ -2126,13 +2240,16 @@ def fetch_jpts(job):
                     g = m.group(0)
                     datestr = g if "-" in g else f"{g[0:4]}-{g[4:6]}-{g[6:8]}"
                 df = _jpts_csv_df(raw) if kind == "dcsv" else _read_excel_bytes(raw, ".xlsx")
-            _save_raw("pts", sheet, ext, raw, 0)
+            _save_raw("pts", sheet, ext, raw, 0, job=job)
             name = f"Japannext_{datestr}_{sheet}"       # シート名に日付とJapannext
             if df is None or df.empty:
                 payload[name] = pd.DataFrame([{"結果": "データなし"}])
                 job.log("warn", f"{sheet}: 空（時間帯・休配の可能性）")
             else:
                 df = df.astype(str)
+                inside = _note_internal_date(job, sheet, df)
+                if inside and inside != datestr:
+                    name = f"Japannext_{inside}_{sheet}"   # 名前は中の日付に合わせる
                 payload[name] = df
                 ccol = _html_code_col(df)                 # コード列があれば merge 連携（source=pts）
                 if ccol is not None:
@@ -2386,7 +2503,7 @@ def _fetch_fse_distribution(job, payload, wait):
         used.add(key)
         try:
             raw = _get(url, timeout=60)
-            _save_raw("fse", f"分布_{fn}", "." + ext, raw, 0)
+            _save_raw("fse", f"分布_{fn}", "." + ext, raw, 0, job=job)
             if ext in ("xlsx", "xls"):
                 df = _xlsx_all_concat(raw) if ext == "xlsx" else _read_excel_bytes(raw, "." + ext)
                 if df is not None and not df.empty:
@@ -2480,7 +2597,7 @@ def fetch_regional(job):
             ext = "." + kind
             src = ("fse" if label.startswith("福証")
                    else "nse" if label.startswith("名証") else "sse")
-            _save_raw(src, label, ext, raw, 0)
+            _save_raw(src, label, ext, raw, 0, job=job)
             if kind == "pdf":
                 _regional_add_pdf(job, payload, label, raw)
             elif kind == "csv":
@@ -2836,7 +2953,7 @@ def fetch_exstats(job):
                 if any(m in html for m in WAF_MARKERS):
                     job.log("error", f"{sheet}: アクセス制限を検知。取得を停止します")
                     break
-                _save_raw(src, sheet, ".html", html.encode("utf-8", "ignore"), 0)
+                _save_raw(src, sheet, ".html", html.encode("utf-8", "ignore"), 0, job=job)
                 tables = _tables_from_html(html)
                 via = ""
                 # 2) 静的で表が無ければブラウザ描画にフォールバック
@@ -3221,7 +3338,7 @@ def fetch_offexch(job):
         job.log("warn", f"月次相場表の取得に失敗: {_short_err(e)}")
 
     def _add_sheet(label, kind, raw):
-        _save_raw("jsda", f"{label}_{kind}", "." + kind, raw, 0)
+        _save_raw("jsda", f"{label}_{kind}", "." + kind, raw, 0, job=job)
         df = _offex_parse_file(raw, kind)
         if df is None or df.empty:
             job.log("info", f"{label} — 中身を表にできませんでした（{kind}）")
@@ -3863,7 +3980,7 @@ def fetch_jpx_listed(job):
         except Exception as e:
             job.log("warn", f"銘柄一覧：{page}ページ目を飛ばします（{e}）")
             continue
-        _save_raw("銘柄一覧", f"p{page:03d}", ".html", raw, 0)     # 理念：生HTMLを必ず残す
+        _save_raw("銘柄一覧", f"p{page:03d}", ".html", raw, 0, job=job)     # 理念：生HTMLを必ず残す
         page_html = raw.decode("utf-8", errors="ignore")
         page_codes = _JLIST_CODE_RE.findall(page_html)             # 権威あるコード
 
@@ -4066,7 +4183,7 @@ def fetch_kabutan_night(job):
             payload[sheet] = df
             total += len(df)
             raw = df.to_csv(index=False).encode("utf-8-sig")
-            _save_raw("kabutan", sheet, ".csv", raw, len(df))
+            _save_raw("kabutan", sheet, ".csv", raw, len(df), job=job)
             job.log("info", "%s: %d 銘柄" % (sheet, len(df)))
         else:
             payload[sheet] = pd.DataFrame([{"Message": "データなし（取引時間外か休場の可能性）"}])
@@ -4179,7 +4296,7 @@ def fetch_kabutan_info(job):
             df = pd.DataFrame(rows)
             payload[sheet] = df
             total += len(df)
-            _save_raw("kabutan", sheet, ".csv", df.to_csv(index=False).encode("utf-8-sig"), len(df))
+            _save_raw("kabutan", sheet, ".csv", df.to_csv(index=False).encode("utf-8-sig"), len(df), job=job)
             job.log("info", "%s: %d 件" % (sheet, len(df)))
         else:
             payload[sheet] = pd.DataFrame([{"Message": "データなし（時間外か構成変更の可能性）"}])
@@ -4277,7 +4394,7 @@ def fetch_kabutan_chart(job):
         try:
             raw = fetch_public_url(url)
             body = raw.decode("utf-8", errors="ignore")
-            _save_raw("kabutan_chart", code, ".json", raw, 1)
+            _save_raw("kabutan_chart", code, ".json", raw, 1, job=job)
             recs.append({"証券コード": code, "ステータス": "取得", "バイト数": len(raw),
                          "先頭": body[:120]})
             total += 1
@@ -4348,7 +4465,7 @@ def fetch_karauri(job):
             df = pd.DataFrame(rows)
             payload["空売り_" + sheet] = df
             total += len(df)
-            _save_raw("karauri", sheet, ".csv", df.to_csv(index=False).encode("utf-8-sig"), len(df))
+            _save_raw("karauri", sheet, ".csv", df.to_csv(index=False).encode("utf-8-sig"), len(df), job=job)
             job.log("info", "%s: %d 件" % (sheet, len(df)))
         else:
             payload["空売り_" + sheet] = pd.DataFrame([{"Message": "データなし（時間外か構成変更の可能性）"}])
@@ -4446,7 +4563,7 @@ def fetch_jasdec_fol(job):
         df = pd.DataFrame(rows)
         payload["外国人保有制限銘柄"] = df
         job.rows = len(df)
-        _save_raw("jasdec", "外国人保有制限銘柄", ".csv", df.to_csv(index=False).encode("utf-8-sig"), len(df))
+        _save_raw("jasdec", "外国人保有制限銘柄", ".csv", df.to_csv(index=False).encode("utf-8-sig"), len(df), job=job)
         job.log("success", "JASDEC 外国人保有制限銘柄を %d 件取得（%s）" % (len(df), csv_url))
     else:
         payload["外国人保有制限銘柄"] = pd.DataFrame([{"Message": "CSVにデータがありませんでした"}])

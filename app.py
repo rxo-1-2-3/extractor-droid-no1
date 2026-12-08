@@ -1235,18 +1235,29 @@ def api_out_zip():
 
 
 def _read_tabular(data, name):
-    """アップロード/出力ファイルのバイト列を DataFrame にする（xlsx/csv/parquet）。"""
+    """アップロード/出力ファイルのバイト列を DataFrame にする（xlsx/csv/parquet）。
+
+    コード列は必ず文字列に直す。`1301` が int64、`634A` 混在列が object になると
+    同じ銘柄が別物になり、結合が静かに0件になるため（監査B-6）。
+    """
+    from core import normalize
     low = (name or "").lower()
+    df = None
     if low.endswith((".xlsx", ".xlsm", ".xls")):
-        return pd.read_excel(io.BytesIO(data))
-    if low.endswith(".parquet"):
-        return pd.read_parquet(io.BytesIO(data))
-    for enc in ("utf-8-sig", "cp932", "utf-8"):
-        try:
-            return pd.read_csv(io.StringIO(data.decode(enc)))
-        except (UnicodeDecodeError, ValueError):
-            continue
-    raise ValueError("表として読み込めません")
+        df = pd.read_excel(io.BytesIO(data))
+    elif low.endswith(".parquet"):
+        df = pd.read_parquet(io.BytesIO(data))
+    else:
+        for enc in ("utf-8-sig", "cp932", "utf-8"):
+            try:
+                df = pd.read_csv(io.StringIO(data.decode(enc)))
+                break
+            except (UnicodeDecodeError, ValueError):
+                continue
+    if df is None:
+        raise ValueError("表として読み込めません")
+    fixed, _ = normalize.fix_code_columns(df, add_canonical=False)
+    return fixed
 
 
 def _combine_label(fname):

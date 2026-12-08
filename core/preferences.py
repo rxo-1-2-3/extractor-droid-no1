@@ -90,7 +90,7 @@ LABELS = {
     "reuse_raw": "原本を再利用して通信しない（2回目が速い）", "reuse_raw_days": "原本を使う日数（0＝当日のみ）",
     "chunk_rows": "この行数で一旦保存して続ける（0で無効）", "resume_enabled": "途中で止まったら続きから取る",
     "fields": "抽出する項目の選択",
-    "export_format": "出力形式", "auto_download": "完了時に自動ダウンロード", "desktop_notify": "完了時にデスクトップ通知",
+    "output_prefix": "出力ファイル名の接頭辞", "export_format": "出力形式", "auto_download": "完了時に自動ダウンロード", "desktop_notify": "完了時にデスクトップ通知",
     "gsave": "Googleに送信", "gmode": "Googleへの書き込み方式", "pdf_autoconvert": "PDFを自動でExcelに変換",
     "trigger_enabled": "自動トリガー", "trigger_mode": "自動取得のモード", "trigger_times": "実行時刻",
     "trigger_holiday_skip": "休業日は実行しない", "holidays": "追加休業日",
@@ -162,6 +162,9 @@ LABELS = {
 
 # 各項目が何をするものかの説明。設定画面でラベルの下に出す。
 HELP = {
+    "output_prefix": "出力ファイル名の先頭に付く名前です。空のままなら「抽出roid君1号」。"
+                     "アプリ名と同じ「抽出ロイド君1号」にしたいときはそう入れてください。"
+                     "既に出力したファイルの名前は変わりません。",
     "reuse_raw": "抽出した生データ（output/raw）は毎回そのまま残しています。同じ日に同じものを"
                  "取り直すとき、残っている原本を読んで通信しません。相手サーバーへの負荷が"
                  "ゼロになり、2回目の実行がほぼ待ち時間なしで終わります。"
@@ -287,7 +290,7 @@ GROUPS = {
     "大量抽出（分割保存と続きから）": ["chunk_rows", "resume_enabled"],
     "自動取得と営業日": ["trigger_enabled", "trigger_mode", "trigger_times", "trigger_holiday_skip", "jlist_monthly_enabled", "jlist_monthly_day",
                        "holidays", "schedule", "schedule_modes"],
-    "出力・PDF・保存先": ["export_format", "pdf_autoconvert", "auto_download", "desktop_notify",
+    "出力・PDF・保存先": ["output_prefix", "export_format", "pdf_autoconvert", "auto_download", "desktop_notify",
                       "gsave", "gmode", "job_ttl_hours", "max_upload_mb"],
     "通知・見張り": ["alert_enabled", "alert_webhook", "alert_rules",
                   "change_alert_rules", "change_alert_after_job",

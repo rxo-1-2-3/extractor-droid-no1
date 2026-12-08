@@ -118,26 +118,133 @@ def _dedup_keep_report(df, keys, qa=None, where=""):
     return df.drop_duplicates(subset=keys)
 
 
+_TAG_TRIM = re.compile(r"^[A-Za-z]:|#\d+$")
+
+
+def _suffix_from_tag(tag):
+    """結合元の名札から、列名に付ける短い出所名を作る。
+
+    `P:銘柄ディレクトリ_昼U#0` → `銘柄ディレクトリ_昼U`
+    これを `#2` の代わりに使う。`P_Upper Price Limit#2` では
+    どちらの板の値か分からず、東証の2倍の値を素の列名で掴む事故が起きる。
+    """
+    s = _TAG_TRIM.sub("", str(tag or "").strip())
+    s = re.sub(r"[\s　]+", "", s)
+    return s[:28]
+
+
 def _merge_keep(master, df, keys, tag="", qa=None):
-    """列名が衝突しても列を捨てず、衝突した列だけ一意名(#2,#3…)にして outer 結合する。
+    """列名が衝突しても列を捨てず、衝突した列に出所名を付けて outer 結合する。
+
     build_* の `c not in master.columns` 除外による列消失（後続フレームの同名列・取得日が
-    黙って消える問題）を防ぐ。どの出所の何列を退避したかは品質レポートに記録する。"""
+    黙って消える問題）を防ぐ。どの出所の何列を退避したかは品質レポートに記録する。
+    名前は `列_出所`（出所が分からないときだけ従来の `列#2`）。"""
     existing = set(master.columns)
+    suffix = _suffix_from_tag(tag)
     ren = {}
     for c in df.columns:
         if c in keys or c not in existing:
             continue
-        n = 2
-        nc = f"{c}#{n}"
-        while nc in existing or nc in ren.values():
-            n += 1
+        nc = f"{c}_{suffix}" if suffix else ""
+        if not nc or nc in existing or nc in ren.values():
+            n = 2
             nc = f"{c}#{n}"
+            while nc in existing or nc in ren.values():
+                n += 1
+                nc = f"{c}#{n}"
         ren[c] = nc
     if ren and qa is not None:
         qa.add("結合時の列衝突を保持", tag, len(ren),
                "／".join(f"{k}→{v}" for k, v in list(ren.items())[:8]))
     df2 = df.rename(columns=ren) if ren else df
     return master.merge(df2, on=keys, how="outer")
+
+
+_SECTOR_COLS = re.compile(r"33業種|17業種|業種名|業種$|Sector")
+
+
+def _tidy_master(master, qa, job=None, label=""):
+    """最後の仕上げ。四本値を1系統にし、業種名の綴りを揃える。
+
+    ・和名と英名の四本値が並ぶと、片方が1.63%しか埋まらない列になる（掴むと空）。
+      空欄を相手の値で埋めて1列にする。値が両方ある行は元の和名側のまま。
+    ・「ガラス・土石製品」と「ガラス土石製品」が同じ列に混ざると業種で集計できない。
+      中黒と末尾「業」を無視したキーで同じものを1つの綴りに寄せる。
+    どちらも列は消しても意味は消さない（統合した内容は品質レポートに残す）。
+    """
+    from . import normalize
+
+    master, notes = normalize.unify_ohlc(master)
+    for note in notes[:40]:
+        qa.add("四本値の列名を統合", label or "マスター", 0, note)
+    if notes and job is not None:
+        job.log("info", f"四本値の列名を統合しました（{len(notes)}件）"
+                        f"：和名と英名が別列だと片方が空のまま残るため")
+
+    for col in [c for c in master.columns if _SECTOR_COLS.search(str(c))]:
+        before = master[col].dropna().astype(str).nunique()
+        master[col] = normalize.unify_sector_column(master[col])
+        after = master[col].dropna().astype(str).nunique()
+        if after < before:
+            qa.add("業種名の表記を統一", col, before - after,
+                   f"{before}種 → {after}種（中黒・末尾「業」の有無を吸収）")
+            if job is not None:
+                job.log("info", f"{col}：表記ゆれを統一して {before}種 → {after}種")
+    return master
+
+
+_LIMIT_UPPER = re.compile(r"Upper\s*Price\s*Limit|ストップ高|上限値|制限値幅.*上")
+_LIMIT_LOWER = re.compile(r"Lower\s*Price\s*Limit|ストップ安|下限値|制限値幅.*下")
+_LIMIT_BASE = re.compile(r"Base\s*Price|基準値段|基準価格")
+
+
+def _audit_price_limits(master, qa, job=None):
+    """値幅の列が「どの市場の値幅か」を見て、東証ルールの正解列を足す。
+
+    Japannext の U-Market（DAYU）は、同社の公表資料で制限値幅が東証の約2倍と
+    定められている。データが壊れているのではなく、東証の値ではない。
+    ストップ高・ストップ安の判定にそのまま使うと必ず外れるので、
+      ・どの列がどちらの値幅かを品質レポートに書く
+      ・基準値段から東証ルールで計算した正解列（東証ストップ高／安）を足す
+    の2つをやる。列は消さない（理念3）。
+    """
+    from . import normalize
+
+    cols = list(master.columns)
+    base_cols = [c for c in cols if _LIMIT_BASE.search(str(c))]
+    if not base_cols:
+        return
+    ups = [c for c in cols if _LIMIT_UPPER.search(str(c))]
+    los = [c for c in cols if _LIMIT_LOWER.search(str(c))]
+    base = base_cols[0]
+
+    # どの値幅列がどちらの市場のものか（先頭200行で判定）
+    head = master.head(200)
+    for up, lo in zip(ups or [None] * len(los), los or [None] * len(ups)):
+        verdicts: dict[str, int] = {}
+        for _, row in head.iterrows():
+            v = normalize.classify_limit(row.get(base),
+                                         row.get(up) if up else None,
+                                         row.get(lo) if lo else None)
+            if v != "判定不能":
+                verdicts[v] = verdicts.get(v, 0) + 1
+        if not verdicts:
+            continue
+        top = max(verdicts, key=verdicts.get)
+        label = " / ".join(x for x in (up, lo) if x)
+        qa.add("値幅の出どころ", label, verdicts[top], top)
+        if top.startswith("東証の約2倍") and job is not None:
+            job.log("warn", f"値幅注意：{label} は東証の約2倍です"
+                            f"（U-Marketの制限値幅。ストップ高安の判定には使えません）。"
+                            f"東証ルールの値は『東証ストップ高／東証ストップ安』列を見てください")
+
+    # 東証ルールの正解列（基準値段から計算。通信なし）
+    calc = master[base].map(normalize.tse_limit_columns)
+    if calc.notna().any():
+        for key in ("東証値幅", "東証ストップ高", "東証ストップ安"):
+            master[key] = calc.map(lambda d: (d or {}).get(key))
+        qa.add("東証ルールで値幅を計算", base, int(calc.notna().sum()),
+               "東証値幅／東証ストップ高／東証ストップ安 を追加")
 
 
 _FUTURE_SKIP = re.compile(r"予定|予想")
@@ -398,6 +505,7 @@ def build_timeseries(job, start=None, end=None):
                 master[key] = col
                 head.append(key)
 
+    master = _tidy_master(master, qa, job, "時系列マスター")
     master = master[_order_columns(list(master.columns), head)]
     _check_quality(master, qa, ["証券コード", "日付"])
     job.rows = len(master)
@@ -529,6 +637,8 @@ def build_pts(job, as_of=None):
             if col.notna().any():
                 master[key] = col
                 head.append(key)
+    _audit_price_limits(master, qa, job)
+    master = _tidy_master(master, qa, job, "PTSまとめ")
     master = master[_order_columns(list(master.columns), head)]
     _check_quality(master, qa, ["証券コード"])
     job.rows = len(master)
@@ -586,6 +696,7 @@ def build_master(job, fetched_on=None, as_of=None):
                 head.append(key)
         job.log("info", f"銘柄マスターから {len(attrs)} 件の属性を付与しました")
 
+    master = _tidy_master(master, qa, job, "マスター")
     master = master[_order_columns(list(master.columns), head)]   # JPX左・Yahoo右に整列
     _check_quality(master, qa, ["証券コード"])
     job.rows = len(master)
