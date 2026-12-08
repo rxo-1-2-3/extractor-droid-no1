@@ -95,6 +95,37 @@ RECOMMENDED_FEEDS = [
      "url": "https://www.boj.or.jp/rss/statistics.xml",
      "why": "公表統計と統計の訂正。短観やマネタリーベースの公表日を取りこぼさなくなります",
      "page": "market", "place": "bottom", "limit": 10, "osusume": ""},
+    # ここから下は探索（モード feedfind）で実際に見つけて読めたもの。
+    # 2026-12-09 に40組織を調べ、7組織でRSSが読めた（日付は確認時の最新項目）。
+    {"name": "日本証券業協会",
+     "url": "https://www.jsda.or.jp/index.rss",
+     "why": "自主規制規則の改正・統計の公表。株券等貸借取引状況（週間・銘柄別）の"
+            "公表もここに出ます",
+     "page": "all", "place": "ticker", "limit": 8, "osusume": "★"},
+    {"name": "名古屋証券取引所",
+     "url": "https://www.nse.or.jp/news/index.xml",
+     "why": "名証の新規上場・売買停止・制度変更。名証単独上場銘柄はJPXのRSSに出ません",
+     "page": "all", "place": "side", "limit": 8, "osusume": ""},
+    {"name": "札幌証券取引所",
+     "url": "https://www.sse.or.jp/rss.xml",
+     "why": "札証の上場・売買停止・制度変更。アンビシャス銘柄はJPXのRSSに出ません",
+     "page": "all", "place": "side", "limit": 8, "osusume": ""},
+    {"name": "第二種金融商品取引業協会",
+     "url": "https://www.t2fifa.or.jp/feed",
+     "why": "第二種業者（ファンド・信託受益権）の自主規制。株価への影響は限定的",
+     "page": "all", "place": "side", "limit": 5, "osusume": ""},
+    {"name": "全国銀行協会 重要なお知らせ",
+     "url": "https://www.zenginkyo.or.jp/topic/rss/",
+     "why": "銀行業界の制度変更。銀行株に効く話が出ます",
+     "page": "all", "place": "side", "limit": 5, "osusume": ""},
+    {"name": "CFTC（米国商品先物取引委員会）",
+     "url": "https://www.cftc.gov/rss.xml",
+     "why": "米国の商品先物規制。日本株への影響は間接的です",
+     "page": "market", "place": "bottom", "limit": 5, "osusume": ""},
+    {"name": "FCA（英国金融行為監督機構）",
+     "url": "https://www.fca.org.uk/news/rss.xml",
+     "why": "英国の金融規制。日本株への影響は間接的です",
+     "page": "market", "place": "bottom", "limit": 5, "osusume": ""},
     {"name": "証券取引等監視委員会 その他広報",
      "url": "https://www.fsa.go.jp/sescOtherList_rss2.xml",
      "why": "監視委の活動方針や注意喚起。報道発表より頻度は低めです",
@@ -235,6 +266,19 @@ def _iso(d):
         mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
                "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].index(m.group(2)) + 1
         return f"{int(m.group(3)):04d}-{mon:02d}-{int(m.group(1)):02d}"
+    # 月名が先に来る書き方（英国FCAの 'Monday, December 7, 2026 - 08:34' など）
+    m = re.search(r"(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\w*\s+(\d{1,2}),?\s+(20\d{2})", s)
+    if m:
+        mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+               "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].index(m.group(1)) + 1
+        return f"{int(m.group(3)):04d}-{mon:02d}-{int(m.group(2)):02d}"
+    # 和暦と「年月日」（令和8年11月27日 / 2026年11月27日）
+    m = re.search(r"(20\d{2})年\s*(\d{1,2})月\s*(\d{1,2})日", s)
+    if m:
+        return f"{int(m.group(1)):04d}-{int(m.group(2)):02d}-{int(m.group(3)):02d}"
+    m = re.search(r"(?:令和|令)\s*(\d{1,2})年\s*(\d{1,2})月\s*(\d{1,2})日", s)
+    if m:
+        return f"{2018 + int(m.group(1)):04d}-{int(m.group(2)):02d}-{int(m.group(3)):02d}"
     return s
 
 
