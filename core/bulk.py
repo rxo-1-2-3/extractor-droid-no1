@@ -3587,6 +3587,31 @@ JLIST_RESULT_URL = "https://www2.jpx.co.jp/tseHpFront/JJK010030Action.do"
 _JLIST_HEADERS = {"User-Agent": UA, "Referer": JLIST_URL,
                   "Content-Type": "application/x-www-form-urlencoded"}
 _JLIST_PER_PAGE_CHOICES = (10, 50, 100, 200)   # 表示社数の選択肢（実機のselect）
+
+# 検索条件を1つも入れずに送ると、東証はこのメッセージを付けて検索条件入力画面を返す。
+# 「条件なし＝全件」ではない。実機2026/12/08の生HTMLで確認した。
+_JLIST_ERROR_RE = re.compile(
+    r'<span[^>]*id="cgTabError"[^>]*>(.*?)</span>', re.S | re.I)
+# 市場区分のチェックボックス名。全部入れれば「条件1つ以上」を満たしつつ全銘柄になる
+_JLIST_MARKET_FIELD = "szkbuChkbx"
+
+
+def _jlist_error_message(html_text):
+    """検索条件入力画面に出ている東証のエラーメッセージを取り出す。無ければ空。"""
+    m = _JLIST_ERROR_RE.search(html_text or "")
+    if not m:
+        return ""
+    return re.sub(r"<[^>]+>", "", m.group(1)).strip()
+
+
+def _jlist_market_values(html_text):
+    """市場区分の選択肢をフォームから読む（011/012/013/008/111/112/113/ETF/…）。
+
+    値を決め打ちにしない。区分が増えたときに取りこぼさないため。
+    """
+    p = _FormFieldsParser()
+    p.feed(html_text or "")
+    return list(p.choices.get(_JLIST_MARKET_FIELD, []))
 _JLIST_CODE_RE = re.compile(r"gotoBaseJh\(\s*'([0-9A-Za-z]{4,5})'")
 _JLIST_CODE_CELL = re.compile(r"^[0-9][0-9A-Za-z]{3,4}$")      # 4桁(1301/130A)・5桁(13010)の両対応
 
@@ -3601,6 +3626,7 @@ class _FormFieldsParser(HTMLParser):
         self.disabled = set()    # disabled 属性付き（ブラウザは送らない）項目名
         self.unchecked = set()   # 未チェックの checkbox/radio（ブラウザは送らない）項目名
         self.buttons = set()     # type=button/submit/reset/image（押したものだけ送られる）
+        self.choices = {}        # checkbox/radio の name → 選べる値の一覧（出現順）
         self._cur = None         # 現在のフォーム (name, dict)
         self._sel = None         # 現在の <select> 名
 
@@ -3618,6 +3644,11 @@ class _FormFieldsParser(HTMLParser):
                     self.disabled.add(nm)
                 if t in ("button", "submit", "reset", "image"):
                     self.buttons.add(nm)
+                if t in ("checkbox", "radio"):
+                    v = a.get("value", "") or ""
+                    lst = self.choices.setdefault(nm, [])
+                    if v and v not in lst:
+                        lst.append(v)
                 if t in ("checkbox", "radio") and "checked" not in a:
                     self.unchecked.add(nm)
                     self._cur[1].setdefault(nm, a.get("value", "") or "")   # 未選択は空で確保のみ
@@ -3780,12 +3811,23 @@ def fetch_jpx_listed(job):
     first_html = first_raw.decode("utf-8", errors="ignore")
     # strict=True：ブラウザが送らない項目を落とす。未チェックの
     # 「上場廃止会社はこちら(jjHisiKbnChkbx)」や市場区分を送ると現役銘柄が出ない。
-    payload = _jlist_form_fields(first_html, strict=True)   # 条件を入れない＝全件検索
+    payload = _jlist_form_fields(first_html, strict=True)
     # Show は「検索条件入力画面を表示」。これを送ると検索は実行されず、
-    # 結果ではなく検索フォームが返る（output/raw に残っていた p001 がそれ）。
+    # 結果ではなく検索フォームが返る。
     # 実機の検索ボタンは submitPage(form, form.ListShow) で ListShow を送る。
     payload["ListShow"] = "ListShow"
     payload["dspSsuPd"] = str(per_page)               # 表示社数（検索フォーム上の名前）
+    # 条件なしで送ると「検索条件の入力が最低でも1つ必要です。」で突き返される
+    # （実機2026/12/08の生HTMLで確認）。市場区分を全部チェックした状態にすれば
+    # 条件1つ以上を満たしつつ全銘柄になる。上場廃止は外したまま＝現役のみ。
+    markets = _jlist_market_values(first_html)
+    if markets:
+        payload[_JLIST_MARKET_FIELD] = markets
+        job.log("info", f"銘柄一覧：市場区分 {len(markets)} 区分をすべて指定します"
+                        f"（{'・'.join(markets[:4])}…）")
+    else:
+        job.log("warn", "銘柄一覧：市場区分の選択肢が読めませんでした。"
+                        "条件なしでは東証が検索を受け付けません")
 
     job.total = max_pages
     job.done = 0
@@ -3811,7 +3853,8 @@ def fetch_jpx_listed(job):
             body.setdefault("dspGs", str(per_page))
             url = JLIST_RESULT_URL
 
-        data = urllib.parse.urlencode(body).encode("utf-8")
+        # doseq=True：市場区分は同じ名前で12個送る（チェックボックス複数選択）
+        data = urllib.parse.urlencode(body, doseq=True).encode("utf-8")
         try:
             raw = _jlist_open(opener, url, data=data)              # 1.5秒ゲートは内部で厳守
         except RuntimeError as e:                                  # 429/403等＝停止
@@ -3833,8 +3876,12 @@ def fetch_jpx_listed(job):
             job.total = total_pages
             job.log("info", f"銘柄一覧：総{total or '?'}件 / 全{total_pages}ページ")
             if not page_codes and "JJK010030Form" not in page_html:
+                # 東証は理由を画面に書いて返す。それをそのままログに出す。
+                # 推測しないで済むようにするため（生HTMLを開かなくても分かる）
+                msg = _jlist_error_message(page_html)
                 job.log("error", "銘柄一覧：検索結果一覧が返ってきませんでした"
-                                 "（検索条件入力画面のまま。生HTML p001 を確認）")
+                                 "（検索条件入力画面のまま）"
+                                 + (f"／東証の表示：{msg}" if msg else "。生HTML p001 を確認"))
                 break
 
         tbl = _jlist_table(page_html)
