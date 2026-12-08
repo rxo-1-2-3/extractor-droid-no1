@@ -85,6 +85,12 @@ def main() -> int:
             if page.locator("#feeds-table tbody tr").count() < rows_before:
                 problems.append("表の行が減っている")
 
+            # 探索の結果の欄（まだ探していない状態の案内が出るか）
+            # 折りたたみの中なので text_content（表示されていなくても読める）
+            found = page.locator("#feed-found-list").text_content() or ""
+            if "まだ探していません" not in found:
+                problems.append(f"探索前の案内が出ていない（{found[:40]!r}）")
+
             saved = json.loads(page.evaluate(
                 "async () => JSON.stringify(await (await fetch('/api/settings')).json())"))
             if (saved.get("settings") or {}).get("custom_feeds"):

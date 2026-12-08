@@ -783,6 +783,43 @@ _FEED_CACHE = {}          # url -> (取得した時刻, 記事のリスト)
 _FEED_TTL = 300           # 5分は取り直さない（相手サイトに負担をかけない）
 
 
+@app.get("/api/feeds/found")
+def api_feeds_found():
+    """モード「RSSを探す」が見つけたRSSの一覧（最後の結果のファイルから読む）。
+
+    探索は通信を伴うのでここでは行わない。抽出画面で「RSSを探す」を動かすと、
+    出力ファイルに結果が入る。ここはそれを読んで画面に出すだけ。
+    """
+    import glob
+
+    from core import feedfinder
+    from core.settings import OUT_DIR
+
+    files = sorted(glob.glob(os.path.join(OUT_DIR, "*_feedfind_*.xlsx")),
+                   key=os.path.getmtime, reverse=True)
+    if not files:
+        return jsonify({"items": [], "ran": False})
+    try:
+        frames = pd.read_excel(files[0], sheet_name=None, dtype=str)
+    except Exception as exc:
+        return jsonify({"error": f"結果ファイルを読めません（{type(exc).__name__}）"}), 400
+    rows = []
+    for name, df in frames.items():
+        if "RSSのURL" in df.columns:
+            rows.extend(df.fillna("").to_dict("records"))
+    have = {f.get("url") for f in (load_settings().get("custom_feeds") or [])}
+    items = []
+    for f in feedfinder.found_feeds(rows):
+        items.append({**f, "osusume": "", "added": f["url"] in have})
+    response = jsonify({"items": items, "ran": True,
+                        "file": os.path.basename(files[0]),
+                        "at": time.strftime("%Y-%m-%d %H:%M",
+                                            time.localtime(os.path.getmtime(files[0]))),
+                        "checked": len(rows)})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @app.get("/api/feeds/recommended")
 def api_feeds_recommended():
     """おすすめRSSの一覧。すでに足しているものには added を付けて返す。

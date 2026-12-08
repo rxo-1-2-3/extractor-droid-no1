@@ -4606,6 +4606,12 @@ def fetch_jpxdetail(job):
     return jpxdetail.fetch_jpxdetail(job)
 
 
+def _feedfind(job):
+    """モード「RSSを探す」。実体は core/feedfinder.py。"""
+    from . import feedfinder
+    return feedfinder.fetch_feedfind(job)
+
+
 BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "jquote": fetch_jquote, "jquote_detail": fetch_jquote_detail,
         "jax": fetch_jax, "jindex": fetch_jindex,
@@ -4625,4 +4631,5 @@ BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         **{mode: _fetch_jpx_reference for mode in JPX_REFERENCE_SOURCES},
         "tdnet": fetch_tdnet, "jpx_rules": fetch_jpx_rules,
         "jpx_regs": fetch_jpx_regs, "jscc": fetch_jscc,
-        "jpxdetail": fetch_jpxdetail}
+        "jpxdetail": fetch_jpxdetail,
+        "feedfind": _feedfind}

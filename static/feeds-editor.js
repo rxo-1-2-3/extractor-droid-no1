@@ -134,8 +134,8 @@
       .map(el => el.value.trim().replace(/\/$/, "")).filter(Boolean);
   }
 
-  function paintOsusume(items) {
-    const box = document.getElementById("feed-osusume-list");
+  function paintOsusume(items, boxId) {
+    const box = document.getElementById(boxId || "feed-osusume-list");
     if (!box) return;
     if (!items.length) { box.textContent = "おすすめはありません。"; return; }
     const have = new Set(currentUrls());
@@ -163,7 +163,7 @@
         set("name", f.name); set("url", f.url); set("page", f.page);
         set("place", f.place); set("limit", f.limit); set("enabled", true);
         say(`「${f.name}」を足しました。下の「RSSの設定を保存」を押すと反映されます。`);
-        paintOsusume(items);
+        paintOsusume(items, box.id);
         row.scrollIntoView({ block: "center", behavior: "smooth" });
       };
     });
@@ -175,6 +175,29 @@
       const box = document.getElementById("feed-osusume-list");
       if (box) box.textContent = "おすすめを読み込めませんでした。";
     });
+
+  // 探索の結果（モード「RSSを探す」の出力ファイルから読む）
+  fetch("/api/feeds/found").then(r => r.json()).then(d => {
+    const box = document.getElementById("feed-found-list");
+    if (!box) return;
+    if (!d.ran) {
+      box.innerHTML = '<p class="muted">まだ探していません。'
+        + '抽出画面でモード「RSSを探す」を動かすと、ここに結果が出ます。</p>';
+      return;
+    }
+    if (!(d.items || []).length) {
+      box.innerHTML = `<p class="muted">${esc(d.at || "")} に ${Number(d.checked || 0)}組織を`
+        + "調べましたが、読めるRSSは見つかりませんでした。</p>";
+      return;
+    }
+    box.innerHTML = `<p class="muted">${esc(d.at || "")} の結果`
+      + `（${Number(d.checked || 0)}組織を調べて ${d.items.length}件）</p>`
+      + '<div id="feed-found-rows"></div>';
+    paintOsusume(d.items, "feed-found-rows");
+  }).catch(() => {
+    const box = document.getElementById("feed-found-list");
+    if (box) box.textContent = "探索の結果を読み込めませんでした。";
+  });
 
   // 保存済みの設定を読み込んで並べる
   fetch("/api/settings").then(r => r.json()).then(d => {
