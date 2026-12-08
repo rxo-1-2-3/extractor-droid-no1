@@ -38,6 +38,9 @@ WATCH_FEEDS = [
     "https://www.jscc.co.jp/rss/feed.xml",             # JSCC公式RSSフィード
     "https://www.jscc.co.jp/rss/urgent_info.xml",      # JSCC緊急情報フィード
 ]
+# JPX公式のRSSは6本。jpx-news は NEWS_FEEDS 側、
+# derivatives-suspended（先物・オプションの売買停止）は個別株の取り直しが起きないので
+# 既定では見張らず、おすすめ（RECOMMENDED_FEEDS）から足せるようにしている。
 # ティッカー表示にも使う追加フィード（お知らせ）
 NEWS_FEEDS = WATCH_FEEDS + [
     "https://www.jpx.co.jp/rss/jpx-news.xml",             # JPXからのお知らせ
@@ -54,9 +57,64 @@ FEED_RULES = {
                            "include": ("売買停止情報",),
                            "note": "売買停止フィードは項目が銘柄名のみ。フィード単位で売買停止として"
                                    "記録し、jpxの『売買停止情報』を取り直します"},
+    "derivatives-suspended": {"mode": None, "label": "売買停止（先物・オプション）",
+                              "note": "先物・オプションの売買停止です。株式の取り直しは不要なので"
+                                      "知らせるだけにしています（現物の停止は equities-suspended 側）"},
     "jscc.co.jp/rss/feed": {"mode": "jscc", "label": "JSCC公式RSS更新"},
     "jscc.co.jp/rss/urgent_info": {"mode": "jscc", "label": "JSCC緊急情報"},
 }
+
+# ── おすすめのRSS ───────────────────────────────────────────────────────
+# 既定で見ているのは取引所と清算機関（JPX・JSCC）だけ。
+# 下は「株の値動きの理由になる側」を出している公的機関のRSSで、
+# どれも各機関のRSS案内ページに載っている公式のもの。
+# 既定には入れない（相手先を勝手に増やさない）。設定画面から1クリックで足せる。
+#  page / place は core/preferences.py の FEED_PAGES / FEED_PLACES の値を使う
+#  （画面名と出し方。ここが合っていないと保存時に弾かれる）
+RECOMMENDED_FEEDS = [
+    {"name": "JPX 売買停止（先物・オプション）",
+     "url": "https://www.jpx.co.jp/rss/derivatives-suspended.xml",
+     "why": "JPX公式6本のうち、既定で見ていない1本。先物の停止では個別株の取り直しが"
+            "起きないため既定では外していますが、サーキットブレーカーなど地合いの"
+            "急変を知りたいときに足してください",
+     "page": "market", "place": "bottom", "limit": 5, "osusume": ""},
+    {"name": "証券取引等監視委員会 報道発表",
+     "url": "https://www.fsa.go.jp/sescReportList_rss2.xml",
+     "why": "インサイダー・相場操縦の勧告と告発。個別銘柄が名前で出るので、"
+            "ストップ安の理由になる情報がここに最初に出ます",
+     "page": "all", "place": "ticker", "limit": 8, "osusume": "★"},
+    {"name": "金融庁 新着情報",
+     "url": "https://www.fsa.go.jp/fsaNewsListAll_rss2.xml",
+     "why": "行政処分・制度変更・開示規制。上場企業への処分は株価に直結します",
+     "page": "all", "place": "ticker", "limit": 8, "osusume": "★"},
+    {"name": "日本銀行 更新情報",
+     "url": "https://www.boj.or.jp/rss/whatsnew.xml",
+     "why": "金融政策決定会合・国債買入れ・総裁会見。相場全体の地合いが変わる日が分かります",
+     "page": "all", "place": "ticker", "limit": 8, "osusume": "★"},
+    {"name": "日本銀行 統計",
+     "url": "https://www.boj.or.jp/rss/statistics.xml",
+     "why": "公表統計と統計の訂正。短観やマネタリーベースの公表日を取りこぼさなくなります",
+     "page": "market", "place": "bottom", "limit": 10, "osusume": ""},
+    {"name": "証券取引等監視委員会 その他広報",
+     "url": "https://www.fsa.go.jp/sescOtherList_rss2.xml",
+     "why": "監視委の活動方針や注意喚起。報道発表より頻度は低めです",
+     "page": "all", "place": "side", "limit": 10, "osusume": ""},
+]
+
+
+def recommended_feeds(current=()):
+    """おすすめ一覧に「すでに足しているか」を付けて返す。
+
+    すでに監視しているもの（WATCH_FEEDS / NEWS_FEEDS）も「追加済み」として扱う。
+    """
+    have = {str(u).strip().rstrip("/") for u in current if str(u or "").strip()}
+    have |= {u.rstrip("/") for u in NEWS_FEEDS}
+    out = []
+    for f in RECOMMENDED_FEEDS:
+        item = dict(f)
+        item["added"] = f["url"].rstrip("/") in have
+        out.append(item)
+    return out
 _FEED_GAP = 1.5          # 複数フィードを続けて取るときの間隔（秒・理念1）
 
 WATCH_MIN_INTERVAL = 10          # 分。これより短い間隔にはしない（相手に負荷をかけない）
@@ -323,7 +381,8 @@ def check(url=None, rules=None, raw=None):
 def _feed_title(raw):
     """RSSの <channel><title> を取り出す（フィード名の表示用）。"""
     text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)
-    m = re.search(r"<channel>.*?<title>(.*?)</title>", text, re.S)
+    # RDF(RSS1.0) は <channel rdf:about="..."> なので属性付きも拾う
+    m = re.search(r"<channel\b[^>]*>.*?<title>(.*?)</title>", text, re.S)
     return (m.group(1).strip() if m else "")
 
 

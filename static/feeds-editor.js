@@ -123,6 +123,59 @@
     }
   };
 
+  // ── おすすめのRSS ────────────────────────────────────────────
+  // 1クリックで行を足すだけ。保存は利用者が押す（勝手に増やさない）。
+  const esc = v => String(v == null ? "" : v)
+    .replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;",
+                                 '"': "&quot;", "'": "&#39;" }[c]));
+
+  function currentUrls() {
+    return [...body.querySelectorAll('[data-f="url"]')]
+      .map(el => el.value.trim().replace(/\/$/, "")).filter(Boolean);
+  }
+
+  function paintOsusume(items) {
+    const box = document.getElementById("feed-osusume-list");
+    if (!box) return;
+    if (!items.length) { box.textContent = "おすすめはありません。"; return; }
+    const have = new Set(currentUrls());
+    box.innerHTML = items.map((f, i) => {
+      const added = f.added || have.has(String(f.url).replace(/\/$/, ""));
+      return `<div class="osusume${added ? " is-added" : ""}">
+        <div class="osusume__head">
+          <b>${esc(f.osusume ? "★ " : "")}${esc(f.name)}</b>
+          ${added ? '<span class="osusume__tag">追加済み</span>'
+                  : `<button type="button" data-add="${i}">追加</button>`}
+        </div>
+        <div class="osusume__why">${esc(f.why)}</div>
+        <div class="osusume__url">${esc(f.url)}</div>
+      </div>`;
+    }).join("");
+    box.querySelectorAll("[data-add]").forEach(btn => {
+      btn.onclick = () => {
+        const f = items[Number(btn.dataset.add)];
+        const blanks = emptyUrlRows();
+        const row = blanks.length ? blanks[0] : addRow();
+        const set = (n, v) => {
+          const el = row.querySelector(`[data-f="${n}"]`);
+          if (el) { if (el.type === "checkbox") el.checked = true; else el.value = v; }
+        };
+        set("name", f.name); set("url", f.url); set("page", f.page);
+        set("place", f.place); set("limit", f.limit); set("enabled", true);
+        say(`「${f.name}」を足しました。下の「RSSの設定を保存」を押すと反映されます。`);
+        paintOsusume(items);
+        row.scrollIntoView({ block: "center", behavior: "smooth" });
+      };
+    });
+  }
+
+  fetch("/api/feeds/recommended").then(r => r.json())
+    .then(d => paintOsusume(d.items || []))
+    .catch(() => {
+      const box = document.getElementById("feed-osusume-list");
+      if (box) box.textContent = "おすすめを読み込めませんでした。";
+    });
+
   // 保存済みの設定を読み込んで並べる
   fetch("/api/settings").then(r => r.json()).then(d => {
     const feeds = (d.settings && d.settings.custom_feeds) || [];
