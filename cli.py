@@ -345,7 +345,11 @@ def cmd_schedule(args):
 
 
 def main():
-    p = argparse.ArgumentParser(prog="quant-sniper")
+    from core.version import APP_VERSION, build_info
+    p = argparse.ArgumentParser(prog="extractor-droid",
+                                description=f"抽出ロイド君1号 {build_info()['label']}")
+    p.add_argument("--version", action="version",
+                   version=f"抽出ロイド君1号 {APP_VERSION}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     r = sub.add_parser("run", help="1回だけ実行")

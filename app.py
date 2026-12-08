@@ -26,6 +26,7 @@ from core.preferences import (FEED_PAGES, FEED_PLACES, INTERNAL, SECRETS, TABS,
 from core.runner import run_job
 from core.settings import DEFAULT_SETTINGS, MODES, SLEEP_FLOOR, load_settings, save_settings
 from core.stocklist import read_stock_bytes
+from core.version import build_info, console_banner, stale_hint
 from core.utils import normalize_list, normalize_ticker, parse_jp_date
 
 app = Flask(__name__)
@@ -378,6 +379,28 @@ def api_download(job_id):
 @app.get("/api/jobs")
 def api_jobs():
     return jsonify({"jobs": store.recent_jobs(20)})
+
+
+BUILD = build_info()          # 起動時に固定する（動かしたまま入れ替えても変わらない）
+
+
+@app.get("/api/version")
+def api_version():
+    """いま動いているコードがいつのものか。
+
+    「更新したのに直っていない」の切り分け用。stale が入っていれば、
+    起動後にファイルが入れ替わっている＝再起動すれば新しいコードになる。
+    """
+    nxt = None
+    try:
+        from core.scheduler import next_run_at
+        from core.utils import is_business_day
+        when = next_run_at(load_settings(), is_business=is_business_day)
+        nxt = when.strftime("%Y-%m-%d %H:%M") if when else None
+    except Exception:                      # 予定の計算で画面を壊さない
+        nxt = None
+    return jsonify({**{k: v for k, v in BUILD.items() if not k.startswith("_")},
+                    "stale": stale_hint(BUILD), "next_run_at": nxt})
 
 
 @app.get("/api/db/summary")
@@ -2572,7 +2595,8 @@ def _scheduler_loop():
 
 if __name__ == "__main__":
     print("=" * 62)
-    print(" 抽出ロイド君1号")
+    for line in console_banner(BUILD):
+        print(line)
     print(" http://127.0.0.1:5000")
     print(f" アクセス間隔の下限: {SLEEP_FLOOR} 秒（変更不可）")
     print(" 終了するには Ctrl+C を押してください")

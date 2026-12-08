@@ -234,3 +234,15 @@ html[data-theme="light"] .next-step { background: #ffffff; border-color: rgba(21
 html[data-theme="light"] .next-step h3 { color: #1b2130; }
 html[data-theme="light"] .next-step p { color: #46505f; }
 html[data-theme="light"] .next-steps__title { color: #8a6c11; }
+
+/* 版の表示。いま動いているコードがいつのものか（更新の切り分け用） */
+.site-build{
+  margin-left:10px; padding:2px 8px; border-radius:999px;
+  font-size:11px; line-height:1.6; letter-spacing:.02em;
+  color:#9aa7b4; background:rgba(255,255,255,.06);
+  border:1px solid rgba(255,255,255,.12); text-decoration:none; white-space:nowrap;
+}
+.site-build:hover{ color:#e8c26a; border-color:rgba(232,194,106,.45); }
+.site-build.is-stale{
+  color:#1b1b1b; background:#e8c26a; border-color:#e8c26a; font-weight:700;
+}
