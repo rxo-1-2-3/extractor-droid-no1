@@ -1089,9 +1089,21 @@ function loadCfg(){
   $("jpxqRange").value = SAVED.jpxquote_range || "all";       // 設定ページの値を初期値に
   $("jpxqFrom").value = SAVED.jpxquote_from || "";
   $("jpxqTo").value = SAVED.jpxquote_to || "";
+  // ゲート（◯◯を有効化）のチェックは、サーバーの設定（settings.json）を正とする。
+  //  ・ここで入れないと、設定ページでオンにしたモードが一括抽出の画面に出てこない
+  //    （gateOn はチェック欄があればその状態を見るので、未初期化だと必ずオフ扱い）
+  //  ・localStorage で上書きもしない。上書きすると、設定ページでオフに戻しても
+  //    この画面にはボタンが残り、2つの画面で食い違う
+  const gateIds = new Set();
+  for(const v of Object.values(MODES)){
+    if(!v.gate) continue;
+    const id = v.gate.replace(/_enabled$/,"").replace(/_([a-z])/g,(m,c)=>c.toUpperCase())+"Enabled";
+    const el = $(id);
+    if(el){ el.checked = !!SAVED[v.gate]; gateIds.add(id); }
+  }
   let o; try{ o = JSON.parse(localStorage.getItem(LS_CFG) || "{}"); }catch{ o = {}; }
   NUM_IDS.forEach(i => { if(o[i] != null && o[i] !== "") $(i).value = o[i]; });
-  CHK_IDS.forEach(i => { if(o[i] != null) $(i).checked = o[i]; });
+  CHK_IDS.forEach(i => { if(o[i] != null && !gateIds.has(i)) $(i).checked = o[i]; });
   TXT_IDS.forEach(i => { if($(i) && o[i] != null) $(i).value = o[i]; });
   if(o.fmt) $("fmt").value = o.fmt;
   if(o.from) $("from").value = o.from;

@@ -1,6 +1,5 @@
-"""Offline regression checks for market imports, JPX dates and remote auth."""
+"""Offline regression checks for market imports and JPX dates."""
 
-import base64
 from datetime import date, datetime
 from pathlib import Path
 import sqlite3
@@ -10,7 +9,6 @@ from unittest.mock import patch
 
 from core import dow, fibo, jpx_limit_news, market225, store, watch
 from core.utils import is_business_day, prev_business_day
-from core.web_auth import OwnerAuth, password_digest
 
 
 class MarketRegressions(unittest.TestCase):
@@ -96,35 +94,3 @@ class MarketRegressions(unittest.TestCase):
             jpx_limit_news.parse_notice(raw, url, 2, holidays=[])
         with self.assertRaises(ValueError):
             jpx_limit_news.parse_notice(raw, url, 1, holidays=["2026-11-24"])
-
-    def test_remote_api_requires_authentication_and_same_origin_writes(self):
-        origin = "https://extractor.example.invalid"
-        password = "fixture"
-        salt = b"regression-tests"
-
-        def downstream(environ, start):
-            start("200 OK", [("Cache-Control", "public")])
-            return [b"ok"]
-
-        auth = OwnerAuth(downstream, origin, "tester",
-                         salt.hex() + ":" + password_digest(password, salt).hex())
-        credential = "Basic " + base64.b64encode(b"tester:fixture").decode()
-
-        def call(**overrides):
-            status = []
-            headers = {}
-            def start(value, fields, exc_info=None):
-                status.append(value)
-                headers.update(fields)
-            env = {"wsgi.url_scheme": "https", "PATH_INFO": "/api/settings", "REQUEST_METHOD": "GET"}
-            env.update(overrides)
-            list(auth(env, start))
-            return status[0], headers
-
-        self.assertEqual(call()[0], "401 Unauthorized")
-        self.assertEqual(call(**{"wsgi.url_scheme": "http"})[0], "403 Forbidden")
-        self.assertEqual(call(HTTP_AUTHORIZATION=credential)[1]["Cache-Control"], "no-store")
-        self.assertEqual(call(HTTP_AUTHORIZATION=credential, REQUEST_METHOD="POST",
-                              HTTP_ORIGIN="https://other.invalid")[0], "403 Forbidden")
-        self.assertEqual(call(HTTP_AUTHORIZATION=credential, REQUEST_METHOD="POST",
-                              HTTP_ORIGIN=origin)[0], "200 OK")

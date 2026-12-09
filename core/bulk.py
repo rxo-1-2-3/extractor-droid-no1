@@ -3717,6 +3717,35 @@ def fetch_pricerange(job):
     except Exception as e:
         job.log("warn", f"銘柄別ストップ高安はスキップ（{_short_err(e)}）")
 
+    # 2営業日連続で該当した銘柄 → 翌営業日は値幅が拡大する。
+    # 保存済みの「制限値幅_該当銘柄」を読むだけなので通信しない。
+    try:
+        from . import limitexpand
+        from .utils import is_business_day
+        closes = {}
+        try:
+            from . import store
+            for code, (_d, close) in (store.latest_close_all() or {}).items():
+                if close is not None:
+                    closes[str(code)] = close
+        except Exception:
+            pass
+        stock_rows, etf_rows, notes = limitexpand.judge(
+            is_business=is_business_day, closes=closes or None)
+        if stock_rows:
+            payload["値幅拡大_内国株"] = pd.DataFrame(stock_rows)
+            job.log("success", f"2営業日連続で該当した内国株 {len(stock_rows)} 件。"
+                               "翌営業日は値幅が拡大します")
+        if etf_rows:
+            payload["値幅拡大_ETF等"] = pd.DataFrame(etf_rows)
+            job.log("success", f"ETF・ETN等 {len(etf_rows)} 件が翌営業日に値幅拡大します")
+        if not stock_rows and not etf_rows:
+            job.log("info", "値幅が拡大する銘柄はありませんでした")
+        for note in notes:
+            job.log("info", f"[値幅拡大] {note}")
+    except Exception as e:
+        job.log("warn", f"値幅拡大の判定はスキップ（{_short_err(e)}）")
+
     _pricerange_official(job, payload)
 
     job.rows = sum(len(v) for v in payload.values())
