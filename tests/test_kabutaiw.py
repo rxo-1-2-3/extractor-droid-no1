@@ -360,25 +360,46 @@ class TestArchives:
         assert K.archive_halves({"kabutaiw_archives": -1}) == 0
         assert K.archive_halves({"kabutaiw_archives": 999}) == 32
 
-    def test_新しい順に並ぶ(self):
-        from datetime import date
-        got = K.archive_urls(date(2026, 12, 9), limit=4)
-        assert [l for l, _u in got] == ["202607-12", "202601-06", "202507-12", "202501-06"]
+    # 実物の一覧ページの形。2011〜2015上期の9本には (20150831r) が付き、
+    # まだ締まっていない当期のzipは存在しない。日付から組み立てると404になる。
+    INDEX = """
+      <a href="./files/202601-06.zip">2026年1〜6月</a>
+      <a href="./files/202507-12.zip">2025年7〜12月</a>
+      <a href="./files/201507-12.zip">2015年7〜12月</a>
+      <a href="./files/201501-06(20150831r).zip">2015年1〜6月</a>
+      <a href="./files/201101-06(20150831r).zip">2011年1〜6月</a>
+      <a href="./files/20261127j.xlsx">週別</a>
+    """
 
-    def test_上期なら上期から(self):
-        from datetime import date
-        got = K.archive_urls(date(2026, 3, 1), limit=3)
-        assert [l for l, _u in got] == ["202601-06", "202507-12", "202501-06"]
+    def test_一覧ページから拾う(self):
+        got = K.archive_urls(self.INDEX)
+        assert [l for l, _u in got] == ["202601-06", "202507-12", "201507-12",
+                                        "201501-06", "201101-06"]
 
-    def test_2011年より前には行かない(self):
-        from datetime import date
-        got = K.archive_urls(date(2026, 12, 9))
-        assert got[-1][0] == "201101-06"
-        assert all(int(l[:4]) >= K.ARCHIVE_FIRST_YEAR for l, _u in got)
+    def test_接尾辞つきの本物のURLを使う(self):
+        got = dict(K.archive_urls(self.INDEX))
+        assert got["201101-06"].endswith("201101-06(20150831r).zip")
+        assert got["202601-06"].endswith("202601-06.zip")
+
+    def test_ラベルに接尾辞を混ぜない(self):
+        # 保存名に使うので (20150831r) が混ざると原本のファイル名が汚れる
+        for label, _u in K.archive_urls(self.INDEX):
+            assert "(" not in label and len(label) == 9
+
+    def test_当期の存在しないzipを作らない(self):
+        assert not any("202607-12" in u for _l, u in K.archive_urls(self.INDEX))
+
+    def test_本数で絞れる(self):
+        assert len(K.archive_urls(self.INDEX, limit=2)) == 2
+
+    def test_週別xlsxをzipと間違えない(self):
+        assert not any("20261127j" in u for _l, u in K.archive_urls(self.INDEX))
+
+    def test_リンクが無ければ空(self):
+        assert K.archive_urls("<p>準備中</p>") == []
 
     def test_URLは公式のfilesの下(self):
-        from datetime import date
-        for _l, u in K.archive_urls(date(2026, 12, 9), limit=5):
+        for _l, u in K.archive_urls(self.INDEX):
             assert u.startswith("https://www.jsda.or.jp/shiryoshitsu/toukei/kabu-taiw/files/")
             assert u.endswith(".zip")
 
@@ -444,3 +465,41 @@ class TestJsdaSeries:
         for t in JSDA_FILE_TARGETS:
             assert t["sheet"] in items, f"{t['sheet']} が項目選択に出ない"
             assert cat.get(t["sheet"]), f"{t['sheet']} の形式が分からない"
+
+
+class TestArchiveContents:
+    """半期アーカイブの中身。古い週は旧 .xls で、2011〜2026の15年分が混ざる。"""
+
+    def test_旧xlsでも読める(self):
+        import io
+
+        import pandas as pd
+        buf = io.BytesIO()
+        pd.DataFrame([["コード", "銘柄名"], ["1301", "極洋"]]).to_excel(
+            buf, index=False, header=False)
+        got = K.read_sheets(buf.getvalue())
+        assert got and any(len(v) for v in got.values())
+
+    def test_zipでないものに爆弾ガードをかけない(self):
+        # アーカイブの古い週は旧 .xls（OLE）。zip前提のガードで BadZipFile になっていた
+        try:
+            K.read_sheets(b"\xd0\xcf\x11\xe0" + b"\x00" * 64)
+        except Exception as e:
+            assert "not a zip file" not in str(e).lower(), "OLEをzip扱いしている"
+
+    def test_年をまたぐシート名が衝突しない(self):
+        # 2011-01-07 と 2026-01-07 は月日が同じ。年を入れないと週が消える
+        a = K.sheet_name("20110107", "j", with_year=True)
+        b = K.sheet_name("20260107", "j", with_year=True)
+        assert a != b and "2011" in a and "2026" in b
+
+    def test_既存のシート名は変えない(self):
+        # 下流（仲良し君）が読む名前なので既定の形を動かさない
+        assert K.sheet_name("20261127", "j") == "貸借1127_状況"
+        assert K.sheet_name("20261127", "z", "残高（株券等（上場））") == "貸借1127_残高_上場"
+
+    def test_年ありでも31字に収まる(self):
+        for sub in ("", "残高（株券等（上場））", "新規（株券等（その他））"):
+            for kind in K.KINDS:
+                n = K.sheet_name("20110107", kind, sub, with_year=True)
+                assert len(n) <= 31, f"{n} が{len(n)}字"
