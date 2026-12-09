@@ -2300,16 +2300,42 @@ def technical_page():
             dates = grouped.setdefault(code, {})
             if row["date"] not in dates or (row["code"] == code and row["close"] is not None):
                 dates[row["date"]] = row
+    # 詳しい判定（ewave）を足す。既存の表示は残したまま、下に並べる。
+    from core import ewave
+
+    detail_on = request.args.get("detail", "1") not in ("0", "off", "false")
+    cfg = ewave.Config(threshold_pct=percent)
+    cfg.basis = "close" if request.args.get("basis") == "close" else "hl"
+    query = ewave.query_from_opts({
+        "ew_wave": request.args.get("wave", ""),
+        "ew_pattern": request.args.get("pattern", "ANY"),
+        "ew_dir": request.args.get("dir", "ANY"),
+        "ew_min_score": request.args.get("min_score", ""),
+    })
+
     scans = []
     for code in codes:
         rows = sorted(grouped.get(code, {}).values(), key=lambda row: row["date"])[-750:]
-        scans.append((code, len(rows), analyze(rows, percent)))
+        detail = None
+        if detail_on and len(rows) >= 10:
+            res = ewave.analyze(rows, cfg)
+            cands = res["candidates"]
+            if query:
+                cands = [c for c in cands if ewave.match(c, res["dow"], query)]
+            best = cands[0] if cands else None
+            detail = {
+                "dow": res["dow_jp"], "parent": res["parent_jp"],
+                "pivots": res["pivots"], "best": best,
+                "cands": cands[:6], "filtered": bool(query) and not cands,
+                "bias": ewave.forecast_bias(best, res["dow"]) if best else None,
+            }
+        scans.append((code, len(rows), analyze(rows, percent), detail))
 
     # 日足が1本も無いと画面がほぼ空になり「使えない」ように見える。
     # どの銘柄なら今すぐ試せるかを示し、無ければ取得ページへ案内する。
     have = store.latest_price_dates()
     ready = sorted({code.removesuffix(".T") for code in have})
-    nodata = [code for code, count, _ in scans if count == 0]
+    nodata = [code for code, count, _, _ in scans if count == 0]
     return render_template(
         "technical.html",
         scans=scans,
@@ -2318,6 +2344,16 @@ def technical_page():
         ready_count=len(ready),
         ready_sample=ready[:12],
         nodata=nodata,
+        detail_on=detail_on,
+        basis=cfg.basis,
+        wave=request.args.get("wave", ""),
+        pattern=request.args.get("pattern", "ANY"),
+        direction=request.args.get("dir", "ANY"),
+        min_score=request.args.get("min_score", ""),
+        patterns=[("ANY", "すべて"), ("motive", "推進波のみ"), ("corrective", "修正波のみ"),
+                  ("impulse", "インパルス"), ("diagonal", "ダイアゴナル"),
+                  ("zigzag", "ジグザグ"), ("flat", "フラット"),
+                  ("triangle", "トライアングル"), ("complex_wxy", "複合（WXY）")],
     )
 
 
@@ -2349,6 +2385,60 @@ def api_technical_elliott():
         result = analyze(rows, percent)
         scans.append({"code": code, "count": len(rows), "candidates": result})
     return jsonify({"scans": scans, "reversal": percent})
+
+
+@app.get("/api/technical/ewave")
+def api_technical_ewave():
+    """詳しいエリオット波動API。ダイアゴナル・フラット・トライアングル・複合波まで見る。
+
+    既存の /api/technical/elliott は触らず、こちらを足している。
+    """
+    from core import ewave
+
+    raw_codes = request.args.get("codes", "")
+    codes = list(dict.fromkeys(
+        code.removesuffix(".T") for code in normalize_list(raw_codes[:500])))[:50]
+    opts = {f"ew_{k}": v for k, v in request.args.items()}
+    if request.args.get("reversal") and not request.args.get("threshold"):
+        opts["ew_threshold"] = request.args["reversal"]
+    cfg = ewave.config_from_opts(opts)
+    if not 0.1 <= cfg.threshold_pct <= 50:
+        cfg.threshold_pct = 3.0
+    query = ewave.query_from_opts(opts)
+
+    if not codes:
+        return jsonify({"scans": [], "error": "証券コードを指定してください"})
+    grouped = {}
+    variants = codes + [code + ".T" for code in codes]
+    for row in store.fetch_prices(variants):
+        clean = row["code"].removesuffix(".T")
+        dates = grouped.setdefault(clean, {})
+        if row["date"] not in dates or (row["code"] == clean and row["close"] is not None):
+            dates[row["date"]] = row
+
+    scans = []
+    for code in codes:
+        rows = sorted(grouped.get(code, {}).values(), key=lambda r: r["date"])[-750:]
+        if len(rows) < 10:
+            scans.append({"code": code, "count": len(rows),
+                          "error": "日足が足りません（10本以上）"})
+            continue
+        res = ewave.analyze(rows, cfg)
+        cands = res["candidates"]
+        if query:
+            cands = [c for c in cands if ewave.match(c, res["dow"], query)]
+        best = cands[0] if cands else None
+        scans.append({
+            "code": code, "count": len(rows), "pivots": res["pivots"],
+            "dow": res["dow_name"], "dow_jp": res["dow_jp"],
+            "parent": res["parent_name"], "parent_jp": res["parent_jp"],
+            "last_date": res["last_date"], "last_close": res["last_close"],
+            "best": best.row() if best else None,
+            "bias": ewave.forecast_bias(best, res["dow"]) if best else None,
+            "candidates": [c.row() for c in cands[:cfg.max_cand]],
+        })
+    return jsonify({"scans": scans, "reversal": cfg.threshold_pct,
+                    "basis": cfg.basis, "filtered": query is not None})
 
 
 # ── エラーURLリスト ───────────────────────────────────────────────────────
