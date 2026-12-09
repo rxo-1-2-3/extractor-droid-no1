@@ -2121,6 +2121,72 @@ JPTS_DATED_CSV = [
     ("FSA四本値_JGB", f"{_PB}/fsa_daily_reports/jnx_daily_stock_quotation_JGB_{{date}}.csv"),
     ("FSA四本値_夜", f"{_PB}/fsa_daily_reports/jnx_daily_stock_quotation_NGHT_{{date}}.csv"),
 ]
+# 相場情報（pts_info）。全銘柄の四本値＋売買高が入っている。
+# 掲載ページ pub_data/pts_info/pts_info_execution.html は中身をJSで描くので、
+# 以前「JS描画で重複」と判断して見送っていたが、本体はこの .js で、
+# **日次CSVが出る前（夜間セッション中）でも取れる**という利点がある。
+# 市場コードは掲載ページの市場セレクタ（id="mkt-*"）から取った。
+_PI = f"{_PB}/pts_info"
+JPTS_INFO_REF = f"{_PI}/pts_info_stock_ref_data.js"      # コード→銘柄名・種類・売買単位
+JPTS_INFO_JS = [
+    ("相場情報_昼", f"{_PI}/pts_info_execution_J.js"),
+    ("相場情報_昼X", f"{_PI}/pts_info_execution_X.js"),
+    ("相場情報_Uマーケット昼", f"{_PI}/pts_info_execution_U.js"),
+    ("相場情報_夜", f"{_PI}/pts_info_execution_N.js"),
+]
+# 掲載ページのJSが使っている列の順（field_name_list）。
+_PI_COLS = ("銘柄コード", "状態", "有価証券の種類", "売買単位",
+            "始値", "高値", "安値", "直近値", "売買高")
+_PI_ROW_RE = re.compile(r"^\s*\w+\[\s*\d+\s*\]\s*=\s*\[(.*?)\]\s*;", re.M)
+
+
+def _jpts_js_rows(raw):
+    """`name[ 1 ] = [ "a", "b", … ];` の並びを取り出す。コメント行は入らない。
+
+    素朴に "," で切ってはいけない。銘柄名に引用符の中のカンマが入る
+    （"KYOKUYO CO., LTD."）ので、列がひとつずれて名前が2つに割れる。
+    引用符を理解するcsvパーサに任せる。
+    """
+    import csv
+    import io
+    txt = raw.decode("utf-8", "replace") if isinstance(raw, (bytes, bytearray)) else raw
+    out = []
+    for m in _PI_ROW_RE.finditer(txt):
+        try:
+            vals = next(csv.reader(io.StringIO(m.group(1)), skipinitialspace=True))
+        except StopIteration:
+            continue
+        vals = [v.strip() for v in vals]
+        if vals and vals[0]:
+            out.append(vals)
+    return out
+
+
+def _jpts_info_df(raw, ref_raw=None):
+    """相場情報の .js を表にする。銘柄名は参照データ（別ファイル）から補う。
+
+    掲載ページも同じことをしている（mdata は状態・種類・売買単位が空で、
+    参照データ側の値を画面で埋めている）。
+    """
+    rows = _jpts_js_rows(raw)
+    if not rows:
+        return pd.DataFrame()
+    width = len(_PI_COLS)
+    rows = [(r + [""] * width)[:width] for r in rows]
+    df = pd.DataFrame(rows, columns=list(_PI_COLS))
+    ref = {}
+    for r in _jpts_js_rows(ref_raw or b""):
+        if len(r) >= 2:
+            ref[r[0]] = (r[1], r[2] if len(r) > 2 else "", r[3] if len(r) > 3 else "")
+    if ref:
+        df.insert(1, "銘柄名", df["銘柄コード"].map(lambda c: ref.get(c, ("", "", ""))[0]))
+        for col, i in (("有価証券の種類", 1), ("売買単位", 2)):
+            filled = df["銘柄コード"].map(lambda c: ref.get(c, ("", "", ""))[i])
+            df[col] = [b if str(a).strip() in ("", "nan") else a
+                       for a, b in zip(df[col], filled)]
+    return df
+
+
 # 日付入りxlsx（信用残高。{ymd}=YYYYMMDD）
 JPTS_DATED_XLSX = [
     ("信用残高_日次", f"{_PB}/margin_reports/JNX_BALANCE_REPORT_DAILY_{{ymd}}.xlsx"),
@@ -2412,6 +2478,7 @@ def fetch_jpts(job):
 
     items = ([(s, "json", u) for s, u in JPTS_MASTER]
              + [(s, "csv", u) for s, u in JPTS_CSV]
+             + [(s, "infojs", u) for s, u in JPTS_INFO_JS]
              + [(s, "dcsv", t) for s, t in JPTS_DATED_CSV]
              + [(s, "dxlsx", t) for s, t in JPTS_DATED_XLSX])
     n_all = len(items)
@@ -2424,6 +2491,7 @@ def fetch_jpts(job):
     got_dates = {}
     payload = {}
     skipped = []
+    info_ref = {"raw": None}        # 相場情報の参照データ（1回の取得で1度だけ読む）
     job.total = len(items)
     job.done = 0
     for i, (sheet, kind, ref) in enumerate(items):
@@ -2446,6 +2514,15 @@ def fetch_jpts(job):
             elif kind == "csv":
                 raw = _get(ref, timeout=60)
                 df = _jpts_csv_df(raw)
+            elif kind == "infojs":
+                raw = _get(ref, timeout=90)
+                if info_ref["raw"] is None:   # 参照データは1回だけ
+                    try:
+                        info_ref["raw"] = _get(JPTS_INFO_REF, timeout=90)
+                    except Exception as e:
+                        job.log("warn", f"銘柄名の参照データを取れません（{e}）")
+                        info_ref["raw"] = b""
+                df = _jpts_info_df(raw, info_ref["raw"])
             else:                                      # dcsv / dxlsx（日付入り・遡って取得）
                 url, raw = _jpts_recent(ref)
                 if not url:
@@ -3907,6 +3984,7 @@ MODE_ITEMS = {
     "exstats": _dedup_keep([t["sheet"] for t in EXSTATS_TARGETS]),
     "jax": _dedup_keep([t[0] for t in JAX_CSV_TARGETS] + [t[0] for t in JAX_FILES]),
     "jpts": _dedup_keep([t[0] for t in (list(JPTS_MASTER) + list(JPTS_CSV)
+                                        + list(JPTS_INFO_JS)
                                         + list(JPTS_DATED_CSV) + list(JPTS_DATED_XLSX))]),
     "regional": _dedup_keep(
         [t[0] for t in (list(REGIONAL_FSE_DATED) + list(REGIONAL_FSE_MONTHLY) + list(REGIONAL_FSE_STATIC))]

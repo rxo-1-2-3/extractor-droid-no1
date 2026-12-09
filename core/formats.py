@@ -21,6 +21,7 @@ bulk の include はシート名）。だが実際には
     bulk.JPTS_MASTER                → json
     bulk.JPTS_CSV / JPTS_DATED_CSV  → csv
     bulk.JPTS_DATED_XLSX            → xlsx
+    bulk.JPTS_INFO_JS               → json（.js の中のJS配列）
     bulk.EXSTATS_TARGETS            → url から（既定 html）
 
   `\\.xlsx?$` のように「xlsx でも xls でもよい」という定義があるので、
@@ -104,6 +105,8 @@ def catalog():
         _add(jpts, name, {"csv"})
     for name, _t in bulk.JPTS_DATED_XLSX:
         _add(jpts, name, {"xlsx"})
+    for name, _u in getattr(bulk, "JPTS_INFO_JS", []):
+        _add(jpts, name, {"json"})      # 中身はJSの配列。扱いはJSON寄り
 
     exstats = {}
     for t in bulk.EXSTATS_TARGETS:
