@@ -134,6 +134,11 @@ input:focus,textarea:focus,select:focus{border-color:var(--rim-hot);background:r
 .btn.danger{border-color:rgba(255,107,107,.45);color:#ffb3b3;background:linear-gradient(180deg,rgba(255,107,107,.12),rgba(255,107,107,.03))}
 .btn.wide{width:100%;padding:12px;font-size:14px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.three{display:grid;grid-template-columns:1fr 1fr 2fr;gap:10px}
+.wk-row{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:6px 10px;margin-bottom:6px;border:1px solid var(--line,#345);border-radius:8px}
+.btn.small{padding:3px 10px;font-size:.85em;min-width:auto;width:auto}
+@media(max-width:700px){.three{grid-template-columns:1fr}}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .chip{padding:4px 11px;border-radius:999px;font-size:12px;cursor:pointer;
   border:1px solid var(--line);background:rgba(255,255,255,.04)}
@@ -666,6 +671,24 @@ table.mini th{color:var(--muted);font-weight:500}
       <div><label class="f" for="trigHolidays">休業日（YYYY-MM-DD・カンマ区切り）</label><input id="trigHolidays" placeholder="2026-01-01, 2026-01-02"></div>
       <button class="btn wide" id="trigSave" style="margin-top:10px">自動トリガーを保存</button>
       <p class="hint" id="trigStatus"></p>
+
+      <h3 style="margin-top:18px">週次トリガー（曜日を決めて週1回）</h3>
+      <p class="hint">週1回しか公表されないもの（株券等貸借の週間など）用です。上の毎日のトリガーとは別で、両方いっしょに使えます。</p>
+      <label class="switch"><input type="checkbox" id="wkEnabled">週次トリガーを有効にする</label>
+      <div class="three">
+        <div><label class="f" for="wkDay">曜日</label><select id="wkDay"></select></div>
+        <div><label class="f" for="wkTime">時刻</label><input id="wkTime" type="time" value="09:00"></div>
+        <div><label class="f" for="wkMode">実行する内容</label><select id="wkMode"></select></div>
+      </div>
+      <button class="btn" id="wkAdd" style="margin-top:8px">この予定を足す</button>
+      <div id="wkList" class="hint" style="margin-top:10px"></div>
+      <div><label class="f" for="wkHoliday">指定した曜日が休業日だったら</label><select id="wkHoliday">
+        <option value="shift">次の営業日にずらす（おすすめ）</option>
+        <option value="skip">その週は見送る</option>
+        <option value="run">休業日でも実行する</option>
+      </select></div>
+      <button class="btn wide" id="wkSave" style="margin-top:10px">週次トリガーを保存</button>
+      <p class="hint" id="wkStatus"></p>
     </section>
 
     <section class="panel">
@@ -1153,6 +1176,66 @@ $("trigSave").onclick = async () => {
       : "保存しました（自動トリガーはオフ）。";
     toast("自動トリガーを保存しました");
   }catch(e){ $("trigStatus").textContent = "保存できませんでした: " + e; }
+};
+
+/* ---------- 週次トリガー（曜日を決めて週1回） ---------- */
+const WK_DAYS = ["月","火","水","木","金","土","日"];
+let wkRules = [];
+function wkModeOptions(){
+  // 日次と同じ条件：銘柄入力が要るもの・専用ページ型・切ってあるモードは出さない
+  const keep = new Set(wkRules.map(r => r[2]));
+  return Object.entries(MODES)
+    .filter(([k,v]) => !v.tickers && k !== "catalog" && (gateOn(v) || keep.has(k)))
+    .map(([k,v]) => `<option value="${k}">${v.label}</option>`).join("");
+}
+function wkPaint(){
+  const box = $("wkList");
+  if(!wkRules.length){ box.textContent = "まだ予定がありません。"; return; }
+  box.innerHTML = wkRules.map((r,i) => {
+    const label = (MODES[r[2]] && MODES[r[2]].label) || r[2];
+    return `<div class="wk-row"><span>${r[0]}曜 ${r[1]} ・ ${label}</span>`
+         + `<button type="button" class="btn small" data-wk="${i}">消す</button></div>`;
+  }).join("");
+  box.querySelectorAll("button[data-wk]").forEach(b => {
+    b.onclick = () => { wkRules.splice(Number(b.dataset.wk), 1); wkPaint(); };
+  });
+}
+function initWeekly(){
+  $("wkDay").innerHTML = WK_DAYS.map((d,i) => `<option value="${d}">${d}曜</option>`).join("");
+  $("wkDay").value = "木";
+  wkRules = (SAVED.weekly_rules || []).filter(r => Array.isArray(r) && r.length >= 3)
+                                      .map(r => [String(r[0]), String(r[1]), String(r[2])]);
+  $("wkMode").innerHTML = wkModeOptions();
+  $("wkEnabled").checked = !!SAVED.weekly_enabled;
+  $("wkHoliday").value = SAVED.weekly_holiday || "shift";
+  wkPaint();
+}
+$("wkAdd").onclick = () => {
+  const t = $("wkTime").value;
+  if(!/^\d{1,2}:\d{2}$/.test(t)){ $("wkStatus").textContent = "時刻を HH:MM で入れてください。"; return; }
+  const row = [$("wkDay").value, t.padStart(5,"0"), $("wkMode").value];
+  if(wkRules.some(r => r[0]===row[0] && r[1]===row[1] && r[2]===row[2])){
+    $("wkStatus").textContent = "同じ予定がすでにあります。"; return;
+  }
+  wkRules.push(row); wkPaint();
+  $("wkStatus").textContent = "足しました。「週次トリガーを保存」を押すと有効になります。";
+};
+$("wkSave").onclick = async () => {
+  const body = { weekly_enabled: $("wkEnabled").checked, weekly_rules: wkRules,
+                 weekly_holiday: $("wkHoliday").value };
+  try{
+    const r = await fetch("/api/settings", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify(body)});
+    const j = await r.json();
+    if(!r.ok){ $("wkStatus").textContent = "保存できませんでした: " + (j.error || r.status); return; }
+    Object.assign(SAVED, j.settings || {});
+    wkRules = (SAVED.weekly_rules || []).map(x => [String(x[0]), String(x[1]), String(x[2])]);
+    wkPaint();
+    $("wkStatus").textContent = !body.weekly_enabled ? "保存しました（週次トリガーはオフ）。"
+      : wkRules.length ? `保存しました。${wkRules.map(r => `${r[0]}曜 ${r[1]}`).join(" / ")} に自動実行します。`
+      : "保存しました（予定がまだありません）。";
+    toast("週次トリガーを保存しました");
+  }catch(e){ $("wkStatus").textContent = "保存できませんでした: " + e; }
 };
 
 /* ---------- アラート通知 ---------- */
@@ -1724,7 +1807,7 @@ try{ if(localStorage.getItem("qs.logTall")){ $("log").classList.add("tall"); $("
 })();
 
 /* ---------- init ---------- */
-loadCfg(); buildModes(); applyMode(); initTrigger(); initAlert(); showResume(); loadDb(); loadJobs(); loadMaster();
+loadCfg(); buildModes(); applyMode(); initTrigger(); initWeekly(); initAlert(); showResume(); loadDb(); loadJobs(); loadMaster();
 async function restoreExtraction(){
   if(jobId || $("start").disabled) return;
   const saved = JobView.load("extract");

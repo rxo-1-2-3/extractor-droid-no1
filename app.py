@@ -2763,6 +2763,20 @@ def _scheduler_loop():
                     print(f"  [トリガー] {d['time']} {MODES[d['mode']]['label']} を自動実行します",
                           flush=True)
 
+            # 週次トリガー：曜日を決めて週1回。日次とは別に動く。
+            # 休業日にぶつかったら既定では次の営業日にずらす（週1回しか出ない
+            # ものは、飛ばすとその週が丸ごと抜けるため）。
+            for d in scheduler.due_weekly(cfg, now, fired, running=bool(jobmod.running_job()),
+                                          is_business=is_business_day, mode_ok=_mode_ok):
+                fired.add(d["key"])
+                if d["skip"]:
+                    print(f"  [週次] {d['time']} {d['skip']}のためスキップ", flush=True)
+                else:
+                    _start(d["mode"])
+                    label = MODES[d["mode"]]["label"]
+                    print(f"  [週次] {d['time']} {label} を自動実行します{d.get('note', '')}",
+                          flush=True)
+
             # 銘柄マスターの月次更新：決めた日以降の最初の営業日に、その月まだ取れて
             # いなければ1回だけ。上場・廃止・市場区分の変更を取り込み直さないと、
             # 他の集計が古い一覧で走る。

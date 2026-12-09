@@ -12,7 +12,7 @@ app.py の常駐ループから判断だけ切り出してある。理由は2つ
 trigger_catchup_min 分までは追いかけて動かす」ようにしている。
 """
 
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 CATCHUP_MIN = 10          # 既定の追いかけ時間（分）。設定 trigger_catchup_min で変えられる
 MONTHLY_DAY_MAX = 28      # 月末のずれを避けるため28日までに丸める
@@ -92,6 +92,141 @@ def due_triggers(cfg, now, fired, running=False, is_business=None, mode_ok=None)
     return out
 
 
+# ── 週次トリガー（曜日を決めて週1回） ──────────────────────────────────────
+# 日次トリガーとは別の仕組み。日次は「1つのモードを毎日」だが、週1回しか更新
+# されないもの（株券等貸借の週間など）を取るには曜日で指定したい。両方同時に
+# 使えるよう、日次の設定には手を付けずに足している。
+WEEKDAY_JP = ("月", "火", "水", "木", "金", "土", "日")      # Python の weekday() と同じ並び
+_WEEKDAY_ALIASES = {}
+for _i, _ja in enumerate(WEEKDAY_JP):
+    for _form in (_ja, _ja + "曜", _ja + "曜日", str(_i),
+                  ("mon", "tue", "wed", "thu", "fri", "sat", "sun")[_i],
+                  ("monday", "tuesday", "wednesday", "thursday",
+                   "friday", "saturday", "sunday")[_i]):
+        _WEEKDAY_ALIASES[_form] = _i
+WEEKLY_SHIFT_MAX = 6          # 休業日でずらすのは最大6日（翌週に食い込ませない）
+
+
+def parse_weekday(raw):
+    """'木' '木曜' '木曜日' 'thu' 'Thursday' '3' → 3。読めなければ None。"""
+    s = str(raw or "").strip().lower()
+    return _WEEKDAY_ALIASES.get(s)
+
+
+def weekday_jp(n):
+    """0→'月' …… 6→'日'。範囲外は '?'。"""
+    return WEEKDAY_JP[n] if isinstance(n, int) and 0 <= n <= 6 else "?"
+
+
+def parse_weekly_rule(raw):
+    """週次トリガーの1件を読む。
+
+    受け取る形: ['木', '09:00', 'kabutaiw'] / {'weekday':…, 'time':…, 'mode':…}
+    戻り値: {'weekday': 3, 'time': (9, 0), 'mode': 'kabutaiw'} か
+            {'error': '理由'}（書き間違いは黙って捨てずに画面へ出す）
+    """
+    if isinstance(raw, dict):
+        wd, tm, mode = raw.get("weekday"), raw.get("time"), raw.get("mode")
+    elif isinstance(raw, (list, tuple)) and len(raw) >= 3:
+        wd, tm, mode = raw[0], raw[1], raw[2]
+    else:
+        return {"error": f"書き方が読めません（{raw}）"}
+    day = parse_weekday(wd)
+    if day is None:
+        return {"error": f"曜日が読めません（{wd}）"}
+    hm = parse_hhmm(tm)
+    if hm is None:
+        return {"error": f"時刻が読めません（{tm}）"}
+    mode = str(mode or "").strip()
+    if not mode:
+        return {"error": "実行する内容が空です"}
+    return {"weekday": day, "time": hm, "mode": mode}
+
+
+def _shift_to_business(day, is_business, holiday):
+    """休業日のときに実際に動かす日を返す。動かさないなら None。
+
+    holiday: 'shift'＝次の営業日にずらす（既定）／'skip'＝その週は見送る／
+             'run'＝休業日でも動かす
+    週1回しか出ないものは、休業日にぶつかっただけで飛ばすとその週が丸ごと抜ける。
+    だから既定はずらす方にしてある。
+    """
+    if holiday == "run" or not is_business:
+        return day
+    if is_business(day):
+        return day
+    if holiday == "skip":
+        return None
+    for add in range(1, WEEKLY_SHIFT_MAX + 1):
+        nxt = day + timedelta(days=add)
+        if is_business(nxt):
+            return nxt
+    return None
+
+
+def due_weekly(cfg, now, fired, running=False, is_business=None, mode_ok=None):
+    """週次トリガーで動かすものを決める。返り値は due_triggers と同じ形。
+
+    key は「その週の1件」なので、休業日でずれても二度は動かない。
+    """
+    out = []
+    if not cfg.get("weekly_enabled"):
+        return out
+    holiday = str(cfg.get("weekly_holiday") or "shift")
+    catchup = _catchup(cfg)
+    monday = now.date() - timedelta(days=now.weekday())
+    for raw in (cfg.get("weekly_rules") or []):
+        rule = parse_weekly_rule(raw)
+        if "error" in rule:
+            key = f"{now:%Y-%m-%d} weekly-bad:{raw}"
+            if key not in fired:
+                out.append({"key": key, "mode": "", "time": str(raw),
+                            "skip": f"週次トリガーの{rule['error']}"})
+            continue
+        hh, mm = rule["time"]
+        hhmm = f"{hh:02d}:{mm:02d}"
+        # 今週と先週の分を見る。日曜指定が月曜へずれた場合も取りこぼさない。
+        for back in (0, 7):
+            base = monday + timedelta(days=rule["weekday"] - back)
+            iso = base.isocalendar()
+            key = f"weekly-{rule['mode']}-{iso[0]}W{iso[1]:02d}-{hhmm}"
+            if key in fired:
+                continue
+            run_day = _shift_to_business(base, is_business, holiday)
+            if run_day is None or run_day != now.date():
+                continue
+            sched = datetime(run_day.year, run_day.month, run_day.day, hh, mm)
+            late_min = (now - sched).total_seconds() / 60.0
+            if late_min < 0 or late_min > catchup:
+                continue
+            note = "" if run_day == base else f"（{weekday_jp(rule['weekday'])}曜が休業日のため）"
+            if running:
+                out.append({"key": key, "mode": rule["mode"], "time": hhmm,
+                            "skip": "ほかのジョブが実行中"})
+            elif mode_ok and not mode_ok(rule["mode"]):
+                out.append({"key": key, "mode": rule["mode"], "time": hhmm,
+                            "skip": f"モード {rule['mode']} は自動実行に対応していません"})
+            else:
+                out.append({"key": key, "mode": rule["mode"], "time": hhmm,
+                            "skip": "", "note": note})
+            break
+    return out
+
+
+def weekly_summary(cfg):
+    """画面に出す用の一覧。[{'weekday':'木','time':'09:00','mode':…,'error':…}]"""
+    out = []
+    for raw in (cfg.get("weekly_rules") or []):
+        rule = parse_weekly_rule(raw)
+        if "error" in rule:
+            out.append({"weekday": "", "time": "", "mode": "", "error": rule["error"]})
+        else:
+            out.append({"weekday": weekday_jp(rule["weekday"]),
+                        "time": "%02d:%02d" % rule["time"],
+                        "mode": rule["mode"], "error": ""})
+    return out
+
+
 def due_monthly(cfg, now, fired, running=False, is_business=None, done_this_month=False):
     """銘柄マスターの月次更新を動かすか決める。
 
@@ -132,23 +267,57 @@ def prune_fired(fired, keep=400):
 
 
 def next_run_at(cfg, now=None, is_business=None):
-    """次に自動トリガーが動く予定時刻（画面表示用）。無ければ None。"""
-    if not cfg.get("trigger_enabled"):
+    """次に自動トリガーが動く予定時刻（画面表示用）。無ければ None。
+
+    日次と週次の両方を見て、早い方を返す。
+    """
+    now = now or datetime.now()
+    best = None
+    if cfg.get("trigger_enabled"):
+        times = sorted({t for t in
+                        (parse_hhmm(t) for t in (cfg.get("trigger_times") or [])) if t})
+        if times:
+            for add_days in range(0, 14):
+                day = (now + _days(add_days)).date()
+                if cfg.get("trigger_holiday_skip", True) and is_business and not is_business(day):
+                    continue
+                for hh, mm in times:
+                    when = datetime(day.year, day.month, day.day, hh, mm)
+                    if when > now:
+                        best = when
+                        break
+                if best:
+                    break
+    w = next_weekly_at(cfg, now, is_business)
+    if w and (best is None or w < best):
+        best = w
+    return best
+
+
+def next_weekly_at(cfg, now=None, is_business=None):
+    """次に週次トリガーが動く予定時刻。無ければ None。"""
+    if not cfg.get("weekly_enabled"):
         return None
     now = now or datetime.now()
-    times = [parse_hhmm(t) for t in (cfg.get("trigger_times") or [])]
-    times = sorted({t for t in times if t})
-    if not times:
-        return None
-    for add_days in range(0, 14):
-        day = (now + _days(add_days)).date()
-        if cfg.get("trigger_holiday_skip", True) and is_business and not is_business(day):
+    holiday = str(cfg.get("weekly_holiday") or "shift")
+    best = None
+    for raw in (cfg.get("weekly_rules") or []):
+        rule = parse_weekly_rule(raw)
+        if "error" in rule:
             continue
-        for hh, mm in times:
-            when = datetime(day.year, day.month, day.day, hh, mm)
+        hh, mm = rule["time"]
+        monday = now.date() - timedelta(days=now.weekday())
+        for week in range(0, 9):
+            base = monday + timedelta(days=rule["weekday"] + 7 * week)
+            run_day = _shift_to_business(base, is_business, holiday)
+            if run_day is None:
+                continue
+            when = datetime(run_day.year, run_day.month, run_day.day, hh, mm)
             if when > now:
-                return when
-    return None
+                if best is None or when < best:
+                    best = when
+                break
+    return best
 
 
 def _days(n):
