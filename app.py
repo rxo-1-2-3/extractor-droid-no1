@@ -1585,7 +1585,12 @@ def api_ml_run():
 # ── シート結合（複数ファイル→1冊・ファイルごとにタブ） ────────────────────
 @app.get("/combine")
 def combine_page():
-    return render_template("suite.html")
+    """旧URL。シート結合は /combine-dl に移したので、そちらへ送る。
+
+    ここで統合ポータルを返していたため、URLを直打ちすると「シート結合を
+    開いたのに別の画面が出る」状態だった（機能自体は /combine-dl にある）。
+    """
+    return redirect("/combine-dl", code=308)
 
 
 @app.post("/api/combine-sheets")
@@ -1643,7 +1648,8 @@ def api_combine_sheets():
 # ── 予想台帳（ストップ高/安 予想の取り込み・的中率・損益） ───────────────────
 @app.get("/ledger")
 def ledger_page():
-    return render_template("suite.html")
+    """旧URL。予想台帳は /ledger-dl に移したので、そちらへ送る。"""
+    return redirect("/ledger-dl", code=308)
 
 
 def _req_params():
