@@ -36,10 +36,16 @@ KINDS = {
 SHORT = {"j": "状況", "s": "新規", "z": "残高"}
 
 
-def sheet_name(date8, kind, sub=""):
+def sheet_name(date8, kind, sub="", with_year=False):
     """出力シート名。31字に収まり、週・種類・内訳が残るように短くする。
 
     例: 貸借1127_残高_上場 / 貸借1127_新規_その他 / 貸借1127_状況
+
+    既定は月日だけ。一覧ページに並ぶのは直近22週なので同じ月日は現れない。
+    半期アーカイブは2011年からの15年分が混ざり、月日だけだと年をまたいで
+    衝突して週が消える（2011-01-07 と 2026-01-07 が同じ名前になる）。
+    アーカイブ側は with_year=True で年を入れる。
+    既存の名前は下流（仲良し君）が読むので変えない。
     """
     tag = ""
     if sub:
@@ -51,7 +57,8 @@ def sheet_name(date8, kind, sub=""):
             tag = re.sub(r"[（）()\s]", "", sub)[:8]
             if SHORT.get(kind, "") in tag or "株券等" == tag:
                 tag = ""                      # 種類名と同じ意味なら付けない
-    base = f"貸借{date8[4:]}_{SHORT.get(kind, kind)}"
+    stamp = date8 if with_year else date8[4:]
+    base = f"貸借{stamp}_{SHORT.get(kind, kind)}"
     return f"{base}_{tag}" if tag else base
 _FILE_RE = re.compile(r'href="([^"]*?files/(\d{8})([jsz])\.xlsx)"', re.I)
 
@@ -72,8 +79,10 @@ TIMESERIES_SHEETS = {
     "状況（転換社債型新株予約権付社債新規成約高）": "時系列_転換社債_新規成約高",
     "状況（転換社債型新株予約権付社債週末残高）": "時系列_転換社債_週末残高",
 }
-# 半期アーカイブ。1本あたり約40MB・中に週×3種のxlsxが入っている。
+# 半期アーカイブ。2011年上期から半期ごとに1本（31本）。
+# 大きさは古いものが約15MB・最近のものが約40MB。
 ARCHIVE_FIRST_YEAR = 2011
+_ARCHIVE_RE = re.compile(r'href="([^"]*?/?((?:19|20)\d{2}(?:01-06|07-12)[^"/]*)\.zip)"', re.I)
 
 
 def timeseries_on(opts) -> bool:
@@ -85,7 +94,7 @@ def timeseries_on(opts) -> bool:
 def archive_halves(opts) -> int:
     """半期アーカイブzipを何本さかのぼるか。既定0（取らない）。
 
-    1本40MB前後あるので、既定では取らない。過去の銘柄別明細が要るときだけ
+    1本15〜40MBあるので、既定では取らない。過去の銘柄別明細が要るときだけ
     増やす。大きくなったら core/chunk.py が途中で書き出して続きから再開する。
     """
     try:
@@ -95,21 +104,25 @@ def archive_halves(opts) -> int:
     return max(0, min(n, 32))
 
 
-def archive_urls(today=None, limit=None):
-    """新しい順に半期アーカイブのURLを返す。[(ラベル, URL), …]"""
-    from datetime import date
-    d = today or date.today()
-    out = []
-    year, half = d.year, 2 if d.month > 6 else 1
-    while year >= ARCHIVE_FIRST_YEAR:
-        label = f"{year}{'07-12' if half == 2 else '01-06'}"
-        out.append((label, FILES_BASE + f"{label}.zip"))
-        if limit and len(out) >= limit:
-            break
-        half -= 1
-        if half == 0:
-            year, half = year - 1, 2
-    return out
+def archive_urls(html, base=INDEX_URL, limit=None):
+    """一覧ページから半期アーカイブのリンクを拾う。新しい順。[(ラベル, URL), …]
+
+    **URLを組み立ててはいけない。** 名前が規則どおりでないものがある。
+      ・2011年上期〜2015年上期の9本には `(20150831r)` が付く
+        → 201101-06.zip は404で、201101-06(20150831r).zip が本物
+      ・当期（まだ締まっていない半期）のzipは存在しない
+        → 2026年12月時点の最新は 202601-06.zip で、202607-12.zip は404
+    組み立てる作りにしていたら31本のうち10本が404になっていた。
+    """
+    out, seen = [], set()
+    for href, name in _ARCHIVE_RE.findall(html):
+        label = name[:9]          # 201101-06(20150831r) → 201101-06（保存名を汚さない）
+        if label in seen:
+            continue
+        seen.add(label)
+        out.append((label, urllib.parse.urljoin(base, href)))
+    out.sort(key=lambda r: r[0], reverse=True)
+    return out[:limit] if limit else out
 
 
 def read_timeseries(raw):
@@ -260,7 +273,10 @@ def read_sheets(raw):
 
     from . import bulk
 
-    bulk._zip_bomb_guard(raw)                 # xlsx=zip。展開前に爆弾ガード
+    # 新しい週は .xlsx（=zip）だが、半期アーカイブに入っている古い週は
+    # 旧 .xls（OLE）。zipでないものに爆弾ガードをかけると BadZipFile で落ちる。
+    if raw[:2] == b"PK":
+        bulk._zip_bomb_guard(raw)
     got = pd.read_excel(io.BytesIO(raw), sheet_name=None, header=None)
     return got if isinstance(got, dict) else {"": got}
 
@@ -285,7 +301,8 @@ def fetch_kabutaiw(job):
         return {"株券等貸借": pd.DataFrame([{"エラー": f"一覧ページ取得失敗: {e}"}])}
     bulk._save_raw("jsda_貸借", "一覧", ".html", raw, 0, source_url=INDEX_URL, job=job)
 
-    files = parse_index(raw.decode("utf-8", "replace"))
+    index_html = raw.decode("utf-8", "replace")
+    files = parse_index(index_html)
     if not files:
         job.log("warn", "一覧ページにExcelのリンクがありません（ページの作りが変わった可能性）")
         return {"株券等貸借": pd.DataFrame([{"結果": "リンクなし"}])}
@@ -353,10 +370,10 @@ def fetch_kabutaiw(job):
         except Exception as e:
             job.log("warn", f"時系列の取得はスキップ（{e}）")
 
-    # 半期アーカイブzip（銘柄別の明細。1本40MB前後あるので既定では取らない）
+    # 半期アーカイブzip（銘柄別の明細。1本15〜40MBあるので既定では取らない）
     halves = archive_halves(opts)
     if halves and not job.stop_flag.is_set():
-        total += _fetch_archives(job, payload, halves, opts, hits)
+        total += _fetch_archives(job, payload, halves, opts, hits, index_html)
 
     if hits.note():
         job.log("success", hits.note())
@@ -367,10 +384,10 @@ def fetch_kabutaiw(job):
     return payload
 
 
-def _fetch_archives(job, payload, halves, opts, hits):
+def _fetch_archives(job, payload, halves, opts, hits, index_html=""):
     """半期アーカイブzipを開いて、中の週別xlsxを表にする。
 
-    1本40MB前後・中に週×3種で約75ファイル入っている。全部開くと重いので、
+    1本15〜40MB・中に週×3種で75ファイル入っている。全部開くと重いので、
     chunk の仕組みに乗せて、溜まったら書き出して続きから再開する。
     """
     import io
@@ -380,9 +397,12 @@ def _fetch_archives(job, payload, halves, opts, hits):
     from .utils import safe_sheet_name
 
     added = 0
-    urls = archive_urls(limit=halves)
+    urls = archive_urls(index_html, limit=halves)
+    if not urls:
+        job.log("warn", "一覧ページに半期アーカイブのリンクが見つかりません")
+        return 0
     job.log("info", f"半期アーカイブを {len(urls)}本さかのぼります"
-                    f"（{urls[-1][0]}〜{urls[0][0]}・1本40MB前後）")
+                    f"（{urls[-1][0]}〜{urls[0][0]}・1本15〜40MB）")
     for label, url in urls:
         if job.stop_flag.is_set():
             job.log("warn", "停止要求により中断しました")
@@ -397,13 +417,17 @@ def _fetch_archives(job, payload, halves, opts, hits):
                 bulk._save_raw("jsda_貸借", f"アーカイブ{label}", ".zip", body, 0,
                                source_url=url, job=job)
             with zipfile.ZipFile(io.BytesIO(body)) as zf:
-                names = sorted(n for n in zf.namelist() if n.lower().endswith(".xlsx"))
+                # 古い半期は .xls、最近の半期は .xlsx。両方拾う。
+                names = sorted(n for n in zf.namelist()
+                               if n.lower().endswith((".xls", ".xlsx")))
                 job.log("info", f"  {label}: 中のファイル {len(names)}本")
                 for n in names:
                     if job.stop_flag.is_set():
                         break
-                    base = n.rsplit("/", 1)[-1].replace(".xlsx", "")
+                    base = n.rsplit("/", 1)[-1].rsplit(".", 1)[0]
                     date8, kind = base[:8], base[8:9].lower()
+                    if not date8.isdigit():
+                        continue
                     if kind not in KINDS:
                         continue
                     try:
@@ -412,8 +436,10 @@ def _fetch_archives(job, payload, halves, opts, hits):
                         job.log("warn", f"  {n} を読めません（{e}）")
                         continue
                     for sub, df in frames.items():
-                        key = safe_sheet_name(sheet_name(date8, kind, sub))
-                        if key in payload:          # 一覧ページ側と重なった週
+                        key = safe_sheet_name(sheet_name(date8, kind, sub, with_year=True))
+                        # 一覧ページ側と重なった週は入れ直さない（向こうは年なしの名前）
+                        plain = safe_sheet_name(sheet_name(date8, kind, sub))
+                        if key in payload or plain in payload:
                             continue
                         payload[key] = df.astype(str)
                         added += len(df)
