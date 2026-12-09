@@ -4,12 +4,27 @@
 {% block content %}
 <h1>テクニカル分析</h1>
 <h2>エリオット波動</h2>
-<p>保存済みの日足終値を使い、反転率で転換点を抽出します。銘柄ごとに直近750本から推進5波とその後のジグザグ修正波の候補を調べます。</p>
+<p>保存済みの日足から反転率で転換点を抽出し、銘柄ごとに直近750本を調べます。上の表は推進5波とジグザグ修正波、下の「詳しい判定」はダイアゴナル・フラット・トライアングル・複合波まで見て、フィボナッチ比率と内部波数からスコアを付けます。</p>
 <form>
 <label>証券コード（最大20銘柄）<input name="codes" placeholder="例 7203, 6758" value="{{ codes }}" maxlength="500" required></label>
 <label>反転率（%）<input name="reversal" type="number" min="0.1" max="50" step="0.1" value="{{ percent }}" required></label>
+<label>基準<select name="basis">
+  <option value="hl" {% if basis == "hl" %}selected{% endif %}>高値・安値</option>
+  <option value="close" {% if basis == "close" %}selected{% endif %}>終値</option>
+</select></label>
+<label>パターン<select name="pattern">
+  {% for value, text in patterns %}<option value="{{ value }}" {% if pattern == value %}selected{% endif %}>{{ text }}</option>{% endfor %}
+</select></label>
+<label>波（例 3,5）<input name="wave" value="{{ wave }}" maxlength="20" placeholder="空欄＝指定なし"></label>
+<label>方向<select name="dir">
+  <option value="ANY" {% if direction == "ANY" %}selected{% endif %}>どちらも</option>
+  <option value="UP" {% if direction == "UP" %}selected{% endif %}>上昇</option>
+  <option value="DOWN" {% if direction == "DOWN" %}selected{% endif %}>下降</option>
+</select></label>
+<label>最低スコア<input name="min_score" type="number" min="0" max="1" step="0.05" value="{{ min_score }}" placeholder="空欄＝指定なし"></label>
 <button type="submit">分析する</button>
 </form>
+<p class="hint">パターン・波・方向・最低スコアは、下の「詳しい判定」の絞り込みに使います（上の表は絞り込みません）。</p>
 
 {# 日足が無いと結果がほとんど出ないので、使える銘柄と取得先を先に示す #}
 {% if ready_count %}
@@ -27,7 +42,7 @@
   <a href="/stock">銘柄ステータス</a>で取得状況を確認できます。</p>
 {% endif %}
 
-{% for code, count, matches in scans %}
+{% for code, count, matches, detail in scans %}
 <article>
 <h3>{{ code }} · 日足 {{ count }} 本</h3>
 {% for candidate in matches %}
@@ -45,11 +60,53 @@
 <p>この反転率では波動候補が見つかりませんでした。反転率を下げる（例 1.5%）と見つかることがあります。</p>
 {% endif %}
 {% endfor %}
+
+{# ── 詳しい判定（ダイアゴナル・フラット・トライアングル・複合波とスコア） ── #}
+{% if detail %}
+<h4>詳しい判定 <span class="hint">ピボット {{ detail.pivots }} ／ ダウ {{ detail.dow }} ／ 上位足 {{ detail.parent }}</span></h4>
+{% if detail.best %}
+<p><strong>{{ detail.best.pattern_jp }}{% if detail.best.sub %}［{{ detail.best.sub_jp }}］{% endif %}
+{{ detail.best.dir_mark }} 波{{ detail.best.active }}{{ detail.best.pos }} {{ detail.best.status_jp }}</strong>
+・スコア {{ "%.3f"|format(detail.best.score) }}
+{% if detail.bias %}・傾き {{ detail.bias.lean }}（強気 {{ detail.bias.bull }} ／ 弱気 {{ detail.bias.bear }}）{% endif %}</p>
+<div class="table-wrap"><table>
+<thead><tr><th>パターン</th><th>型</th><th>方向</th><th>波</th><th>状態</th><th>スコア</th>
+<th>比率点</th><th>延伸</th><th>切詰</th><th>ライン</th><th>フィボ</th><th>次の目標</th><th>副次波</th></tr></thead>
+<tbody>
+{% for c in detail.cands %}
+<tr{% if loop.first %} class="best"{% endif %}>
+<td>{{ c.pattern_jp }}</td><td>{{ c.sub_jp }}</td><td>{{ c.dir_mark }}</td>
+<td>{{ c.active }}{{ c.pos }}</td><td>{{ c.status_jp }}</td><td>{{ "%.3f"|format(c.score) }}</td>
+<td class="num">{{ "%.2f"|format(c.fib_score) }}</td>
+<td>{% if c.ext_w %}{{ c.ext_w }}波{% endif %}</td>
+<td>{% if c.trunc %}あり{% endif %}</td>
+<td>{{ c.line_jp }}</td><td>{{ c.fib_jp }}</td>
+<td class="num">{% if c.next_target %}{{ c.next_target }}{% endif %}</td>
+<td>{{ c.sub_txt }}</td>
+</tr>
+{% endfor %}
+</tbody></table></div>
+{% if detail.best.fib_txt %}<p class="hint">比率: {{ detail.best.fib_txt }}</p>{% endif %}
+{% elif detail.filtered %}
+<p class="hint">指定した条件に合う候補はありませんでした。条件を緩めてください。</p>
+{% else %}
+<p class="hint">この反転率では候補が見つかりませんでした。反転率を下げると見つかることがあります。</p>
+{% endif %}
+{% endif %}
 </article>
 {% endfor %}
 <details><summary>波形の見方</summary>
 <pre>上昇の推進波  0 ↗ 1 ↘ 2 ↗ 3 ↘ 4 ↗ 5
 下降の修正波  5 ↘ A ↗ B ↘ C</pre>
 <p>第2波が起点を割らない、第3波が最短にならない、第4波が第1波の価格帯に重ならない候補を表示します。</p>
+<p>「詳しい判定」では上の3つの鉄則に加えて、ダイアゴナル（リーディング／エンディング、収束／拡大）、
+ジグザグ、フラット（レギュラー／拡大／ランニング）、トライアングル（収束／拡大／ランニング／バリア）、
+複合波（W-X-Y、W-X-Y-X-Z）を判定し、フィボナッチ比率・内部波数・チャネル・ダウ理論の状態から
+0〜1のスコアを付けて並べます。スコアは形の整い方の目安で、値動きの予想ではありません。</p>
+<pre>状態    進行中＝途中 ／ 完了直後＝最終脚が終わったばかり ／ 確認済＝次の波が動き出した
+延伸    1波・3波・5波のどれかが伸びている（既定は1.618倍以上）
+切詰    5波が3波の終点に届かない（勢いが落ちているときに出る）
+ライン  トレンドライン割れ ／ チャネル突破
+フィボ  到達＝比率にほぼ一致 ／ 接近＝あと少し</pre>
 </details>
 {% endblock %}
