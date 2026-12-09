@@ -238,11 +238,32 @@ def _hint_available_dates(job: Any, b: Any, target_date: str) -> None:
                          f"いま載っているのは {dates[-1]}〜{dates[0]} の{len(dates)}日分です")
 
 
+def target_dates(opts: dict, today=None) -> list[str]:
+    """取りに行く公開日（YYYYMMDD）の一覧。
+
+    tdnet_span が "since_prev_business" なら、前営業日から今日までの各日（土日・祝日も含む）。
+    翌朝の予想直前に取るとき、前営業日の大引け後〜夜と、休みの日に出た開示を拾うため。
+    それ以外は tdnet_date（省略時は今日）の1日だけ（従来どおり）。
+    """
+    import datetime as _dt
+    today = today or _dt.date.today()
+    if str(opts.get("tdnet_span") or "") == "since_prev_business":
+        from .utils import prev_business_day
+        d = prev_business_day(today)
+        out = []
+        while d <= today:
+            out.append(d.strftime("%Y%m%d"))
+            d += _dt.timedelta(days=1)
+        return out
+    return [str(opts.get("tdnet_date") or "") or today.strftime("%Y%m%d")]
+
+
 def fetch_tdnet(job: Any) -> dict[str, pd.DataFrame]:
     """TDnet 適時開示一覧をスクレイピングし、開示情報を DataFrame で返す。
 
     opts:
       tdnet_date   : 取得対象日 YYYYMMDD（省略時＝今日）
+      tdnet_span   : "since_prev_business" なら前営業日〜今日の各日（target_dates）
       tdnet_max_pages : 最大ページ数（デフォルト 10）
       tdnet_dl_pdf : PDF をダウンロードするか（デフォルト False）
     """
@@ -250,12 +271,35 @@ def fetch_tdnet(job: Any) -> dict[str, pd.DataFrame]:
     job.log("info", "TDnet（適時開示情報閲覧サービス）のデータを取得します")
 
     opts = getattr(job, "opts", {}) or {}
+    dates = target_dates(opts)
+    if len(dates) > 1:
+        job.log("info", f"対象日: {dates[0]}〜{dates[-1]}（{len(dates)}日）")
 
-    # 取得日
-    import datetime as _dt
-    target_date = opts.get("tdnet_date", "")
-    if not target_date:
-        target_date = _dt.date.today().strftime("%Y%m%d")
+    payload: dict[str, pd.DataFrame] = {}
+    summary: list[dict[str, Any]] = []
+    for target_date in dates:
+        if job.stop_flag.is_set():
+            break
+        summary.append(_fetch_day(job, b, opts, target_date, payload))
+
+    if not any(k.startswith("TDnet_") for k in payload):
+        payload["TDnet_結果"] = pd.DataFrame([{
+            "対象日": "・".join(dates),
+            "結果": "開示情報なし（休日等の可能性）",
+        }])
+
+    # サマリシート（1日1行）
+    payload["TDnet_概要"] = pd.DataFrame(summary or [{
+        "対象日": dates[0] if dates else "", "全件数": 0, "取得件数": 0,
+        "PDFリンク数": 0, "XBRLリンク数": 0,
+    }])
+
+    return payload
+
+
+def _fetch_day(job: Any, b: Any, opts: dict, target_date: str,
+               payload: dict[str, pd.DataFrame]) -> dict[str, Any]:
+    """1日分の一覧を取り、payload に TDnet_<公開日> のシートを足す。概要の1行を返す。"""
     job.log("info", f"対象日: {target_date}")
 
     max_pages = int(opts.get("tdnet_max_pages", 10))
@@ -323,8 +367,6 @@ def fetch_tdnet(job: Any) -> dict[str, pd.DataFrame]:
         page_no += 1
 
     # ── DataFrame 構築 ──
-    payload: dict[str, pd.DataFrame] = {}
-
     if all_rows:
         df = pd.DataFrame(all_rows)
         # カラム名を日本語に
@@ -349,11 +391,12 @@ def fetch_tdnet(job: Any) -> dict[str, pd.DataFrame]:
         job.rows = getattr(job, "rows", 0) + len(df)
         job.log("success", f"開示一覧: {len(df)} 件を取得")
 
-        # raw 保存（CSVテキストとして）
+        # raw 保存（CSVテキストとして）。ファイル名は tdnet_<公開日YYYYMMDD>.csv
+        # （予想側 nakayoshikun はこの名前の日付と「時刻」列で開示日時を組み立てる）
         csv_bytes = df.to_csv(index=False).encode("utf-8")
         try:
             b._save_raw("tdnet", kaiji_date, ".csv", csv_bytes, len(df),
-                         source_url=LIST_URL.format(page=1, date=target_date))
+                         source_url=LIST_URL.format(page=1, date=target_date), job=job)
         except Exception:
             pass
 
@@ -376,19 +419,10 @@ def fetch_tdnet(job: Any) -> dict[str, pd.DataFrame]:
         if saved_count:
             job.log("info", f"PDF {saved_count} 件を保存")
 
-    if not payload:
-        payload["TDnet_結果"] = pd.DataFrame([{
-            "対象日": target_date,
-            "結果": "開示情報なし（休日等の可能性）",
-        }])
-
-    # サマリシート
-    payload["TDnet_概要"] = pd.DataFrame([{
+    return {
         "対象日": kaiji_date or target_date,
         "全件数": total_count or 0,
         "取得件数": len(all_rows),
         "PDFリンク数": len(all_pdf_links),
         "XBRLリンク数": len(all_xbrl_links),
-    }])
-
-    return payload
+    }

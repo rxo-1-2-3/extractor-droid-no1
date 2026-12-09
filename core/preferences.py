@@ -94,6 +94,10 @@ LABELS = {
     "gsave": "Googleに送信", "gmode": "Googleへの書き込み方式", "pdf_autoconvert": "PDFを自動でExcelに変換",
     "trigger_enabled": "自動トリガー", "trigger_mode": "自動取得のモード", "trigger_times": "実行時刻",
     "trigger_holiday_skip": "休業日は実行しない", "holidays": "追加休業日",
+    "trigger_plan": "時刻ごとのモード",
+    "jpts_wait_until": "Japannext 前営業日分を待つ締め切り（HH:MM）",
+    "jpts_wait_every_min": "Japannext 前営業日分を取り直す間隔（分）",
+    "manifest_enabled": "取得記録（output/manifest）を残す",
     "alert_enabled": "条件に一致したらWebhookへ通知", "alert_webhook": "通知のWebhook URL",
     "alert_rules": "通知条件", "watch_enabled": "JPXの更新監視", "watch_interval_min": "監視間隔（分）",
     "watch_url": "監視するRSSまたは公開ページ", "watch_autorun": "更新時に再取得",
@@ -162,6 +166,16 @@ LABELS = {
 
 # 各項目が何をするものかの説明。設定画面でラベルの下に出す。
 HELP = {
+    "trigger_plan": "時刻ごとに別のモードを自動で動かします。"
+                    '[["05:30", "batch_stop_pre"], ["17:30", "batch_stop"]] のように書きます'
+                    "（ストップ高安予想の推奨。大引け後に重い取得、翌朝に夜間PTSなどの取り直し）。"
+                    "上の「実行時刻」と同じ時刻があるときはこちらが優先されます。",
+    "jpts_wait_until": "一括「ストップ予想 予想直前」で、Japannext の FSA四本値（夜・昼）の"
+                       "前営業日分が出るまで待つ締め切りです。夜の分は翌日の未明以降に出るため、"
+                       "早く取ると前々営業日の分になります。空にすると待ちません。",
+    "jpts_wait_every_min": "前営業日分を待つ間、何分おきに取り直すかです（2分より短くはなりません）。",
+    "manifest_enabled": "実行ごとに、保存したファイルの一覧を output/manifest/ に JSON で残します。"
+                        "予想側（仲良し君）はこれを読んで予想日のフォルダにファイルを集めます。",
     "kabutaiw_weeks": "日本証券業協会の株券等貸借取引状況（週間）を、直近何週分取るかです。"
                       "1週あたり3ファイル（集計表・銘柄別の新規成約高・銘柄別の週末残高）で、"
                       "銘柄別は約8,600行あります。過去をまとめて取るときだけ増やしてください。",
@@ -291,8 +305,10 @@ GROUPS = {
         "wait_switch_after", "extract_switch_after", "max_pages",
     ],
     "大量抽出（分割保存と続きから）": ["chunk_rows", "resume_enabled"],
-    "自動取得と営業日": ["trigger_enabled", "trigger_mode", "trigger_times", "trigger_holiday_skip", "jlist_monthly_enabled", "jlist_monthly_day",
-                       "holidays", "schedule", "schedule_modes"],
+    "自動取得と営業日": ["trigger_enabled", "trigger_mode", "trigger_times", "trigger_plan",
+                       "trigger_holiday_skip", "jlist_monthly_enabled", "jlist_monthly_day",
+                       "holidays", "schedule", "schedule_modes",
+                       "jpts_wait_until", "jpts_wait_every_min", "manifest_enabled"],
     "出力・PDF・保存先": ["output_prefix", "export_format", "pdf_autoconvert", "auto_download", "desktop_notify",
                       "gsave", "gmode", "job_ttl_hours", "max_upload_mb"],
     "通知・見張り": ["alert_enabled", "alert_webhook", "alert_rules",
@@ -359,6 +375,11 @@ def validate_preferences(patch):
             if any(not isinstance(v, str) or not re.fullmatch(r"(?:[01]?\d|2[0-3]):[0-5]\d", v) for v in value):
                 raise ValueError(f"{key}: 時刻は HH:MM 形式です")
             value = list(dict.fromkeys(v.zfill(5) for v in value))
+        if key == "trigger_plan":
+            value = _clean_trigger_plan(value)
+        if key == "jpts_wait_until" and value.strip() and not re.fullmatch(
+                r"(?:[01]?\d|2[0-3]):[0-5]\d", value.strip()):
+            raise ValueError("jpts_wait_until: 時刻は HH:MM 形式です（空なら待たない）")
         if key == "holidays":
             for day in value:
                 try:
@@ -392,6 +413,26 @@ FEED_PLACES = {
     "bottom": "本文のいちばん下に一覧で出す",
     "side": "画面の右下に小さく出す",
 }
+
+
+def _clean_trigger_plan(plan):
+    """[["HH:MM", "モード"], …] を確かめて整える。モードは銘柄指定の要らないものだけ。"""
+    out, seen = [], set()
+    for row in plan:
+        if not (isinstance(row, list) and len(row) == 2
+                and all(isinstance(v, str) for v in row)):
+            raise ValueError('trigger_plan: [["HH:MM", "モード"], …] の形で指定してください')
+        t, mode = row[0].strip(), row[1].strip()
+        if not re.fullmatch(r"(?:[01]?\d|2[0-3]):[0-5]\d", t):
+            raise ValueError(f"trigger_plan: 時刻は HH:MM 形式です（{t}）")
+        if mode not in MODES or MODES[mode]["tickers"] or mode == "catalog":
+            raise ValueError(f"trigger_plan: 自動実行できないモードです（{mode}）")
+        t = t.zfill(5)
+        if t in seen:
+            raise ValueError(f"trigger_plan: 同じ時刻が2回あります（{t}）")
+        seen.add(t)
+        out.append([t, mode])
+    return out
 
 
 def _clean_fields(conf):

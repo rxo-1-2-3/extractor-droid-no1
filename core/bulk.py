@@ -23,6 +23,7 @@ import http.cookiejar
 
 import pandas as pd
 
+from . import manifest as _manifest
 from . import store
 
 
@@ -369,6 +370,8 @@ def _save_raw(source, sheet, ext, raw, rows, source_url=None, job=None):
                 if f.read() == raw:                 # 同一内容＝再取得しただけ。参照のみ更新
                     store.register_bulk_file(source, sheet, path, rows, on,
                                              sha256=digest, source_url=source_url)
+                    _manifest.record(path, kind="raw", source=source, sheet=sheet, rows=rows,
+                                     sha256=digest, url=source_url or "", reused=True)
                     return path
         except Exception:
             pass
@@ -382,6 +385,8 @@ def _save_raw(source, sheet, ext, raw, rows, source_url=None, job=None):
     os.replace(tmp, path)                           # 原子的に確定
     store.register_bulk_file(source, sheet, path, rows, on,
                              sha256=digest, source_url=source_url)
+    _manifest.record(path, kind="raw", source=source, sheet=sheet, rows=rows,
+                     sha256=digest, url=source_url or "")
     return path
 
 
@@ -401,6 +406,7 @@ def _save_parsed_csv(source, sheet, df):
     with open(path, "w", encoding="cp932", errors="replace", newline="") as f:
         df.to_csv(f, index=False)
     store.register_bulk_file(source, sheet, path, len(df), on)
+    _manifest.record(path, kind="parsed", source=source, sheet=sheet, rows=len(df))
     return path
 
 
@@ -1509,7 +1515,12 @@ def fetch_jax(job):
                "Accept": "text/csv,application/octet-stream,application/json,*/*",
                "Origin": JAX_HOST, "Referer": f"{JAX_HOST}/ja"}
     payload = {}
-    for i, (name, path, fname) in enumerate(JAX_CSV_TARGETS):
+    # 項目選択（一括「ストップ予想」は予想側が読む分だけ取る）。指定が無ければ全部
+    targets = [t for t in JAX_CSV_TARGETS if _included(job, t[0])]
+    files = [t for t in JAX_FILES if _included(job, t[0])]
+    if len(targets) + len(files) < len(JAX_CSV_TARGETS) + len(JAX_FILES):
+        job.log("info", f"JapanAlternativeX: {len(targets) + len(files)} 項目に絞って取得します")
+    for i, (name, path, fname) in enumerate(targets):
         if i:
             time.sleep(sleep)                         # 理念1：1本ごとに待つ
         try:
@@ -1533,7 +1544,7 @@ def fetch_jax(job):
     # 信用残の配布Excel（銘柄別・日々公表・現在高）。日付でさかのぼって最新1本ずつ
     from .merge import _find_header
     from .utils import read_excel_bytes
-    for name, template in JAX_FILES:
+    for name, template in files:
         if job.stop_flag.is_set():
             break
         time.sleep(sleep)
@@ -2193,8 +2204,115 @@ def _recent_month(tmpl, back=4):
     return None, None
 
 
+def _jpts_url_date(url):
+    """日付入りURLの日付（YYYY-MM-DD）。無ければ None。"""
+    m = re.search(r"\d{4}-\d{2}-\d{2}", url or "") or re.search(r"\d{8}", url or "")
+    if not m:
+        return None
+    g = m.group(0)
+    return g if "-" in g else f"{g[0:4]}-{g[4:6]}-{g[6:8]}"
+
+
+def _jpts_store(job, payload, sheet, ext, raw, df, datestr):
+    """取った1本を原本保存し、表を payload に入れる。証券コード付きの表は
+    pts_Japannext_<日付>_<項目>.csv としても保存する（予想側はこの名前の日付で相場日を確かめる）。"""
+    _save_raw("pts", sheet, ext, raw, 0, job=job)
+    name = f"Japannext_{datestr}_{sheet}"           # シート名に日付とJapannext
+    if df is None or df.empty:
+        payload[name] = pd.DataFrame([{"結果": "データなし"}])
+        job.log("warn", f"{sheet}: 空（時間帯・休配の可能性）")
+        return name
+    df = df.astype(str)
+    inside = _note_internal_date(job, sheet, df)
+    if inside and inside != datestr:
+        name = f"Japannext_{inside}_{sheet}"       # 名前は中の日付に合わせる
+    payload[name] = df
+    ccol = _html_code_col(df)                     # コード列があれば merge 連携（source=pts）
+    if ccol is not None:
+        codes = df[ccol].map(_extract_code)
+        if codes.notna().sum() >= max(3, len(df) * 0.5):
+            out = df.copy()
+            out.insert(0, "証券コード", codes)
+            out = out.loc[:, ~out.columns.duplicated()]
+            out = out[out["証券コード"].notna()]
+            try:
+                _save_parsed_csv("pts", name, out)
+            except Exception:
+                pass
+    job.log("success", f"{name} — {len(df)} 行")
+    return name
+
+
+def _wait_deadline(raw, now=None):
+    """'06:40' → 今日のその時刻（datetime）。空・読めなければ None（待たない）。"""
+    from datetime import datetime
+    s = str(raw or "").strip()
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", s)
+    if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
+        return None
+    now = now or datetime.now()
+    return now.replace(hour=int(m.group(1)), minute=int(m.group(2)), second=0, microsecond=0)
+
+
+def _jpts_wait_prev(job, payload, require, got_dates, opts, now=None, sleep=None):
+    """前営業日の日付のファイル（FSA四本値_夜・昼）が出るまで待って取り直す。
+
+    Japannext の FSA四本値_夜 は、D日の夜の分が翌日の未明以降に出る（2:28 時点では未公開、
+    12:20 には公開済みだった取得記録あり）。_jpts_recent は今日から遡って最初に見つかった日を
+    取るので、出る前に取ると前々営業日の夜の分を黙って使ってしまう。予想側はファイル名の日付で
+    止まる（E10）が、止まる前に待てば当日の予想に間に合う。
+    締め切り（jpts_wait_until）を過ぎたら諦め、取得記録とログに残す。"""
+    from datetime import datetime
+
+    from .utils import prev_business_day, sleep_interruptible
+    clock = now or datetime.now
+    sleeper = sleep or sleep_interruptible
+    expect = prev_business_day(clock().date()).isoformat()
+    pending = [(s, k, t) for s, k, t in require if got_dates.get(s) != expect]
+    if not pending:
+        return []
+    deadline = _wait_deadline(opts.get("jpts_wait_until"), clock())
+    every = max(float(opts.get("jpts_wait_every_min", 5) or 5), 2.0) * 60
+    tries = 0
+    while pending and deadline and clock() < deadline and not job.stop_flag.is_set():
+        left = (deadline - clock()).total_seconds()
+        names = "・".join(s for s, _k, _t in pending)
+        job.log("info", f"Japannext {names}: 前営業日 {expect} の分がまだ出ていません。"
+                        f"{round(min(every, left) / 60)}分後に取り直します（締め切り {deadline:%H:%M}）")
+        if not sleeper(min(every, max(left, 1)), job.stop_flag):
+            break
+        tries += 1
+        for item in list(pending):
+            sheet, kind, tmpl = item
+            url = tmpl.format(date=expect, ymd=expect.replace("-", ""))
+            try:
+                raw = _get(url, timeout=60)
+            except Exception:
+                continue
+            if not raw or _looks_like_site_page(raw):
+                continue
+            ext = ".xlsx" if kind == "dxlsx" else ".csv"
+            df = _jpts_csv_df(raw) if kind == "dcsv" else _read_excel_bytes(raw, ".xlsx")
+            got_dates[sheet] = expect
+            _jpts_store(job, payload, sheet, ext, raw, df, expect)
+            job.log("success", f"Japannext {sheet}: 前営業日 {expect} の分が出ました（{tries}回目の取り直し）")
+            pending.remove(item)
+    for sheet, _k, _t in pending:
+        got = got_dates.get(sheet) or "なし"
+        msg = (f"Japannext {sheet}: 前営業日 {expect} の分が締め切り"
+               f"{f'（{deadline:%H:%M}）' if deadline else '（待たない設定）'}までに出ませんでした。"
+               f"取れたのは {got} の分です。予想側はこの日の予想を止めます（日付照合 E10）")
+        job.log("error", msg)
+        _manifest.warn(msg)
+        payload[f"Japannext_{expect}_{sheet}_未公開"] = pd.DataFrame([{"エラー": msg}])
+    return [s for s, _k, _t in pending]
+
+
 def fetch_jpts(job):
-    """Japannext 詳細データ（CSV/JSON/信用残高xlsx）を網羅取得する。既定オフ。"""
+    """Japannext 詳細データ（CSV/JSON/信用残高xlsx）を網羅取得する。既定オフ。
+
+    opts["include"] で項目を絞れる。opts["jpts_require_prev"] に項目名を入れると、
+    その項目は前営業日の日付のファイルが出るまで jpts_wait_until まで待つ（_jpts_wait_prev）。"""
     from .settings import RAW_DIR, SLEEP_FLOOR
     from .utils import sleep_interruptible
     job.log("info", "Japannext PTS の詳細データ（CSV/JSON/信用残高xlsx）を取得します")
@@ -2207,6 +2325,14 @@ def fetch_jpts(job):
              + [(s, "csv", u) for s, u in JPTS_CSV]
              + [(s, "dcsv", t) for s, t in JPTS_DATED_CSV]
              + [(s, "dxlsx", t) for s, t in JPTS_DATED_XLSX])
+    n_all = len(items)
+    items = [it for it in items if _included(job, it[0])]   # 項目選択（指定が無ければ全部）
+    if len(items) < n_all:
+        job.log("info", f"Japannext詳細: {len(items)} 項目に絞って取得します（{'・'.join(it[0] for it in items)}）")
+    # 前営業日の日付のファイルが要る項目（一括「ストップ予想 予想直前」）。出るまで待つ
+    require = [it for it in items if it[0] in set(opts.get("jpts_require_prev") or [])
+               and it[1] in ("dcsv", "dxlsx")]
+    got_dates = {}
     payload = {}
     skipped = []
     job.total = len(items)
@@ -2235,35 +2361,10 @@ def fetch_jpts(job):
                 url, raw = _jpts_recent(ref)
                 if not url:
                     raise RuntimeError("直近約2週間に該当日付のファイルが無い")
-                m = re.search(r"\d{4}-\d{2}-\d{2}", url) or re.search(r"\d{8}", url)
-                if m:
-                    g = m.group(0)
-                    datestr = g if "-" in g else f"{g[0:4]}-{g[4:6]}-{g[6:8]}"
+                datestr = _jpts_url_date(url) or datestr
                 df = _jpts_csv_df(raw) if kind == "dcsv" else _read_excel_bytes(raw, ".xlsx")
-            _save_raw("pts", sheet, ext, raw, 0, job=job)
-            name = f"Japannext_{datestr}_{sheet}"       # シート名に日付とJapannext
-            if df is None or df.empty:
-                payload[name] = pd.DataFrame([{"結果": "データなし"}])
-                job.log("warn", f"{sheet}: 空（時間帯・休配の可能性）")
-            else:
-                df = df.astype(str)
-                inside = _note_internal_date(job, sheet, df)
-                if inside and inside != datestr:
-                    name = f"Japannext_{inside}_{sheet}"   # 名前は中の日付に合わせる
-                payload[name] = df
-                ccol = _html_code_col(df)                 # コード列があれば merge 連携（source=pts）
-                if ccol is not None:
-                    codes = df[ccol].map(_extract_code)
-                    if codes.notna().sum() >= max(3, len(df) * 0.5):
-                        out = df.copy()
-                        out.insert(0, "証券コード", codes)
-                        out = out.loc[:, ~out.columns.duplicated()]
-                        out = out[out["証券コード"].notna()]
-                        try:
-                            _save_parsed_csv("pts", name, out)
-                        except Exception:
-                            pass
-                job.log("success", f"{name} — {len(df)} 行")
+            got_dates[sheet] = datestr
+            _jpts_store(job, payload, sheet, ext, raw, df, datestr)
         except Exception as e:
             payload[f"Japannext_{on}_{sheet}"] = pd.DataFrame([{"エラー": _short_err(e)}])
             job.log("error", f"{sheet}: {_short_err(e)}")
@@ -2271,6 +2372,8 @@ def fetch_jpts(job):
         job.rows = sum(len(v) for v in payload.values())
         if i < len(items) - 1 and not job.stop_flag.is_set():
             sleep_interruptible(wait, job.stop_flag)       # 理念1：必ず待つ
+    if require and not job.stop_flag.is_set():
+        _jpts_wait_prev(job, payload, require, got_dates, opts)
     if not payload:                                        # 全件スキップ等＝空のまま返さない
         note = "すべて本日取得済みのためスキップ" if skipped else "取得対象がありません"
         payload["スキップ一覧"] = pd.DataFrame(
@@ -3680,6 +3783,9 @@ MODE_ITEMS = {
                         (list(JPX_FILE_TARGETS) + list(JPX_HTML_TARGETS) + list(JPX_JS_TARGETS)
                          + list(JPX_PDF_TARGETS) + list(JSDA_FILE_TARGETS))]),
     "exstats": _dedup_keep([t["sheet"] for t in EXSTATS_TARGETS]),
+    "jax": _dedup_keep([t[0] for t in JAX_CSV_TARGETS] + [t[0] for t in JAX_FILES]),
+    "jpts": _dedup_keep([t[0] for t in (list(JPTS_MASTER) + list(JPTS_CSV)
+                                        + list(JPTS_DATED_CSV) + list(JPTS_DATED_XLSX))]),
     "regional": _dedup_keep(
         [t[0] for t in (list(REGIONAL_FSE_DATED) + list(REGIONAL_FSE_MONTHLY) + list(REGIONAL_FSE_STATIC))]
         + [t[0] for t in list(REGIONAL_SSE_STATIC)] + ["札証_日報"]

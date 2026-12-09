@@ -235,6 +235,7 @@ def run_batch(job, fmt):
     # このバッチに含まれるゲート付きモードは、一括では自動でオンにする
     force_gates = {MODES[m]["gate"] for m in batch_modes if MODES.get(m, {}).get("gate")}
     batch_items = MODES[job.mode].get("batch_items") or {}
+    batch_opts = MODES[job.mode].get("batch_opts") or {}
 
     results = []
     steps = len(batch_modes) + 2
@@ -265,6 +266,9 @@ def run_batch(job, fmt):
                 job.log("info", f"[一括] {label}: {len(items)} 項目に絞って取得します")
             else:
                 opts.pop("include", None)
+            # モード別の追加指定（例: TDnet は前営業日〜今日、Japannext は前営業日の分を待つ）
+            extra = batch_opts.get(mode) or {}
+            opts.update(extra)
             tickers = batch_child_tickers(job, mode)
             if tickers is None:
                 job.log("warn", f"[一括] {label}: 対象銘柄が無いため飛ばしました。"
@@ -416,11 +420,24 @@ def run_catalog(job, fmt):
 
 
 def run_job(job):
+    from . import manifest
     prev = jobmod.get_current()
     jobmod.set_current(job)               # 失敗した実URLをこのジョブに記録するため
+    manifest.begin(job)                   # 取得記録（一括の子ジョブは親の記録に入る）
+    child = bool(getattr(job, "is_child", False))
+    if child:
+        manifest.enter_child(job.mode)
     try:
         return _run_job_impl(job)
     finally:
+        if child:
+            manifest.leave_child()
+        path = manifest.finish(job)
+        if path:
+            try:
+                job.log("info", f"取得記録 → {path}")
+            except Exception:
+                pass
         jobmod.set_current(prev)
 
 
