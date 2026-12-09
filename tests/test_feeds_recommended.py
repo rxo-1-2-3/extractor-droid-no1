@@ -54,6 +54,8 @@ class TestJpxFeeds:
 class TestRecommended:
     # 公的機関・取引所・業界団体の公式ドメインだけ。探索で読めたものを足している
     HOSTS = {"www.fsa.go.jp", "www.boj.or.jp", "www.jpx.co.jp", "www.jscc.co.jp",
+        # ODX（大阪デジタルエクスチェンジ）は免許を受けた公式PTS運営者
+        "www.odx.co.jp",
              "www.jsda.or.jp", "www.nse.or.jp", "www.sse.or.jp", "www.t2fifa.or.jp",
              "www.zenginkyo.or.jp", "www.cftc.gov", "www.fca.org.uk"}
 
@@ -212,3 +214,80 @@ class TestDateFormats:
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
+
+
+class TestCdataTitles:
+    """CDATAで囲まれたタイトルが読めるか。
+
+    `<![CDATA[…]]>` は中に > を含まないので、タグを消す正規表現が
+    中身ごと丸ごと食ってしまい、タイトルが空になって1件も読めなくなっていた。
+    例外も出ず「更新なし」に見えるため、気づきにくい。
+    ODXのRSS（196件）が0件になっていたのが発覚のきっかけ。
+    """
+
+    FEED = """<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel>
+  <title><![CDATA[テスト お知らせ]]></title>
+  <link>https://example.co.jp/news/</link>
+  <item>
+    <title><![CDATA[2026年11月の月次レポートを掲載しました]]></title>
+    <link>https://example.co.jp/news/a/</link>
+    <pubDate>Tue, 01 Dec 2026 06:30:00 GMT</pubDate>
+  </item>
+  <item>
+    <title>CDATAなしのタイトル</title>
+    <link>https://example.co.jp/news/b/</link>
+    <pubDate>Mon, 30 Nov 2026 01:00:00 GMT</pubDate>
+  </item>
+</channel></rss>"""
+
+    def test_CDATAのタイトルを読む(self):
+        got = watch.parse_updates(self.FEED.encode("utf-8"), "https://example.co.jp/")
+        assert len(got) == 2
+        assert got[0]["title"] == "2026年11月の月次レポートを掲載しました"
+        assert "CDATA" not in got[0]["title"]
+
+    def test_CDATAなしも読める(self):
+        got = watch.parse_updates(self.FEED.encode("utf-8"), "https://example.co.jp/")
+        assert got[1]["title"] == "CDATAなしのタイトル"
+
+    def test_日付とリンクも取れる(self):
+        got = watch.parse_updates(self.FEED.encode("utf-8"), "https://example.co.jp/")
+        assert got[0]["date"] == "2026-12-01"
+        assert got[0]["url"] == "https://example.co.jp/news/a/"
+
+    def test_タグ混じりのCDATAも中身だけ残す(self):
+        feed = self.FEED.replace("2026年11月の月次レポートを掲載しました",
+                                 "<b>強調</b>つきタイトル")
+        got = watch.parse_updates(feed.encode("utf-8"), "https://example.co.jp/")
+        assert got[0]["title"] == "強調つきタイトル"
+
+
+class TestHostHeaders:
+    """ホストごとに足すヘッダ。ODXは Referer/Origin が無いと403を返す。
+
+    403は見張り全体を止める作りなので、ヘッダを足さずにODXのRSSを登録すると
+    その時点で見張りが停止してしまう。
+    """
+
+    def test_ODXにはRefererとOriginを足す(self):
+        h = watch._headers_for("https://www.odx.co.jp/rss-news-ja.xml")
+        assert h["Referer"] == "https://www.odx.co.jp/"
+        assert h["Origin"] == "https://www.odx.co.jp"
+
+    def test_ほかのホストはそのまま(self):
+        h = watch._headers_for("https://www.jpx.co.jp/rss/site-updates.xml")
+        assert "Referer" not in h and "Origin" not in h
+        assert "User-Agent" in h
+
+    def test_Cookieは使わない(self):
+        for u in ("https://www.odx.co.jp/x.xml", "https://www.jpx.co.jp/y.xml"):
+            assert "Cookie" not in watch._headers_for(u)
+
+    def test_読めないURLでも落ちない(self):
+        for u in ("", None, "ftp://x", "not a url"):
+            assert "User-Agent" in watch._headers_for(u)
+
+    def test_おすすめに登録したODXのURLがヘッダ対象(self):
+        f = [x for x in watch.RECOMMENDED_FEEDS if "ODX" in x["name"]][0]
+        assert "Referer" in watch._headers_for(f["url"])
