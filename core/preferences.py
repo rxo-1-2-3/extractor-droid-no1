@@ -73,6 +73,8 @@ CHOICES = {
                        "latest": "現在の最新データだけ"},
     "massive_auth_mode": {"header": "Bearer ヘッダー", "query": "クエリパラメーター"},
     "trigger_mode": {k: v["label"] for k, v in MODES.items() if not v["tickers"] and k != "catalog"},
+    "weekly_holiday": {"shift": "次の営業日にずらす（おすすめ）",
+                       "skip": "その週は見送る", "run": "休業日でも実行する"},
 }
 LABELS = {
     "ui_layout": "レイアウト", "ui_start": "「/」を開いたときのページ", "ui_theme": "カラーテーマ",
@@ -92,6 +94,8 @@ LABELS = {
     "fields": "抽出する項目の選択",
     "output_prefix": "出力ファイル名の接頭辞", "export_format": "出力形式", "auto_download": "完了時に自動ダウンロード", "desktop_notify": "完了時にデスクトップ通知",
     "gsave": "Googleに送信", "gmode": "Googleへの書き込み方式", "pdf_autoconvert": "PDFを自動でExcelに変換",
+    "weekly_enabled": "週次トリガー（曜日を決めて週1回）",
+    "weekly_rules": "週次トリガーの予定", "weekly_holiday": "週次トリガーが休業日に当たったら",
     "trigger_enabled": "自動トリガー", "trigger_mode": "自動取得のモード", "trigger_times": "実行時刻",
     "trigger_holiday_skip": "休業日は実行しない", "holidays": "追加休業日",
     "trigger_plan": "時刻ごとのモード",
@@ -192,6 +196,15 @@ HELP = {
     "chunk_rows": "全銘柄×過去全期間のように行数が多いとき、この行数に達した時点で"
                   "いったんファイルに保存し、メモリを空にして続きを取ります。"
                   "Excelの1シート上限は1,048,576行です。0にすると分割しません。",
+    "weekly_enabled": "曜日を決めて週1回だけ実行します。毎日の自動トリガーとは別で、"
+                      "両方いっしょに使えます。週1回しか公表されないもの"
+                      "（株券等貸借の週間など）に使ってください。",
+    "weekly_rules": "予定の一覧です。[[\"曜日\",\"時刻\",\"モード\"], …] の形で、"
+                    "例 [[\"木\",\"09:00\",\"kabutaiw\"]]。"
+                    "画面「自動トリガー」から足すほうが簡単です。",
+    "weekly_holiday": "指定した曜日が土日や休業日に当たったときの動きです。"
+                      "週1回しか出ないものは見送るとその週が丸ごと抜けるので、"
+                      "既定は次の営業日にずらします。",
     "resume_enabled": "途中で止まった（停止・エラー・パソコンを閉じた）とき、どこまで取ったかを"
                       "記録しておき、次に同じ条件で動かすと済みの銘柄を飛ばして続きから取ります。"
                       "条件（銘柄・日付の絞り込み・項目の選択）を変えると最初から取り直します。",
@@ -226,6 +239,9 @@ HELP = {
     "catalog_construct": "目録に載っていない日付でも、フォルダの形が一定の種類だけURLを組み立てて試します。"
                          "外れることがあります。",
     "dow_enabled": "ダウ平均（dowモード）を使えるようにします。切ると画面にボタンが出ません。",
+    "ewscan_enabled": "保存済みの日足からエリオット波動を判定して、条件に合う銘柄だけを書き出します。"
+                      "通信しないので1.5秒の間隔は関係なく、何度でも回せます。"
+                      "スコアは形の整い方の目安で、値動きの予想ではありません。",
     "dow_index": "ダウ平均で取る指数。DJI は価格指数、DJITR は配当込み、DJINR は税引後配当込みです。",
     "ychart_range": "yChartで取る期間の長さ。max は取れるだけ全部です。",
     "jpxquote_range": "JPX株価情報の「JPX株価_日足」に出す日付です。"
@@ -306,7 +322,9 @@ GROUPS = {
     ],
     "大量抽出（分割保存と続きから）": ["chunk_rows", "resume_enabled"],
     "自動取得と営業日": ["trigger_enabled", "trigger_mode", "trigger_times", "trigger_plan",
-                       "trigger_holiday_skip", "jlist_monthly_enabled", "jlist_monthly_day",
+                       "trigger_holiday_skip",
+                       "weekly_enabled", "weekly_rules", "weekly_holiday",
+                       "jlist_monthly_enabled", "jlist_monthly_day",
                        "holidays", "schedule", "schedule_modes",
                        "jpts_wait_until", "jpts_wait_every_min", "manifest_enabled"],
     "出力・PDF・保存先": ["output_prefix", "export_format", "pdf_autoconvert", "auto_download", "desktop_notify",
@@ -380,6 +398,26 @@ def validate_preferences(patch):
         if key == "jpts_wait_until" and value.strip() and not re.fullmatch(
                 r"(?:[01]?\d|2[0-3]):[0-5]\d", value.strip()):
             raise ValueError("jpts_wait_until: 時刻は HH:MM 形式です（空なら待たない）")
+        if key == "weekly_rules":
+            # 書き間違いは保存前に止める。読めないまま入れると、動かない理由が
+            # 画面のどこにも出ないので気づけない。
+            from .scheduler import WEEKDAY_JP, parse_weekly_rule
+            cleaned = []
+            for item in value:
+                rule = parse_weekly_rule(item)
+                if "error" in rule:
+                    raise ValueError(f"週次トリガー: {rule['error']}"
+                                     f"（曜日は {'・'.join(WEEKDAY_JP)} のどれか、"
+                                     f"時刻は HH:MM）")
+                if rule["mode"] not in MODES:
+                    raise ValueError(f"週次トリガー: 知らないモードです（{rule['mode']}）")
+                if MODES[rule["mode"]]["tickers"]:
+                    raise ValueError(f"週次トリガー: {MODES[rule['mode']]['label']} は"
+                                     "銘柄の指定が要るので自動実行できません")
+                row = [WEEKDAY_JP[rule["weekday"]], "%02d:%02d" % rule["time"], rule["mode"]]
+                if row not in cleaned:
+                    cleaned.append(row)
+            value = cleaned
         if key == "holidays":
             for day in value:
                 try:

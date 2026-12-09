@@ -11,7 +11,7 @@
 """
 
 import sys
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -168,9 +168,72 @@ def case_next_run():
     check("切ってあれば無し", scheduler.next_run_at({}, datetime(2026, 12, 8, 10, 0)), None)
 
 
+def case_weekly():
+    """週次トリガー（曜日を決めて週1回）。"""
+    print("\n■ 週次トリガー")
+    # 2026-12 … 7(月) 8(火) 9(水) 10(木) 11(金) 12(土) 13(日)
+    cfg = {"weekly_enabled": True, "weekly_rules": [["木", "09:00", "kabutaiw"]]}
+    got = scheduler.due_weekly(cfg, datetime(2026, 12, 10, 9, 0), set(), is_business=biz)
+    check("木曜9:00に動く", [(d["mode"], d["skip"]) for d in got], [("kabutaiw", "")])
+    check("水曜は動かない",
+          scheduler.due_weekly(cfg, datetime(2026, 12, 9, 9, 0), set(), is_business=biz), [])
+    check("遅れても拾う（9:08）",
+          len(scheduler.due_weekly(cfg, datetime(2026, 12, 10, 9, 8), set(), is_business=biz)), 1)
+    fired = {scheduler.due_weekly(cfg, datetime(2026, 12, 10, 9, 0), set(),
+                                  is_business=biz)[0]["key"]}
+    check("同じ週に二度動かない",
+          scheduler.due_weekly(cfg, datetime(2026, 12, 10, 9, 5), fired, is_business=biz), [])
+    check("翌週はまた動く",
+          len(scheduler.due_weekly(cfg, datetime(2026, 12, 17, 9, 0), fired,
+                                   is_business=biz)), 1)
+
+    print("\n■ 週次トリガー：休業日に当たったとき")
+    # 木曜(12/10)を休業日にする
+    nobiz = lambda d: biz(d) and d != date(2026, 12, 10)
+    check("木曜が休業日なら動かない",
+          scheduler.due_weekly(cfg, datetime(2026, 12, 10, 9, 0), set(), is_business=nobiz), [])
+    got = scheduler.due_weekly(cfg, datetime(2026, 12, 11, 9, 0), set(), is_business=nobiz)
+    check("翌営業日（金曜）にずれる", [(d["mode"], d["skip"]) for d in got], [("kabutaiw", "")])
+    skip = dict(cfg, weekly_holiday="skip")
+    check("見送る設定なら金曜も動かない",
+          scheduler.due_weekly(skip, datetime(2026, 12, 11, 9, 0), set(), is_business=nobiz), [])
+    run = dict(cfg, weekly_holiday="run")
+    check("休業日でも実行する設定",
+          len(scheduler.due_weekly(run, datetime(2026, 12, 10, 9, 0), set(),
+                                   is_business=nobiz)), 1)
+
+    print("\n■ 週次トリガー：8週間ぶん流す（年末年始を休業）")
+    hol = {date(2026, 12, 31), date(2027, 1, 1), date(2027, 1, 2), date(2027, 1, 3)}
+    nenmatsu = lambda d: d.weekday() < 5 and d not in hol
+    fired2, runs = set(), []
+    now, end = datetime(2026, 12, 7), datetime(2026, 12, 7) + timedelta(weeks=8)
+    while now < end:
+        for d in scheduler.due_weekly(cfg, now, fired2, is_business=nenmatsu):
+            fired2.add(d["key"])
+            if not d["skip"]:
+                runs.append(now)
+        now += timedelta(minutes=3)        # ループが遅れている想定
+    check("8週間でちょうど8回", len(runs), 8)
+    check("木曜が休業の週は月曜にずれる",
+          [f"{t:%m-%d(%a)}" for t in runs][3], "01-04(Mon)")
+
+
+def case_weekly_bad():
+    """書き間違いを黙って捨てないこと。"""
+    print("\n■ 週次トリガー：書き間違い")
+    for rule, word in ((["ほ", "09:00", "kabutaiw"], "曜日"),
+                       (["木", "99:99", "kabutaiw"], "時刻"),
+                       ("まるごと文字列", "読めません")):
+        cfg = {"weekly_enabled": True, "weekly_rules": [rule]}
+        got = scheduler.due_weekly(cfg, datetime(2026, 12, 10, 9, 0), set(), is_business=biz)
+        ok = len(got) == 1 and word in got[0]["skip"]
+        check(f"{rule} は理由つきで止まる", ok, True)
+
+
 def main():
     print("自動トリガー シミュレーション（通信なし・DBなし）")
     for fn in (case_normal, case_loop_delay, case_skips, case_times,
+               case_weekly, case_weekly_bad,
                case_monthly, case_prune, case_next_run):
         fn()
     print()

@@ -380,6 +380,12 @@ MODES = {
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
         "gate": "jpx_regs_enabled",
     },
+    "ewscan": {
+        "label": "エリオット波動スキャン",
+        "desc": "保存済みの日足から波動カウントを判定して銘柄を絞る（通信しない）",
+        "tickers": False, "engine": "local", "period": False, "sec_per_item": 0,
+        "gate": "ewscan_enabled",
+    },
     "kabutaiw": {
         "label": "株券等貸借 週間（日証協）",
         "desc": "日本証券業協会の株券等貸借取引状況（週間）。銘柄別の新規成約高と週末残高",
@@ -439,6 +445,7 @@ DEFAULT_SETTINGS = {
     "freshness_skip": True,    # 最新分を持っている銘柄はアクセスせずにスキップ（理念1・4）
     "skip_fetched": False,     # 本日すでに取得済みの一括データは再取得しない（重複スキップ）
     # 理念4：同じ日に取った原本（output/raw）があれば読んで通信しない。2回目がほぼ0秒になる
+    "ewscan_enabled": True,     # エリオット波動スキャン（通信しないので既定オン）
     "kabutaiw_enabled": True,   # 既定オン（銘柄別・週次で予想に効くため）
     "kabutaiw_weeks": 1,        # さかのぼる週数（1〜52）
     "feedfind_enabled": False,  # RSS探索（調査用。普段は不要なので既定オフ）
@@ -463,6 +470,11 @@ DEFAULT_SETTINGS = {
     "schedule": ["15:20", "16:50"],
     "schedule_modes": ["taisyaku", "jpx"],
     # 自動トリガー（アプリ内スケジューラ。python app.py を起動したままで動く）
+    # 週次トリガー（曜日を決めて週1回）。日次トリガーとは別で、両方同時に使える。
+    # 週1回しか出ないもの（株券等貸借の週間など）は曜日で指定しないと取りに行けない。
+    "weekly_enabled": False,
+    "weekly_rules": [],                # [["木","09:00","kabutaiw"], …]
+    "weekly_holiday": "shift",         # 休業日のとき shift=次の営業日/skip=見送る/run=実行
     "trigger_enabled": False,          # 常時オン/オフ
     "trigger_times": ["08:45"],        # 実行時刻（24時間表記 HH:MM。複数可）
     "trigger_mode": "batch",           # 実行するモード（既定は一括抽出）

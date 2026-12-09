@@ -482,7 +482,10 @@ def _run_job_impl(job):
                 job.finish("error", "全件取得失敗")
                 return
         elif meta["engine"] == "local":
-            if job.mode == "merge_ts":
+            if job.mode == "ewscan":
+                from . import ewave
+                payload = ewave.fetch_ewscan(job)
+            elif job.mode == "merge_ts":
                 payload = merge.build_timeseries(job, job.opts.get('start_date') or None,
                                                  job.opts.get('end_date') or None)
             elif job.mode == "merge_margin":
