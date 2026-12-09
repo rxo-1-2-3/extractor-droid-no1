@@ -28,6 +28,10 @@ LTD = "https://www.jpx.co.jp/derivatives/rules/last-trading-day"   # 取引最�
 LST = "https://www.jpx.co.jp/listing/stocks"          # 新規上場・市場区分の変更・上場廃止
 EQT = "https://www.jpx.co.jp/equities"                # 株式・ETF・REIT等（TOKYO PRO Market）
 JSDA = "https://market.jsda.or.jp/shijyo/saiken/baibai/baisanchi"
+# 日証協の「定期的に実施している統計」。15系列あるが、上場株に関わるのは
+# kabu-taiw（株券等貸借＝専用モード）とここの2本だけで、残りは公社債・CFD・
+# NISA・株主コミュニティ（非上場）の統計。
+JSDA_TOUKEI = "https://www.jsda.or.jp/shiryoshitsu/toukei"
 
 # ── 参照資料ページ（jpxreference.py が使う）──────────────────────────────
 # 相場データではなく、制度・規則・開示資料の「どこに何が置いてあるか」を控えるためのもの。
@@ -266,4 +270,18 @@ JPX_PDF_TARGETS = [
 JSDA_FILE_TARGETS = [
     {"sheet": "JSDA_売買参考統計値", "url": f"{JSDA}/index.html",
      "pattern": r"(?i).*\.(csv|xlsx?)$"},
+    # 投資部門別売買状況における個人の状況（月次）。
+    # exstats の「東証_投資部門別売買状況」とは別物で、公募・売出しを含む会員ベースの集計。
+    {"sheet": "JSDA_個人の売買状況", "url": f"{JSDA_TOUKEI}/kojin/index.html",
+     "pattern": r"(?i)kojin\.xlsx$"},
+    # 外国株式信用取引の取扱状況（月次・千米ドル）。市場全体の集計で、銘柄別ではない。
+    {"sheet": "JSDA_外国株式信用取引", "url": f"{JSDA_TOUKEI}/foreign-shinyo/index.html",
+     "pattern": r"(?i)gaikabushinyo\.xlsx$"},
+]
+# 外国株式信用取引の年別アーカイブ。中身は変わらないので既定オフ（任意項目）。
+JSDA_FILE_TARGETS += [
+    {"sheet": f"JSDA_外国株式信用取引_{y}",
+     "url": f"{JSDA_TOUKEI}/foreign-shinyo/index.html",
+     "pattern": rf"(?i)gaikabushinyo{y}\.xlsx$", "optional": True}
+    for y in (2025, 2024, 2023, 2022)
 ]
