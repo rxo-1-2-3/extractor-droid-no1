@@ -435,3 +435,94 @@ class TestOdxRules:
         from core import limitexpand as L
         g = L.expanded(2027, "up")
         assert g["拡大後の制限値幅"] == 2000 and 2027 - g["ストップ安"] == 500
+
+
+class TestJptsSessionMatrix:
+    """Japannextのセッション別の取りこぼし。
+
+    6つのエンドポイントに DAY / DAYX / DAYU / NGHT の4セッションがあるのに、
+    対応していたのは7通りだけで17通り落としていた。
+    中身は全部違う（同じ銘柄でも基準値と値幅がセッションごとに違う）。
+    """
+
+    EPS = ("dnd_sec_directory", "dnd_ha", "dnd_ss_cb",
+           "dnd_market_movers", "dnd_top_ranking", "dnd_trd_unit_adj")
+    SESSIONS = ("DAY", "DAYX", "DAYU", "NGHT")
+
+    def _matrix(self):
+        import re
+
+        from core import bulk
+        got = {e: set() for e in self.EPS}
+        for _name, url in bulk.JPTS_CSV:
+            m = re.search(r"/(dnd_[a-z_]+)/(DAY|DAYX|DAYU|NGHT)$", str(url))
+            if m and m.group(1) in got:
+                got[m.group(1)].add(m.group(2))
+        return got
+
+    def test_24通りそろっている(self):
+        for ep, have in self._matrix().items():
+            missing = set(self.SESSIONS) - have
+            assert not missing, f"{ep} に {sorted(missing)} が無い"
+
+    def test_項目名が重複しない(self):
+        from core import bulk
+        names = [n for n, _u in bulk.JPTS_CSV]
+        assert len(names) == len(set(names)), "項目名が重複している"
+
+    def test_セッションの呼び方をそろえる(self):
+        # 既存の名前に合わせる。DAYU は「Uマーケット昼」（_昼U は旧名）
+        import re
+
+        from core import bulk
+        suffix = {"DAY": "_昼", "DAYX": "_昼X", "DAYU": "_Uマーケット昼", "NGHT": "_夜"}
+        for name, url in bulk.JPTS_CSV:
+            m = re.search(r"/(DAY|DAYX|DAYU|NGHT)$", str(url))
+            if not m:
+                continue
+            assert name.endswith(suffix[m.group(1)]), f"{name} の呼び方が違う"
+
+    def test_シート名が31字に収まる(self):
+        from core import bulk
+        for name, _u in bulk.JPTS_CSV:
+            full = bulk._jpts_sheet_name("2026-12-09", name)
+            assert len(full) <= 31, f"{full} が{len(full)}字"
+
+    def test_項目選択と形式カタログに出る(self):
+        from core import bulk, formats
+        items, cat = bulk.MODE_ITEMS["jpts"], formats.catalog()["jpts"]
+        for name, _u in bulk.JPTS_CSV:
+            assert name in items, f"{name} が項目選択に出ない"
+            assert cat.get(name), f"{name} の形式が分からない"
+
+
+class TestInternalDateValue:
+    """表の中の日付を読むとき、日付でない値を拾わないこと。"""
+
+    def _note(self, rows, cols):
+        import types
+
+        import pandas as pd
+
+        from core import bulk
+        job = types.SimpleNamespace(log=lambda *_a: None)
+        return bulk._note_internal_date(job, "x", pd.DataFrame(rows, columns=cols))
+
+    def test_銘柄名を日付と読まない(self):
+        # Japannext の2行メタが列見出しになると Date 列に銘柄名が入る。
+        # そのまま最大値を取ると「TSE REIT L」を日付と読んでシート名が壊れていた
+        got = self._note([["NGHT", "2026-12-09"], ["Symbol", "Security Name"],
+                          ["1308", "TSE REIT L"], ["1309", "LISTED INDEX"]],
+                         ["Market", "Date"])
+        assert got == "2026-12-09", f"{got} を日付と読んでいる"
+
+    def test_日付が無ければNone(self):
+        assert self._note([["1308", "TSE REIT L"]], ["Market", "Date"]) is None
+
+    def test_スラッシュ区切りも読む(self):
+        assert self._note([["x", "2026/12/9"]], ["Market", "Date"]) == "2026/12/9"
+
+    def test_複数あれば新しい方(self):
+        got = self._note([["a", "2026-12-01"], ["b", "2026-12-09"], ["c", "名前"]],
+                         ["Market", "Date"])
+        assert got == "2026-12-09"

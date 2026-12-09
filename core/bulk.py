@@ -2086,6 +2086,31 @@ JPTS_CSV = [
     ("信用規制_貸株_解除", f"{_CS}/dnd_margin_restrictions/loan/RMV"),
     ("Web信用情報", f"{_PB}/margin/web_margin_info.csv"),
 ]
+# セッション別の取りこぼしを埋める。
+# 6つのエンドポイントに DAY / DAYX / DAYU / NGHT の4セッションがあるのに、
+# 対応していたのは7通りだけで17通り落としていた。
+# 中身は全部違う（同じ銘柄でも基準値と値幅がセッションごとに違う。
+# DAYU は東証の約2倍、NGHT は翌営業日の基準値）。
+JPTS_CSV += [
+    ("銘柄ディレクトリ_昼", f"{_CS}/dnd_sec_directory/DAY"),
+    ("銘柄ディレクトリ_昼X", f"{_CS}/dnd_sec_directory/DAYX"),
+    ("歩み値_昼", f"{_CS}/dnd_ha/DAY"),
+    ("歩み値_昼X", f"{_CS}/dnd_ha/DAYX"),
+    ("歩み値_Uマーケット昼", f"{_CS}/dnd_ha/DAYU"),
+    ("空売り規制CB_昼", f"{_CS}/dnd_ss_cb/DAY"),
+    ("空売り規制CB_昼X", f"{_CS}/dnd_ss_cb/DAYX"),
+    ("空売り規制CB_Uマーケット昼", f"{_CS}/dnd_ss_cb/DAYU"),
+    ("マーケットムーバー_昼", f"{_CS}/dnd_market_movers/DAY"),
+    ("マーケットムーバー_昼X", f"{_CS}/dnd_market_movers/DAYX"),
+    ("マーケットムーバー_Uマーケット昼", f"{_CS}/dnd_market_movers/DAYU"),
+    ("売買単位調整_昼", f"{_CS}/dnd_trd_unit_adj/DAY"),
+    ("売買単位調整_Uマーケット昼", f"{_CS}/dnd_trd_unit_adj/DAYU"),
+    ("売買単位調整_夜", f"{_CS}/dnd_trd_unit_adj/NGHT"),
+    # トップランキングは売買代金上位50銘柄で、四本値が付いている
+    ("トップランキング_昼", f"{_CS}/dnd_top_ranking/DAY"),
+    ("トップランキング_Uマーケット昼", f"{_CS}/dnd_top_ranking/DAYU"),
+    ("トップランキング_夜", f"{_CS}/dnd_top_ranking/NGHT"),
+]
 # 日付入りCSV（直近営業日から遡る。{date}=YYYY-MM-DD）
 JPTS_DATED_CSV = [
     ("FSA日報_株式", f"{_PB}/fsa_daily_reports/jnx_daily_report_EQUITIES_{{date}}.csv"),
@@ -2105,6 +2130,13 @@ JPTS_DATED_XLSX = [
 
 
 _DATE_IN_DATA = re.compile(r"^(date|日付|取引日|basedate|trade.?date)$", re.I)
+# 「Date」列に日付でない値が混ざることがある。Japannext のCSVは先頭2行が
+#   Market,Date
+#   NGHT,2026-12-09
+# というメタで、本体の列数がこれと同じ2列だと（売買単位調整など）メタ行が
+# 列見出しになり、Date列に銘柄名が入る。そのまま最大値を取ると
+# 「TSE REIT L」を日付と読んでシート名が壊れる。日付の形のものだけ見る。
+_DATE_VALUE_RE = re.compile(r"^\d{4}[-/]\d{1,2}[-/]\d{1,2}")
 
 
 def _note_internal_date(job, sheet, df, expect=None):
@@ -2121,6 +2153,7 @@ def _note_internal_date(job, sheet, df, expect=None):
         return None
     vals = (df[cols[0]].dropna().astype(str).str.strip()
             .replace("", pd.NA).dropna().unique().tolist())
+    vals = [v for v in vals if _DATE_VALUE_RE.match(v)]   # 日付でない値は捨てる
     if not vals:
         return None
     inside = sorted(vals)[-1][:10]
