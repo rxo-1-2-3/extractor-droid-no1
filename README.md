@@ -40,6 +40,7 @@
 - [横結合マスター（merge）](#横結合マスターmerge-モード)
 - [手持ちデータの注入](#手持ちデータの注入)
 - [保守ツール（本番DBを壊さない）](#保守ツール本番dbを壊さない)
+- [鍵や設定の書き場所（settings.sample.json）](#鍵や設定の書き場所settingssamplejson)
 - [設定項目リファレンス](#設定項目リファレンス) ― settings.json の全キー
 - [コマンドライン完全リファレンス](#コマンドライン完全リファレンス) ― cli.py の全サブコマンド
 - [API一覧（開発者向け）](#api一覧開発者向け)
@@ -681,7 +682,6 @@ Japannext の **U-Market（DAYU）は制限値幅が東証の約2倍**（同社�
 | `core/stocklist.py` | 98 | 銘柄一覧ファイルの読み取り。2つの形式を自動判別する |
 | `core/stqbar.py` | 137 | JPX日報「株式相場表」(stq_YYYYMMDD.pdf) を判定機能(C)の公式株価元にする |
 | `core/techind.py` | 161 | テクニカル指標の計算（DBの株価から・通信なし） |
-| `core/web_auth.py` | 111 | Optional single-owner authentication for the HTTPS reverse proxy deployment |
 ## 付属ツール（tools/）一覧
 
 コードを触るとき用。**どれも本体とは別に単独で動かす**もので、画面からは呼ばない。
@@ -1175,19 +1175,54 @@ python cli.py import 旧型\data\quantsniper.db --policy skip
 
 取得設定の `freshness_skip`、`fail_streak`、`recycle_every`、`wait_switch_after`、`extract_switch_after` は「アクセス間隔・出力の詳細設定」から実行ごとに変更できます。
 
-## HTTPS遠隔運用（オーナー1名）
+## 鍵や設定の書き場所（settings.sample.json）
 
-遠隔アクセスを使う場合は、同一マシンのHTTPSリバースプロキシからローカルのアプリへ転送します。アプリの待受はループバックのままにし、プロキシはクライアントから届いた転送ヘッダーを上書きしてください。外部から直接アプリのポートへ接続できないようにします。
+APIの鍵は **`settings.json`** に書きます。このファイルは `.gitignore` に入っているので、
+鍵を書いてもリポジトリには入りません。画面（ヘッダーの「設定」→ `/settings`）から
+入れるのがいちばん簡単です。
 
-- `EXTRACTOR_WEB_ORIGIN` に外部のHTTPSオリジン、`EXTRACTOR_WEB_USER` にログイン名、`EXTRACTOR_WEB_PASSWORD_HASH` に下記で生成したハッシュをサーバーの環境変数として設定します。部分設定ではアプリが起動時にエラーになります。
-- ブラウザはHTTP認証のダイアログを表示します。外部からの設定変更・実行POSTは、設定済みのオリジンからだけ受け付けます。`POST /api/trigger` は既存のHMAC署名による機械向け認証を継続します。
-- ローカルだけで使うときは3つの環境変数を設定する必要はありません。外部のTLS終端とGoogleへの送信先は運用環境で設定します。
-
-ハッシュの生成（パスワードは非表示で入力）。
+**`settings.sample.json`** に見本を置いてあります。コピーして `settings.json` にし、
+値を自分のものに書き換えてください。
 
 ```bash
-python -c "import os,getpass; from core.web_auth import password_digest; salt=os.urandom(16); print(salt.hex()+':'+password_digest(getpass.getpass(),salt).hex())"
+cp settings.sample.json settings.json   # そのあと値を書き換える
 ```
+
+| 書くもの | キー |
+|---|---|
+| Alpha Vantage | `alphavantage_api_key` |
+| Massive | `massive_api_key` |
+| J-Quants | `jquants_refresh_token`（またはメールと合言葉） |
+| S&P Global（ダウ平均） | `dow_cookie` |
+| 通知の宛先 | `alert_webhook` |
+
+**見本ファイル（`settings.sample.json`）に本物の鍵を書かないでください。**
+こちらは追跡されているので、書くとリポジトリに残ります。
+
+Googleスプレッドシートへの送信に使う `GSCRIPT_URL` / `GSCRIPT_SECRET` だけは
+`settings.json` ではなく**環境変数**です（鍵をファイルに置かないため）。
+
+鍵を人に見せてしまったときは、**そのサービス側で失効させて作り直してください。**
+ファイルから消すだけでは、見た人が使える状態のままです。
+
+## 外から使えるようにするには（できません）
+
+**このアプリに認証はありません。127.0.0.1 からの接続だけを想定しています（理念5）。**
+外から触れる場所に置かないでください。置くと、設定の変更も取得の実行も誰にでもできます。
+
+> **2026-12-09 の訂正。** ここには以前、`EXTRACTOR_WEB_ORIGIN` / `EXTRACTOR_WEB_USER` /
+> `EXTRACTOR_WEB_PASSWORD_HASH` の3つを環境変数に入れればHTTPS越しに認証がかかる、
+> と書いてありました。**その認証は main では一度も有効になっていません。**
+> 認証を行う `core/web_auth.py` は置いてあっただけで、`app.py` から呼ばれておらず、
+> 環境変数を読むコードもどこにもありませんでした（組み込みは別ブランチにしか無い）。
+> 手順どおり3つを設定しても**何も起きず、認証なしで外に開いた状態**になります。
+> 危険なので手順を消し、モジュールも消しました。
+>
+> 外から使いたい場合は、このアプリの前に置く側（リバースプロキシやVPN）で
+> 認証を掛けてください。アプリ自身に認証を持たせたい場合は作れますので、言ってください。
+
+遠隔から**実行だけ**させたいなら、`POST /api/trigger` にHMAC署名の仕組みがあります
+（`core/remote.py`。`GSCRIPT_SECRET` で署名を照合する）。こちらは実際に動いています。
 
 ## セットアップ
 
@@ -1400,7 +1435,6 @@ core/preferences.py 設定の定義（日本語名・説明・選択肢・検証
 core/operations.py  検品（日次の取得状況・取り込み前の確認）
 core/operations_history.py 検品の履歴と日次レポート
 core/acquisition_presets.py 取得プリセットの検証と整形
-core/web_auth.py    HTTPS遠隔運用の認証
 core/elliott.py     エリオット波動の候補出し（/technical）
 templates/_header.html  全ページ共通ヘッダー（2段ナビ＋使い方＋背景＋ティッカー＋RSS）
 templates/_feeds_bottom.html 本文の下に出すRSS
