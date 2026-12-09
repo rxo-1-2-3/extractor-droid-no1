@@ -88,6 +88,21 @@ def _import_graph():
     return used
 
 
+def audit_readme_ghosts():
+    """READMEが名前を挙げているのに実在しないファイル。
+
+    消したファイルの記載が残ると、次に読む人が探して見つからず混乱する。
+    「READMEに無いファイル」だけ見ていると、この向きの抜けを取りこぼす。
+    """
+    # 引用（> で始まる行）は「以前こうだった」という訂正の覚書なので、
+    # 消したファイルの名前が出てきて当然。検査からは外す。
+    body = "\n".join(l for l in README.splitlines() if not l.lstrip().startswith(">"))
+    out = []
+    for path in sorted(set(re.findall(r"`((?:core|tools|templates|static)/[\w./-]+)`", body))):
+        out.append({"path": path, "exists": (ROOT / path).exists()})
+    return out
+
+
 def audit_modules():
     used = _import_graph()
     out = []
@@ -277,6 +292,8 @@ SECTIONS = [
      [("referenced", "どこからも参照されていない")]),
     ("G. tools/", audit_tools, "file",
      [("in_readme", "READMEに無い")]),
+    ("H. READMEが挙げるファイル", audit_readme_ghosts, "path",
+     [("exists", "READMEに書いてあるが実在しない")]),
 ]
 
 

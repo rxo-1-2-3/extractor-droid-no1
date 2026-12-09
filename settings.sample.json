@@ -1,0 +1,66 @@
+{
+  "_説明": [
+    "設定の見本です。このファイル自体は読み込まれません。",
+    "使い方: このファイルを settings.json という名前でコピーし、値を自分のものに書き換えてください。",
+    "settings.json は .gitignore に入っているので、鍵を書いてもリポジトリには入りません。",
+    "画面（ヘッダーの『設定』→ /settings）から編集するのがいちばん簡単です。",
+    "",
+    "鍵の値はすべて『ここに自分の鍵を貼る』のような見本です。",
+    "本物の鍵をこのファイル（settings.sample.json）に書かないでください。",
+    "こちらは追跡されているので、書くとリポジトリに残ります。",
+    "",
+    "ここに無い項目は既定値のまま動きます。全項目は core/settings.py の",
+    "DEFAULT_SETTINGS か、READMEの『設定項目リファレンス』を見てください。"
+  ],
+
+  "_1_外部APIの鍵": "使うものだけ書けば足ります。空のままなら、そのモードは動きません。",
+
+  "alphavantage_api_key": "ここにAlpha Vantageの鍵を貼る",
+  "alphav_enabled": false,
+
+  "massive_api_key": "ここにMassiveの鍵を貼る",
+  "massive_auth_mode": "header",
+  "massive_enabled": false,
+
+  "jquants_refresh_token": "ここにJ-Quantsのリフレッシュトークンを貼る",
+  "jquants_mailaddress": "",
+  "jquants_password": "",
+  "jquants_enabled": false,
+
+  "dow_cookie": "ここにS&P Globalの取得用クッキーを貼る",
+  "dow_enabled": false,
+
+  "_2_通知": "条件に当てはまったときにWebhookへ知らせます。",
+  "alert_enabled": false,
+  "alert_webhook": "https://hooks.example.com/ここに自分のWebhook URLを貼る",
+
+  "_3_Googleスプレッドシートへ送る": [
+    "別途 Apps Script の配置と、環境変数 GSCRIPT_URL / GSCRIPT_SECRET が要ります。",
+    "この2つは settings.json ではなく環境変数です（鍵をファイルに置かないため）。"
+  ],
+  "gsave": false,
+  "gmode": "append",
+  "gspread_key": "スプレッドシートURLの /d/ と /edit の間の文字列",
+  "gsheet_name": "シート（タブ）名",
+
+  "_4_自動トリガー": [
+    "毎日: trigger_times に時刻を並べ、trigger_mode でモードを決めます。",
+    "時刻ごとに別のモードを回すなら trigger_plan に [時刻, モード] を並べます。",
+    "週1回: weekly_rules に [曜日, 時刻, モード] を並べます（曜日は 月〜日）。"
+  ],
+  "trigger_enabled": false,
+  "trigger_mode": "batch",
+  "trigger_times": ["08:45"],
+  "trigger_plan": [["17:30", "batch_stop"], ["05:30", "batch_stop_pre"]],
+  "trigger_holiday_skip": true,
+  "weekly_enabled": false,
+  "weekly_rules": [["木", "09:00", "kabutaiw"]],
+  "weekly_holiday": "shift",
+
+  "_5_アクセス間隔": "理念1。1銘柄ごとの待ち時間で、1.5秒を下回る設定はできません。",
+  "sleep_min": 2.0,
+  "sleep_max": 4.0,
+
+  "_6_休業日": "臨時休場を足すとき。東証カレンダーは core/jpcal.py が持っています。",
+  "holidays": ["2027-01-01", "2027-01-02", "2027-01-03"]
+}
