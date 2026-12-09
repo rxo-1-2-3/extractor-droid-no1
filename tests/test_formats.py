@@ -334,3 +334,60 @@ class TestNightPtsRealData:
         assert STOP_LOW_FLOOR == 0.1
         assert price_range(11.0)["ストップ安"] == STOP_LOW_FLOOR
         assert price_range(16.0)["ストップ安"] == STOP_LOW_FLOOR
+
+
+class TestJpxsMarginVariants:
+    """Japannextの信用まわりは、URL末尾の種別で中身が変わる。
+
+    STD=制度信用 / LOAN=貸借、SEL=選定・適用 / RMV=解除。
+    ツールは片方しか見ておらず、貸借の選定1,685銘柄を丸ごと取りこぼしていた。
+    """
+
+    def _urls(self):
+        from core.bulk import JPTS_CSV
+        return dict(JPTS_CSV)
+
+    def test_制度信用と貸借の両方を見る(self):
+        u = self._urls()
+        assert u["信用情報_選定"].endswith("/selected/STD")
+        assert u["信用情報_選定_貸借"].endswith("/selected/LOAN")
+        assert u["信用情報_除外"].endswith("/disqualified/STD")
+        assert u["信用情報_除外_貸借"].endswith("/disqualified/LOAN")
+
+    def test_選定と解除の両方を見る(self):
+        u = self._urls()
+        for kind, jp in (("daily", "日次"), ("collateral", "委託保証金"), ("loan", "貸株")):
+            assert u[f"信用規制_{jp}"].endswith(f"/{kind}/SEL")
+            assert u[f"信用規制_{jp}_解除"].endswith(f"/{kind}/RMV")
+
+    def test_既存の名前を変えていない(self):
+        # この名前で読んでいる予想ツール側が動かなくなるため
+        u = self._urls()
+        for name in ("信用情報_選定", "信用情報_除外", "信用規制_日次",
+                     "信用規制_委託保証金", "信用規制_貸株", "信用規制_特別",
+                     "FSA四本値_夜", "銘柄ディレクトリ_夜"):
+            assert name in u or name in dict(__import__(
+                "core.bulk", fromlist=["JPTS_DATED_CSV"]).JPTS_DATED_CSV)
+
+    def test_URLが重複していない(self):
+        from core.bulk import JPTS_CSV
+        urls = [u for _s, u in JPTS_CSV]
+        assert len(urls) == len(set(urls)), "同じURLを2回取りに行っている"
+
+    def test_項目名が重複していない(self):
+        from core.bulk import JPTS_CSV, JPTS_DATED_CSV, JPTS_DATED_XLSX, JPTS_MASTER
+        names = [s for s, _ in list(JPTS_MASTER) + list(JPTS_CSV)
+                 + list(JPTS_DATED_CSV) + list(JPTS_DATED_XLSX)]
+        assert len(names) == len(set(names))
+
+    def test_シート名が31字に収まる(self):
+        from core.bulk import JPTS_CSV, _jpts_sheet_name
+        for sheet, _u in JPTS_CSV:
+            got = _jpts_sheet_name("2026-12-09", sheet)
+            assert len(got) <= 31, f"{sheet} → {got}"
+
+    def test_項目選択と形式表に出る(self):
+        from core import bulk
+        for name in ("信用情報_選定_貸借", "信用規制_貸株_解除"):
+            assert name in bulk.MODE_ITEMS["jpts"]
+            assert F.formats_of("jpts", name) == {"csv"}

@@ -2068,6 +2068,15 @@ JPTS_CSV = [
     ("信用規制_委託保証金", f"{_CS}/dnd_margin_restrictions/collateral/SEL"),
     ("信用規制_貸株", f"{_CS}/dnd_margin_restrictions/loan/SEL"),
     ("信用規制_特別", f"{_CS}/dnd_margin_restrictions/special"),
+    # URLの末尾は種別で、ツールは片方しか見ていなかった。
+    #   信用情報   STD=制度信用 / LOAN=貸借      （貸借だけで1,685銘柄ある）
+    #   信用規制   SEL=選定・適用 / RMV=解除
+    # 既存の名前は変えない（この名前で読んでいる予想ツール側が動かなくなるため）。
+    ("信用情報_選定_貸借", f"{_CS}/dnd_margin_info/selected/LOAN"),
+    ("信用情報_除外_貸借", f"{_CS}/dnd_margin_info/disqualified/LOAN"),
+    ("信用規制_日次_解除", f"{_CS}/dnd_margin_restrictions/daily/RMV"),
+    ("信用規制_委託保証金_解除", f"{_CS}/dnd_margin_restrictions/collateral/RMV"),
+    ("信用規制_貸株_解除", f"{_CS}/dnd_margin_restrictions/loan/RMV"),
     ("Web信用情報", f"{_PB}/margin/web_margin_info.csv"),
 ]
 # 日付入りCSV（直近営業日から遡る。{date}=YYYY-MM-DD）
