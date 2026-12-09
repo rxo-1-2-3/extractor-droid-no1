@@ -477,7 +477,7 @@ DEFAULT_SETTINGS = {
     "trigger_plan": [],
     # Japannext 詳細（jpts）で「前営業日の日付のファイル」を待つ締め切り（HH:MM）。
     # 一括「ストップ予想 予想直前」が FSA四本値_夜・昼 の前営業日分を待つのに使う。空なら待たない
-    "jpts_wait_until": "06:40",
+    "jpts_wait_until": "06:15",
     "jpts_wait_every_min": 5,          # 待つ間に取り直す間隔（分）。2分より短くはならない
     # 取得記録（output/manifest/）。1回の実行で保存したファイルの一覧を JSON で残す。
     # 予想側（仲良し君の stoppred collect）はこれを読んで、予想日のフォルダに必要な分を集める
