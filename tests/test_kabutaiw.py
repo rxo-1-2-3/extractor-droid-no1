@@ -1,0 +1,288 @@
+# -*- coding: utf-8 -*-
+"""株券等貸借取引状況（週間）の取得（core/kabutaiw.py）。通信は差し替える。
+
+本物の一覧ページ（tests/fixtures/jsda_kabutaiw_index.html）と、
+本物と同じ2段ヘッダーの形に作ったExcelで検査する。
+"""
+
+import io
+import threading
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from core import kabutaiw as K
+
+FIXTURE = Path(__file__).parent / "fixtures" / "jsda_kabutaiw_index.html"
+INDEX_HTML = FIXTURE.read_text(encoding="utf-8")
+
+
+def make_xlsx(sheets):
+    """本物と同じ形（表題3行＋2段ヘッダー＋データ）のExcelを作る。"""
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as w:
+        for name, rows in sheets.items():
+            pd.DataFrame(rows).to_excel(w, sheet_name=name, index=False, header=False)
+    return buf.getvalue()
+
+
+# 本物の並び：銘柄名 / コード / 担保 / 貸付残高(数量,前週比,金額,前週比) / 借入残高（自己）…
+HEAD_TOP = ["銘柄別株券等貸借週末残高", None, None, None, None, None, None, None]
+HEAD_SUB = ["（令和 8年11月27日報告分）", None, None, None, None, None, None, None]
+COLS_TOP = ["銘柄名", "コード", "担保", "貸付残高", None, None, None, "借入残高（自己）"]
+COLS_SUB = [None, None, None, "数量", "前週比", "金額", "前週比", "数量"]
+ROW_A = ["極          洋", 13010, "有担保", 200445, 7400, 905, 30, 31158]
+ROW_B = ["ＮＧＫ株式会社", "53330", "無担保", 100, 10, 2, 1, 0]
+ROW_SUM = ["合計", None, None, 300545, 7410, 907, 31, 31158]
+
+BASIC = {"残高（株券等（上場））": [HEAD_TOP, HEAD_SUB, [None] * 8,
+                            COLS_TOP, COLS_SUB, ROW_A, ROW_B, ROW_SUM]}
+
+
+class TestParseIndex:
+    def test_本物の一覧からリンクを拾う(self):
+        got = K.parse_index(INDEX_HTML)
+        assert len(got) == 9
+        assert {r["kind"] for r in got} == {"j", "s", "z"}
+
+    def test_新しい順に並ぶ(self):
+        got = K.parse_index(INDEX_HTML)
+        dates = [r["date"] for r in got]
+        assert dates == sorted(dates, reverse=True)
+
+    def test_絶対URLにする(self):
+        got = K.parse_index(INDEX_HTML)
+        assert got[0]["url"].startswith("https://www.jsda.or.jp/shiryoshitsu/toukei/kabu-taiw/")
+        assert got[0]["url"].endswith(".xlsx")
+
+    def test_種類の名前が付く(self):
+        got = K.parse_index(INDEX_HTML)
+        labels = {r["kind"]: r["label"] for r in got}
+        assert labels["z"] == "銘柄別_週末残高"
+        assert labels["s"] == "銘柄別_週間新規成約高"
+        assert labels["j"] == "株券等貸借取引状況表"
+
+    def test_重複を落とす(self):
+        got = K.parse_index(INDEX_HTML + INDEX_HTML)
+        assert len(got) == 9
+
+    def test_リンクが無ければ空(self):
+        assert K.parse_index("<html><body>なにもない</body></html>") == []
+
+
+class TestSheetName:
+    def test_31字に収まる(self):
+        for sub in ("残高（株券等（上場））", "残高（株券等（その他））", "状況（株券等）"):
+            for kind in "jsz":
+                assert len(K.sheet_name("20261127", kind, sub)) <= 31
+
+    def test_週と種類と内訳が残る(self):
+        assert K.sheet_name("20261127", "z", "残高（株券等（上場））") == "貸借1127_残高_上場"
+        assert K.sheet_name("20261127", "s", "新規（株券等（その他））") == "貸借1127_新規_その他"
+
+    def test_種類と同じ意味の内訳は付けない(self):
+        assert K.sheet_name("20261127", "j", "状況（株券等）") == "貸借1127_状況"
+
+    def test_内訳が無いとき(self):
+        assert K.sheet_name("20261127", "z") == "貸借1127_残高"
+
+    def test_週が違えば名前も違う(self):
+        a = K.sheet_name("20261127", "z", "残高（株券等（上場））")
+        b = K.sheet_name("20261120", "z", "残高（株券等（上場））")
+        assert a != b
+
+
+class TestTidy:
+    def test_2段ヘッダーを平らにする(self):
+        df = K.tidy(K.read_sheets(make_xlsx(BASIC))["残高（株券等（上場））"])
+        assert "貸付残高_数量" in df.columns
+        assert "貸付残高_金額" in df.columns
+
+    def test_前週比が何の前週比か分かる(self):
+        # 素直に連結すると「貸付残高_前週比」が2つできて #2 になり意味が消える
+        df = K.tidy(K.read_sheets(make_xlsx(BASIC))["残高（株券等（上場））"])
+        assert "貸付残高_数量_前週比" in df.columns
+        assert "貸付残高_金額_前週比" in df.columns
+        assert not [c for c in df.columns if str(c).endswith("#2")]
+
+    def test_コードを4桁の文字列にする(self):
+        df = K.tidy(K.read_sheets(make_xlsx(BASIC))["残高（株券等（上場））"])
+        assert df["証券コード"].tolist() == ["1301", "5333"]
+        assert all(isinstance(v, str) for v in df["証券コード"])
+
+    def test_証券コードが先頭に来る(self):
+        df = K.tidy(K.read_sheets(make_xlsx(BASIC))["残高（株券等（上場））"])
+        assert list(df.columns)[0] == "証券コード"
+
+    def test_銘柄名の詰め物スペースを詰める(self):
+        df = K.tidy(K.read_sheets(make_xlsx(BASIC))["残高（株券等（上場））"])
+        assert df["銘柄名"].tolist()[0] == "極洋"
+
+    def test_合計行を落とす(self):
+        # コードが無い行（合計・注記）は残すと集計を二重に数える
+        df = K.tidy(K.read_sheets(make_xlsx(BASIC))["残高（株券等（上場））"])
+        assert len(df) == 2
+        assert "合計" not in df["銘柄名"].tolist()
+
+    def test_値はそのまま(self):
+        df = K.tidy(K.read_sheets(make_xlsx(BASIC))["残高（株券等（上場））"])
+        assert df.iloc[0]["貸付残高_数量"] == 200445
+        assert df.iloc[0]["貸付残高_数量_前週比"] == 7400
+
+    def test_ヘッダーが見つからなければそのまま返す(self):
+        df = pd.DataFrame([[1, 2], [3, 4]])
+        assert K.tidy(df) is df
+
+    def test_空の表で落ちない(self):
+        empty = pd.DataFrame()
+        assert K.tidy(empty) is empty
+        assert K.tidy(None) is None
+
+
+class TestWeeks:
+    def test_既定は1週(self):
+        assert K.weeks_back({}) == 1
+        assert K.weeks_back(None) == 1
+
+    def test_指定できる(self):
+        assert K.weeks_back({"kabutaiw_weeks": 4}) == 4
+        assert K.weeks_back({"kabutaiw_weeks": "8"}) == 8
+
+    def test_範囲に収める(self):
+        assert K.weeks_back({"kabutaiw_weeks": 0}) == 1
+        assert K.weeks_back({"kabutaiw_weeks": -5}) == 1
+        assert K.weeks_back({"kabutaiw_weeks": 999}) == 52
+
+    def test_読めない値は1(self):
+        assert K.weeks_back({"kabutaiw_weeks": "たくさん"}) == 1
+
+
+class FakeJob:
+    def __init__(self, **opts):
+        self.logs = []
+        self.opts = opts
+        self.done = 0
+        self.total = 0
+        self.rows = 0
+        self.stop_flag = threading.Event()
+
+    def log(self, level, msg):
+        self.logs.append((level, msg))
+
+    def text(self):
+        return "\n".join(m for _, m in self.logs)
+
+
+@pytest.fixture()
+def net(monkeypatch, tmp_path):
+    """通信を差し替える。一覧ページと3本のExcelを返す。"""
+    from core import bulk, cache
+    monkeypatch.setattr(bulk, "RAW_DIR", str(tmp_path), raising=False)
+    monkeypatch.setattr(cache, "RAW_DIR", str(tmp_path), raising=False)
+    monkeypatch.setattr(bulk.store, "register_bulk_file", lambda *a, **k: None)
+    calls = []
+    xlsx = make_xlsx(BASIC)
+
+    def fake(url, timeout=30, max_hops=4, headers=None):
+        calls.append(url)
+        if url.endswith("index.html"):
+            return INDEX_HTML.encode("utf-8")
+        if url.endswith(".xlsx"):
+            return xlsx
+        raise OSError(f"404 {url}")
+
+    monkeypatch.setattr(bulk, "fetch_public_url", fake)
+    return calls
+
+
+class TestFetch:
+    def test_最新の週だけ取る(self, net):
+        job = FakeJob(kabutaiw_weeks=1, reuse_raw=False)
+        out = K.fetch_kabutaiw(job)
+        assert len(out) == 3                       # j / s / z の3本
+        assert net[0].endswith("index.html")
+        assert len([u for u in net if u.endswith(".xlsx")]) == 3
+        assert all("1127" in k for k in out)
+
+    def test_週数を増やすと増える(self, net):
+        job = FakeJob(kabutaiw_weeks=2, reuse_raw=False)
+        K.fetch_kabutaiw(job)
+        assert len([u for u in net if u.endswith(".xlsx")]) == 6
+
+    def test_行数を数える(self, net):
+        job = FakeJob(kabutaiw_weeks=1, reuse_raw=False)
+        K.fetch_kabutaiw(job)
+        assert job.rows == 6                       # 2行 × 3ファイル
+        assert "合計 6行" in job.text()
+
+    def test_一覧が開けないとき(self, monkeypatch, net):
+        from core import bulk
+        monkeypatch.setattr(bulk, "fetch_public_url",
+                            lambda *a, **k: (_ for _ in ()).throw(OSError("つながらない")))
+        job = FakeJob()
+        out = K.fetch_kabutaiw(job)
+        assert "エラー" in list(out["株券等貸借"].columns)
+        assert "一覧ページが開けません" in job.text()
+
+    def test_リンクが無いとき(self, monkeypatch, net):
+        from core import bulk
+        monkeypatch.setattr(bulk, "fetch_public_url",
+                            lambda *a, **k: b"<html><body>none</body></html>")
+        job = FakeJob()
+        out = K.fetch_kabutaiw(job)
+        assert "リンクなし" in str(out["株券等貸借"].to_dict())
+
+    def test_1本失敗しても他を続ける(self, monkeypatch, net):
+        from core import bulk
+        real = bulk.fetch_public_url
+
+        def flaky(url, timeout=30, max_hops=4, headers=None):
+            if url.endswith("z.xlsx"):
+                raise OSError("壊れている")
+            return real(url, timeout, max_hops, headers)
+
+        monkeypatch.setattr(bulk, "fetch_public_url", flaky)
+        job = FakeJob(kabutaiw_weeks=1, reuse_raw=False)
+        out = K.fetch_kabutaiw(job)
+        assert len(out) == 3
+        bad = [v for v in out.values() if "エラー" in list(v.columns)]
+        assert len(bad) == 1
+
+    def test_停止を聞く(self, net):
+        job = FakeJob(kabutaiw_weeks=1, reuse_raw=False)
+        job.stop_flag.set()
+        K.fetch_kabutaiw(job)
+        assert "中断" in job.text()
+        assert len([u for u in net if u.endswith(".xlsx")]) == 0
+
+    def test_原本を再利用すれば通信しない(self, net):
+        job = FakeJob(kabutaiw_weeks=1, reuse_raw=True)
+        K.fetch_kabutaiw(job)
+        first = len([u for u in net if u.endswith(".xlsx")])
+        job2 = FakeJob(kabutaiw_weeks=1, reuse_raw=True)
+        K.fetch_kabutaiw(job2)
+        second = len([u for u in net if u.endswith(".xlsx")]) - first
+        assert first == 3 and second == 0
+        assert "原本の再利用で 3件" in job2.text()
+
+
+class TestMode:
+    def test_モードとして登録されている(self):
+        from core.bulk import BULK
+        from core.settings import MODES
+        assert "kabutaiw" in BULK
+        assert MODES["kabutaiw"]["label"] == "株券等貸借 週間（日証協）"
+        assert MODES["kabutaiw"]["gate"] == "kabutaiw_enabled"
+
+    def test_既定でオン(self):
+        from core.settings import DEFAULT_SETTINGS
+        assert DEFAULT_SETTINGS["kabutaiw_enabled"] is True
+        assert DEFAULT_SETTINGS["kabutaiw_weeks"] == 1
+
+    def test_取得先は日証協だけ(self):
+        assert K.INDEX_URL.startswith("https://www.jsda.or.jp/")
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

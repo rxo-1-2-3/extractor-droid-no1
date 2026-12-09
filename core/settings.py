@@ -347,6 +347,12 @@ MODES = {
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
         "gate": "jpx_regs_enabled",
     },
+    "kabutaiw": {
+        "label": "株券等貸借 週間（日証協）",
+        "desc": "日本証券業協会の株券等貸借取引状況（週間）。銘柄別の新規成約高と週末残高",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "gate": "kabutaiw_enabled",
+    },
     "feedfind": {
         "label": "RSSを探す",
         "desc": "リンク集の組織のサイトを順に開いてRSSの在りかを探す（既定オフ・調査用）",
@@ -400,6 +406,8 @@ DEFAULT_SETTINGS = {
     "freshness_skip": True,    # 最新分を持っている銘柄はアクセスせずにスキップ（理念1・4）
     "skip_fetched": False,     # 本日すでに取得済みの一括データは再取得しない（重複スキップ）
     # 理念4：同じ日に取った原本（output/raw）があれば読んで通信しない。2回目がほぼ0秒になる
+    "kabutaiw_enabled": True,   # 既定オン（銘柄別・週次で予想に効くため）
+    "kabutaiw_weeks": 1,        # さかのぼる週数（1〜52）
     "feedfind_enabled": False,  # RSS探索（調査用。普段は不要なので既定オフ）
     "feedfind_pages": [],       # 調べるリンク集のページ（空＝feedfinder.LINK_PAGES）
     "reuse_raw": True,
