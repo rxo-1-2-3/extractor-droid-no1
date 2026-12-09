@@ -72,6 +72,12 @@ FEED_RULES = {
 #  page / place は core/preferences.py の FEED_PAGES / FEED_PLACES の値を使う
 #  （画面名と出し方。ここが合っていないと保存時に弾かれる）
 RECOMMENDED_FEEDS = [
+    {"name": "ODX（大阪デジタルエクスチェンジ）お知らせ",
+     "url": "https://www.odx.co.jp/rss-news-ja.xml",
+     "why": "ODX PTSの制度変更・規程改定・月次レポートの掲載通知。"
+            "個別銘柄の値動きは出ないので、取り直しの引き金にはしていません。"
+            "PTS信用取引取扱規程や取扱い銘柄範囲が変わったときに気づくため",
+     "page": "sources", "place": "bottom", "limit": 5, "osusume": ""},
     {"name": "JPX 売買停止（先物・オプション）",
      "url": "https://www.jpx.co.jp/rss/derivatives-suspended.xml",
      "why": "JPX公式6本のうち、既定で見ていない1本。先物の停止では個別株の取り直しが"
@@ -150,6 +156,20 @@ _FEED_GAP = 1.5          # 複数フィードを続けて取るときの間隔�
 
 WATCH_MIN_INTERVAL = 10          # 分。これより短い間隔にはしない（相手に負荷をかけない）
 _HEADERS = {"User-Agent": UA, "Accept": "text/html,application/xml,*/*"}
+# ホストごとに足すヘッダ。ODXはブラウザ用の Referer / Origin が無いと 403 を返す
+# （core/bulk.py のODX取得と同じ事情）。Cookieは使わない。
+# これが無いと、ODXのRSSを足した時点で見張り全体が「アクセス制限」で止まる。
+_HOST_HEADERS = {
+    "www.odx.co.jp": {"Referer": "https://www.odx.co.jp/",
+                      "Origin": "https://www.odx.co.jp"},
+}
+
+
+def _headers_for(url):
+    """そのURLに使うヘッダ。ホスト固有の指定があれば足す。"""
+    from urllib.parse import urlparse
+    extra = _HOST_HEADERS.get((urlparse(str(url or "")).hostname or "").lower())
+    return {**_HEADERS, **extra} if extra else _HEADERS
 _MAX_BYTES = 8 * 1024 * 1024
 
 
@@ -306,7 +326,11 @@ def _parse_rss(text, base=None):
             for n in names:
                 m = re.search(rf"<{n}\b[^>]*>(.*?)</{n}>", blk, re.S | re.I)
                 if m:
-                    return re.sub(r"<[^>]+>", "", m.group(1)).strip()
+                    # CDATA を先に外す。<![CDATA[…]]> は中に > が無いので、
+                    # タグを消す正規表現が中身ごと丸ごと食ってしまい、
+                    # タイトルが空になって1件も読めなくなる（ODXのRSSで発覚）。
+                    v = re.sub(r"<!\[CDATA\[(.*?)\]\]>", r"\1", m.group(1), flags=re.S)
+                    return re.sub(r"<[^>]+>", "", v).strip()
             return ""
         link = pick("link")
         if not link:                                   # Atom は <link href="...">
@@ -379,7 +403,7 @@ def _feed_rule(url):
 def fetch(url=None, timeout=30):
     """監視元を1回だけ取る。429/403はその場で止める（理念1）。"""
     u = (url or "").strip() or WATCH_URL
-    req = urllib.request.Request(u, headers=_HEADERS)
+    req = urllib.request.Request(u, headers=_headers_for(u))
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.read(_MAX_BYTES + 1), u
