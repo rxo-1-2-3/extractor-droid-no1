@@ -2230,11 +2230,34 @@ def _jpts_url_date(url):
     return g if "-" in g else f"{g[0:4]}-{g[4:6]}-{g[6:8]}"
 
 
+def _jpts_sheet_name(datestr, sheet):
+    """Japannextのシート名。Excelの31字に収まらないときは前置きを短くする。
+
+    `Japannext_2026-12-09_` だけで21字あるため、長い項目名では末尾が切り落ちる。
+    末尾は「_夜」「_昼X」「_Uマーケット昼」のように昼夜や立会を表すので、
+    そこが消えると昼と夜の区別がつかなくなる（実際に
+    マーケットムーバー_夜 が「_夜」を失っていた）。
+    31字に収まる名前はこれまでどおりにして、収まらないものだけ
+    `JN20261209_<項目>` の形にする（既存の名前を変えると、この名前で
+    読んでいる予想ツール側が動かなくなるため）。
+    """
+    full = f"Japannext_{datestr}_{sheet}"
+    if len(full) <= 31:
+        return full
+    short = f"JN{str(datestr).replace('-', '')}_{sheet}"
+    if len(short) <= 31:
+        return short
+    # それでも長いときは、末尾（昼夜の別）を必ず残して中ほどを削る
+    tail = sheet[-12:]
+    head = short[:31 - len(tail) - 1]
+    return f"{head}…{tail}"[:31]
+
+
 def _jpts_store(job, payload, sheet, ext, raw, df, datestr):
     """取った1本を原本保存し、表を payload に入れる。証券コード付きの表は
     pts_Japannext_<日付>_<項目>.csv としても保存する（予想側はこの名前の日付で相場日を確かめる）。"""
     _save_raw("pts", sheet, ext, raw, 0, job=job)
-    name = f"Japannext_{datestr}_{sheet}"           # シート名に日付とJapannext
+    name = _jpts_sheet_name(datestr, sheet)         # シート名に日付とJapannext
     if df is None or df.empty:
         payload[name] = pd.DataFrame([{"結果": "データなし"}])
         job.log("warn", f"{sheet}: 空（時間帯・休配の可能性）")
@@ -2242,7 +2265,7 @@ def _jpts_store(job, payload, sheet, ext, raw, df, datestr):
     df = df.astype(str)
     inside = _note_internal_date(job, sheet, df)
     if inside and inside != datestr:
-        name = f"Japannext_{inside}_{sheet}"       # 名前は中の日付に合わせる
+        name = _jpts_sheet_name(inside, sheet)     # 名前は中の日付に合わせる
     payload[name] = df
     ccol = _html_code_col(df)                     # コード列があれば merge 連携（source=pts）
     if ccol is not None:
