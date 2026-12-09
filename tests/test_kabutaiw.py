@@ -394,3 +394,53 @@ class TestArchives:
         for key in ("kabutaiw_weeks", "kabutaiw_timeseries", "kabutaiw_archives"):
             assert found[key]["label"] != key, f"{key} のラベルがキー名のまま"
             assert found[key]["help"], f"{key} の説明が無い"
+
+
+class TestJsdaSeries:
+    """日証協の15系列のうち、どれを取ってどれを取らないか。
+
+    `taishaku` は名前が「貸借」だが中身は債券貸借取引残高等状況で、株ではない。
+    一度 README に株向けと書いてしまったので、取り違えないよう控えを残す。
+    """
+
+    def test_株に効く2本が入っている(self):
+        from core.jpxsources import JSDA_FILE_TARGETS
+        sheets = [t["sheet"] for t in JSDA_FILE_TARGETS]
+        assert "JSDA_個人の売買状況" in sheets
+        assert "JSDA_外国株式信用取引" in sheets
+
+    def test_公社債の系列は入れない(self):
+        from core.jpxsources import JSDA_FILE_TARGETS
+        urls = " ".join(t["url"] for t in JSDA_FILE_TARGETS)
+        # taishaku＝債券貸借、psj＝期限前償還、tentoubaibai/hakkou/toushika/shurui＝公社債
+        for series in ("taishaku", "psj", "tentoubaibai", "hakkou",
+                       "toushika", "shurui", "jyouken", "sentaku", "kokunai"):
+            assert f"/toukei/{series}/" not in urls, f"{series} は公社債の統計"
+
+    def test_非上場やCFDも入れない(self):
+        from core.jpxsources import JSDA_FILE_TARGETS
+        urls = " ".join(t["url"] for t in JSDA_FILE_TARGETS)
+        for series in ("kabucommunity", "cfd", "shin-nisa-chousa"):
+            assert f"/toukei/{series}/" not in urls
+
+    def test_市場外売買はoffexchが持つので重複させない(self):
+        from core.jpxsources import JSDA_FILE_TARGETS
+        urls = " ".join(t["url"] for t in JSDA_FILE_TARGETS)
+        assert "/toukei/jyougai" not in urls
+        from core.settings import MODES
+        assert "offexch" in MODES
+
+    def test_年別アーカイブは任意項目(self):
+        from core.jpxsources import JSDA_FILE_TARGETS
+        for t in JSDA_FILE_TARGETS:
+            if t["sheet"].startswith("JSDA_外国株式信用取引_"):
+                assert t.get("optional") is True, f"{t['sheet']} が既定オンになっている"
+
+    def test_項目選択と形式カタログに出る(self):
+        from core import formats
+        from core.bulk import MODE_ITEMS
+        from core.jpxsources import JSDA_FILE_TARGETS
+        items, cat = MODE_ITEMS["jpx"], formats.catalog()["jpx"]
+        for t in JSDA_FILE_TARGETS:
+            assert t["sheet"] in items, f"{t['sheet']} が項目選択に出ない"
+            assert cat.get(t["sheet"]), f"{t['sheet']} の形式が分からない"
