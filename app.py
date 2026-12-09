@@ -657,14 +657,20 @@ def api_reset_settings():
 
 @app.get("/sources")
 def sources():
-    """データソース一覧ページ。"""
-    return render_suite()
+    """旧URL。データソース一覧は /sources-dl に移したので、そちらへ送る。
+
+    ここで統合ポータルを返していたため、このURLを開くと別の画面が出ていた。
+    """
+    return redirect("/sources-dl", code=308)
 
 
 @app.get("/catalog")
 def catalog_page():
-    """日付指定ダウンロード。"""
-    return render_suite()
+    """旧URL。日付指定ダウンロードは /catalog-dl に移したので、そちらへ送る。
+
+    ここで統合ポータルを返していたため、このURLを開くと別の画面が出ていた。
+    """
+    return redirect("/catalog-dl", code=308)
 
 
 @app.post("/api/alert/test")
@@ -1210,8 +1216,11 @@ def api_scrape_test():
 
 @app.get("/convert")
 def convert_page():
-    """PDF解析投入：PDFを入れると自動で表を組み立て、Excel(xlsx)に変換する。"""
-    return render_template("suite.html")
+    """旧URL。PDF解析変換は /convert-dl に移したので、そちらへ送る。
+
+    ここで統合ポータルを返していたため、このURLを開くと別の画面が出ていた。
+    """
+    return redirect("/convert-dl", code=308)
 
 
 @app.post("/api/convert-pdf")
@@ -1369,7 +1378,11 @@ def api_outputs():
 # ── 自動グラフ（ダッシュボード） ─────────────────────────────────────────
 @app.get("/viz")
 def viz_page():
-    return render_template("suite.html")
+    """旧URL。自動グラフは /viz-dl に移したので、そちらへ送る。
+
+    ここで統合ポータルを返していたため、このURLを開くと別の画面が出ていた。
+    """
+    return redirect("/viz-dl", code=308)
 
 
 @app.post("/api/viz")
@@ -1396,7 +1409,11 @@ def api_viz():
 # ── 3色アソシエーション ─────────────────────────────────────────────────
 @app.get("/assoc")
 def assoc_page():
-    return render_template("suite.html")
+    """旧URL。3色連想は /assoc-dl に移したので、そちらへ送る。
+
+    ここで統合ポータルを返していたため、このURLを開くと別の画面が出ていた。
+    """
+    return redirect("/assoc-dl", code=308)
 
 
 @app.get("/api/assoc/dims")
@@ -1415,7 +1432,11 @@ def api_assoc_eval():
 # ── ホワイトボックスAutoML ──────────────────────────────────────────────
 @app.get("/ml")
 def ml_page():
-    return render_template("suite.html")
+    """旧URL。AutoMLは /ml-dl に移したので、そちらへ送る。
+
+    ここで統合ポータルを返していたため、このURLを開くと別の画面が出ていた。
+    """
+    return redirect("/ml-dl", code=308)
 
 
 def _data_profile(df, target=None):

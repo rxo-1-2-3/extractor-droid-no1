@@ -74,13 +74,20 @@ class PreferencesTest(unittest.TestCase):
         page = self.client.get("/suite").data
         self.assertLess(page.index(b'data-tab="stock"'), page.index(b'data-tab="extract"'))
         self.assertNotIn(b'data-tab="catalog"', page)
-        # 旧URLも生きていること。/combine と /ledger は機能が -dl 側へ移ったので
-        # 転送になる（統合ポータルを返していた頃は、開いても別の画面が出ていた）。
-        for path in ("/catalog", "/sources", "/convert", "/assoc", "/viz", "/ml",
-                     "/explore", "/stock", "/market", "/fibonacci", "/operations", "/manual"):
+        # 旧URLも生きていること。機能が -dl 側へ移ったものは転送になる
+        # （統合ポータルを返していた頃は、開いても別の画面が出ていた）。
+        for path in ("/explore", "/stock", "/market", "/fibonacci",
+                     "/operations", "/manual"):
             self.assertEqual(self.client.get(path).status_code, 200, path)
-        for path, goes_to, title in (("/combine", "/combine-dl", b"\xe3\x82\xb7\xe3\x83\xbc\xe3\x83\x88\xe7\xb5\x90\xe5\x90\x88"),
-                                     ("/ledger", "/ledger-dl", b"\xe4\xba\x88\xe6\x83\xb3\xe5\x8f\xb0\xe5\xb8\xb3")):
+        for path, goes_to, title in (
+                ("/combine", "/combine-dl", "シート結合".encode()),
+                ("/ledger", "/ledger-dl", "予想台帳".encode()),
+                ("/sources", "/sources-dl", "データソース一覧".encode()),
+                ("/catalog", "/catalog-dl", "日付指定ダウンロード".encode()),
+                ("/convert", "/convert-dl", "PDF解析投入".encode()),
+                ("/assoc", "/assoc-dl", "アソシエーション".encode()),
+                ("/viz", "/viz-dl", "自動グラフ".encode()),
+                ("/ml", "/ml-dl", "AutoML".encode())):
             moved = self.client.get(path)
             self.assertEqual(moved.status_code, 308, path)
             self.assertTrue(moved.headers["Location"].endswith(goes_to), path)

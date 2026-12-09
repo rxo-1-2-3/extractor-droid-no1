@@ -1,0 +1,261 @@
+# -*- coding: utf-8 -*-
+"""制限値幅の拡大（2営業日連続で該当した銘柄の、翌営業日の値幅）。
+
+これまで「制限値幅_該当銘柄」CSVは取って保存するだけで、
+**2営業日連続したかどうかの判定はしていなかった**（core/jpxsources.py に
+「【未実装】」と書いてあったもの）。ストップ高・安の予想では、値幅が拡大すると
+ストップ値段そのものが変わるので、ここが抜けていると予想値がずれる。
+
+東証の公式ルール（https://www.jpx.co.jp/equities/trading/domestic/06.html）:
+
+  内国株  2営業日連続で次のどちらかに該当すると、翌営業日から制限値幅を拡大する。
+            (1) ストップ高(安)となり、かつストップ配分も行われず売買高が0株
+            (2) 売買高が0株のまま午後立会終了を迎え、午後立会終了時に限り
+                ストップ高(安)で売買が成立し、かつストップ高(安)に買(売)呼値の残数あり
+  ETF等   ETF・ETN・レバレッジ商品は、ストップ高(安)の値段で立会を終了した場合、
+          **1営業日で**翌営業日から拡大する（内国株より条件がゆるい）。
+  対象外  重複上場外国銘柄はファイルに載るが、原則として拡大しない。
+
+拡大の中身（マーケットニュースの実例で確かめた値）:
+
+  ・拡大するのは**該当した側だけ**。反対側は通常のまま。
+      例 2026/03/17 (株)山王 3441
+         基準値段 2,027円／制限値幅(上限) 2,000円（下限は通常どおり 500円）
+  ・幅は**通常の4倍**。上の例は 500円 → 2,000円。
+    2026/09/29 4178（150→600）、2025/12/05 4516（1,000→4,000）、
+    2026/11/09 2914（下限 1,000→4,000）でも 4倍で一致した。
+  ・拡大後、ストップ高(安)以外の値段で売買が成立すると、その翌営業日から通常に戻る。
+    ストップ値段でのみ成立した場合や、売買がないままストップ気配で引けた場合は継続する。
+    （この「いつ戻るか」は該当CSVだけでは分からないので、ここでは判定しない）
+
+【分かっていない点】ストップ値段そのものは呼値の単位に丸められることがある。
+マーケットニュース13件で検算したところ、制限値幅（幅そのもの）は13件すべて4倍で
+一致したが、ストップ高の値段は2件だけ計算値と数円ずれた
+（3441 計算4,027→告示4,030／7133 計算4,041→告示4,045。どちらも5円単位への切り上げ）。
+一方 4516（計算9,023＝告示9,023）のように丸めない例もあり、呼値の単位は銘柄によって
+違う（TOPIX100構成銘柄は刻みが細かい）。どの銘柄がどの刻みかをこのモジュールは
+持っていないので、**値段は計算値として出し、公式告示があればそちらを優先する**。
+食い違いは「告示と計算の差」シートに出る（_pricerange_official）。
+
+このモジュールは保存済みの原本を読むだけで、通信はしない。
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from datetime import date, datetime
+
+from .settings import RAW_DIR
+
+EXPAND_FACTOR = 4          # 通常の制限値幅の何倍に広がるか（実例で確認）
+CONSECUTIVE_STOCK = 2      # 内国株：何営業日連続で該当したら拡大するか
+CONSECUTIVE_ETF = 1        # ETF・ETN・レバレッジ商品：1営業日で拡大
+
+# ストップ情報の種別（JPXのページに明記されている）
+KIND_UP = {"1", "3"}       # 1:ストップ高 2:ストップ安 3:ストップ高気配 4:ストップ安気配
+KIND_DOWN = {"2", "4"}
+SIDE_JP = {"up": "上限（ストップ高側）", "down": "下限（ストップ安側）"}
+
+# 原本の名前。_save_raw は "<取得元>_<シート名>" で保存する。
+STOCK_STEM = "jpx_制限値幅_該当銘柄"
+ETF_STEM = "jpx_制限値幅_該当ETF"
+
+_CODE_COLS = ("コード", "銘柄コード", "証券コード", "code")
+_KIND_COLS = ("種別", "ストップ情報の種別", "区分", "kind")
+
+
+def side_of(kind):
+    """種別（1〜4）から、どちら側に張り付いたかを返す。読めなければ None。"""
+    s = str(kind or "").strip()
+    s = re.sub(r"[^0-9]", "", s)[:1]
+    if s in KIND_UP:
+        return "up"
+    if s in KIND_DOWN:
+        return "down"
+    return None
+
+
+def _pick_col(df, names):
+    for c in df.columns:
+        label = str(c).strip()
+        for n in names:
+            if label == n or n in label:
+                return c
+    return None
+
+
+def read_day(df):
+    """1日分の該当銘柄表を {証券コード: {"up"/"down"}} にする。
+
+    種別の列が無い表（古い形）では、どちら側か分からないので両側扱いにはせず、
+    "?" を入れて判定から外す。黙って上側と決めつけると予想値がずれる。
+    """
+    from .normalize import canon_code
+    out = {}
+    if df is None or getattr(df, "empty", True):
+        return out
+    ccol = _pick_col(df, _CODE_COLS)
+    kcol = _pick_col(df, _KIND_COLS)
+    if ccol is None:
+        return out
+    for _, row in df.iterrows():
+        code = canon_code(row[ccol])
+        if not code:
+            continue
+        side = side_of(row[kcol]) if kcol is not None else None
+        out.setdefault(code, set()).add(side or "?")
+    return out
+
+
+def _raw_files(stem):
+    """保存済みの原本を {日付: パス} で返す。フォルダ名が取得日。"""
+    found = {}
+    if not os.path.isdir(RAW_DIR):
+        return found
+    for day in sorted(os.listdir(RAW_DIR)):
+        try:
+            d = date.fromisoformat(day)
+        except ValueError:
+            continue
+        folder = os.path.join(RAW_DIR, day)
+        if not os.path.isdir(folder):
+            continue
+        for name in sorted(os.listdir(folder)):
+            if name.startswith(stem) and name.lower().endswith((".csv", ".xls", ".xlsx")):
+                found[d] = os.path.join(folder, name)
+                break
+    return found
+
+
+def _read_table(path):
+    """CSVでもExcelでも読む。文字コードは Shift_JIS → UTF-8 の順に試す。"""
+    import pandas as pd
+    if path.lower().endswith((".xls", ".xlsx")):
+        from .utils import read_excel_bytes
+        with open(path, "rb") as fh:
+            return read_excel_bytes(fh.read(), os.path.basename(path))
+    for enc in ("cp932", "utf-8-sig", "utf-8"):
+        try:
+            return pd.read_csv(path, encoding=enc, dtype=str)
+        except (UnicodeDecodeError, ValueError):
+            continue
+    return None
+
+
+def history(stem=STOCK_STEM, days=30):
+    """保存済みの原本を読んで {日付: {コード: 側の集合}} を作る。"""
+    out = {}
+    files = _raw_files(stem)
+    for d in sorted(files)[-days:]:
+        try:
+            df = _read_table(files[d])
+        except Exception:
+            continue
+        got = read_day(df)
+        if got:
+            out[d] = got
+    return out
+
+
+def _prev_business(d, is_business):
+    """d の前の営業日。見つからなければ None（10日まで遡る）。"""
+    from datetime import timedelta
+    for back in range(1, 11):
+        cand = d - timedelta(days=back)
+        if is_business is None or is_business(cand):
+            return cand
+    return None
+
+
+def streaks(hist, is_business=None):
+    """各日について、コードごとの「連続して該当している日数」を数える。
+
+    戻り値: {日付: {(コード, 側): 連続日数}}
+    前の営業日にも同じ側で載っていれば連ばす。側が分からない行（"?"）は数えない。
+    """
+    out = {}
+    for d in sorted(hist):
+        prev_day = _prev_business(d, is_business)
+        prev = out.get(prev_day, {}) if prev_day else {}
+        today = {}
+        for code, sides in hist[d].items():
+            for side in sides:
+                if side == "?":
+                    continue
+                today[(code, side)] = prev.get((code, side), 0) + 1
+        out[d] = today
+    return out
+
+
+def expanded(base_price, side):
+    """拡大後の値幅とストップ値段。該当した側だけ広げ、反対側は通常のまま。"""
+    from .pricerange import limit_width
+    try:
+        base = float(base_price)
+    except (TypeError, ValueError):
+        return None
+    normal = limit_width(base)
+    if normal is None:
+        return None
+    wide = normal * EXPAND_FACTOR
+    up = wide if side == "up" else normal
+    down = wide if side == "down" else normal
+    return {
+        "基準値段": base,
+        "通常の制限値幅": normal,
+        "拡大する側": SIDE_JP.get(side, side),
+        "拡大後の制限値幅": wide,
+        "ストップ高": base + up,
+        "ストップ安": max(0.0, base - down),
+    }
+
+
+def judge(as_of=None, is_business=None, days=30, closes=None):
+    """翌営業日に値幅が拡大する銘柄を出す。
+
+    as_of    … 判定する日（既定は原本のいちばん新しい日）
+    closes   … {証券コード: 基準値段}。あればストップ値段まで出す
+    戻り値    … (内国株の行, ETF等の行, 覚書)
+    """
+    notes = []
+    rows_stock, rows_etf = [], []
+    for stem, need, kind_label, bucket in (
+            (STOCK_STEM, CONSECUTIVE_STOCK, "内国株", rows_stock),
+            (ETF_STEM, CONSECUTIVE_ETF, "ETF・ETN等", rows_etf)):
+        hist = history(stem, days=days)
+        if not hist:
+            notes.append(f"{kind_label}：保存済みの「{stem}」が見つかりません")
+            continue
+        day = as_of or max(hist)
+        if day not in hist:
+            notes.append(f"{kind_label}：{day} の原本がありません"
+                         f"（いちばん新しいのは {max(hist)}）")
+            continue
+        st = streaks(hist, is_business).get(day, {})
+        unknown = sum(1 for sides in hist[day].values() if sides == {"?"})
+        if unknown:
+            notes.append(f"{kind_label}：種別の列が読めない行が {unknown} 件あり、"
+                         "どちら側か分からないので判定から外しました")
+        for (code, side), n in sorted(st.items()):
+            if n < need:
+                continue
+            row = {"証券コード": code, "該当した側": SIDE_JP.get(side, side),
+                   "連続した営業日数": n, "判定日": day.isoformat(),
+                   "区分": kind_label, "拡大の条件": f"{need}営業日連続"}
+            base = (closes or {}).get(code)
+            calc = expanded(base, side) if base is not None else None
+            if calc:
+                row.update(calc)
+            else:
+                row["基準値段"] = "（終値が無いため未計算）"
+            bucket.append(row)
+        notes.append(f"{kind_label}：{day} 時点で該当 {len(hist[day])} 銘柄、"
+                     f"うち拡大は {len(bucket)} 件")
+    notes.append("重複上場外国銘柄はファイルに載りますが、原則として拡大しません"
+                 "（ここでは区別していないので、外国銘柄が混じることがあります）")
+    notes.append("拡大後にストップ値段以外で売買が成立すると翌営業日から通常に戻りますが、"
+                 "該当CSVだけでは分からないため、戻りの判定はしていません")
+    notes.append("ストップ値段は呼値の単位に丸められることがあり、計算値と数円ずれる"
+                 "場合があります（実例13件中2件）。公式告示が出ていればそちらが正です")
+    return rows_stock, rows_etf, notes
