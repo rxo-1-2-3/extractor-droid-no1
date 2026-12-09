@@ -1815,6 +1815,13 @@ ODX_CONTENTS = [
     ("F5030", "ODX信用現在高"),      # ODX_MARGIN_CURRENT
     ("F5050", "ODX品貸料率"),        # ShinagahiRate.csv
     ("F6010", "ODX市況概況"),        # MarketOverview.csv
+    # 銘柄まわり。日本語の銘柄名と、信用・貸借の区分を持つ。
+    ("F3010", "ODX取扱銘柄一覧"),    # StockList.csv（銘柄コード・銘柄名・売買単位 約4,200件）
+    ("F3020", "ODX売買単位変更"),    # TradeUnitChange.csv
+    ("F3030", "ODX信用銘柄一覧"),    # MarginStockList.csv（制度信用取引区分・貸借取引区分）
+    # 空売りの可否に直結する。新規売り停止・貸株注意喚起・日々公表・委託保証金率の
+    # 引上げ・現引き停止が1枚にまとまっている。
+    ("F4000", "ODX信用規制"),        # MarginRestrict.csv
 ]
 # contents/table（Tコード）：JSONの表を直接返す {updatetime, list:[{localCode, name, …}]}
 # コードはページごとに異なるため既定は空。設定 odx_table_codes で追加する。

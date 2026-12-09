@@ -391,3 +391,47 @@ class TestJpxsMarginVariants:
         for name in ("信用情報_選定_貸借", "信用規制_貸株_解除"):
             assert name in bulk.MODE_ITEMS["jpts"]
             assert F.formats_of("jpts", name) == {"csv"}
+
+
+class TestOdxContents:
+    """ODXの contents/file（Fコード）。銘柄・信用まわりを取りこぼしていた。"""
+
+    def test_銘柄と信用の区分を取る(self):
+        from core.bulk import ODX_CONTENTS
+        codes = dict(ODX_CONTENTS)
+        assert codes["F3010"] == "ODX取扱銘柄一覧"      # 銘柄コード・銘柄名・売買単位
+        assert codes["F3030"] == "ODX信用銘柄一覧"      # 制度信用取引区分・貸借取引区分
+        assert codes["F4000"] == "ODX信用規制"          # 新規売り停止・貸株注意喚起ほか
+
+    def test_既存のコードを消していない(self):
+        from core.bulk import ODX_CONTENTS
+        codes = dict(ODX_CONTENTS)
+        for c, n in (("F5020", "ODX信用残高"), ("F5010", "ODX信用残_日々公表"),
+                     ("F5030", "ODX信用現在高"), ("F5050", "ODX品貸料率"),
+                     ("F6010", "ODX市況概況")):
+            assert codes[c] == n
+
+    def test_コードと名前が重複していない(self):
+        from core.bulk import ODX_CONTENTS
+        assert len(ODX_CONTENTS) == len({c for c, _ in ODX_CONTENTS})
+        assert len(ODX_CONTENTS) == len({n for _, n in ODX_CONTENTS})
+
+
+class TestOdxRules:
+    """ODXが公表しているルール（取引説明ページ）。
+
+    制限値幅は「原則として東証の基準価格および制限値幅を採用し、東証で拡大措置が
+    実施された場合はODXでも同様の拡大措置を実施する」と明記されている。
+    つまり core/pricerange.py と core/limitexpand.py の計算がODXにもそのまま使える。
+    """
+
+    def test_東証と同じ値幅が使える(self):
+        from core.pricerange import price_range
+        r = price_range(2027)
+        assert r["制限値幅"] == 500 and r["ストップ高"] == 2527
+
+    def test_拡大もODXに波及する前提(self):
+        # ODXは東証の拡大措置に追随すると明記 → 4倍・片側の判定をそのまま当てられる
+        from core import limitexpand as L
+        g = L.expanded(2027, "up")
+        assert g["拡大後の制限値幅"] == 2000 and 2027 - g["ストップ安"] == 500
