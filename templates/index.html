@@ -138,6 +138,17 @@ input:focus,textarea:focus,select:focus{border-color:var(--rim-hot);background:r
 .wk-row{display:flex;align-items:center;justify-content:space-between;gap:10px;
   padding:6px 10px;margin-bottom:6px;border:1px solid var(--line,#345);border-radius:8px}
 .btn.small{padding:3px 10px;font-size:.85em;min-width:auto;width:auto}
+.btn.on{outline:2px solid var(--accent,#4ea1ff);outline-offset:-2px;font-weight:600}
+#itemPickBox{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:4px 12px}
+/* {#...#} は Jinjaのコメント開始になるので、波カッコの直後に # を置かない */
+@media(max-width:760px){ #itemPickBox{grid-template-columns:1fr} }
+.itemrow{display:flex;align-items:center;gap:6px;min-width:0}
+.itemrow label{display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0}
+.itemrow input[type=checkbox]{flex:0 0 auto}
+.itemname{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fmttag{flex:0 0 auto;font-size:.72em;opacity:.7;letter-spacing:.02em}
+.btn.small.only{flex:0 0 auto;padding:2px 8px;font-size:.75em;opacity:.65}
+.itemrow:hover .btn.small.only{opacity:1}
 @media(max-width:700px){.three{grid-template-columns:1fr}}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .chip{padding:4px 11px;border-radius:999px;font-size:12px;cursor:pointer;
@@ -416,6 +427,11 @@ table.mini th{color:var(--muted);font-weight:500}
         <span class="count" id="itemCount">全 0 項目</span>
         <button class="btn" id="itemAll" type="button">全部選択</button>
         <button class="btn" id="itemNone" type="button">全部解除</button>
+      </div>
+      <div id="fmtRow" hidden style="margin-top:10px">
+        <p class="hint" style="margin:0 0 6px">原本の形式でまとめて選べます。押すたびに入り切りが変わるので、
+          PDFとCSVの両方のように重ねて選べます。全部切ると、全項目にもどります。</p>
+        <div id="fmtChips" class="rowflex" style="margin:0"></div>
       </div>
       <div id="itemPickBox" class="batchchildren" style="margin-top:10px"></div>
     </section>
@@ -834,7 +850,7 @@ table.mini th{color:var(--muted);font-weight:500}
 <div class="toast" id="toast"></div>
 
 <!-- バックエンドの値はここ（JSON）に入れる。JS本体が純粋なJSになり、エディタの誤検知の赤線が出なくなる。 -->
-<script id="bootData" type="application/json">{{ {"modes": modes, "sleep_floor": sleep_floor, "settings": settings, "mode_items": mode_items} | tojson }}</script>
+<script id="bootData" type="application/json">{{ {"modes": modes, "sleep_floor": sleep_floor, "settings": settings, "mode_items": mode_items, "mode_formats": mode_formats} | tojson }}</script>
 
 <script>
 (() => {
@@ -865,6 +881,7 @@ function restoreLog() {
 restoreLog();
 
 const MODE_ITEMS = BOOT.mode_items || {};
+const MODE_FORMATS = BOOT.mode_formats || {};
 const itemState = {};                 // mode -> {項目名: checked}
 const needsTickers = m => !!(MODES[m] && MODES[m].tickers);
 const needsPeriod  = m => !!(MODES[m] && MODES[m].period);
@@ -989,30 +1006,112 @@ function applyMode(){
   refresh();
 }
 
+const FMT_JP = {pdf:"PDF", xlsx:"Excel (.xlsx)", xls:"Excel (.xls)",
+                csv:"CSV", json:"JSON", html:"HTMLページ"};
+// 行の中は幅が無いので短く出す。正式な名前はチップ側に出ている。
+const FMT_TAG = {pdf:"PDF", xlsx:"XLSX", xls:"XLS", csv:"CSV", json:"JSON", html:"HTML"};
+const FMT_UNKNOWN = "__unknown";
+const fmtSel = {};                 // モードごとに、入れてある形式の集合
+
+function fmtTable(){ return (MODE_FORMATS[mode] || {}).items || {}; }
+function fmtOf(name){ return fmtTable()[name] || []; }
+function fmtMatch(n, f){ return f === FMT_UNKNOWN ? !fmtOf(n).length : fmtOf(n).includes(f); }
+function fmtChoices(){
+  const info = MODE_FORMATS[mode];
+  if(!info || !(info.order || []).length) return [];
+  const list = (info.order || []).slice();
+  if((MODE_ITEMS[mode] || []).some(n => !fmtOf(n).length)) list.push(FMT_UNKNOWN);
+  return list;
+}
+
+function renderFmtChips(){
+  const row = $("fmtRow"), box = $("fmtChips");
+  const choices = fmtChoices();
+  if(!choices.length){ row.hidden = true; return; }
+  row.hidden = false;
+  const on = fmtSel[mode] || (fmtSel[mode] = new Set());
+  const items = MODE_ITEMS[mode] || [];
+  box.innerHTML = choices.map(f => {
+    const n = items.filter(x => fmtMatch(x, f)).length;
+    const name = f === FMT_UNKNOWN ? "形式不明" : (FMT_JP[f] || f);
+    return `<button class="btn${on.has(f) ? " on" : ""}" type="button" data-fmt="${esc(f)}"`
+      + ` aria-pressed="${on.has(f)}">${esc(name)} <span class="count">${n}</span></button>`;
+  }).join("");
+}
+
+// 形式を入り切りする。入れた形式に当たる項目だけを選ぶ。
+// 全部切ったら全項目にもどす（何も選べない状態にしない）。
+function toggleFormat(f){
+  const items = MODE_ITEMS[mode] || [];
+  if(!items.filter(n => fmtMatch(n, f)).length){ toast("その形式の項目はありません"); return; }
+  const on = fmtSel[mode] || (fmtSel[mode] = new Set());
+  on.has(f) ? on.delete(f) : on.add(f);
+  const st = itemState[mode] || (itemState[mode] = {});
+  if(!on.size){ items.forEach(n => { st[n] = true; }); }
+  else { items.forEach(n => { st[n] = [...on].some(g => fmtMatch(n, g)); }); }
+  renderItemPick();
+}
+
 function renderItemPick(){
   const panel = $("itemPickPanel"), box = $("itemPickBox");
   const items = MODE_ITEMS[mode];
   if(!items || !items.length){ panel.hidden = true; return; }
   panel.hidden = false;
   const st = itemState[mode] || (itemState[mode] = Object.fromEntries(items.map(n => [n, true])));
-  box.innerHTML = items.map(n =>
-    `<label><input type="checkbox" data-item="${esc(n)}" ${st[n] !== false ? "checked" : ""}>${esc(n)}</label>`
-  ).join("");
+  // 「これだけ」は label の外に出す。label の中に入れると、押しても
+  // チェックの入り切りに取られてボタンが効かない。
+  box.innerHTML = items.map(n => {
+    const fs = fmtOf(n).map(f => FMT_TAG[f] || f).join("/");
+    return `<div class="itemrow"><label title="${esc(n)}${fs ? ` （${fs}）` : ""}">`
+      + `<input type="checkbox" data-item="${esc(n)}"${st[n] !== false ? " checked" : ""}>`
+      + `<span class="itemname">${esc(n)}</span>`
+      + `${fs ? `<span class="fmttag">${esc(fs)}</span>` : ""}</label>`
+      + `<button class="btn small only" type="button" data-only="${esc(n)}"`
+      + ` title="この項目だけ取得する">これだけ</button></div>`;
+  }).join("");
+  renderFmtChips();
   updateItemCount();
+}
+
+// 1つだけ取得したいとき。ほかを全部外す。
+function pickOnly(name){
+  const items = MODE_ITEMS[mode] || [];
+  const st = itemState[mode] || (itemState[mode] = {});
+  items.forEach(n => { st[n] = (n === name); });
+  (fmtSel[mode] || (fmtSel[mode] = new Set())).clear();
+  renderItemPick();
+  toast(`「${name}」だけ取得します`);
 }
 function updateItemCount(){
   const boxes = [...$("itemPickBox").querySelectorAll("input[type=checkbox]")];
   const on = boxes.filter(b => b.checked).length;
-  $("itemCount").textContent = `${on} / ${boxes.length} 項目を選択`;
+  const chosen = boxes.filter(b => b.checked).map(b => b.dataset.item);
+  const fs = {};
+  chosen.forEach(n => fmtOf(n).forEach(f => { fs[f] = (fs[f] || 0) + 1; }));
+  const detail = Object.keys(fs).length
+    ? "（" + (MODE_FORMATS[mode]?.order || []).filter(f => fs[f])
+        .map(f => `${FMT_JP[f] || f} ${fs[f]}`).join("・") + "）" : "";
+  $("itemCount").textContent = `${on} / ${boxes.length} 項目を選択${detail}`;
 }
 $("itemPickBox").addEventListener("change", e => {
   const b = e.target.closest("input[type=checkbox]"); if(!b) return;
   (itemState[mode] || (itemState[mode] = {}))[b.dataset.item] = b.checked;
+  (fmtSel[mode] || (fmtSel[mode] = new Set())).clear();   // 手で触ったら印を消す
+  renderFmtChips();
   updateItemCount();
+});
+$("itemPickBox").addEventListener("click", e => {
+  const b = e.target.closest("button[data-only]"); if(!b) return;
+  e.preventDefault(); pickOnly(b.dataset.only);
+});
+$("fmtChips").addEventListener("click", e => {
+  const b = e.target.closest("button[data-fmt]"); if(!b) return;
+  e.preventDefault(); toggleFormat(b.dataset.fmt);
 });
 $("itemAll").onclick = () => setAllItems(true);
 $("itemNone").onclick = () => setAllItems(false);
 function setAllItems(v){
+  (fmtSel[mode] || (fmtSel[mode] = new Set())).clear();
   const st = itemState[mode] || (itemState[mode] = {});
   $("itemPickBox").querySelectorAll("input[type=checkbox]").forEach(b => {
     b.checked = v; st[b.dataset.item] = v;

@@ -92,6 +92,7 @@ LABELS = {
     "reuse_raw": "原本を再利用して通信しない（2回目が速い）", "reuse_raw_days": "原本を使う日数（0＝当日のみ）",
     "chunk_rows": "この行数で一旦保存して続ける（0で無効）", "resume_enabled": "途中で止まったら続きから取る",
     "fields": "抽出する項目の選択",
+    "formats": "原本の形式での絞り込み",
     "output_prefix": "出力ファイル名の接頭辞", "export_format": "出力形式", "auto_download": "完了時に自動ダウンロード", "desktop_notify": "完了時にデスクトップ通知",
     "gsave": "Googleに送信", "gmode": "Googleへの書き込み方式", "pdf_autoconvert": "PDFを自動でExcelに変換",
     "weekly_enabled": "週次トリガー（曜日を決めて週1回）",
@@ -355,7 +356,8 @@ ADVANCED = {
 
 # 画面に出さない内部の印（設定項目ではない）
 INTERNAL = {"ui_migrated", "ui_start_migrated",
-            "fields"}          # 専用の画面（抽出する項目を選ぶ）で設定する
+            "fields",          # 専用の画面（抽出する項目を選ぶ）で設定する
+            "formats"}         # 同じ画面の「形式でまとめて選ぶ」で設定する
 
 GROUPS = {
     "外観と起動": [k for k in DEFAULT_SETTINGS if k.startswith("ui_") and k not in INTERNAL],
@@ -486,6 +488,9 @@ def validate_preferences(patch):
             value = _clean_change_rules(value)
         if key == "fields":
             value = _clean_fields(value)
+        if key == "formats":
+            from .formats import validate as _vf
+            value = _vf(value)
         valid[key] = value
     return valid
 
