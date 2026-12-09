@@ -910,7 +910,7 @@ python cli.py schedule --at 15:20,16:50 --modes taisyaku,jpx
 | odx_enabled | false | ODX日報モードを有効化するか（オフ＝ボタン非表示・実行不可） |
 | kabutan_enabled | false | 株探ランキングモードを有効化するか（オフ＝ボタン非表示・実行不可） |
 | kabutan_info_enabled | false | 株探 情報系モード（適時開示/決算速報/大株主）を有効化するか（オフ＝ボタン非表示・実行不可） |
-| jpxquote_enabled | false | JPX株価検索モードを有効化するか（オフ＝ボタン非表示・実行不可） |
+| jpxquote_enabled | true | JPX株価情報モードを有効化するか（オフ＝ボタン非表示・実行不可）。PR #77「JPX株価詳細・株価情報を初期表示に」で false から変更 |
 | kabutan_chart_enabled | false | 株探チャートAPIモード（未検証・機能枠）を有効化するか（オフ＝ボタン非表示・実行不可） |
 | chart_codes |  | 株探チャートAPIで取得する証券コード（カンマ区切り。例 7203,6758） |
 | alphav_enabled | false | Alpha Vantage APIモードを有効化するか（オフ＝ボタン非表示・実行不可） |

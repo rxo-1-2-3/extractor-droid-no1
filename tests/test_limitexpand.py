@@ -94,7 +94,13 @@ class TestExpandedAgainstOfficialNotices:
         assert down["ストップ高"] - 5269 == 1000
 
     def test_ストップ安は0円を下回らない(self):
-        assert L.expanded(20, "down")["ストップ安"] >= 0
+        from core.pricerange import STOP_LOW_FLOOR
+        # 4倍に広げると値がさ株では下限が0を割る。既存の price_range と
+        # 同じ最小呼値で止める（0ちょうどだと「タダで買える」表示になる）
+        for base in (20, 2000, 20000, 100000):
+            got = L.expanded(base, "down")["ストップ安"]
+            assert got >= STOP_LOW_FLOOR, base
+        assert L.expanded(20000, "down")["ストップ安"] == STOP_LOW_FLOOR
 
     def test_読めない値段はNone(self):
         assert L.expanded(None, "up") is None

@@ -190,7 +190,7 @@ def streaks(hist, is_business=None):
 
 def expanded(base_price, side):
     """拡大後の値幅とストップ値段。該当した側だけ広げ、反対側は通常のまま。"""
-    from .pricerange import limit_width
+    from .pricerange import STOP_LOW_FLOOR, limit_width
     try:
         base = float(base_price)
     except (TypeError, ValueError):
@@ -207,7 +207,9 @@ def expanded(base_price, side):
         "拡大する側": SIDE_JP.get(side, side),
         "拡大後の制限値幅": wide,
         "ストップ高": base + up,
-        "ストップ安": max(0.0, base - down),
+        # 0円以下にはしない。既存の price_range と同じ最小呼値で止める
+        # （4倍に広げると、値がさ株では下限が0を割ることがある）
+        "ストップ安": max(STOP_LOW_FLOOR, base - down),
     }
 
 
