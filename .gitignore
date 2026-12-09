@@ -13,6 +13,9 @@ data/field_catalog.json
 output/*
 !output/.gitkeep
 *.log
+# 収集した原本の日付フォルダ。手元には残すが、Gitには載せない。
+# （data/raw/jscc の見本2本は元から追跡しているので影響しない）
+data/raw/20??-??-??/
 settings.json
 .DS_Store
 Thumbs.db
