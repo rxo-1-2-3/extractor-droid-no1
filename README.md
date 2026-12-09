@@ -7,9 +7,11 @@
 - [クイックスタート（最短の使い方）](#クイックスタート最短の使い方) ― 起動して最初の1回
 - [画面の開き方（やることで束ねた2段ナビ）](#画面の開き方やることで束ねた2段ナビ) ― 5グループ構成と、入口の「次にやること」
 - [取得モード](#取得モード) ― ざっくり早見表
-- [全モード詳細リファレンス](#全モード詳細リファレンス) ― 1モードずつ：取得先・必要なもの・オプション・出力・注意
+- [全モード詳細リファレンス](#全モード詳細リファレンス)
+  - [制度・開示・適時情報](#制度開示適時情報)
+  - [銘柄別の付帯情報](#銘柄別の付帯情報) ― 1モードずつ：取得先・必要なもの・オプション・出力・注意
 - [一括抽出のしくみ](#一括抽出のしくみ) ― 自動連鎖で何が起きるか
-- [自動トリガー（毎日決まった時刻に）](#自動トリガー毎日決まった時刻に)
+- [自動トリガー（毎日／週1回）](#自動トリガー毎日週1回)
 - [データソース一覧（/sources）](#データソース一覧sources)
 - [日付指定ダウンロード（/catalog）](#日付指定ダウンロードcatalog)
 - [データ・インテリジェンス機能](#データインテリジェンス機能) ― 3色連想・自動グラフ・AutoML
@@ -269,6 +271,22 @@ JPXクオートは `quote.jpx.co.jp` の公式JSON APIで全約4,400銘柄を1�
 - **地方取引所（regional）※既定オフ**：福証・札証・名証の日報/空売り/相場表（PDFは自動表化）。
 - **特徴量生成（features）※既定オフ**：DBの株価から調整後終値・多期間リターン・ボラ等を自前計算しAutoML用の表を出力（ネット不要）。
 
+### 制度・開示・適時情報
+数字ではなく「制度や開示の文書そのもの」を集めるモード。値そのものより、
+いつ何が変わったかを後から辿るためのもの。
+
+- **TDnet適時開示（tdnet）※既定オフ**：TDnetの適時開示情報を取得。決算・業績修正・不祥事などの開示を銘柄とひもづけて残す。
+- **JPX規則改正（jpx_rules）※既定オフ**：JPXの規則改正情報一覧。売買ルールが変わった日を後から辿れる。
+- **JPX制度要綱（jpx_regs）※既定オフ**：JPXの制度一覧・要綱ページ。
+- **参照資料 JSCC定量開示（jscc_disclosure）※既定オフ**：JSCCの定量開示資料の掲載場所を控える。ファイルの中身ではなく「どこにあるか」の記録。ゲートは `jpxref_enabled`。
+- **JSCC統計（jscc）※既定オフ**：日本証券クリアリング機構の清算・決済統計。
+
+### 銘柄別の付帯情報
+- **JPX銘柄詳細（jpxdetail）※既定オン**：JPXの上場銘柄詳細ページを銘柄ごとに取得。1銘柄ずつ1.5秒空けるので、全銘柄だと時間がかかる。
+- **空売り機関（karauri）※既定オフ**：karauri.net の機関別空売り（新規／増加／返済／解消）を証券コード×機関で取得。**遅延した公開値のみ**で、リアルタイムではない。
+- **外国人保有制限銘柄（jasdec_fol）※既定オフ**：証券保管振替機構(JASDEC)の外国人保有制限銘柄 期中公表CSV。放送・航空・通信など法定上限のある銘柄。公開値のみ。
+- **株探チャートAPI（kabutan_chart）※既定オフ・未検証**：`chart_codes` の各コードで生レスポンスを保存するだけの枠。**動作を確かめていない**ので、使う前に1銘柄で試すこと。
+
 ### まとめ・加工（DB内・通信なし）
 - **横結合マスター（merge）**：証券コードで全データを1行に（最新値／基準日指定可）。
 - **時系列マスター（merge_ts）※期間指定**：証券コード×日付で株価・信用残・指標を並べる。
@@ -442,47 +460,6 @@ JPXクオート一括（jquote）はページ単位の原本再利用に対応�
 設定「株券等貸借をさかのぼる週数」（既定1＝最新のみ、最大52）。公表は週1回・金曜締めで
 翌週木曜ごろなので、トリガーを使うなら木曜以降に置く。
 
-## 自動トリガー（毎日／週1回）
-
-2つある。**別々に動くので、両方いっしょに使える。**
-
-| | 日次トリガー | 週次トリガー |
-|---|---|---|
-| いつ | 毎日、決めた時刻（複数可） | 決めた曜日の、決めた時刻 |
-| 何を | 1つのモード | 予定ごとにモードを決める（何件でも） |
-| 休業日 | スキップ（設定で切れる） | 既定は**次の営業日にずらす** |
-| 設定キー | `trigger_enabled` / `trigger_mode` / `trigger_times` / `trigger_holiday_skip` | `weekly_enabled` / `weekly_rules` / `weekly_holiday` |
-
-週次は、週1回しか公表されないもの（株券等貸借の週間など）を取るために足した。
-画面「一括抽出」の〈自動トリガー〉の下から、曜日・時刻・内容を選んで足す。
-
-```jsonc
-// weekly_rules の形。[曜日, 時刻, モード]
-[["木", "09:00", "kabutaiw"],
- ["月", "08:00", "batch"]]
-```
-
-曜日は `木` `木曜` `木曜日` `thu` `Thursday` `3`（月=0）のどれでも書ける。保存時に `木` に揃う。
-読めない曜日・時刻・知らないモード・銘柄指定が要るモードは**保存の時点で断る**（黙って
-捨てると、動かない理由が画面のどこにも出ない）。
-
-**休業日に当たったとき**（`weekly_holiday`）
-
-| 値 | 動き |
-|---|---|
-| `shift`（既定） | 次の営業日にずらす。年末年始などで木曜が休みでも、その週を落とさない |
-| `skip` | その週は見送る |
-| `run` | 休業日でも実行する |
-
-週1回しか出ないものは、見送るとその週が丸ごと抜ける。だから既定はずらす方にしてある。
-ずらしても「その週の1件」として数えるので、二度は動かない。
-
-実行は日次と同じく「ちょうど一致」ではなく**過ぎてから `trigger_catchup_min` 分
-（既定10分）まで追いかける**。見張りの通信でループが1分以上遅れても取りこぼさない。
-
-判断は `core/scheduler.py` の `due_weekly()`。時刻を引数で受け取るので、
-`tools/simulate_trigger.py` で日付を差し替えて確かめられる（通信もDBも触らない）。
-
 ## エリオット波動（詳しい判定）― モード `ewscan` / `/technical`
 
 保存済みの日足だけを使う。**通信しない**ので1.5秒ルールには関係なく、何度でも回せる。
@@ -564,6 +541,151 @@ Japannext の **U-Market（DAYU）は制限値幅が東証の約2倍**（同社�
 - **ファイル名**：二重拡張子（`.xls.xls`）・元名の `_csv` 残留・末尾の `_`・空白・
   閉じ忘れの全角括弧を保存時に直す
 
+## ファイル対応表（core/ の全モジュール）
+
+「この処理はどのファイルか」を引くための表。説明は各ファイルの先頭から取っているので、ファイルを直したらここもずれる。`python tools/audit_docs.py` で突き合わせられる。
+
+
+### 入口・土台
+
+| ファイル | 行 | 何をするか |
+|---|---:|---|
+| `core/exporter.py` | 229 | 出力。Excel（複数シート）/ CSV / Parquet |
+| `core/jobs.py` | 235 | ジョブ管理。状態・ログ・進捗・失敗銘柄の保持 |
+| `core/jpcal.py` | 122 | 東京証券取引所の休場日カレンダー（外部ライブラリなし・ネット通信なし） |
+| `core/nextstep.py` | 118 | いまのDBの中身から「次にやること」を決める |
+| `core/pageguide.py` | 360 | 各ページの使い方説明。共通ヘッダーが page キーで引いて画面上部に出す |
+| `core/preferences.py` | 659 | Settings form schema, validation and safe values for client-side rendering |
+| `core/runner.py` | 569 | ジョブ実行。モードに応じて bulk / browser / local を振り分ける |
+| `core/settings.py` | 690 | Quant Sniper Engine PRO  /  設定・モード定義 |
+| `core/store.py` | 1229 | SQLite 永続化層。理念3(データを失わない)と理念4(二度取りしない)の実体 |
+| `core/utils.py` | 361 | 共通ユーティリティ。正規化・数値変換・日付・待機制御 |
+| `core/version.py` | 179 | いま動いているコードがいつのものかを示す |
+
+### 取得の共通部分
+
+| ファイル | 行 | 何をするか |
+|---|---:|---|
+| `core/browser.py` | 241 | Playwright のブラウザを1か所で管理する |
+| `core/bulk.py` | 4642 | 一括ダウンロード系。理念2：公式が配布しているファイルはスクレイピングせず直接取る |
+| `core/cache.py` | 117 | 原本キャッシュ。理念4（同じものを二度取らない）を全モードで効かせる |
+| `core/chunk.py` | 259 | 大量抽出の分割保存と「続きから」 |
+| `core/extract.py` | 370 | 時系列表の抽出。読み込み済みの同じページに対して、3つの方法を順に試す |
+| `core/fields.py` | 183 | 抽出する項目（列）を選ぶ |
+| `core/merge.py` | 705 | 証券コードをキーに、取得済みの全データを1枚の表へ横結合する |
+| `core/normalize.py` | 294 | 表記ゆれを1か所で吸収する |
+| `core/scrapers.py` | 442 | Playwright を使う取得系（Yahoo!ファイナンス） |
+| `core/unified.py` | 382 | 統合マスター（master_unified） |
+
+### 取得先ごと
+
+| ファイル | 行 | 何をするか |
+|---|---:|---|
+| `core/alphav.py` | 170 | Alpha Vantage API（alphav モード） |
+| `core/catalog.py` | 237 | JPX ファイルカタログ（配布ファイル一覧）を使った「日付指定ダウンロード」 |
+| `core/clean.py` | 90 | HTML由来の統計表を機械可読に整形する（取引所HTML統計・JPX HTML表で共通利用） |
+| `core/dow.py` | 369 | ダウ平均ほか S&P Global (spglobal.com) 指数データの取得（BULKモード dow） |
+| `core/jpx_limit_news.py` | 104 | Read published limits from supported JPX market notices, without inferring prices |
+| `core/jpxdetail.py` | 858 | JPX 上場会社詳細（JJK010030Action.do）自動取得モジュール |
+| `core/jpxquote.py` | 575 | JPX株価情報（quote.jpx.co.jp）の公式JSONから株価・日足・投資指標を取得する |
+| `core/jpxreference.py` | 274 | 公開ページの一覧・資料リンクを取得し、既存のJPX一括とは別に保存する |
+| `core/jpxregs.py` | 234 | lexis-asone JPX 定款等諸規則 自動取得モジュール |
+| `core/jpxrules.py` | 222 | JPX 規則改正 新旧対照表 自動取得モジュール |
+| `core/jpxsources.py` | 268 | JPX ほかの取得先レジストリ。ここに1行足せば取得対象が増える |
+| `core/jquants.py` | 151 | J-Quants（JPX公式データAPI）日足 |
+| `core/jquote.py` | 372 | JPX クオート一括（全上場銘柄の当日スナップショット） |
+| `core/jscc.py` | 271 | JSCC（日本証券クリアリング機構）統計データ自動取得モジュール |
+| `core/kabutaiw.py` | 249 | 日本証券業協会「株券等貸借取引状況（週間）」を取る |
+| `core/massive.py` | 135 | Massive API（massive モード） |
+| `core/pdfconvert.py` | 477 | PDF を自動で表に変換する（スプレッドシート／Excel 化） |
+| `core/pdfparse.py` | 823 | JPX の相場表PDFを表に変換する |
+| `core/tdnet.py` | 394 | TDnet（適時開示情報閲覧サービス）自動取得モジュール |
+| `core/tvscan.py` | 155 | TradingView スクリーナー（tvscan モード） |
+| `core/ychart.py` | 314 | Yahoo Finance chart API 日本株日足取得（長期履歴は1年ごとに分割） |
+
+### 分析・加工
+
+| ファイル | 行 | 何をするか |
+|---|---:|---|
+| `core/assoc.py` | 121 | アソシエーション・エンジン（規格書2.2）— 3色状態計算 |
+| `core/automl.py` | 285 | ホワイトボックス自動機械学習（規格書2.4） |
+| `core/backtest.py` | 193 | バックテスト（スクリーナーの条件を過去に当てはめて検証する・通信なし） |
+| `core/candidates.py` | 467 | 翌営業日のストップ高／ストップ安 候補の自動抽出（規格書2.6） |
+| `core/elliott.py` | 85 | エリオット波動の日足候補。終値の反転率でピボットを確定する |
+| `core/ewave.py` | 1611 | エリオット波動＋マーケットストラクチャの判定エンジン（Pine版 EW-MSS v2 の移植） |
+| `core/explore.py` | 962 | データ目録（ファイル名・シートタブ名・ヘッダー項目の一覧と選択抽出）と銘柄別ステータス |
+| `core/features.py` | 210 | 特徴量生成（調整後終値・多期間リターン・ボラ・出来高・特殊フラグ）と Sharpe 評価 |
+| `core/fibo.py` | 480 | フィボナッチ・リトレースメント抽出（BULKモード fibo） |
+| `core/health.py` | 97 | データの健康診断（DBを読むだけ・通信なし） |
+| `core/ledger.py` | 553 | 予想台帳の取り込み・集計（規格書2.5） |
+| `core/market225.py` | 585 | nikkei225jp.com の日本・米国市場データの取得・解析・保存（第三者サイト＝独立ソース） |
+| `core/pricerange.py` | 93 | 値幅制限（制限値幅）— 東証の公式ルール表にもとづく純計算 |
+| `core/screener.py` | 253 | 銘柄スクリーナー（自前DBに数値条件をかけて絞る・通信なし） |
+
+### 通知・見張り
+
+| ファイル | 行 | 何をするか |
+|---|---:|---|
+| `core/alerts.py` | 118 | イベント駆動アクション（規格書2.5）。取得結果がビジネスルールに該当したら Slack 等の |
+| `core/change_alerts.py` | 139 | 値の変化で知らせる（出来高急増・信用残の急増など） |
+| `core/feedfinder.py` | 341 | 組織のサイトからRSSを探す |
+| `core/remote.py` | 152 | 遠隔トリガー（B層）。member_front(Apps Script) → /api/trigger の検証・監査・起動 |
+| `core/watch.py` | 476 | JPXの更新を見張って、更新された項目だけを自動で取り直す（規格書2.7） |
+
+### その他
+
+| ファイル | 行 | 何をするか |
+|---|---:|---|
+| `core/acquisition_presets.py` | 85 | 取得設定の保存用検証。資格情報は保存対象の項目に含めない |
+| `core/autoviz.py` | 165 | ルールベース可視化自動生成（規格書2.3） |
+| `core/bysite.py` | 283 | 取得先（サイト）別のDBを作る |
+| `core/gsink.py` | 120 | Google 送信シンク（S1） |
+| `core/importer.py` | 228 | 手持ちデータの注入。CSV / Excel を読んで prices / margins テーブルへ入れる |
+| `core/operations.py` | 224 | 日次の取得状況と取り込み前の確認 |
+| `core/operations_history.py` | 159 | DBに記録された原本・失敗の来歴と、日次運用レポート |
+| `core/scheduler.py` | 325 | 自動トリガーと銘柄マスター月次更新の「いま動かすべきか」だけを決める |
+| `core/stocklist.py` | 98 | 銘柄一覧ファイルの読み取り。2つの形式を自動判別する |
+| `core/stqbar.py` | 137 | JPX日報「株式相場表」(stq_YYYYMMDD.pdf) を判定機能(C)の公式株価元にする |
+| `core/techind.py` | 161 | テクニカル指標の計算（DBの株価から・通信なし） |
+| `core/web_auth.py` | 111 | Optional single-owner authentication for the HTTPS reverse proxy deployment |
+## 付属ツール（tools/）一覧
+
+コードを触るとき用。**どれも本体とは別に単独で動かす**もので、画面からは呼ばない。
+
+### 配る前の点検
+| ツール | 何をするか |
+|---|---|
+| `tools/selfcheck.py` | Pythonの版・ライブラリ・全モジュールの読み込み・モード定義・設定・全画面とAPI・CLIをまとめて見る（通信なし） |
+| `tools/audit_docs.py` | コードとREADME・画面を突き合わせ、記載漏れと「画面に出ていない機能」を探す |
+| `tools/factcheck.py` | 仕様書（SPEC_PROMPT.md）とコードの食い違いを機械的に探す |
+| `tools/build_manual.py` | README.md から取説HTML（`docs/manual.html` と `templates/_manual_body.html`）を作り直す。**READMEを直したら必ず流す** |
+
+### 通信せずに動きを試す
+| ツール | 何をするか |
+|---|---|
+| `tools/simulate_trigger.py` | 自動トリガーと週次・月次更新を、時刻を動かして試す |
+| `tools/simulate_watch.py` | RSS見張りを、作ったフィードを食わせて試す |
+| `tools/simulate_jpx.py` | 東証(tseHpFront)の挙動を真似たローカルサーバでJPX取得を通しで試す |
+
+### 実ブラウザで画面を確かめる（Playwright）
+単体テストでは画面のJSが動かないので、Chromiumで実際に開いて確かめる。
+
+| ツール | 見るもの |
+|---|---|
+| `tools/check_batch_clock_ui.py` | 一括抽出の全体時計 |
+| `tools/check_batch_stop_ui.py` | ストップ予想の一括 |
+| `tools/check_ewave_ui.py` | テクニカル分析の「詳しい判定」 |
+| `tools/check_feeds_ui.py` | 設定ページの「おすすめのRSS」 |
+| `tools/check_fields_ui.py` | 「抽出する項目を選ぶ」と「途中から再開」 |
+| `tools/check_jpxquote_ui.py` | JPX株価情報の「日足の日付」 |
+| `tools/check_weekly_ui.py` | 週次トリガーの追加・削除・保存 |
+
+### 保守
+| ツール | 何をするか |
+|---|---|
+| `tools/db_quarantine.py` | 株価の不正な行を「承認→控え→隔離→いつでも戻せる」で片付ける |
+| `tools/lei_import.py` | JPX-LEIの全件XMLを表に変換する（2本渡すと差分も出す） |
+
 ## JPX-LEI 全件ファイルの変換（tools/lei_import.py）
 
 JPXは本邦のLEI付番機関（LOU）で、付番した全法人・全ファンドの一覧をXMLで公開している。
@@ -588,11 +710,48 @@ JPXは本邦のLEI付番機関（LOU）で、付番した全法人・全ファ�
 
 自動取得はしていない。ファイルを手元に置いて変換する一方通行の道具。
 
-## 自動トリガー（毎日決まった時刻に）
-`python app.py` を起動したままにすると、画面「自動トリガー」で決めた時刻に自動実行する。
-- 有効ON/OFF・実行内容（一括抽出や各モード）・時刻（24時間 `HH:MM` 複数可）・土日/休業日スキップを画面から設定
-- 20秒ごとに時刻を照合し、同一分は1回だけ発火。実行中や休業日は自動スキップ
-- 設定キー：`trigger_enabled` / `trigger_times` / `trigger_mode` / `trigger_plan` / `trigger_holiday_skip`
+## 自動トリガー（毎日／週1回）
+
+2つある。**別々に動くので、両方いっしょに使える。**
+
+| | 日次トリガー | 週次トリガー |
+|---|---|---|
+| いつ | 毎日、決めた時刻（複数可） | 決めた曜日の、決めた時刻 |
+| 何を | 1つのモード（時刻ごとに変えるなら `trigger_plan`） | 予定ごとにモードを決める（何件でも） |
+| 休業日 | スキップ（設定で切れる） | 既定は**次の営業日にずらす** |
+| 設定キー | `trigger_enabled` / `trigger_mode` / `trigger_times` / `trigger_plan` / `trigger_holiday_skip` | `weekly_enabled` / `weekly_rules` / `weekly_holiday` |
+
+週次は、週1回しか公表されないもの（株券等貸借の週間など）を取るために足した。
+画面「一括抽出」の〈自動トリガー〉の下から、曜日・時刻・内容を選んで足す。
+
+```jsonc
+// weekly_rules の形。[曜日, 時刻, モード]
+[["木", "09:00", "kabutaiw"],
+ ["月", "08:00", "batch"]]
+```
+
+曜日は `木` `木曜` `木曜日` `thu` `Thursday` `3`（月=0）のどれでも書ける。保存時に `木` に揃う。
+読めない曜日・時刻・知らないモード・銘柄指定が要るモードは**保存の時点で断る**（黙って
+捨てると、動かない理由が画面のどこにも出ない）。
+
+**休業日に当たったとき**（`weekly_holiday`）
+
+| 値 | 動き |
+|---|---|
+| `shift`（既定） | 次の営業日にずらす。年末年始などで木曜が休みでも、その週を落とさない |
+| `skip` | その週は見送る |
+| `run` | 休業日でも実行する |
+
+週1回しか出ないものは、見送るとその週が丸ごと抜ける。だから既定はずらす方にしてある。
+ずらしても「その週の1件」として数えるので、二度は動かない。
+
+実行は日次と同じく「ちょうど一致」ではなく**過ぎてから `trigger_catchup_min` 分
+（既定10分）まで追いかける**。見張りの通信でループが1分以上遅れても取りこぼさない。
+
+判断は `core/scheduler.py` の `due_weekly()`。時刻を引数で受け取るので、
+`tools/simulate_trigger.py` で日付を差し替えて確かめられる（通信もDBも触らない）。
+
+### 日次トリガーを時刻ごとに別のモードで
 - **時刻ごとに別のモード**（`trigger_plan`）：設定画面「自動取得と営業日」の「時刻ごとのモード」に `[["05:30", "batch_stop_pre"], ["17:30", "batch_stop"]]` のように書く。`trigger_times` の時刻は今までどおり `trigger_mode` で動き、同じ時刻があれば `trigger_plan` が勝つ。ストップ高安予想はこの2行が推奨（翌朝 6:00 に仲良し君が予想を出す前提）。
 - アプリを起動したままにしない場合は、OS のタスク スケジューラから `python cli.py run --mode batch_stop_pre`（平日 5:30）と `python cli.py run --mode batch_stop`（平日 17:30）を呼んでもよい。
 
@@ -1106,23 +1265,37 @@ python tools/db_quarantine.py scan          # 休場日/壊れた行/欠損日�
 ## API一覧（開発者向け）
 すべて `127.0.0.1:5000`・認証なし・ローカル専用。画面（HTML）を返すGETと、JSONで動くAPIがある。
 
-**画面**：`/`（＝統合ポータル。`/suite` も同じ）、`/extract`、ツール各ページ `/catalog-dl`・`/sources-dl`・`/convert-dl`・`/combine-dl`・`/assoc-dl`・`/viz-dl`・`/ml-dl`・`/ledger-dl`・`/explore`・`/stock`・`/market`、`/scrape-test`、`/fibonacci`、`/technical`、`/errors`、`/operations`、`/settings`、`/manual`。
+**画面**：`/`（＝統合ポータル。`/suite` も同じ）、`/extract`、ツール各ページ `/catalog-dl`・`/sources-dl`・`/convert-dl`・`/combine-dl`・`/assoc-dl`・`/viz-dl`・`/ml-dl`・`/ledger-dl`・`/explore`・`/stock`・`/market`、`/scrape-test`、`/fibonacci`、`/technical`、`/backtest`、`/screener`、`/watchlist`、`/errors`、`/operations`、`/health`、`/watch-log`、`/settings`、`/manual`。
 
 **取得・ジョブ**：`POST /api/parse-file`（銘柄ファイル解釈）、`POST /api/start`（取得開始・`options` で各モードのオプションを渡す）、`GET /api/status/<job_id>`（進捗・ログ・失敗URL）、`POST /api/stop/<job_id>`、`POST /api/retry-failed/<job_id>`、`GET /api/download/<job_id>`、`GET /api/jobs`（履歴）、`POST /api/trigger`／`GET /api/audit`（遠隔トリガーと監査）。
 
-**DB・銘柄**：`GET /api/db/summary`・`GET /api/db/coverage`、`POST /api/db/export`、`POST /api/db/import`、`GET /api/stocks/search`・`/api/stocks/facets`・`/api/stocks/all`、`POST /api/stocks/import`。
+**DB・銘柄**：`GET /api/db/summary`・`GET /api/db/coverage`、`POST /api/db/export`、`POST /api/db/import`、`GET /api/db/backups`・`POST /api/db/backup`・`POST /api/db/restore`（DBの控えを取る／戻す）、`GET /api/stocks/search`・`/api/stocks/facets`・`/api/stocks/all`、`POST /api/stocks/import`。
+
+**ウォッチリスト**：`GET/POST /api/watchlist`、`DELETE /api/watchlist/<code>`。
 
 **設定・ソース**：`GET/POST /api/settings`、`GET /api/settings/backup`・`POST /api/settings/restore`・`/api/settings/reset`・`/api/settings/migrate`、`POST /api/alert/test`、`GET /api/catalog/categories`・`/api/catalog/search`、`POST /api/fetch-url`（任意URL）。
 
 **ニュース・RSS**：`GET /api/feeds/fetch?url=&limit=`（設定に登録済みのURLのみ・5分キャッシュ）、`POST /api/feeds/test`（未保存URLを1回試す）。
 
-**分析・検査**：`GET /api/technical/elliott?codes=&reversal=`（エリオット波動）、`POST /api/scrape/test`（スクレイプテスト）、`GET /api/logs`・`GET /api/logs/<job_id>`（保存したジョブログ）。
+**分析・検査**：`GET /api/technical/elliott?codes=&reversal=`（エリオット波動・推進5波とジグザグ）、`GET /api/technical/ewave?codes=&reversal=&wave=&min_score=`（詳しい判定。ダイアゴナル・フラット・トライアングル・複合波とスコア）、`GET /api/screener/fields`・`POST /api/screener/run`（スクリーナー）、`POST /api/backtest/run`（バックテスト）、`POST /api/scrape/test`（スクレイプテスト）、`GET /api/logs`・`GET /api/logs/<job_id>`（保存したジョブログ）。
 
 **検品（/operations）**：`GET /api/operations`（その日の取得状況）、`GET /api/operations/history/market/<source>`・`/api/operations/history/bulk`・`/api/operations/history/jobs/<job_id>`、`GET /api/operations/report.xlsx`（日次レポート）、`GET/POST/PUT/DELETE /api/operations/presets[/<id>]`、`POST /api/operations/presets/<id>/run`、`POST /api/operations/import`（検品して取り込み）、`POST /api/operations/retry-source`（失敗ソースの再取得）。
 
 **加工・出力**：`POST /api/convert-pdf`、`POST /api/combine-sheets`、`POST /api/viz`、`GET /api/assoc/dims`・`POST /api/assoc/eval`、`GET /api/columns`・`POST /api/ml/run`、`GET /api/out/<name>`・`POST /api/out-zip`・`GET /api/outputs`。
 
 **台帳・見張り・フィボ**：`POST /api/ledger/load`・`/api/ledger/prefill`・`/api/ledger/judge`、`POST /api/candidates/pick`、`POST /api/watch/check`・`GET /api/watch/log`・`/api/watch/latest`、`GET /api/fibo/preview`。
+
+**健康診断（/health）**：`GET /api/health/overview`（止まっている銘柄と抜けの要約）、`GET /api/health/gaps`（抜けている日の一覧）、`POST /api/health/refill`（その場で取り直す）。
+
+**見張りの状態（/watch-log）**：`GET /api/watch/status`（いま有効か・最後に見たのはいつか）、`GET /api/watch/pending`（RSSで見つけたのに取れていない更新）、`POST /api/watch/retry`（取り直す）。
+
+**項目の選択・途中から再開**：`GET/POST /api/fields`（モードごとに抽出する列を選ぶ）、`GET /api/resume`（途中まで取った記録の一覧）、`POST /api/resume/clear/<mode>`（記録を消す）。
+
+**おすすめRSS・探索**：`GET /api/feeds/recommended`（おすすめの配信元）、`GET /api/feeds/found`（探索で見つけた配信元）。
+
+**変化の通知**：`GET/POST /api/change-alerts/rules`（条件の出し入れ）、`POST /api/change-alerts/check`（いま当てはまるか調べる）。
+
+**実行中のジョブ**：`GET /api/jobs/active`（画面の進捗表示が使う）。
 
 **データ目録・銘柄ステータス**：`GET /api/explore/catalog`、`POST /api/explore/extract`・`/api/explore/aliases`、`GET /api/explore/stock`。
 

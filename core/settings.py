@@ -267,7 +267,7 @@ MODES = {
         "gate": "jasdec_fol_enabled",
     },
     "jpxquote": {
-        "label": "JPX株価情報", "desc": "JPX公式(quote.jpx.co.jp)の株価JSONを銘柄ごとに取得。現在値・日足約360営業日・PER/PBR/ROE/配当。日足は「すべて／ほしい日付／最新だけ」で絞れる。既定オフ",
+        "label": "JPX株価情報", "desc": "JPX公式(quote.jpx.co.jp)の株価JSONを銘柄ごとに取得。現在値・日足約360営業日・PER/PBR/ROE/配当。日足は「すべて／ほしい日付／最新だけ」で絞れる。既定オン",
         "tickers": True, "engine": "bulk", "period": False, "sec_per_item": 2,
         "gate": "jpxquote_enabled",
     },
@@ -404,7 +404,7 @@ MODES = {
         "gate": "jscc_enabled",
     },
     "jpxdetail": {
-        "label": "JPX銘柄詳細", "desc": "JPX上場銘柄詳細ページを個別取得（既定オフ）",
+        "label": "JPX銘柄詳細", "desc": "JPX上場銘柄詳細ページを個別取得（既定オン・銘柄ごとに1.5秒空けるので全銘柄は時間がかかる）",
         "tickers": True, "engine": "bulk", "period": False, "sec_per_item": 5,
         "gate": "jpxdetail_enabled",
     },
