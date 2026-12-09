@@ -526,3 +526,89 @@ class TestInternalDateValue:
         got = self._note([["a", "2026-12-01"], ["b", "2026-12-09"], ["c", "名前"]],
                          ["Market", "Date"])
         assert got == "2026-12-09"
+
+
+class TestPtsInfoJs:
+    """相場情報（pts_info）。全銘柄の四本値＋売買高。
+
+    掲載ページ pts_info_execution.html は中身をJSで描くので、以前
+    「JS描画で重複」と判断して見送っていた。本体は pts_info_execution_<市場>.js で、
+    日次CSVが出る前（夜間セッション中）でも取れる。
+    """
+
+    JS = (b'var mdata = new Array(); // market data\n'
+          b'// mdata[ i ] = [ securityCode, securityState, ... ]\n'
+          b'mdata[ 1 ] = [ "1301", "", "", "", "4557.0", "4560.0", "4550.0", "4557.0", "200.0" ];\n'
+          b'mdata[ 2 ] = [ "130A", "H", "1", "100", "234.0", "241.3", "234.0", "241.3", "800.0" ];\n')
+    REF = (b'var all_stock = new Array();\n'
+           b'all_stock[ 1 ] = [ "1301", "KYOKUYO CO., LTD.", "1", "100" ];\n'
+           b'all_stock[ 2 ] = [ "130A", "VERITAS IN SILICO INC.", "1", "100" ];\n')
+
+    def test_4市場そろっている(self):
+        from core import bulk
+        got = {u.rsplit("_", 1)[-1] for _n, u in bulk.JPTS_INFO_JS}
+        assert got == {"J.js", "X.js", "U.js", "N.js"}
+
+    def test_呼び方が既存とそろっている(self):
+        from core import bulk
+        names = [n for n, _u in bulk.JPTS_INFO_JS]
+        assert names == ["相場情報_昼", "相場情報_昼X", "相場情報_Uマーケット昼", "相場情報_夜"]
+
+    def test_コメント行を拾わない(self):
+        from core import bulk
+        rows = bulk._jpts_js_rows(self.JS)
+        assert len(rows) == 2
+        assert rows[0][0] == "1301"
+
+    def test_引用符の中のカンマで列がずれない(self):
+        # "KYOKUYO CO., LTD." を素朴に split(",") すると名前が2つに割れ、
+        # 以降の列が全部ずれる
+        from core import bulk
+        df = bulk._jpts_info_df(self.JS, self.REF)
+        row = df[df["銘柄コード"] == "1301"].iloc[0]
+        assert row["銘柄名"] == "KYOKUYO CO., LTD."
+        assert row["始値"] == "4557.0"
+        assert row["売買高"] == "200.0"
+
+    def test_列がそろっている(self):
+        from core import bulk
+        df = bulk._jpts_info_df(self.JS, self.REF)
+        assert list(df.columns) == ["銘柄コード", "銘柄名", "状態", "有価証券の種類",
+                                    "売買単位", "始値", "高値", "安値", "直近値", "売買高"]
+
+    def test_空の列を参照データで埋める(self):
+        # mdata 側は種類と売買単位が空。掲載ページも参照データで埋めている
+        from core import bulk
+        df = bulk._jpts_info_df(self.JS, self.REF)
+        row = df[df["銘柄コード"] == "1301"].iloc[0]
+        assert row["有価証券の種類"] == "1" and row["売買単位"] == "100"
+
+    def test_mdata側の値を参照データで上書きしない(self):
+        from core import bulk
+        df = bulk._jpts_info_df(self.JS, self.REF)
+        row = df[df["銘柄コード"] == "130A"].iloc[0]
+        assert row["状態"] == "H", "mdata の状態が消えている"
+
+    def test_参照データが無くても表になる(self):
+        from core import bulk
+        df = bulk._jpts_info_df(self.JS, b"")
+        assert len(df) == 2
+        assert "銘柄コード" in df.columns
+
+    def test_中身が無ければ空(self):
+        from core import bulk
+        assert bulk._jpts_info_df(b"var mdata = new Array();", b"").empty
+
+    def test_項目選択と形式カタログに出る(self):
+        from core import bulk, formats
+        items, cat = bulk.MODE_ITEMS["jpts"], formats.catalog()["jpts"]
+        for name, _u in bulk.JPTS_INFO_JS:
+            assert name in items
+            assert cat.get(name)
+
+    def test_シート名が31字に収まる(self):
+        from core import bulk
+        for name, _u in bulk.JPTS_INFO_JS:
+            full = bulk._jpts_sheet_name("2026-12-09", name)
+            assert len(full) <= 31
+            assert full.endswith(("_昼", "_昼X", "_Uマーケット昼", "_夜"))
