@@ -576,11 +576,17 @@ RENAMED_SHEETS = {
 
 
 def _included(job, name):
-    """項目選択フィルタ。opts['include'] が空なら全取得、指定があればその名前だけ取得する。
+    """項目選択フィルタ。項目名と、原本の形式（PDF・CSVなど）の両方で絞る。
 
+    opts['include'] が空なら名前では絞らない。指定があればその名前だけ取得する。
     名前を変えた項目は、旧名で保存された選択でも通す（後方互換）。
+    opts['formats'] に形式を指定すると、さらにその形式のものだけに絞る
+    （「PDFだけ」「CSVだけ」という選び方をしたいため）。
     """
-    inc = (getattr(job, "opts", {}) or {}).get("include")
+    opts = getattr(job, "opts", {}) or {}
+    if not _format_ok(opts, getattr(job, "mode", ""), name):
+        return False
+    inc = opts.get("include")
     if not inc:
         return True
     names = set(inc)
@@ -588,6 +594,17 @@ def _included(job, name):
         return True
     olds = [o for o, new in RENAMED_SHEETS.items() if new == name]
     return any(o in names for o in olds)
+
+
+def _format_ok(opts, mode, name):
+    """原本の形式で絞る。指定が無ければ全部通す。"""
+    if not (opts or {}).get("formats"):
+        return True
+    try:
+        from . import formats
+        return formats.allows(opts, mode, name)
+    except Exception:
+        return True        # 形式の表が読めないときに取得を止めない
 
 
 def _dedup_keep(seq):
@@ -3808,9 +3825,13 @@ def fetch_features(job):
 # 項目選択（opts["include"]）に出す、モード別の取得項目一覧。静的に名前が決まるモードのみ。
 # UIはこれをチェックボックスで並べ、選ばれた名前だけ include として送る。
 MODE_ITEMS = {
+    # JSON対象（オプション理論価格）も入れる。入れ忘れると項目選択の画面に
+    # 出てこないのに _included で判定されるので、一部だけ選んだときに
+    # 「見たことのない項目」が黙って落ちる。
     "jpx": _dedup_keep([t["sheet"] for t in
                         (list(JPX_FILE_TARGETS) + list(JPX_HTML_TARGETS) + list(JPX_JS_TARGETS)
-                         + list(JPX_PDF_TARGETS) + list(JSDA_FILE_TARGETS))]),
+                         + list(JPX_PDF_TARGETS) + list(JPX_JSON_FILE_TARGETS)
+                         + list(JSDA_FILE_TARGETS))]),
     "exstats": _dedup_keep([t["sheet"] for t in EXSTATS_TARGETS]),
     "jax": _dedup_keep([t[0] for t in JAX_CSV_TARGETS] + [t[0] for t in JAX_FILES]),
     "jpts": _dedup_keep([t[0] for t in (list(JPTS_MASTER) + list(JPTS_CSV)

@@ -446,6 +446,16 @@ def _run_job_impl(job):
     fmt = job.opts.get("export_format") or cfg.get("export_format", "xlsx")
     job.state = "running"
     meta = MODES[job.mode]
+    # 形式で絞っているときは、必ず一度ログに出す。黙って減らすと
+    # 「項目が足りない」と誤解されるため。
+    if job.opts.get("formats"):
+        try:
+            from . import formats as _fmt
+            note = _fmt.describe(job.opts, job.mode)
+            if note:
+                job.log("info", note)
+        except Exception:
+            pass
     job.log("info", f"モード「{meta['label']}」開始 / 対象 {job.total} 件")
 
     try:

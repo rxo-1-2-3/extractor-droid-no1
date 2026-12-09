@@ -20,6 +20,7 @@ from flask import Flask, jsonify, render_template, request, redirect, send_file
 
 from core import chunk as chunkmod
 from core import fields as fieldsmod
+from core import formats as formatsmod
 from core import jobs as jobmod
 from core import store
 from core.preferences import (FEED_PAGES, FEED_PLACES, INTERNAL, SECRETS, TABS,
@@ -87,6 +88,7 @@ def render_suite():
     appearance = appearance_settings(cfg)
     return render_template("suite.html", modes=MODES, sleep_floor=SLEEP_FLOOR,
                            settings=public_settings(cfg), mode_items=MODE_ITEMS,
+                           mode_formats=_mode_formats(),
                            appearance=appearance, tabs=portal_tabs(appearance))
 
 
@@ -95,6 +97,22 @@ def render_suite():
 @app.get("/suite.html")
 def index():
     return render_suite()
+
+
+def _mode_formats():
+    """画面に渡す「項目ごとの原本の形式」。{モード: {"items": {...}, "counts": {...}}}
+
+    形式でまとめて選べるようにするため。表が読めないときは空で返して、
+    画面側は形式の絞り込みを出さないだけにする（取得は止めない）。
+    """
+    try:
+        cat = formatsmod.catalog()
+        return {m: {"items": {s: sorted(e) for s, e in t.items()},
+                    "counts": formatsmod.counts(m),
+                    "order": formatsmod.available(m)}
+                for m, t in cat.items()}
+    except Exception:
+        return {}
 
 
 @app.get("/")
@@ -136,6 +154,7 @@ def extract_page():
     cfg = load_settings()
     return render_template("index.html", modes=MODES, sleep_floor=SLEEP_FLOOR,
                            settings=public_settings(cfg), mode_items=MODE_ITEMS,
+                           mode_formats=_mode_formats(),
                            appearance=appearance_settings(cfg), page="extract")
 
 
