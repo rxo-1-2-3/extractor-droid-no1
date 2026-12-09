@@ -269,3 +269,68 @@ class TestTemplateNotBroken:
         assert set(mf) == set(F.catalog())
         assert mf["jpx"]["counts"]["pdf"] > 0
         assert mf["jpx"]["order"] == F.available("jpx")
+
+
+class TestJptsSheetName:
+    """Japannextのシート名が31字で切られて昼夜の別を失わないか。
+
+    実データで マーケットムーバー_夜 が「_夜」を落としていた。
+    昼の分も取ると、昼と夜が同じ名前になって見分けられなくなる。
+    """
+
+    def test_31字に収まる(self):
+        from core.bulk import (JPTS_CSV, JPTS_DATED_CSV, JPTS_DATED_XLSX,
+                               _jpts_sheet_name)
+        for sheet, _u in list(JPTS_CSV) + list(JPTS_DATED_CSV) + list(JPTS_DATED_XLSX):
+            got = _jpts_sheet_name("2026-12-09", sheet)
+            assert len(got) <= 31, f"{sheet} → {got}（{len(got)}字）"
+
+    def test_末尾の昼夜が残る(self):
+        from core.bulk import _jpts_sheet_name
+        for sheet, tail in (("マーケットムーバー_夜", "夜"),
+                            ("トップランキング_昼X", "昼X"),
+                            ("銘柄ディレクトリ_Uマーケット昼", "Uマーケット昼"),
+                            ("FSA四本値_Uマーケット昼", "Uマーケット昼")):
+            got = _jpts_sheet_name("2026-12-09", sheet)
+            assert got.endswith(tail), f"{sheet} → {got}"
+
+    def test_昼と夜が別の名前になる(self):
+        from core.bulk import _jpts_sheet_name
+        a = _jpts_sheet_name("2026-12-09", "マーケットムーバー_夜")
+        b = _jpts_sheet_name("2026-12-09", "マーケットムーバー_昼")
+        assert a != b
+
+    def test_収まる名前はこれまでどおり(self):
+        # 予想ツールがこの名前で読んでいるので、変えると動かなくなる
+        from core.bulk import _jpts_sheet_name
+        for sheet in ("FSA四本値_夜", "FSA四本値_昼", "歩み値_夜", "空売り規制CB_夜",
+                      "銘柄ディレクトリ_夜", "信用残高_日次"):
+            assert _jpts_sheet_name("2026-12-09", sheet) == f"Japannext_2026-12-09_{sheet}"
+
+    def test_長すぎても末尾を残す(self):
+        from core.bulk import _jpts_sheet_name
+        got = _jpts_sheet_name("2026-12-09", "とても長い項目名" * 5 + "_夜")
+        assert len(got) <= 31 and got.endswith("_夜")
+
+
+class TestNightPtsRealData:
+    """実データで確かめた事実を固定する（2026-12-08の夜間立会で検算）。
+
+    Japannext の 銘柄ディレクトリ_夜 が持つ Base/Upper/Lower Price Limit と、
+    このツールの price_range() が4,190銘柄すべてで一致した。
+    """
+
+    def test_夜間の値幅は東証と同じ(self):
+        # U-Market（昼U）は東証の約2倍だが、夜間（NGHT）は等倍だった
+        from core.pricerange import limit_width, price_range
+        for base, want in ((4585, 700), (271.6, 80), (11.0, 30), (2027, 500)):
+            assert limit_width(base) == want
+        r = price_range(4585)
+        assert r["ストップ高"] == 5285 and r["ストップ安"] == 3885   # 実データと一致
+
+    def test_下限は0_1円で止まる(self):
+        # 実データでも低位株18件が 0.1 で止まっていた
+        from core.pricerange import STOP_LOW_FLOOR, price_range
+        assert STOP_LOW_FLOOR == 0.1
+        assert price_range(11.0)["ストップ安"] == STOP_LOW_FLOOR
+        assert price_range(16.0)["ストップ安"] == STOP_LOW_FLOOR
