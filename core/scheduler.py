@@ -46,6 +46,38 @@ def _catchup(cfg):
     return min(v, 180)
 
 
+def trigger_entries(cfg):
+    """自動トリガーの (時刻の書き方, モード) の一覧。
+
+    trigger_times の各時刻は trigger_mode（従来どおり）。trigger_plan の各行
+    ["HH:MM", "モード"] はその行のモード。同じ時刻が両方にあれば trigger_plan が勝つ
+    （1分に動かすのは1本だけ）。読めない行は時刻の書き方をそのまま返し、呼び元がスキップ理由を出す。
+    """
+    default = str(cfg.get("trigger_mode") or "batch")
+    out, seen = [], {}
+    for raw in (cfg.get("trigger_plan") or []):
+        if isinstance(raw, (list, tuple)) and len(raw) == 2:
+            t, m = str(raw[0]), str(raw[1] or default)
+        elif isinstance(raw, dict):
+            t, m = str(raw.get("time", "")), str(raw.get("mode") or default)
+        else:
+            t, m = str(raw), default
+        hm = parse_hhmm(t)
+        k = f"{hm[0]:02d}:{hm[1]:02d}" if hm else f"bad:{t}"
+        if k in seen:
+            continue
+        seen[k] = len(out)
+        out.append((t, m))
+    for raw in (cfg.get("trigger_times") or []):
+        hm = parse_hhmm(raw)
+        k = f"{hm[0]:02d}:{hm[1]:02d}" if hm else f"bad:{raw}"
+        if k in seen:
+            continue
+        seen[k] = len(out)
+        out.append((str(raw), default))
+    return out
+
+
 def due_triggers(cfg, now, fired, running=False, is_business=None, mode_ok=None):
     """自動トリガーで動かすものを決める。
 
@@ -62,9 +94,8 @@ def due_triggers(cfg, now, fired, running=False, is_business=None, mode_ok=None)
     out = []
     if not cfg.get("trigger_enabled"):
         return out
-    mode = str(cfg.get("trigger_mode") or "batch")
     catchup = _catchup(cfg)
-    for raw in (cfg.get("trigger_times") or []):
+    for raw, mode in trigger_entries(cfg):
         hm = parse_hhmm(raw)
         if hm is None:
             key = f"{now:%Y-%m-%d} bad:{raw}"
@@ -274,8 +305,8 @@ def next_run_at(cfg, now=None, is_business=None):
     now = now or datetime.now()
     best = None
     if cfg.get("trigger_enabled"):
-        times = sorted({t for t in
-                        (parse_hhmm(t) for t in (cfg.get("trigger_times") or [])) if t})
+        # 時刻ごとのモード（trigger_plan）の時刻も含める
+        times = sorted({t for t in (parse_hhmm(t) for t, _m in trigger_entries(cfg)) if t})
         if times:
             for add_days in range(0, 14):
                 day = (now + _days(add_days)).date()
@@ -318,6 +349,17 @@ def next_weekly_at(cfg, now=None, is_business=None):
                     best = when
                 break
     return best
+
+
+def plan_summary(cfg):
+    """画面・ログ用「05:30 ストップ予想 予想直前 / 17:30 …」。"""
+    from .settings import MODES
+    rows = []
+    for t, m in trigger_entries(cfg):
+        hm = parse_hhmm(t)
+        if hm:
+            rows.append((hm, MODES.get(m, {}).get("label", m)))
+    return " / ".join(f"{h:02d}:{mm:02d} {label}" for (h, mm), label in sorted(rows))
 
 
 def _days(n):

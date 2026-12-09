@@ -167,7 +167,7 @@ class TestRunnerRecordsSteps(unittest.TestCase):
              mock.patch.object(runner.store, "fetch_indicators", lambda *a, **k: pd.DataFrame()):
             runner.run_batch(parent, "xlsx")
         labels = [s["label"] for s in parent.steps]
-        self.assertEqual(labels, [MODES["jpts"]["label"], MODES["jax"]["label"]])
+        self.assertEqual(labels, [MODES[m]["label"] for m in ("jpx", "jax", "tdnet", "jpts")])
         for s in parent.steps:
             self.assertEqual(s["state"], "done")
             self.assertEqual(s["rows"], 7)

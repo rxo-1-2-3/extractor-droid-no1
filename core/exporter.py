@@ -126,6 +126,18 @@ def _prefix():
 
 
 def export(mode, payload, fmt="xlsx"):
+    """表を書き出して場所を返す。取得記録（core/manifest.py）にも1件残す。"""
+    path = _export(mode, payload, fmt)
+    try:
+        from . import manifest
+        manifest.record(path, kind="export", source=str(mode), sheet=",".join(
+            str(k) for k in (payload.keys() if isinstance(payload, dict) else []))[:500])
+    except Exception:
+        pass
+    return path
+
+
+def _export(mode, payload, fmt="xlsx"):
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     frames = _frames(payload)
     base = os.path.join(OUT_DIR, f"{_prefix()}_{mode}_{ts}")

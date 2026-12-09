@@ -1155,6 +1155,9 @@ function initTrigger(){
   $("trigEnabled").checked = !!SAVED.trigger_enabled;
   $("trigHoliday").checked = SAVED.trigger_holiday_skip !== false;
   $("trigTimes").value = (SAVED.trigger_times || []).join(", ");
+  // 時刻ごとのモード（設定画面の trigger_plan）。ここでは見せるだけ
+  const plan = (SAVED.trigger_plan || []).map(r => `${r[0]} ${(MODES[r[1]]||{}).label || r[1]}`);
+  if (plan.length) $("trigStatus").textContent = `時刻ごとのモード（設定画面で変更）: ${plan.join(" / ")}`;
   $("trigHolidays").value = (SAVED.holidays || []).join(", ");
 }
 $("trigSave").onclick = async () => {
@@ -1173,6 +1176,7 @@ $("trigSave").onclick = async () => {
     Object.assign(SAVED, j.settings || {});
     $("trigStatus").textContent = body.trigger_enabled
       ? `保存しました。「${MODES[body.trigger_mode].label}」を ${times.join(" / ") || "(時刻未設定)"} に自動実行します。`
+        + ((SAVED.trigger_plan || []).length ? `時刻ごとのモード: ${(SAVED.trigger_plan || []).map(r => `${r[0]} ${(MODES[r[1]]||{}).label || r[1]}`).join(" / ")}` : "")
       : "保存しました（自動トリガーはオフ）。";
     toast("自動トリガーを保存しました");
   }catch(e){ $("trigStatus").textContent = "保存できませんでした: " + e; }

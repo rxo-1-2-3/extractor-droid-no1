@@ -225,8 +225,8 @@ JPXクオートは `quote.jpx.co.jp` の公式JSON APIで全約4,400銘柄を1�
 - **一括抽出（batch）**：公式・PTS・地方・HTML統計・ニュース・立会外・値幅・まとめ・特徴量まで、オンになっている取得先を順に全部取り、まとめとDB書き出しまで自動。項目はチェックで選べる。
 - **JPX系＋日証金 一括（batch_jpx）**：JPXクオート／配布ファイル／指数／先物＋日証金 → まとめ → DB書き出し。毎朝の定番。
 - **PTS系 一括（batch_pts）**：Japannext／ODX／JapanAlternativeX／Japannext詳細 → PTSまとめ・信用残まとめ。
-- **ストップ予想 大引け後（batch_stop）**：ストップ高安予想に必要なものだけを順に取る。`jlist → jpx（11項目だけ）→ jindex → jax → jpts → tdnet → jpxquote（内国株全銘柄）`。予想に不要と判断したモード（merge系・jquote・taisyaku・pts・odx・地方・デリバティブ等）は構成に入れていない。
-- **ストップ予想 予想直前（batch_stop_pre）**：夜間の値だけ取り直す。`jpts（FSA四本値_夜）→ jax（空売り規制トリガー抵触_ナイト）`。数分で終わる。
+- **ストップ予想 大引け後（batch_stop）**：ストップ高安予想（仲良し君 nakayoshikun）が読むものだけを順に取る。`jlist → jpx（12項目だけ）→ jindex → jax（5項目）→ tdnet（当日）→ jpxquote（内国株全銘柄）`。予想に不要と判断したモード（merge系・jquote・taisyaku・pts・odx・地方・デリバティブ等）は構成に入れていない。
+- **ストップ予想 予想直前（batch_stop_pre）**：翌朝、夜の間に出た値を取り直す。`jpx（5項目）→ jax（4項目）→ tdnet（前営業日〜今日）→ jpts（前営業日の FSA四本値_夜・昼。出るまで待つ）`。待たなければ数分。
 
 ### 公式取得（JPX・日証金）
 - **JPX クオート一括（jquote）**：全上場銘柄の当日スナップ（現在値・前日比・PER・PBR・ROE・市場・33業種）。公式JSON。
@@ -326,17 +326,24 @@ JPXクオートは `quote.jpx.co.jp` の公式JSON APIで全約4,400銘柄を1�
 「**本日すでに取得したデータは再取得しない（重複スキップ）**」（設定 `skip_fetched`）をオンにすると、同じ日に取得済みの一括データ（Japannext詳細など）は再ダウンロードしない。
 
 ### ストップ高・ストップ安予想専用の一括
-予想に必要なデータ表（必須7本・推奨10本・正解用2本）に合わせた専用の一括。構成は2つで、表の「取得タイミング」の分かれ目に合わせてある。
+予想側（仲良し君 nakayoshikun の `config/sources.toml`）が読むファイルに合わせた専用の一括。構成は2つで、データの公開時刻の分かれ目に合わせてある。
 
 | | 構成 | 目安 |
 |---|---|---|
-| **大引け後**（`batch_stop`） | jlist → jpx（11項目）→ jindex → jax → jpts → tdnet → jpxquote | jpxquote以外は数分。jpxquoteは内国株約3,900銘柄で約100〜130分 |
-| **予想直前**（`batch_stop_pre`） | jpts → jax | 数分 |
+| **大引け後**（`batch_stop`、D日 17:30 ごろ） | jlist → jpx（12項目）→ jindex → jax（5項目）→ tdnet（当日）→ jpxquote | jpxquote以外は数分。jpxquoteは内国株約3,900銘柄で約100〜130分 |
+| **予想直前**（`batch_stop_pre`、翌営業日 5:30 ごろ） | jpx（5項目）→ jax（4項目）→ tdnet（前営業日〜今日）→ jpts（FSA四本値_夜・昼） | 数分。Japannext の前営業日分が出ていなければ `jpts_wait_until`（既定 06:15。仲良し君の 6:00 予想と erume の 7:00 配信に間に合う締め切り）まで待つ |
 
-一括のしくみに2つ足した点がある。
+Japannext の FSA四本値は、D日の昼の分が D日の 18〜19時台、D日の夜の分が翌日の未明以降に出る（取得記録では 2:28 時点で未公開、12:20 には公開済み。朝6時台に出ているかはまだ確かめていない）。大引け後の 17時台に取っても前の日の分しか無いので、Japannext は予想直前だけで取る。`jpts` は今日から遡って最初に見つかった日のファイルを取るので、出る前に取ると前々営業日の夜の分を黙って使ってしまう。予想直前では前営業日の日付のファイルが出るまで `jpts_wait_every_min`（既定5分）おきに取り直し、締め切りを過ぎたらログと取得記録に「出なかった」と残す（予想側はファイル名の日付で止まる＝日付照合 E10）。
 
-- **モード別の取得項目**（`MODES[...]["batch_items"]`）… `jpx` は81項目あるので、表に挙がった11項目だけに絞って取る。項目名はモードをまたいで使える名前なので、該当しないモードへ持ち越さない（持ち越すと1件も一致せず全スキップになる）。
-  - 取る11項目：空売り規制_トリガー抵触／制限値幅_該当銘柄／売買停止情報／注意喚起情報／自己株式立会外買付／立会外分売／個別銘柄信用取引残高表／新規上場銘柄一覧／市場区分の変更銘柄一覧／権利落_価格調整／日報_株式相場表
+JAX の 全銘柄_ナイト は、夜間の取引が始まった後に取ると基準値段＝当日終値で、翌営業日の値幅表として使える（12/08 夜の取得で 99.8% 一致）。予想側はこれを翌営業日のマスターに使う。
+
+一括のしくみに3つ足した点がある。
+
+- **モード別の取得項目**（`MODES[...]["batch_items"]`）… `jpx` は81項目あるので、予想側が読む項目だけに絞って取る。`jax`・`jpts` も同じ（項目一覧は `core/bulk.py` の `MODE_ITEMS`）。項目名はモードをまたいで使える名前なので、該当しないモードへ持ち越さない（持ち越すと1件も一致せず全スキップになる）。
+  - 大引け後の jpx 12項目：空売り規制_トリガー抵触／制限値幅_該当銘柄／売買停止情報／注意喚起情報／自己株式立会外買付／立会外分売／個別銘柄信用取引残高表／新規上場銘柄一覧／市場区分の変更銘柄一覧／上場廃止銘柄一覧／権利落_価格調整／日報_株式相場表
+  - 大引け後の jax 5項目：JAX_全銘柄_デイ／JAX_全銘柄_ナイト／JAX_空売り規制トリガー抵触_デイ・_ナイト／JAX_PTS信用取引禁止銘柄
+  - 予想直前の jpx 5項目：空売り規制_トリガー抵触／制限値幅_該当銘柄／売買停止情報／注意喚起情報／日報_株式相場表（大引け後の取得が公開前だった日の取り直し）
+- **モード別の追加指定**（`MODES[...]["batch_opts"]`）… 予想直前では `tdnet` に `tdnet_span = since_prev_business`（前営業日から今日までの各日。土日・祝日の開示も拾う）、`jpts` に `jpts_require_prev`（前営業日の分を待つ項目）を渡す。
 - **証券コードが要る子モードへの銘柄の受け渡し**（`MODES[...]["batch_tickers"]`）… `jpxquote` は1銘柄1リクエストなので対象銘柄が必要。`domestic` 指定で銘柄マスター（stocks）の内国株式（プライム/スタンダード/グロース）を渡す。だから `jlist` を先頭に置いて一覧を先に更新する。マスターが空のときはそのステップを飛ばしてログに理由を出す（`BULK` を渡すと「BULK」という銘柄を探して必ず失敗するため）。長いステップの前には対象件数と所要の目安を出す。
 
 ### 一括抽出の全体時計
@@ -710,9 +717,9 @@ JPXは本邦のLEI付番機関（LOU）で、付番した全法人・全ファ�
 | | 日次トリガー | 週次トリガー |
 |---|---|---|
 | いつ | 毎日、決めた時刻（複数可） | 決めた曜日の、決めた時刻 |
-| 何を | 1つのモード | 予定ごとにモードを決める（何件でも） |
+| 何を | 1つのモード（時刻ごとに変えるなら `trigger_plan`） | 予定ごとにモードを決める（何件でも） |
 | 休業日 | スキップ（設定で切れる） | 既定は**次の営業日にずらす** |
-| 設定キー | `trigger_enabled` / `trigger_mode` / `trigger_times` / `trigger_holiday_skip` | `weekly_enabled` / `weekly_rules` / `weekly_holiday` |
+| 設定キー | `trigger_enabled` / `trigger_mode` / `trigger_times` / `trigger_plan` / `trigger_holiday_skip` | `weekly_enabled` / `weekly_rules` / `weekly_holiday` |
 
 週次は、週1回しか公表されないもの（株券等貸借の週間など）を取るために足した。
 画面「一括抽出」の〈自動トリガー〉の下から、曜日・時刻・内容を選んで足す。
@@ -743,6 +750,14 @@ JPXは本邦のLEI付番機関（LOU）で、付番した全法人・全ファ�
 
 判断は `core/scheduler.py` の `due_weekly()`。時刻を引数で受け取るので、
 `tools/simulate_trigger.py` で日付を差し替えて確かめられる（通信もDBも触らない）。
+
+### 日次トリガーを時刻ごとに別のモードで
+- **時刻ごとに別のモード**（`trigger_plan`）：設定画面「自動取得と営業日」の「時刻ごとのモード」に `[["05:30", "batch_stop_pre"], ["17:30", "batch_stop"]]` のように書く。`trigger_times` の時刻は今までどおり `trigger_mode` で動き、同じ時刻があれば `trigger_plan` が勝つ。ストップ高安予想はこの2行が推奨（翌朝 6:00 に仲良し君が予想を出す前提）。
+- アプリを起動したままにしない場合は、OS のタスク スケジューラから `python cli.py run --mode batch_stop_pre`（平日 5:30）と `python cli.py run --mode batch_stop`（平日 17:30）を呼んでもよい。
+
+### 取得記録（output/manifest/）
+実行ごとに、保存したファイルの一覧を `output/manifest/<開始日時>_<モード>.json` に残す（設定 `manifest_enabled`、既定オン）。原本は `output/raw/<保存した瞬間の日付>/` に入るので、夜の取得が0時をまたぐと1回の取得が2つのフォルダに分かれるが、取得記録には1回分がまとめて載る。中身は `mode`・`state`・`started_at`・`finished_at`・`warnings` と、ファイルごとの `path`（`output/` からの相対パス）・`kind`（raw＝原本／parsed＝証券コード付きCSV／export＝表）・`mode`（一括のどの子モードの分か）・`saved_at`・`size`・`sha256`。
+予想側（仲良し君）は `python -m stoppred collect --date <予想日>` でこれを読み、予想日のフォルダ `data/raw/<予想日>/` に必要なファイルだけを集めて `_READY` を置く。zip にまとめて渡す手作業は要らない。
 
 ## データソース一覧（/sources）
 ヘッダの「データソース一覧」→ `http://127.0.0.1:5000/sources`。サイト名と取得できる情報を一覧表示し、各行の「取得」でその場で取り込める。任意URL欄にURLを入れると、サーバー側が1回GETしてJSON/CSV/HTMLの表を自動判別し、プレビュー＋CSV保存する。
@@ -1239,7 +1254,7 @@ python tools/db_quarantine.py scan          # 休場日/壊れた行/欠損日�
 - **ニュース**：`ticker_enabled`／`ticker_size`／`ticker_speed`（ティッカー）、`custom_feeds`（追加RSS）。
 - **二度取り防止（理念4）**：`freshness_skip`／`skip_fetched`（同日取得済みはスキップ）、`recycle_every`。
 - **出力**：`export_format`（xlsx/csv/json/parquet）、`job_ttl_hours`（履歴の保持）、`pdf_autoconvert`（DLしたPDFを自動でxlsx化）。
-- **自動トリガー**：`trigger_enabled`／`trigger_times`／`trigger_mode`／`trigger_holiday_skip`、旧 `schedule`／`schedule_modes`。
+- **自動トリガー**：`trigger_enabled`／`trigger_times`／`trigger_mode`／`trigger_plan`（時刻ごとのモード）／`trigger_holiday_skip`、旧 `schedule`／`schedule_modes`。Japannext の前営業日分の待ち：`jpts_wait_until`／`jpts_wait_every_min`。取得記録：`manifest_enabled`。
 - **取得先スイッチ（既定オフ）**：`jax_enabled`・`jindex_enabled`・`jfut_enabled`・`odx_enabled`・`jpts_enabled`・`regional_enabled`・`pricerange_enabled`・`exstats_enabled`・`features_enabled`・`yahoo_enabled`・`sitescan_enabled`・`jpxnews_enabled`・`offexch_enabled`。
 - **JPX調整**：`jquote_maxdisp`／`jquote_max_pages`、`jpx_optional`、`jpx_extra_files`／`jpx_extra_html`／`jpx_browser_pages`／`jpx_extra_js`（取得先をコード変更なしで追加）。
 - **ODX**：`odx_file_codes`／`odx_table_codes`。**任意URL**：`custom_sources`。

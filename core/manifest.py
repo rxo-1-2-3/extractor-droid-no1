@@ -1,0 +1,167 @@
+# -*- coding: utf-8 -*-
+"""取得記録（manifest）。1回の実行で保存したファイルの一覧を JSON で残す。
+
+なぜ要るか
+  原本は output/raw/<保存した瞬間の日付>/ に入る。夜の取得が 0 時をまたぐと
+  1回の取得が2つのフォルダに分かれ、フォルダ名からは「どの取得の分か」も
+  「何日の相場向けか」も分からない。表（抽出roid君1号_<モード>_<日時>.xlsx）は
+  output/ の直下に日時入りで並ぶだけで、原本との対応も無い。
+  そこで、実行ごとに「いつ・どのモードで・どのファイルを・どこに保存したか」を
+  output/manifest/<開始日時>_<モード>.json に書く。予想側（仲良し君 nakayoshikun の
+  `python -m stoppred collect`）はこれを読み、予想日のフォルダに必要な分だけを集めて _READY を置く。
+
+使い方（runner.run_job が自動で呼ぶ。ほかのモジュールは record だけ呼べばよい）
+  begin(job) … 一番外側のジョブの開始時。一括の子ジョブは同じスレッドで動くので親の記録に入る
+  record(path, kind=..., ...) … ファイルを保存したとき（bulk._save_raw・_save_parsed_csv・exporter.export）
+  warn(msg) … 取得はしたが中身に問題がある（待っても前営業日の分が出なかった等）
+  finish(job) … ジョブの終了時。JSON を書いて場所を返す
+
+ファイルの中身（schema = "extractor-manifest/1"）
+  {"schema", "app", "mode", "label", "job_id", "state", "note",
+   "started_at", "finished_at", "out_dir", "warnings": [...],
+   "files": [{"path": output/ からの相対パス, "kind": raw|parsed|export, "source", "sheet",
+              "rows", "saved_at", "size", "sha256", "url", "reused", "mode"}]}
+  時刻はこの PC の現地時刻（ISO 8601、秒まで）。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+from datetime import datetime
+
+SCHEMA = "extractor-manifest/1"
+_local = threading.local()
+
+
+def _now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def _out_dir() -> str:
+    from .settings import OUT_DIR
+    return OUT_DIR
+
+
+def _enabled() -> bool:
+    try:
+        from .settings import load_settings
+        return bool(load_settings().get("manifest_enabled", True))
+    except Exception:
+        return True
+
+
+def active():
+    """いま記録中なら記録の辞書、そうでなければ None。"""
+    return getattr(_local, "current", None)
+
+
+def begin(job) -> dict | None:
+    """一番外側のジョブで記録を始める。すでに記録中（一括の子ジョブ）なら何もしない。"""
+    if active() is not None or getattr(job, "is_child", False):
+        return None
+    if not _enabled():
+        return None
+    from .settings import MODES
+    rec = {
+        "schema": SCHEMA,
+        "app": "extractor-droid-no1",
+        "mode": job.mode,
+        "label": MODES.get(job.mode, {}).get("label", job.mode),
+        "job_id": getattr(job, "id", ""),
+        "state": "running",
+        "note": "",
+        "started_at": _now(),
+        "finished_at": None,
+        "out_dir": _out_dir(),
+        "warnings": [],
+        "files": [],
+        "_owner": job,
+        "_mode_stack": [job.mode],
+    }
+    _local.current = rec
+    return rec
+
+
+def enter_child(mode: str) -> None:
+    """一括の子ジョブに入る（記録する各ファイルにどの子モードの分かを付けるため）。"""
+    rec = active()
+    if rec is not None:
+        rec["_mode_stack"].append(mode)
+
+
+def leave_child() -> None:
+    rec = active()
+    if rec is not None and len(rec["_mode_stack"]) > 1:
+        rec["_mode_stack"].pop()
+
+
+def record(path, *, kind: str, source: str = "", sheet: str = "", rows=None,
+           sha256: str = "", url: str = "", reused: bool = False) -> None:
+    """保存したファイルを1件記録する。記録中でなければ何もしない（単体の関数呼び出し・テスト）。"""
+    rec = active()
+    if rec is None or not path:
+        return
+    try:
+        out = os.path.abspath(rec["out_dir"])
+        ap = os.path.abspath(str(path))
+        try:
+            rel = os.path.relpath(ap, out)
+        except ValueError:                      # Windows で別ドライブ
+            rel = ap
+        if rel.startswith(".."):
+            rel = ap                            # output/ の外は絶対パスのまま
+        size = os.path.getsize(ap) if os.path.isfile(ap) else None
+        rec["files"].append({
+            "path": rel.replace(os.sep, "/"),
+            "kind": kind,
+            "source": source,
+            "sheet": str(sheet or ""),
+            "rows": int(rows) if isinstance(rows, (int, float)) and rows == rows else None,
+            "saved_at": _now(),
+            "size": size,
+            "sha256": sha256 or "",
+            "url": url or "",
+            "reused": bool(reused),
+            "mode": rec["_mode_stack"][-1],
+        })
+    except Exception:
+        pass                                    # 記録は補助。取得そのものは止めない
+
+
+def warn(message: str) -> None:
+    rec = active()
+    if rec is not None and message:
+        rec["warnings"].append(str(message))
+
+
+def finish(job) -> str | None:
+    """記録を閉じて JSON を書く。begin したジョブ以外（子ジョブ）からは何もしない。"""
+    rec = active()
+    if rec is None or rec.get("_owner") is not job:
+        return None
+    _local.current = None
+    rec["state"] = getattr(job, "state", "") or ""
+    rec["note"] = getattr(job, "note", "") or ""
+    rec["finished_at"] = _now()
+    return write(rec)
+
+
+def write(rec: dict) -> str | None:
+    """output/manifest/<開始日時>_<モード>.json に原子的に書く。"""
+    try:
+        d = os.path.join(rec["out_dir"], "manifest")
+        os.makedirs(d, exist_ok=True)
+        stamp = rec["started_at"].replace("-", "").replace(":", "").replace("T", "_")
+        path = os.path.join(d, f"{stamp}_{rec['mode']}.json")
+        body = {k: v for k, v in rec.items() if not k.startswith("_")}
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(body, f, ensure_ascii=False, indent=1)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+        return path
+    except Exception:
+        return None
