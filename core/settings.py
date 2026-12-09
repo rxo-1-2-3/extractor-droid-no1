@@ -448,6 +448,10 @@ DEFAULT_SETTINGS = {
     "ewscan_enabled": True,     # エリオット波動スキャン（通信しないので既定オン）
     "kabutaiw_enabled": True,   # 既定オン（銘柄別・週次で予想に効くため）
     "kabutaiw_weeks": 1,        # さかのぼる週数（1〜52）
+    # 個別xlsxは直近5か月（約22週）しか残らない。それより古い週は
+    # 半期zip（2011年〜）にしか無いので、kabutaiw_weeks では過去に届かない。
+    "kabutaiw_timeseries": True,   # 週次集計の時系列（1ファイル・約830週）も取る
+    "kabutaiw_archives": 0,        # 半期アーカイブzipを何本さかのぼるか（1本約40MB）
     "feedfind_enabled": False,  # RSS探索（調査用。普段は不要なので既定オフ）
     "feedfind_pages": [],       # 調べるリンク集のページ（空＝feedfinder.LINK_PAGES）
     "reuse_raw": True,
