@@ -437,6 +437,11 @@ DEFAULT_SETTINGS = {
     "schedule": ["15:20", "16:50"],
     "schedule_modes": ["taisyaku", "jpx"],
     # 自動トリガー（アプリ内スケジューラ。python app.py を起動したままで動く）
+    # 週次トリガー（曜日を決めて週1回）。日次トリガーとは別で、両方同時に使える。
+    # 週1回しか出ないもの（株券等貸借の週間など）は曜日で指定しないと取りに行けない。
+    "weekly_enabled": False,
+    "weekly_rules": [],                # [["木","09:00","kabutaiw"], …]
+    "weekly_holiday": "shift",         # 休業日のとき shift=次の営業日/skip=見送る/run=実行
     "trigger_enabled": False,          # 常時オン/オフ
     "trigger_times": ["08:45"],        # 実行時刻（24時間表記 HH:MM。複数可）
     "trigger_mode": "batch",           # 実行するモード（既定は一括抽出）
