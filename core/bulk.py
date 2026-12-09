@@ -4606,6 +4606,12 @@ def fetch_jpxdetail(job):
     return jpxdetail.fetch_jpxdetail(job)
 
 
+def _kabutaiw(job):
+    """モード「株券等貸借 週間（日証協）」。実体は core/kabutaiw.py。"""
+    from . import kabutaiw
+    return kabutaiw.fetch_kabutaiw(job)
+
+
 def _feedfind(job):
     """モード「RSSを探す」。実体は core/feedfinder.py。"""
     from . import feedfinder
@@ -4632,4 +4638,5 @@ BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "tdnet": fetch_tdnet, "jpx_rules": fetch_jpx_rules,
         "jpx_regs": fetch_jpx_regs, "jscc": fetch_jscc,
         "jpxdetail": fetch_jpxdetail,
-        "feedfind": _feedfind}
+        "feedfind": _feedfind,
+        "kabutaiw": _kabutaiw}

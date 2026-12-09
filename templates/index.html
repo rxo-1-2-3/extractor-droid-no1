@@ -1121,8 +1121,12 @@ $("smin").addEventListener("change", () => {
 function splitList(s){ return (s||"").split(/[\s,、;]+/).map(x=>x.trim()).filter(Boolean); }
 function initTrigger(){
   const sel = $("trigMode");
+  // 銘柄入力要/専用ページ型は自動実行に非対応。
+  // 切ってあるモード（ゲートがオフ）も出さない。出すと「画面に無いのに
+  // トリガーだけ動く」状態が作れてしまう。ただし今設定されているものは残す。
   sel.innerHTML = Object.entries(MODES)
-    .filter(([k,v]) => !v.tickers && k !== "catalog")   // 銘柄入力要/専用ページ型は自動実行に非対応
+    .filter(([k,v]) => !v.tickers && k !== "catalog"
+                       && (gateOn(v) || k === SAVED.trigger_mode))
     .map(([k,v]) => `<option value="${k}">${v.label}</option>`).join("");
   sel.value = (SAVED.trigger_mode && MODES[SAVED.trigger_mode]) ? SAVED.trigger_mode : "batch";
   $("trigEnabled").checked = !!SAVED.trigger_enabled;
