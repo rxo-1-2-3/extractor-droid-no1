@@ -60,6 +60,94 @@ _FILE_RE = re.compile(r'href="([^"]*?files/(\d{8})([jsz])\.xlsx)"', re.I)
 _CODE_HEAD = re.compile(r"^(コード|銘柄コード|証券コード)$")
 
 
+# 一覧ページに並ぶ個別xlsxは**直近5か月ぶん（約22週）しか残らない**。
+# それより古い週は半期ごとのzip（2011年1月〜）にしか入っていないので、
+# kabutaiw_weeks をいくら増やしても過去には届かない。
+# 時系列ファイルは週次の集計値を1ファイルで持つ（2011-01-07〜・約840週）。
+FILES_BASE = "https://www.jsda.or.jp/shiryoshitsu/toukei/kabu-taiw/files/"
+TIMESERIES_URL = FILES_BASE + "kabutai_jikeiretsu.xlsx"
+TIMESERIES_SHEETS = {
+    "状況（株券等新規成約高）": "時系列_株券等_新規成約高",
+    "状況（株券等週末残高）": "時系列_株券等_週末残高",
+    "状況（転換社債型新株予約権付社債新規成約高）": "時系列_転換社債_新規成約高",
+    "状況（転換社債型新株予約権付社債週末残高）": "時系列_転換社債_週末残高",
+}
+# 半期アーカイブ。1本あたり約40MB・中に週×3種のxlsxが入っている。
+ARCHIVE_FIRST_YEAR = 2011
+
+
+def timeseries_on(opts) -> bool:
+    """週次集計の時系列（1ファイル・2011年から）も取るか。既定は取る。"""
+    v = (opts or {}).get("kabutaiw_timeseries", True)
+    return not (v is False or str(v).lower() in ("false", "0", "no", "off"))
+
+
+def archive_halves(opts) -> int:
+    """半期アーカイブzipを何本さかのぼるか。既定0（取らない）。
+
+    1本40MB前後あるので、既定では取らない。過去の銘柄別明細が要るときだけ
+    増やす。大きくなったら core/chunk.py が途中で書き出して続きから再開する。
+    """
+    try:
+        n = int((opts or {}).get("kabutaiw_archives", 0) or 0)
+    except (TypeError, ValueError):
+        n = 0
+    return max(0, min(n, 32))
+
+
+def archive_urls(today=None, limit=None):
+    """新しい順に半期アーカイブのURLを返す。[(ラベル, URL), …]"""
+    from datetime import date
+    d = today or date.today()
+    out = []
+    year, half = d.year, 2 if d.month > 6 else 1
+    while year >= ARCHIVE_FIRST_YEAR:
+        label = f"{year}{'07-12' if half == 2 else '01-06'}"
+        out.append((label, FILES_BASE + f"{label}.zip"))
+        if limit and len(out) >= limit:
+            break
+        half -= 1
+        if half == 0:
+            year, half = year - 1, 2
+    return out
+
+
+def read_timeseries(raw):
+    """時系列ファイルを読む。{シート名: 表}。見出しが2〜4段あるので下に探す。"""
+    import io
+
+    import pandas as pd
+    out = {}
+    try:
+        xl = pd.ExcelFile(io.BytesIO(raw))
+    except Exception:
+        return out
+    for src, name in TIMESERIES_SHEETS.items():
+        if src not in xl.sheet_names:
+            continue
+        try:
+            df = xl.parse(src, header=None)
+        except Exception:
+            continue
+        # 「…報告分」が並ぶ列を日付の列とみなし、その行から下を本体にする
+        start = None
+        for i in range(min(len(df), 30)):
+            cell = str(df.iloc[i, 0])
+            if "報告分" in cell:
+                start = i
+                break
+        if start is None:
+            continue
+        body = df.iloc[start:].copy()
+        body = body[body.iloc[:, 0].astype(str).str.contains("報告分", na=False)]
+        if body.empty:
+            continue
+        body.columns = [f"列{j}" for j in range(body.shape[1])]
+        body = body.rename(columns={"列0": "報告週"})
+        out[name] = body.reset_index(drop=True)
+    return out
+
+
 def weeks_back(opts) -> int:
     """何週分さかのぼるか。既定1（最新のみ）。"""
     try:
@@ -240,6 +328,36 @@ def fetch_kabutaiw(job):
             payload[safe_sheet_name(sheet)] = pd.DataFrame([{"エラー": str(e)}])
         job.done = i
 
+    # 週次集計の時系列（2011年から約830週。1ファイルで済む）
+    if timeseries_on(opts) and not job.stop_flag.is_set():
+        try:
+            body = cache.load("jsda_貸借", "時系列", ".xlsx", opts=opts)
+            if body:
+                hits.hit(float(opts.get("sleep_min", 1.5) or 1.5))
+            else:
+                hits.miss()
+                body = bulk.fetch_public_url(TIMESERIES_URL, timeout=90)
+                bulk._save_raw("jsda_貸借", "時系列", ".xlsx", body, 0,
+                               source_url=TIMESERIES_URL, job=job)
+            frames = read_timeseries(body)
+            for name, df in frames.items():
+                payload[safe_sheet_name(name)] = df.astype(str)
+                total += len(df)
+            if frames:
+                weeks = max(len(d) for d in frames.values())
+                job.log("success", f"時系列：{len(frames)}表・{weeks}週分"
+                                   "（個別ファイルは直近5か月しか残らないので、"
+                                   "過去はこちらから取ります）")
+            else:
+                job.log("warn", "時系列ファイルの形が変わった可能性があります")
+        except Exception as e:
+            job.log("warn", f"時系列の取得はスキップ（{e}）")
+
+    # 半期アーカイブzip（銘柄別の明細。1本40MB前後あるので既定では取らない）
+    halves = archive_halves(opts)
+    if halves and not job.stop_flag.is_set():
+        total += _fetch_archives(job, payload, halves, opts, hits)
+
     if hits.note():
         job.log("success", hits.note())
     job.rows = total
@@ -247,3 +365,60 @@ def fetch_kabutaiw(job):
         return {"株券等貸借": pd.DataFrame([{"結果": "取得なし"}])}
     job.log("success", f"株券等貸借：合計 {total:,}行")
     return payload
+
+
+def _fetch_archives(job, payload, halves, opts, hits):
+    """半期アーカイブzipを開いて、中の週別xlsxを表にする。
+
+    1本40MB前後・中に週×3種で約75ファイル入っている。全部開くと重いので、
+    chunk の仕組みに乗せて、溜まったら書き出して続きから再開する。
+    """
+    import io
+    import zipfile
+
+    from . import bulk, cache, chunk
+    from .utils import safe_sheet_name
+
+    added = 0
+    urls = archive_urls(limit=halves)
+    job.log("info", f"半期アーカイブを {len(urls)}本さかのぼります"
+                    f"（{urls[-1][0]}〜{urls[0][0]}・1本40MB前後）")
+    for label, url in urls:
+        if job.stop_flag.is_set():
+            job.log("warn", "停止要求により中断しました")
+            break
+        try:
+            body = cache.load("jsda_貸借", f"アーカイブ{label}", ".zip", opts=opts)
+            if body:
+                hits.hit(float(opts.get("sleep_min", 1.5) or 1.5))
+            else:
+                hits.miss()
+                body = bulk.fetch_public_url(url, timeout=300)
+                bulk._save_raw("jsda_貸借", f"アーカイブ{label}", ".zip", body, 0,
+                               source_url=url, job=job)
+            with zipfile.ZipFile(io.BytesIO(body)) as zf:
+                names = sorted(n for n in zf.namelist() if n.lower().endswith(".xlsx"))
+                job.log("info", f"  {label}: 中のファイル {len(names)}本")
+                for n in names:
+                    if job.stop_flag.is_set():
+                        break
+                    base = n.rsplit("/", 1)[-1].replace(".xlsx", "")
+                    date8, kind = base[:8], base[8:9].lower()
+                    if kind not in KINDS:
+                        continue
+                    try:
+                        frames = read_sheets(zf.read(n))
+                    except Exception as e:
+                        job.log("warn", f"  {n} を読めません（{e}）")
+                        continue
+                    for sub, df in frames.items():
+                        key = safe_sheet_name(sheet_name(date8, kind, sub))
+                        if key in payload:          # 一覧ページ側と重なった週
+                            continue
+                        payload[key] = df.astype(str)
+                        added += len(df)
+        except Exception as e:
+            job.log("error", f"アーカイブ {label} の取得に失敗: {e}")
+    if added:
+        job.log("success", f"アーカイブから {added:,}行")
+    return added

@@ -198,7 +198,7 @@ def net(monkeypatch, tmp_path):
 
 class TestFetch:
     def test_最新の週だけ取る(self, net):
-        job = FakeJob(kabutaiw_weeks=1, reuse_raw=False)
+        job = FakeJob(kabutaiw_weeks=1, reuse_raw=False, kabutaiw_timeseries=False)
         out = K.fetch_kabutaiw(job)
         assert len(out) == 3                       # j / s / z の3本
         assert net[0].endswith("index.html")
@@ -206,12 +206,12 @@ class TestFetch:
         assert all("1127" in k for k in out)
 
     def test_週数を増やすと増える(self, net):
-        job = FakeJob(kabutaiw_weeks=2, reuse_raw=False)
+        job = FakeJob(kabutaiw_weeks=2, reuse_raw=False, kabutaiw_timeseries=False)
         K.fetch_kabutaiw(job)
         assert len([u for u in net if u.endswith(".xlsx")]) == 6
 
     def test_行数を数える(self, net):
-        job = FakeJob(kabutaiw_weeks=1, reuse_raw=False)
+        job = FakeJob(kabutaiw_weeks=1, reuse_raw=False, kabutaiw_timeseries=False)
         K.fetch_kabutaiw(job)
         assert job.rows == 6                       # 2行 × 3ファイル
         assert "合計 6行" in job.text()
@@ -243,24 +243,24 @@ class TestFetch:
             return real(url, timeout, max_hops, headers)
 
         monkeypatch.setattr(bulk, "fetch_public_url", flaky)
-        job = FakeJob(kabutaiw_weeks=1, reuse_raw=False)
+        job = FakeJob(kabutaiw_weeks=1, reuse_raw=False, kabutaiw_timeseries=False)
         out = K.fetch_kabutaiw(job)
         assert len(out) == 3
         bad = [v for v in out.values() if "エラー" in list(v.columns)]
         assert len(bad) == 1
 
     def test_停止を聞く(self, net):
-        job = FakeJob(kabutaiw_weeks=1, reuse_raw=False)
+        job = FakeJob(kabutaiw_weeks=1, reuse_raw=False, kabutaiw_timeseries=False)
         job.stop_flag.set()
         K.fetch_kabutaiw(job)
         assert "中断" in job.text()
         assert len([u for u in net if u.endswith(".xlsx")]) == 0
 
     def test_原本を再利用すれば通信しない(self, net):
-        job = FakeJob(kabutaiw_weeks=1, reuse_raw=True)
+        job = FakeJob(kabutaiw_weeks=1, reuse_raw=True, kabutaiw_timeseries=False)
         K.fetch_kabutaiw(job)
         first = len([u for u in net if u.endswith(".xlsx")])
-        job2 = FakeJob(kabutaiw_weeks=1, reuse_raw=True)
+        job2 = FakeJob(kabutaiw_weeks=1, reuse_raw=True, kabutaiw_timeseries=False)
         K.fetch_kabutaiw(job2)
         second = len([u for u in net if u.endswith(".xlsx")]) - first
         assert first == 3 and second == 0
@@ -286,3 +286,111 @@ class TestMode:
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
+
+
+class TestTimeseries:
+    """週次集計の時系列（1ファイル・2011年から約830週）。
+
+    一覧ページに並ぶ個別xlsxは直近5か月（約22週）しか残らないので、
+    kabutaiw_weeks をいくら増やしても過去には届かない。
+    過去はこの時系列ファイルと半期アーカイブにしかない。
+    """
+
+    def test_既定で取る(self):
+        assert K.timeseries_on({}) is True
+        assert K.timeseries_on(None) is True
+
+    def test_切れる(self):
+        for v in (False, "false", "0", "off", "no"):
+            assert K.timeseries_on({"kabutaiw_timeseries": v}) is False
+
+    def test_4つの表を読む(self):
+        import io
+
+        import pandas as pd
+        buf = io.BytesIO()
+        with pd.ExcelWriter(buf) as w:
+            for name in K.TIMESERIES_SHEETS:
+                pd.DataFrame([
+                    ["株券等貸借取引状況表", None, None],
+                    ["１．週間新規成約高", None, None],
+                    [None, "取引所上場銘柄", "その他"],
+                    ["平成23年1月7日報告分", "100", "200"],
+                    ["2026年11月27日報告分", "300", "400"],
+                ]).to_excel(w, sheet_name=name[:31], index=False, header=False)
+        got = K.read_timeseries(buf.getvalue())
+        assert len(got) == 4
+        for name in K.TIMESERIES_SHEETS.values():
+            df = got[name]
+            assert list(df["報告週"]) == ["平成23年1月7日報告分", "2026年11月27日報告分"]
+
+    def test_見出しだけで中身が無ければ出さない(self):
+        import io
+
+        import pandas as pd
+        buf = io.BytesIO()
+        with pd.ExcelWriter(buf) as w:
+            for name in K.TIMESERIES_SHEETS:
+                pd.DataFrame([["株券等貸借取引状況表"], ["１．週間新規成約高"]]).to_excel(
+                    w, sheet_name=name[:31], index=False, header=False)
+        assert K.read_timeseries(buf.getvalue()) == {}
+
+    def test_壊れたファイルでも落ちない(self):
+        assert K.read_timeseries(b"not an excel") == {}
+        assert K.read_timeseries(b"") == {}
+
+    def test_URLは公式のfilesの下(self):
+        assert K.TIMESERIES_URL.startswith("https://www.jsda.or.jp/")
+        assert K.TIMESERIES_URL.endswith("kabutai_jikeiretsu.xlsx")
+
+
+class TestArchives:
+    """半期アーカイブzip（1本約40MB・2011年から）。"""
+
+    def test_既定では取らない(self):
+        assert K.archive_halves({}) == 0
+        assert K.archive_halves(None) == 0
+
+    def test_本数を指定できる(self):
+        assert K.archive_halves({"kabutaiw_archives": 3}) == 3
+        assert K.archive_halves({"kabutaiw_archives": "5"}) == 5
+
+    def test_読めない値や範囲外は丸める(self):
+        assert K.archive_halves({"kabutaiw_archives": "たくさん"}) == 0
+        assert K.archive_halves({"kabutaiw_archives": -1}) == 0
+        assert K.archive_halves({"kabutaiw_archives": 999}) == 32
+
+    def test_新しい順に並ぶ(self):
+        from datetime import date
+        got = K.archive_urls(date(2026, 12, 9), limit=4)
+        assert [l for l, _u in got] == ["202607-12", "202601-06", "202507-12", "202501-06"]
+
+    def test_上期なら上期から(self):
+        from datetime import date
+        got = K.archive_urls(date(2026, 3, 1), limit=3)
+        assert [l for l, _u in got] == ["202601-06", "202507-12", "202501-06"]
+
+    def test_2011年より前には行かない(self):
+        from datetime import date
+        got = K.archive_urls(date(2026, 12, 9))
+        assert got[-1][0] == "201101-06"
+        assert all(int(l[:4]) >= K.ARCHIVE_FIRST_YEAR for l, _u in got)
+
+    def test_URLは公式のfilesの下(self):
+        from datetime import date
+        for _l, u in K.archive_urls(date(2026, 12, 9), limit=5):
+            assert u.startswith("https://www.jsda.or.jp/shiryoshitsu/toukei/kabu-taiw/files/")
+            assert u.endswith(".zip")
+
+    def test_設定として保存できる(self):
+        from core.preferences import validate_preferences
+        got = validate_preferences({"kabutaiw_archives": 4, "kabutaiw_timeseries": False})
+        assert got["kabutaiw_archives"] == 4
+        assert got["kabutaiw_timeseries"] is False
+
+    def test_設定画面にラベルと説明がある(self):
+        from core.preferences import settings_fields
+        found = {f["key"]: f for fs in settings_fields().values() for f in fs}
+        for key in ("kabutaiw_weeks", "kabutaiw_timeseries", "kabutaiw_archives"):
+            assert found[key]["label"] != key, f"{key} のラベルがキー名のまま"
+            assert found[key]["help"], f"{key} の説明が無い"
