@@ -241,11 +241,14 @@ class TestJudge:
         assert any("重複上場外国銘柄" in n for n in notes)
         assert any("通常に戻り" in n for n in notes)
 
-    def test_呼値の丸めが未対応であることを明記する(self, raws):
-        # 告示13件のうち2件はストップ値段が数円ずれた。黙って出すと誤解を招く。
+    def test_呼値の丸めについて注記する(self, raws):
+        # 2026-12-10 に丸めを実装した。区分表があれば丸め、無ければ丸めない。
+        # どちらなのか読み手に分かるよう、必ずどちらかを注記する。
         raws("2026-12-10", L.STOCK_STEM, [{"コード": "3441", "種別": "1"}])
         _, _, notes = L.judge(is_business=biz)
-        assert any("呼値" in n and "公式告示" in n for n in notes)
+        assert any("丸めていません" in n for n in notes), "丸めない旨の注記が無い"
+        _, _, notes2 = L.judge(is_business=biz, segments={"4516": "TOPIX Mid400"})
+        assert any("呼値の単位に合わせています" in n for n in notes2)
 
 
 class TestRules:

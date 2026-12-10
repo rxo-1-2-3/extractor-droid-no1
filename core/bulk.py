@@ -3896,8 +3896,24 @@ def fetch_pricerange(job):
                     closes[str(code)] = close
         except Exception:
             pass
+        # 呼値の単位は銘柄の区分（TOPIX500 / 1口ETF等 / その他）で変わる。
+        # 区分表は1ファイル・約100KBで、1回の取得で足りる。
+        # 取れなければ丸めずに出す（誤った丸めより害が小さい）。
+        segments = {}
+        try:
+            from . import cache, ticksize
+            opts = getattr(job, "opts", {}) or {}
+            body = cache.load("jpx", "TOPIX区分", ".csv", opts=opts)
+            if not body:
+                body = fetch_public_url(ticksize.TOPIX_WEIGHT_URL, timeout=60)
+                _save_raw("jpx", "TOPIX区分", ".csv", body, 0,
+                          source_url=ticksize.TOPIX_WEIGHT_URL, job=job)
+            segments = ticksize.parse_topix_weight(body)
+        except Exception as e:
+            job.log("warn", f"TOPIXの区分表を取れません。呼値の丸めをしません（{e}）")
         stock_rows, etf_rows, notes = limitexpand.judge(
-            is_business=is_business_day, closes=closes or None)
+            is_business=is_business_day, closes=closes or None,
+            segments=segments or None)
         if stock_rows:
             payload["値幅拡大_内国株"] = pd.DataFrame(stock_rows)
             job.log("success", f"2営業日連続で該当した内国株 {len(stock_rows)} 件。"
