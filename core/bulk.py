@@ -1943,6 +1943,25 @@ def _odx_parse(raw, filename):
     return (tidy if tidy is not None and not tidy.empty else df), (ext or ".xlsx")
 
 
+def _odx_sheets(raw):
+    """ODXの日報Excelを**全シート**読む。{シート名: DataFrame}。
+
+    日報は5シート（概算表／株券／投資信託受益証券／投資証券／その他）あり、
+    **四本値は2枚目以降にしか無い**。先頭シートだけ読むと概算表の8行で終わり、
+    株券3,692件の四本値を丸ごと捨てることになる（理念3に反する）。
+    """
+    import io
+
+    import pandas as pd
+    from .merge import _find_header
+    out = {}
+    for name, df in pd.read_excel(io.BytesIO(raw), dtype=str, header=None,
+                                  sheet_name=None, engine="openpyxl").items():
+        tidy = _find_header(df)
+        out[str(name).strip()] = tidy if tidy is not None and not tidy.empty else df
+    return out
+
+
 def _odx_get(urls, timeout=60):
     """候補URL（絶対URL1本、または相対パスを複数ベースで）を順に試して最初の成功を返す。"""
     for u in urls:
@@ -2000,11 +2019,25 @@ def fetch_odx(job):
             cand = [path] if path.startswith("http") else [urllib.parse.urljoin(b, path) for b in ODX_BASES]
             raw, url = _odx_get(cand)
             if raw is not None:
-                df, ext = _odx_parse(raw, path)
-                _save_raw("odx", f"ODX日報_{date_s}", ext, raw, len(df), job=job)
-                payload[f"ODX日報_{date_s}"] = df.astype(str)
-                total += len(df)
-                job.log("success", f"ODX日報_{date_s} — {len(df)} 行（{url.rsplit('/', 1)[-1]}）")
+                # 日報は5シート。四本値は2枚目以降にしかないので全シート読む
+                try:
+                    sheets = _odx_sheets(raw)
+                except Exception as e:
+                    df, ext = _odx_parse(raw, path)      # 読めない形なら先頭だけ
+                    sheets, ext = {"概算表": df}, ext
+                    job.log("warn", f"日報の全シート読みに失敗したので先頭だけ使います: {e}")
+                else:
+                    ext = os.path.splitext(path)[1].lower() or ".xlsx"
+                _save_raw("odx", f"ODX日報_{date_s}", ext, raw,
+                          sum(len(d) for d in sheets.values()), source_url=url, job=job)
+                for sname, df in sheets.items():
+                    key = safe_sheet_name(f"ODX日報_{sname}_{date_s}")
+                    payload[key] = df.astype(str)
+                    total += len(df)
+                    job.log("success", f"{key} — {len(df)} 行")
+                job.log("info", f"日報 {len(sheets)} シート・計 "
+                                f"{sum(len(d) for d in sheets.values())} 行"
+                                f"（{url.rsplit('/', 1)[-1]}）")
             else:
                 job.log("error", f"日報ファイルを取得できません（{path}）")
         else:
