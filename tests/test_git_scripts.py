@@ -11,6 +11,7 @@ SETUP = ROOT / "setup" / "git_setup.ps1"
 SAVE = ROOT / "setup" / "git_save.ps1"
 UPDATE = ROOT / "setup" / "git_update.ps1"
 BOOT = ROOT / "setup" / "git_bootstrap.ps1"
+ZIP = ROOT / "setup" / "zip_update.ps1"
 BATS = {"Git導入.bat": "git_setup.ps1", "Git保存.bat": "git_save.ps1",
         "Git更新.bat": "git_update.ps1"}
 
@@ -40,7 +41,7 @@ class TestFilesExist:
 
     def test_ps1はBOM付きUTF8(self):
         # BOMが無いとPowerShellが日本語を化かす（既存の launch.ps1 と同じ）
-        for f in (SETUP, SAVE, UPDATE, BOOT):
+        for f in (SETUP, SAVE, UPDATE, BOOT, ZIP):
             assert f.read_bytes()[:3] == b"\xef\xbb\xbf", f"{f.name} にBOMが無い"
 
 
@@ -199,3 +200,53 @@ class TestBootstrap:
     def test_PATHを読み直す(self):
         # winget で入れた直後は PATH が古い
         assert "Refresh-Path" in self._body()
+
+
+class TestZipUpdate:
+    """zipで更新。gitを使わない道。"""
+
+    def _body(self):
+        return ZIP.read_text(encoding="utf-8-sig")
+
+    def test_ある(self):
+        assert ZIP.exists()
+
+    def test_API経路で落とす(self):
+        # github.com の archive URL は Authorization ヘッダでは404になる。
+        # ブラウザ（ログイン済みセッション）では通るので、案内だけ出す
+        body = self._body()
+        assert "zipball/main" in body, "API経路を使っていない"
+        assert "Invoke-WebRequest" not in body, "ヘッダ認証では404になる"
+
+    def test_ブラウザ用のURLは案内に出す(self):
+        assert "archive/refs/heads/main.zip" in self._body()
+
+    def test_手元のものを触らない(self):
+        body = self._body()
+        for keep in ("settings.json", "data", "output", ".venv", ".git"):
+            assert f'"{keep}"' in body, f"{keep} を除外していない"
+        assert "/XD" in body and "/XF" in body, "robocopyの除外を渡していない"
+
+    def test_消えたファイルを勝手に消さない(self):
+        body = self._body()
+        assert "/PURGE" not in body and "/MIR" not in body, "手元を削る指定が入っている"
+        assert "自動では消しません" in body
+
+    def test_残り物を知らせる(self):
+        body = self._body()
+        assert "zipに無いファイル" in body
+
+    def test_自動生成物は残り物に数えない(self):
+        # __pycache__ の .pyc だけで百件単位になる
+        body = self._body()
+        assert "__pycache__" in body
+        assert '".pyc"' in body
+
+    def test_gitのフォルダには警告する(self):
+        body = self._body()
+        assert 'Test-Path (Join-Path $dst ".git")' in body
+        assert "Git更新.bat の方が安全" in body
+
+    def test_弱いところを書いてある(self):
+        # 消えたファイルが残る、という性質を隠さない
+        assert "消えたファイルが残る" in self._body()
