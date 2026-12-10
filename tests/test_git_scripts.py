@@ -10,6 +10,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SETUP = ROOT / "setup" / "git_setup.ps1"
 SAVE = ROOT / "setup" / "git_save.ps1"
 UPDATE = ROOT / "setup" / "git_update.ps1"
+BOOT = ROOT / "setup" / "git_bootstrap.ps1"
 BATS = {"Git導入.bat": "git_setup.ps1", "Git保存.bat": "git_save.ps1",
         "Git更新.bat": "git_update.ps1"}
 
@@ -39,7 +40,7 @@ class TestFilesExist:
 
     def test_ps1はBOM付きUTF8(self):
         # BOMが無いとPowerShellが日本語を化かす（既存の launch.ps1 と同じ）
-        for f in (SETUP, SAVE, UPDATE):
+        for f in (SETUP, SAVE, UPDATE, BOOT):
             assert f.read_bytes()[:3] == b"\xef\xbb\xbf", f"{f.name} にBOMが無い"
 
 
@@ -51,7 +52,7 @@ class TestSafety:
                  "filter-branch", "gh pr merge")
 
     def test_危ない操作を使っていない(self):
-        for f in (SETUP, SAVE, UPDATE):
+        for f in (SETUP, SAVE, UPDATE, BOOT):
             body = f.read_text(encoding="utf-8-sig")
             for bad in self.FORBIDDEN:
                 assert bad not in body, f"{f.name} に {bad} がある"
@@ -147,3 +148,54 @@ class TestUpdate:
         body = self._body()
         for bad in ("git commit", "git push", "git add"):
             assert bad not in body, f"{bad} が入っている"
+
+
+class TestBootstrap:
+    """まるごと導入。リポジトリが手元に無くても単体で動くこと。"""
+
+    def _body(self):
+        return BOOT.read_text(encoding="utf-8-sig")
+
+    def test_ある(self):
+        assert BOOT.exists()
+
+    def test_リポジトリ内のファイルに依存しない(self):
+        # 手元にリポジトリが無い状態で貼って動かすので、
+        # setup\ の他のファイルや core\ を読んではいけない
+        body = self._body()
+        for bad in ("git_setup.ps1", "git_save.ps1", "git_update.ps1",
+                    "Import-Module", ". .\\", "core\\"):
+            assert bad not in body, f"{bad} に依存している"
+
+    def test_デスクトップに置く(self):
+        body = self._body()
+        # OneDriveに移されていても正しい場所を返す書き方
+        assert 'GetFolderPath("Desktop")' in body
+        assert "USERPROFILE" in body, "取れなかったときの逃げ道が無い"
+
+    def test_cloneで落とす(self):
+        # 非公開なのでzipのURL直取りはできない
+        body = self._body()
+        assert "gh repo clone" in body
+        assert "archive/refs/heads" not in body, "zip直取りは非公開リポジトリで失敗する"
+
+    def test_既にあれば何もしない(self):
+        assert "Test-Path $NEW" in self._body()
+
+    def test_今までのフォルダを消さない(self):
+        body = self._body()
+        assert "今までのフォルダは残してあります" in body
+        for bad in ("Remove-Item", "rmdir", "del /"):
+            assert bad not in body, f"{bad} が入っている"
+
+    def test_運ぶのは3つ(self):
+        body = self._body()
+        assert "settings.json" in body and '"data", "output"' in body
+
+    def test_探索を深追いしない(self):
+        # ディスク全体を舐めると終わらない
+        assert "-Depth 2" in self._body()
+
+    def test_PATHを読み直す(self):
+        # winget で入れた直後は PATH が古い
+        assert "Refresh-Path" in self._body()

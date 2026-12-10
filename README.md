@@ -69,7 +69,27 @@
 | `Git保存.bat` | 直したあと毎回 | 枝を作る → 変更を載せる → コミット → mainの最新を取り込む → push → PR |
 
 中身は `setup\git_setup.ps1`・`setup\git_update.ps1`・`setup\git_save.ps1`。
+初回だけ使う単体版が `setup\git_bootstrap.ps1`（下）。
 `起動.bat` と同じ作りで、PowerShellを呼ぶだけ。
+
+### まだ手元にgitが無いとき（初回）
+
+`setup\git_bootstrap.ps1` 1本で済む。**リポジトリが手元に無くても動く**
+（他のファイルを読まない単体の作り）。
+
+1. Git と GitHub CLI を入れる
+2. 名前とメールを設定する
+3. GitHubにログインする
+4. **デスクトップにダウンロード（clone）する**
+5. 今までのフォルダを探して `settings.json`・`data`・`output` を運ぶ
+6. 起動するか聞く
+
+デスクトップの場所は `[Environment]::GetFolderPath("Desktop")` で取る
+（OneDriveに移されていても正しい場所になる）。
+今までのフォルダは `app.py` があるかどうかで探す。デスクトップ・ダウンロード・
+ドキュメントの2段下までしか見ない（ディスク全体を舐めると終わらない）。
+
+**今までのフォルダは消さない。** clone先が既にあれば何もしない。
 
 ### 最新版にするとき
 
