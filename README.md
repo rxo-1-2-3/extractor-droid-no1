@@ -65,10 +65,30 @@
 | ファイル | いつ | なにをするか |
 |---|---|---|
 | `Git導入.bat` | **最初の1回だけ** | Git と GitHub CLI を入れる → 名前とメールを設定 → GitHubにログイン → clone → 今のフォルダから `settings.json`・`data`・`output` を運ぶ |
+| `Git更新.bat` | 最新版にするとき | いまの版を見せる → 手元の編集を確かめる → mainを最新にする → 何が変わったか見せる → 起動するか聞く |
 | `Git保存.bat` | 直したあと毎回 | 枝を作る → 変更を載せる → コミット → mainの最新を取り込む → push → PR |
 
-中身は `setup\git_setup.ps1` と `setup\git_save.ps1`。`起動.bat` と同じ作りで、
-PowerShellを呼ぶだけ。
+中身は `setup\git_setup.ps1`・`setup\git_update.ps1`・`setup\git_save.ps1`。
+`起動.bat` と同じ作りで、PowerShellを呼ぶだけ。
+
+### 最新版にするとき
+
+手で打つならこれだけ。
+
+```powershell
+cd C:\あなたの場所\extractor-droid-no1
+git switch main
+git pull
+```
+
+そのあと `起動.bat`。`requirements-core.txt` が変わっていればライブラリを
+自動で入れ直し、DBのテーブルは起動時の `store.init_db()` が追加する。
+
+**`Git更新.bat` は手元の編集を捨てない。** 残っていたら中止して、先に
+`Git保存.bat` で保存するよう促す。`stash` で隠すこともしない
+（隠すと行方不明になるため）。
+
+**リポジトリは非公開なので、zipのURL直取りはできない。** 更新にはgitが要る。
 
 ### 気をつけていること
 

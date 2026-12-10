@@ -9,14 +9,16 @@ import re
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SETUP = ROOT / "setup" / "git_setup.ps1"
 SAVE = ROOT / "setup" / "git_save.ps1"
-BATS = {"Git導入.bat": "git_setup.ps1", "Git保存.bat": "git_save.ps1"}
+UPDATE = ROOT / "setup" / "git_update.ps1"
+BATS = {"Git導入.bat": "git_setup.ps1", "Git保存.bat": "git_save.ps1",
+        "Git更新.bat": "git_update.ps1"}
 
 
 class TestFilesExist:
-    def test_4本そろっている(self):
+    def test_6本そろっている(self):
         for name in BATS:
             assert (ROOT / name).exists(), f"{name} が無い"
-        assert SETUP.exists() and SAVE.exists()
+        assert SETUP.exists() and SAVE.exists() and UPDATE.exists()
 
     def test_batはASCIIだけ(self):
         # 日本語を入れると既定の文字コードで化ける。既存の 起動.bat と同じ作り
@@ -37,7 +39,7 @@ class TestFilesExist:
 
     def test_ps1はBOM付きUTF8(self):
         # BOMが無いとPowerShellが日本語を化かす（既存の launch.ps1 と同じ）
-        for f in (SETUP, SAVE):
+        for f in (SETUP, SAVE, UPDATE):
             assert f.read_bytes()[:3] == b"\xef\xbb\xbf", f"{f.name} にBOMが無い"
 
 
@@ -49,7 +51,7 @@ class TestSafety:
                  "filter-branch", "gh pr merge")
 
     def test_危ない操作を使っていない(self):
-        for f in (SETUP, SAVE):
+        for f in (SETUP, SAVE, UPDATE):
             body = f.read_text(encoding="utf-8-sig")
             for bad in self.FORBIDDEN:
                 assert bad not in body, f"{f.name} に {bad} がある"
@@ -107,3 +109,41 @@ class TestDocumented:
         for name in BATS:
             assert name in body, f"{name} がREADMEに無い"
         assert "setup\\\\git_save.ps1" in body or "setup\\git_save.ps1" in body
+
+
+class TestUpdate:
+    """Git更新.bat。手元の編集を捨てないこと。"""
+
+    def _body(self):
+        return UPDATE.read_text(encoding="utf-8-sig")
+
+    def test_編集が残っていたら中止する(self):
+        # 黙って上書きしたり stash したりしない
+        body = self._body()
+        assert "git status --porcelain" in body
+        assert "Git保存.bat で保存" in body
+        assert "stash" not in body, "stash で隠すと編集が行方不明になる"
+
+    def test_収集物は編集として数えない(self):
+        body = self._body()
+        assert ":(exclude)data/raw" in body and ":(exclude)output" in body
+
+    def test_pullはrebase(self):
+        # merge コミットを増やさない
+        assert "git pull --rebase" in self._body()
+
+    def test_ぶつかったときの戻し方を出す(self):
+        assert "git rebase --abort" in self._body()
+
+    def test_前後の版を見せる(self):
+        body = self._body()
+        assert "git rev-parse HEAD" in body
+        assert "git log --oneline" in body
+
+    def test_ライブラリの変更を知らせる(self):
+        assert "requirements-core.txt" in self._body()
+
+    def test_勝手にコミットやpushをしない(self):
+        body = self._body()
+        for bad in ("git commit", "git push", "git add"):
+            assert bad not in body, f"{bad} が入っている"
