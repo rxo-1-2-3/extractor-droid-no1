@@ -1,0 +1,758 @@
+# -*- coding: utf-8 -*-
+"""全抽出先を実際に取得して、中身まで確認する棚卸し。
+
+何をするか
+  1. モードごとに本番の fetch_* をそのまま動かす（別実装を書くと実態とずれる）
+  2. 返ってきた表を1枚ずつ開いて、列名・行数・型・中身を記録する
+  3. 表記ずれ（全角半角の混在・日付の書き方・ダッシュの種類など）を機械で探す
+  4. 1行＝1ファイルの台帳にして CSV / Markdown / xlsx に出す
+
+なぜ本番の fetcher を呼ぶのか
+  URLだけ別に並べて叩くと「本番は取れているのに台帳では失敗」「台帳では
+  取れているのに本番は落ちる」が起きる。台帳の値が本番と一致していないと
+  意味がないので、取得そのものは本番の道を通す。
+
+使い方
+  python3 tools/audit_sources.py --group jpx        # 1グループだけ走らせて追記
+  python3 tools/audit_sources.py --group all        # 全部（長い。1時間超）
+  python3 tools/audit_sources.py --report           # 追記済みの記録から台帳を作る
+  python3 tools/audit_sources.py --list             # グループの一覧だけ
+
+記録は output/audit/records.jsonl に1行1シートで追記する。
+途中で止まっても続きから走れるようにしてある（--group を分けて呼ぶ）。
+
+理念1（1.5秒の間隔）は本番の fetcher が守っているので、ここでは触らない。
+設定ファイルは読むだけで、**絶対に書かない**（利用者の settings.json を汚さない）。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import time
+import traceback
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+OUT_SUB = "audit"
+JSONL = "records.jsonl"
+
+# ── グループ（1回の実行単位）──────────────────────────────────────────
+# 1グループ=1モード。重いものは単独で呼べるように分けてある。
+# gate が既定オフのモードも、ここでは opts でオンにして確かめる。
+GROUPS = {
+    "jpx":        {"mode": "jpx",        "desc": "JPX配布88項目＋日証協7項目（xlsx/csv/html/pdf/json）"},
+    "jax":        {"mode": "jax",        "desc": "JapanAlternativeX 12項目（csv/xlsx/pdf）"},
+    "jpts":       {"mode": "jpts",       "desc": "Japannext 55項目（csv/xlsx/json/js）"},
+    "odx":        {"mode": "odx",        "desc": "ODX 日報5シート＋配布9種"},
+    "regional":   {"mode": "regional",   "desc": "地方取引所 福証・名証・札証 25項目"},
+    "exstats":    {"mode": "exstats",    "desc": "取引所HTML統計 25項目"},
+    "taisyaku":   {"mode": "taisyaku",   "desc": "日証金 貸借取引"},
+    "pts":        {"mode": "pts",        "desc": "Japannext PTS 相場情報（JS配列）"},
+    "jlist":      {"mode": "jlist",      "desc": "JPX 上場銘柄一覧"},
+    "jindex":     {"mode": "jindex",     "desc": "JPX 指数値"},
+    "jquote":     {"mode": "jquote",     "desc": "JPX クオート一括"},
+    "jfut":       {"mode": "jfut",       "desc": "JPX 先物（公式JSON）"},
+    "jscc":       {"mode": "jscc",       "desc": "JSCC 統計"},
+    "kabutaiw":   {"mode": "kabutaiw",   "desc": "日証協 株券等貸借 週間"},
+    "pricerange": {"mode": "pricerange", "desc": "値幅制限・呼値・拡大解除判定"},
+    "offexch":    {"mode": "offexch",    "desc": "立会外取引"},
+    "karauri":    {"mode": "karauri",    "desc": "空売り機関 karauri.net 4ページ"},
+    "jasdec_fol": {"mode": "jasdec_fol", "desc": "外国人保有制限銘柄（JASDEC）"},
+    "tdnet":      {"mode": "tdnet",      "desc": "TDnet 適時開示"},
+    "jpxnews":    {"mode": "jpxnews",    "desc": "JPX ニュース"},
+    "jpxdetail":  {"mode": "jpxdetail",  "desc": "JPX 銘柄詳細"},
+    "jpx_rules":  {"mode": "jpx_rules",  "desc": "JPX 規則改正"},
+    "jpx_regs":   {"mode": "jpx_regs",   "desc": "JPX 制度要綱"},
+    "dow":        {"mode": "dow",        "desc": "ダウ平均（S&P Global）"},
+    "kabutan_night": {"mode": "kabutan_night", "desc": "株探ランキング12種"},
+    "kabutan_info":  {"mode": "kabutan_info",  "desc": "株探 情報系"},
+    "tvscan":     {"mode": "tvscan",     "desc": "TradingView スクリーナー"},
+}
+# 鍵が要るもの・1銘柄1リクエストで何時間もかかるものは既定で走らせない。
+HEAVY = {"jpxquote": "内国株全銘柄を1銘柄1リクエスト（約100〜130分）",
+         "jquote_detail": "クオート詳細（銘柄数ぶんのリクエスト）",
+         "ychart": "Yahoo日足（銘柄指定が要る）",
+         "daily": "Yahoo（ブラウザ・銘柄指定が要る）",
+         "price_history": "Yahoo（ブラウザ・銘柄指定が要る）",
+         "margin_history": "Yahoo（ブラウザ・銘柄指定が要る）"}
+NEEDS_KEY = {"jquants": "J-Quants の refresh token",
+             "alphav": "Alpha Vantage の APIキー",
+             "massive": "Massive の APIキー",
+             "kabutan_chart": "未検証（株探チャートAPI）"}
+
+
+# ── 表記ずれ探し ──────────────────────────────────────────────────────
+# 列名と中身の両方を見る。見つけたものは短い日本語で返す。
+_FW_PAREN = re.compile(r"[（）]")
+_HW_PAREN = re.compile(r"[()]")
+_FW_DIGIT = re.compile(r"[０-９]")
+_HW_KANA = re.compile(r"[｡-ﾟ]")          # 半角カタカナ
+_IDEO_SPACE = "　"
+_DASHES = {"－": "全角ハイフンマイナス", "―": "全角ダッシュ", "—": "emダッシュ",
+           "ー": "長音符", "‐": "ハイフン", "−": "マイナス記号", "–": "enダッシュ"}
+_DATE_PATTERNS = {
+    "YYYY/MM/DD": re.compile(r"^\d{4}/\d{1,2}/\d{1,2}$"),
+    "YYYY-MM-DD": re.compile(r"^\d{4}-\d{1,2}-\d{1,2}$"),
+    "YYYYMMDD": re.compile(r"^\d{8}$"),
+    "YYYY年MM月DD日": re.compile(r"^\d{4}年\d{1,2}月\d{1,2}日$"),
+    "和暦": re.compile(r"^(令和|平成|R|H)\s?\d{1,2}[./年]"),
+}
+# 証券コード列の呼び方。1つの道具の中で混ざっていると結合でつまずく。
+_CODE_ALIASES = ("証券コード", "コード", "銘柄コード", "localCode", "Local Code",
+                 "銘柄", "Code", "code", "ｺｰﾄﾞ", "銘柄コード（4桁）")
+
+
+def _text_cells(df, limit=400):
+    """文字列のセルを少しだけ集める（全部見ると遅い）。"""
+    out = []
+    for col in df.columns:
+        try:
+            vals = df[col].dropna().astype(str).head(limit // max(1, len(df.columns)) + 5)
+        except Exception:
+            continue
+        out.extend(v for v in vals if v and v != "nan")
+    return out[:limit]
+
+
+def check_notation(sheet, df):
+    """1枚の表から表記ずれを探す。[短い説明, …]"""
+    notes = []
+    cols = [str(c) for c in df.columns]
+
+    # 1) 見出しが取れていない（header検出の失敗）
+    unnamed = [c for c in cols if c.startswith("Unnamed:") or re.fullmatch(r"\d+", c)]
+    if unnamed:
+        notes.append(f"見出しが取れていない列が{len(unnamed)}個（{', '.join(unnamed[:3])}）")
+    if any(c.startswith("col_") for c in cols):
+        notes.append("見出しの無いCSVとして col_1.. を振っている")
+
+    # 2) 同じ名前の列が2つ以上
+    dup = {c for c in cols if cols.count(c) > 1}
+    if dup:
+        notes.append(f"同名の列: {', '.join(sorted(dup)[:3])}")
+
+    # 3) 列名の全角半角の混在
+    if any(_FW_PAREN.search(c) for c in cols) and any(_HW_PAREN.search(c) for c in cols):
+        notes.append("列名で全角括弧（）と半角括弧()が混在")
+    if any(_FW_DIGIT.search(c) for c in cols):
+        notes.append("列名に全角数字")
+    if any(_HW_KANA.search(c) for c in cols):
+        notes.append("列名に半角カタカナ")
+
+    # 4) 列名の前後の空白・全角空白
+    ws = [c for c in cols if c != c.strip() or _IDEO_SPACE in c]
+    if ws:
+        notes.append(f"列名に空白/全角空白: {', '.join(repr(c) for c in ws[:2])}")
+
+    # 5) 改行が入った列名
+    nl = [c for c in cols if "\n" in c]
+    if nl:
+        notes.append(f"列名に改行が{len(nl)}個")
+
+    cells = _text_cells(df)
+
+    # 6) ダッシュの種類が混在（欠損の書き方がばらける）
+    found = {d: n for d, n in _DASHES.items()
+             if any(v.strip() == d for v in cells)}
+    if len(found) > 1:
+        notes.append("欠損を表すダッシュが混在: " + "・".join(found.values()))
+
+    # 7) 日付の書き方が混在
+    kinds = {k for k, p in _DATE_PATTERNS.items() for v in cells if p.match(v.strip())}
+    if len(kinds) > 1:
+        notes.append("日付の書き方が混在: " + "・".join(sorted(kinds)))
+
+    # 8) 数字がカンマ付きの文字列のまま
+    commas = sum(1 for v in cells if re.fullmatch(r"-?[\d,]{4,}(\.\d+)?", v.strip())
+                 and "," in v)
+    if commas >= 3:
+        notes.append(f"数値がカンマ付き文字列のまま（{commas}件以上）")
+
+    # 9) 銘柄名の全角半角
+    namecols = [c for c in cols if "銘柄名" in c or c.lower() in ("name", "name_en")]
+    for c in namecols[:2]:
+        try:
+            vals = df[c].dropna().astype(str).head(200).tolist()
+        except Exception:
+            continue
+        fw = sum(1 for v in vals if re.search(r"[Ａ-Ｚａ-ｚ]", v))
+        hw = sum(1 for v in vals if re.search(r"[A-Za-z]", v))
+        if fw and hw:
+            notes.append(f"{c}で全角英字と半角英字が混在（全角{fw}/半角{hw}）")
+
+    # 10) 証券コード列の呼び方
+    code_cols = [c for c in cols if c in _CODE_ALIASES]
+    if len(code_cols) > 1:
+        notes.append(f"コード列が複数: {', '.join(code_cols)}")
+
+    # 11) 空の表・1行だけ
+    if len(df) == 0:
+        notes.append("0行（中身が無い）")
+    elif len(df) == 1:
+        notes.append("1行だけ（取得失敗かメッセージ行の可能性）")
+
+    # 12) 全部が欠損の列
+    try:
+        empty = [str(c) for c in df.columns if df[c].isna().all()]
+    except Exception:
+        empty = []
+    if empty:
+        notes.append(f"全行が空の列が{len(empty)}個（{', '.join(empty[:3])}）")
+
+    # 13) 証券コードが5桁（4桁＋チェック桁。13010 等）。merge では4桁へ直すが、
+    #     この表だけを単独で見るときは4桁コードと突き合わせられない。
+    for col in list(df.columns)[:6]:
+        try:
+            vals = [str(v).replace(".0", "").strip()
+                    for v in df[col].dropna().head(300)]
+        except Exception:
+            continue
+        five = [v for v in vals if len(v) == 5 and v[:4].isdigit()]
+        if len(five) >= 20 and len(five) >= len([v for v in vals if v]) * 0.5:
+            notes.append(f"{col}列のコードが5桁（{five[0]} 等。4桁＋チェック桁）")
+            break
+
+    # 14) 列が異常に多い（行より多い）＝縦横が逆に読めている疑い。
+    #     JPXの検索索引は1行×2,462列になっていた。本来は行が並ぶ表。
+    if len(cols) > 60 and len(cols) > max(2, len(df)) * 2:
+        notes.append(f"1行あたり{len(cols)}列で行数は{len(df)}。縦横が逆に読めている疑い")
+
+    # 15) 2段見出し（タイトル行のあとに見出しが2行ある配布Excel）の疑い。
+    #     見出しが取れていないのに行数が多いときは、だいたいこれ。
+    if unnamed and len(df) > 50:
+        notes.append("2段見出しの配布Excelで見出しが取れていない疑い（結合に乗らない）")
+
+    return notes
+
+
+def code_column(df):
+    """証券コードの列名（分かれば）。"""
+    for c in df.columns:
+        if str(c) in _CODE_ALIASES:
+            return str(c)
+    try:
+        from core.merge import _code_column
+        got = _code_column(df)
+        return str(got) if got is not None else ""
+    except Exception:
+        return ""
+
+
+# ── 取得先のメタ情報（URL・形式・解析方法）──────────────────────────
+def build_meta():
+    """シート名 → {url, filename, site, api, format, parser, how, page} の対応。
+
+    コード内の定義リストから作る。手で表を持つと必ずずれるので持たない。
+    """
+    import core.bulk as B
+    meta = {}
+
+    def put(sheet, **kw):
+        meta.setdefault(str(sheet), {}).update({k: v for k, v in kw.items() if v})
+
+    J = "www.jpx.co.jp"
+    for t in getattr(B, "JPX_FILE_TARGETS", []):
+        put(t["sheet"], page=t.get("url"), site="JPX 日本取引所グループ",
+            filename=t.get("pattern", ""), fmt="xlsx/xls/csv", parser="配布ファイルを直読み",
+            how="掲載ページのHTMLからリンクを正規表現で選ぶ", host=J)
+    for t in getattr(B, "JPX_HTML_TARGETS", []):
+        put(t["sheet"], url=t.get("url"), page=t.get("url"), site="JPX 日本取引所グループ",
+            fmt="html", parser="pandas.read_html（表をそのまま）",
+            how="ページのHTMLの表を読む", host=J)
+    for t in getattr(B, "JPX_JS_TARGETS", []):
+        put(t["sheet"], url=t.get("url"), page=t.get("url"), site="JPX 日本取引所グループ",
+            fmt="html(JS描画)", parser="ブラウザで描画後のDOMから表",
+            how="JSで描くページなのでブラウザを使う", host=J)
+    for t in getattr(B, "JPX_JSON_FILE_TARGETS", []):
+        put(t["sheet"], api=t.get("json"), url=t.get("json"), page=t.get("referer"),
+            site="JPX 日本取引所グループ", fmt="json→csv",
+            parser=f"JSONの{t.get('file')}が実ファイル名・{t.get('date')}が日付",
+            how="automationのJSONを読んで実ファイルを取る", host=J)
+    for t in getattr(B, "JPX_PDF_TARGETS", []):
+        put(t["sheet"], url=t.get("direct") or "", page=t.get("url") or "",
+            site="JPX 日本取引所グループ", fmt="pdf",
+            parser=f"pdfparse.parse_{t.get('parser', 'raw')}",
+            how=("URLを日付で組む（直リンク）" if t.get("direct")
+                 else "掲載ページのリンクから選ぶ"), host=J)
+    for t in getattr(B, "JSDA_FILE_TARGETS", []):
+        put(t["sheet"], page=t.get("url"), site="日本証券業協会",
+            filename=t.get("pattern", ""), fmt="csv/xlsx", parser="配布ファイルを直読み",
+            how="掲載ページのリンクを正規表現で選ぶ", host="market.jsda.or.jp")
+    for t in getattr(B, "EXSTATS_TARGETS", []):
+        put(t["sheet"], url=t.get("url"), page=t.get("url"),
+            site={"jpx": "JPX", "fse": "福岡証券取引所", "nse": "名古屋証券取引所",
+                  "sse": "札幌証券取引所"}.get(t.get("src"), t.get("src", "")),
+            fmt="html", parser="pandas.read_html", how="統計ページの表を読む")
+    host_jax = "www.japanalternativex.co.jp"
+    for row in getattr(B, "JAX_CSV_TARGETS", []):
+        sheet, path, fname = (list(row) + ["", ""])[:3]
+        put(sheet, api=f"POST https://{host_jax}/api/download",
+            url=f"https://{host_jax}{path}", filename=fname,
+            site="JapanAlternativeX（PTS）", fmt="csv(cp932)",
+            parser="CSVの見出し行を点数付けで選んで読む",
+            how="POST /api/download に {url, filename} を投げる（GETは404）", host=host_jax)
+    for row in getattr(B, "JAX_FILES", []):
+        sheet, path = (list(row) + [""])[:2]
+        put(sheet, url=f"https://{host_jax}{path}", site="JapanAlternativeX（PTS）",
+            fmt="xlsx", parser="Excelを直読み", how="日付をURLに入れて直取り", host=host_jax)
+    put("JAX_株式相場表",
+        url="https://www.japanalternativex.co.jp/files/daily_quotes_reports/ohlc-report-{ymd}.pdf",
+        page="https://www.japanalternativex.co.jp/ja/market-info",
+        site="JapanAlternativeX（PTS）", fmt="pdf",
+        parser="jaxquote.parse_pdf（コードを見つけて末尾10個の数値を取る）",
+        how="Referer が無いと403。付けて直取り。無い日は前営業日へ", host=host_jax)
+    host_jnx = "www.japannext.co.jp"
+    for row in getattr(B, "JPTS_CSV", []):
+        sheet, url = (list(row) + [""])[:2]
+        put(sheet, url=url, site="Japannext証券（PTS）", fmt="csv",
+            parser="CSVの見出し行を点数付けで選んで読む",
+            how="配布CSVを直取り（セッション別のパスを組む）", host=host_jnx)
+    for row in getattr(B, "JPTS_DATED_CSV", []):
+        sheet, url = (list(row) + [""])[:2]
+        put(sheet, url=url, site="Japannext証券（PTS）", fmt="csv",
+            parser="CSVを読む（先頭のメタ行を外して日付を列にする）",
+            how="日付をURLに入れて直取り", host=host_jnx)
+    for row in getattr(B, "JPTS_DATED_XLSX", []):
+        sheet, url = (list(row) + [""])[:2]
+        put(sheet, url=url, site="Japannext証券（PTS）", fmt="xlsx",
+            parser="Excelを直読み", how="日付をURLに入れて直取り", host=host_jnx)
+    for row in getattr(B, "JPTS_INFO_JS", []):
+        sheet, url = (list(row) + [""])[:2]
+        put(sheet, url=url, site="Japannext証券（PTS）", fmt="js(配列代入文)",
+            parser="正規表現で var[n]=[..]; を取り、csv.readerで列に割る",
+            how="JSONではなくJSの配列代入文。夜間立会の最中でも取れる", host=host_jnx)
+    for row in getattr(B, "JPTS_MASTER", []):
+        sheet, url = (list(row) + [""])[:2]
+        put(sheet, url=url, site="Japannext証券（PTS）", fmt="json",
+            parser="JSONを直読み", how="銘柄マスターを直取り", host=host_jnx)
+    for code, sheet in getattr(B, "ODX_CONTENTS", []):
+        put(sheet, api=f"https://api.odx.co.jp/contents/file?contentsCode={code}",
+            site="大阪デジタルエクスチェンジ（PTS）", fmt="xlsx/csv",
+            parser="ポインタJSONのurlを辿って実ファイルを読む",
+            how=f"contents/file?contentsCode={code} → {{url, filename}} → 実ファイル。"
+                "Referer/Originが無いと403", host="api.odx.co.jp")
+    for grp, kind in (("REGIONAL_FSE_DATED", "日付入り"), ("REGIONAL_FSE_MONTHLY", "月次"),
+                      ("REGIONAL_FSE_STATIC", "固定URL"), ("REGIONAL_NSE_DATED", "日付入り"),
+                      ("REGIONAL_NSE_MONTHLY", "月次"), ("REGIONAL_SSE_STATIC", "固定URL")):
+        for row in getattr(B, grp, []):
+            sheet, ext, url = (list(row) + ["", ""])[:3]
+            site = ("福岡証券取引所" if "FSE" in grp else
+                    "名古屋証券取引所" if "NSE" in grp else "札幌証券取引所")
+            put(sheet, url=url, site=site, fmt=ext,
+                parser=("pdfparse（文字位置で列を揃える）" if ext == "pdf" else "Excelを直読み"),
+                how=f"{kind}のURLを組んで直取り")
+    for sheet, (url, _x) in (getattr(B, "KABUTAN_RANKINGS", {}) or {}).items():
+        put(sheet, url=url, page=url, site="株探（kabutan.jp）", fmt="html",
+            parser="pandas.read_html（全ページ）", how="遅延の公開値のみ。全ページ辿る",
+            host="kabutan.jp")
+    for row in getattr(B, "KARAURI_PAGES", []):
+        sheet, url = (list(row) + [""])[:2]
+        put(f"空売り_{sheet}", url=url, page=url, site="karauri.net", fmt="html",
+            parser="pandas.read_html", how="ページの表を読む", host="karauri.net")
+    return meta
+
+
+# ── 1モードを走らせる ────────────────────────────────────────────────
+def audit_group(key, opts_extra=None):
+    """1グループを本番の fetcher で取得して、記録のリストを返す。"""
+    import pandas as pd
+    from core import bulk
+    from core.jobs import Job
+    from core.settings import MODES
+
+    g = GROUPS[key]
+    mode = g["mode"]
+    fetcher = bulk.BULK.get(mode)
+    if fetcher is None:
+        return [{"グループ": key, "モード": mode, "概要": "fetcherが無い", "確認済み": "いいえ"}]
+
+    # 既定オフのゲートを含め、全部オンにして確かめる。設定ファイルは書かない。
+    opts = {}
+    for m in MODES.values():
+        if m.get("gate"):
+            opts[m["gate"]] = True
+    opts.update({"sleep_min": 1.5, "jpx_browser_pages": False, "jpx_optional": True})
+    opts.update(opts_extra or {})
+
+    job = Job(mode, [], opts)
+    t0 = time.time()
+    err = ""
+    try:
+        payload = fetcher(job)
+    except Exception as e:
+        payload = {}
+        err = f"{type(e).__name__}: {e}"
+        job.logs.append({"level": "error", "msg": err, "trace": traceback.format_exc()[-800:]})
+    took = time.time() - t0
+
+    meta = build_meta()
+    logs = []
+    for entry in job.logs:
+        if isinstance(entry, dict):
+            logs.append(f"[{entry.get('level', '')}] {entry.get('msg', entry.get('message', ''))}")
+        else:
+            logs.append(str(entry))
+    errs_by_url = {str(e.get("url", "")): str(e.get("reason", ""))
+                   for e in getattr(job, "error_urls", []) or []}
+
+    recs = []
+    if not isinstance(payload, dict):
+        payload = {}
+    _save_sheets(key, payload)      # あとで取り直さずに検査だけやり直せるように残す
+    for sheet, df in payload.items():
+        if not isinstance(df, pd.DataFrame):
+            recs.append({"グループ": key, "モード": mode, "取得内容": str(sheet),
+                         "概要": f"DataFrameではない（{type(df).__name__}）",
+                         "確認済み": "いいえ"})
+            continue
+        m = meta.get(str(sheet), {})
+        notes = check_notation(sheet, df)
+        ok = len(df) > 0 and not any("0行" in n for n in notes)
+        recs.append({
+            "グループ": key,
+            "モード": mode,
+            "モード名": MODES.get(mode, {}).get("label", mode),
+            "取得内容": str(sheet),
+            "URL": m.get("url", ""),
+            "正規のファイル名": m.get("filename", ""),
+            "サイト名": m.get("site", ""),
+            "取得API": m.get("api", ""),
+            "取得時のファイル形式": m.get("fmt", ""),
+            "解析方法": m.get("parser", ""),
+            "取得ページのURL": m.get("page", ""),
+            "スクレイピング手法": m.get("how", ""),
+            "行数": len(df),
+            "列数": len(df.columns),
+            "ヘッダー項目すべて": " / ".join(str(c) for c in df.columns),
+            "コード列": code_column(df),
+            "分析方法": ("証券コードで横結合できる" if code_column(df)
+                        else "コード列が無いので単独シート"),
+            "概要": "；".join(notes) if notes else "ずれは見つからなかった",
+            "確認済み": "はい" if ok else "いいえ",
+            "UI側で使えるのか": "はい（項目として選べる）",
+            "抽出ロイド君で使えるページ名": MODES.get(mode, {}).get("label", mode),
+            "秒": round(took, 1),
+        })
+
+    if not recs:
+        recs.append({
+            "グループ": key, "モード": mode,
+            "モード名": MODES.get(mode, {}).get("label", mode),
+            "取得内容": "(1枚も取れなかった)",
+            "概要": err or "payloadが空。" + "／".join(logs[-3:]),
+            "確認済み": "いいえ",
+            "UI側で使えるのか": "はい（項目としては出る）",
+            "抽出ロイド君で使えるページ名": MODES.get(mode, {}).get("label", mode),
+            "秒": round(took, 1),
+        })
+    for r in recs:
+        r["ログ末尾"] = " ／ ".join(logs[-4:])
+        if errs_by_url:
+            r["失敗したURL"] = " ／ ".join(f"{u} → {why}"
+                                      for u, why in list(errs_by_url.items())[:4])
+    return recs
+
+
+def _out_dir():
+    from core.settings import OUT_DIR
+    d = os.path.join(OUT_DIR, OUT_SUB)
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def _sheet_dir(group):
+    d = os.path.join(_out_dir(), "sheets", group)
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def _save_sheets(group, payload):
+    """取れた表をそのまま残す。検査項目を足したときに取り直さずに済む。"""
+    import pandas as pd
+    from core.utils import clean_file_stem
+    d = _sheet_dir(group)
+    for sheet, df in (payload or {}).items():
+        if not isinstance(df, pd.DataFrame):
+            continue
+        try:
+            name = clean_file_stem(str(sheet), ".csv")
+            df.to_csv(os.path.join(d, name), index=False, encoding="utf-8-sig")
+        except Exception:
+            pass
+
+
+def recheck():
+    """保存した表を読み直して、検査だけやり直す（取得はしない）。"""
+    import glob
+
+    import pandas as pd
+    from core.settings import MODES
+    base = os.path.join(_out_dir(), "sheets")
+    if not os.path.isdir(base):
+        print("保存した表がありません。先に --group を走らせてください。")
+        return 1
+    old = {(r.get("モード"), r.get("取得内容")): r for r in load()}
+    meta = build_meta()
+    out = []
+    for gdir in sorted(glob.glob(os.path.join(base, "*"))):
+        group = os.path.basename(gdir)
+        mode = GROUPS.get(group, {}).get("mode", group)
+        for path in sorted(glob.glob(os.path.join(gdir, "*.csv"))):
+            try:
+                df = pd.read_csv(path, dtype=str, keep_default_na=False,
+                                 na_values=[""], low_memory=False)
+            except Exception as e:
+                print(f"  読めない: {path} {e}")
+                continue
+            sheet = os.path.splitext(os.path.basename(path))[0]
+            prev = old.get((mode, sheet), {})
+            # 保存した表の正しいシート名は、元の記録から拾う（ファイル名は整形済み）
+            for (m, s) in old:
+                if m == mode and s.replace("/", "_") == sheet:
+                    sheet = s
+                    prev = old[(m, s)]
+                    break
+            m = meta.get(sheet, {})
+            notes = check_notation(sheet, df)
+            cc = code_column(df)
+            r = dict(prev)
+            r.update({
+                "グループ": group, "モード": mode,
+                "モード名": MODES.get(mode, {}).get("label", mode),
+                "取得内容": sheet,
+                "URL": m.get("url", "") or prev.get("URL", ""),
+                "正規のファイル名": m.get("filename", "") or prev.get("正規のファイル名", ""),
+                "サイト名": m.get("site", "") or prev.get("サイト名", ""),
+                "取得API": m.get("api", "") or prev.get("取得API", ""),
+                "取得時のファイル形式": m.get("fmt", "") or prev.get("取得時のファイル形式", ""),
+                "解析方法": m.get("parser", "") or prev.get("解析方法", ""),
+                "取得ページのURL": m.get("page", "") or prev.get("取得ページのURL", ""),
+                "スクレイピング手法": m.get("how", "") or prev.get("スクレイピング手法", ""),
+                "行数": len(df), "列数": len(df.columns), "コード列": cc,
+                "ヘッダー項目すべて": " / ".join(str(c) for c in df.columns),
+                "分析方法": ("証券コードで横結合できる" if cc else "コード列が無いので単独シート"),
+                "概要": "；".join(notes) if notes else "ずれは見つからなかった",
+                "確認済み": "はい" if len(df) > 0 else "いいえ",
+                "UI側で使えるのか": "はい（項目として選べる）",
+                "抽出ロイド君で使えるページ名": MODES.get(mode, {}).get("label", mode),
+            })
+            out.append(r)
+    p = os.path.join(_out_dir(), JSONL)
+    with open(p, "w", encoding="utf-8") as f:
+        for r in out:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    print(f"{len(out)} 行を検査し直しました → {p}")
+    return 0
+
+
+def append(recs):
+    p = os.path.join(_out_dir(), JSONL)
+    with open(p, "a", encoding="utf-8") as f:
+        for r in recs:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    return p
+
+
+def load():
+    p = os.path.join(_out_dir(), JSONL)
+    if not os.path.exists(p):
+        return []
+    out = []
+    with open(p, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line:
+                try:
+                    out.append(json.loads(line))
+                except json.JSONDecodeError:
+                    pass
+    return out
+
+
+COLUMNS = ["グループ", "モード", "モード名", "取得内容", "URL", "正規のファイル名", "サイト名",
+           "取得内容詳細", "取得API", "取得時のファイル形式", "解析方法", "分析方法",
+           "取得ページのURL", "スクレイピング手法", "行数", "列数", "コード列",
+           "ヘッダー項目すべて", "概要", "原因（確認済み）", "直し方", "確認済み", "UI側で使えるのか",
+           "抽出ロイド君で使えるページ名", "秒", "ログ末尾", "失敗したURL"]
+
+
+# ── 取れなかったものの原因（2026-12-10に1件ずつ当たって確かめた）────────
+# ログの文面だけでは「サイトが変わった」「この環境だけ」「その日は該当が無い」の
+# 区別がつかないので、実際にURLを叩いて確かめた結果をここに置く。
+# key はシート名、値は (原因, 直し方)。
+DIAGNOSIS = {
+    # 株探：本番の fetch_public_url は「検証したIPへ直結」する（SSRF対策）。
+    # この環境の出口IPに対して株探が405を返す。プロキシ経由なら200で取れた。
+    # 利用者のPCは直結でも家庭/社内のIPなので通る見込みだが、ここでは確かめられない。
+    **{s: ("この環境の出口IPに405。プロキシ経由では200で取れた（69,412B）。"
+           "サイト側の変更ではなくIP由来の可能性が高い",
+           "利用者のPCで1回動かして確かめる。405が出るならヘッダ/間隔を見直す")
+       for s in ("売買代金ランキング", "出来高ランキング", "52週高値更新", "52週安値更新",
+                 "PTS昼_値上がり率", "PTS昼_値下がり率", "PTS昼_売買代金", "PTS昼_出来高",
+                 "PTS夜_値上がり率", "PTS夜_値下がり率", "PTS夜_売買代金", "PTS夜_出来高",
+                 "適時開示", "決算速報", "大株主ディレクトリ")},
+    # 札証：ページは200で返るが <table> が1つも無い。中身はPDF。
+    **{s: ("ページは200だが<table>が0個。中身はPDF（daily_report.pdf 等）。"
+           "HTML対象として登録しているのが合っていない",
+           "PDF対象に移してPDFを解析する")
+       for s in ("札証_空売り集計日次", "札証_空売り集計月次", "札証_空売り残高情報",
+                 "札証_月間出来高", "札証_時価総額")},
+    # 名証：同じく中身はPDF（./files/zenba.pdf）。
+    **{s: ("ページは200だが表は1行の飾り。中身は ./files/zenba.pdf",
+           "PDF対象に移す")
+       for s in ("名証_前場相場表", "名証_相場表速報")},
+    # JPX市況：<table>の見出しはあるが行はJSで描く。HTML対象では空になる。
+    **{s: ("<table>の見出し（市場名/出来高/売買代金/時価総額…）はあるが行が0。"
+           "本文をJavaScriptで描くページ",
+           "JPX_JS_TARGETS（ブラウザ描画）へ移す")
+       for s in ("株式・債券市況", "市況_過去5営業日")},
+    "外国人保有制限銘柄": (
+        "JASDECのページがフォーム式のCSVダウンロードに変わっていた。"
+        "対象会社と期間を選んで[CSVファイルダウンロード]を押す作りで、"
+        "静的な .csv リンクは1本も無い（_jasdec_find_csv_url は .csv しか探さない）",
+        "フォームへのPOST（対象会社=全て・期間指定）に作り替える"),
+    **{s: ("日付入りURL。その日に該当が無ければファイル自体が置かれない（異常ではない見込み）",
+           "該当のある日に取り直して確かめる")
+       for s in ("福証_空売り規制翌日", "福証_空売り価格規制", "福証_空売り価格規制2")},
+    "貸借1204_新規_その他": ("その週のこの区分が空（元ファイルに行が無い）",
+                        "異常ではない。元ファイル側の都合"),
+    "Japannext_2026-12-10_歩み値_夜": ("取得した時刻が夜間立会の前。まだ歩み値が無い",
+                                   "夜間立会のあとに取る"),
+    "エラー": ("jpxdetail は証券コードの指定が要るモード。銘柄なしで動かしたため",
+             "銘柄を指定して動かす"),
+    **{s: ("名証の月報PDFのうち、この表番号は該当ページが無いか1行だけ",
+           "元PDFを見て表番号の対応を確かめる")
+       for s in ("名証_月報株式投信_表11", "名証_月報株式投信_表12",
+                 "名証_月報株式投信_表16", "名証_月報株式投信_表17")},
+    **{s: ("福証の注意喚起ページ。該当が無い日は1行だけになる",
+           "該当のある日に取り直して確かめる")
+       for s in ("福証_注意喚起情報_1", "福証_注意喚起情報_2")},
+    **{s: ("1行×2千列以上。見出し行だけを列として読み、本文が行になっていない",
+           "索引の構造を見て行方向に読み直す")
+       for s in ("検索索引", "検索索引static")},
+    "JSDA_売買参考統計値": ("列名に改行が24個入り、20列が全行空。見出しが2段の配布ファイル",
+                     "見出しの段組みをほどいてから読む"),
+}
+
+# 失敗したときに fetcher が1行だけ返す「お知らせ用」の表。列名がこれだけなら中身は無い。
+_SENTINEL_HEADERS = {"Message", "メッセージ", "状態", "結果", "エラー", "note", "備考"}
+_HTTP_RE = re.compile(r"(HTTP\s*\d{3}|403|404|405|アクセス制限|タイムアウト|検出できません|"
+                      r"見つからない|データがありません|構成変更)")
+
+
+def refine(r):
+    """1行しかない表が「取得失敗のお知らせ」か「本当に1件だけ」かを分ける。
+
+    1行＝失敗とは限らない。制限値幅の該当銘柄は、その日に1銘柄だけなら1行で正しい。
+    逆に取得に失敗した fetcher は Message 1列の表を返す。列名で見分ける。
+    """
+    rows = r.get("行数")
+    header = [h.strip() for h in (r.get("ヘッダー項目すべて") or "").split(" / ") if h.strip()]
+    notes = [n for n in (r.get("概要") or "").split("；") if n.strip()]
+    notes = [n for n in notes if "1行だけ" not in n and n != "ずれは見つからなかった"]
+    if rows is None or rows > 1:
+        r["概要"] = "；".join(notes) if notes else "ずれは見つからなかった"
+        d = DIAGNOSIS.get(r.get("取得内容") or "")
+        if d:
+            r["原因（確認済み）"], r["直し方"] = d
+        return r
+    sentinel = len(header) <= 1 and (not header or header[0] in _SENTINEL_HEADERS)
+    if rows == 0 or sentinel:
+        why = ""
+        m = _HTTP_RE.search(r.get("ログ末尾") or "")
+        if m:
+            why = f"（ログ: {m.group(1)}）"
+        notes.insert(0, f"取得できていない{why}")
+        r["確認済み"] = "いいえ"
+    elif rows == 1:
+        notes.insert(0, "1行だが列は揃っている（その日の該当が1件という読み方でよい）")
+        r["確認済み"] = "はい"
+    r["概要"] = "；".join(notes)
+    d = DIAGNOSIS.get(r.get("取得内容") or "")
+    if d:
+        r["原因（確認済み）"], r["直し方"] = d
+    return r
+
+
+def report():
+    """記録から台帳（CSV・Markdown）を作る。"""
+    import pandas as pd
+    recs = [refine(dict(r)) for r in load()]
+    if not recs:
+        print("記録がありません。先に --group を走らせてください。")
+        return 1
+    df = pd.DataFrame(recs)
+    for c in COLUMNS:
+        if c not in df.columns:
+            df[c] = ""
+    df = df[[c for c in COLUMNS if c in df.columns]]
+    df = df.drop_duplicates(subset=["モード", "取得内容"], keep="last")
+    df = df.sort_values(["グループ", "取得内容"], kind="stable")
+
+    d = _out_dir()
+    csv = os.path.join(d, "抽出先台帳.csv")
+    df.to_csv(csv, index=False, encoding="utf-8-sig")
+
+    md = os.path.join(d, "抽出先台帳.md")
+    ok = (df["確認済み"] == "はい").sum()
+    issues = df[(df["概要"] != "ずれは見つからなかった") & (df["概要"] != "")]
+    with open(md, "w", encoding="utf-8") as f:
+        f.write("# 抽出先の台帳\n\n")
+        f.write(f"- 行数（確認したシート）: {len(df)}\n")
+        f.write(f"- 取得できた: {ok} / 取れなかった: {len(df) - ok}\n")
+        f.write(f"- 気になる点があった: {len(issues)}\n\n")
+        f.write("## グループごと\n\n| グループ | シート数 | 取得できた | 気になる点 |\n|---|---|---|---|\n")
+        for g, sub in df.groupby("グループ", sort=True):
+            si = sub[(sub["概要"] != "ずれは見つからなかった") & (sub["概要"] != "")]
+            f.write(f"| {g} | {len(sub)} | {(sub['確認済み'] == 'はい').sum()} | {len(si)} |\n")
+        f.write("\n## 気になる点\n\n")
+        for _, r in issues.iterrows():
+            f.write(f"- **{r['取得内容']}**（{r['モード']}）: {r['概要']}\n")
+    print(f"{csv}\n{md}\n{len(df)} 行 / 取得できた {ok} / 気になる点 {len(issues)}")
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="全抽出先を取得して中身まで確認する")
+    ap.add_argument("--group", help="グループ名。all で全部")
+    ap.add_argument("--report", action="store_true", help="記録から台帳を作る")
+    ap.add_argument("--recheck", action="store_true",
+                    help="保存した表を読み直して検査だけやり直す（取得しない）")
+    ap.add_argument("--list", action="store_true", help="グループの一覧")
+    a = ap.parse_args(argv)
+
+    if a.list:
+        for k, g in GROUPS.items():
+            print(f"{k:16s} {g['desc']}")
+        print("\n既定で走らせないもの（重い）:")
+        for k, why in HEAVY.items():
+            print(f"  {k:16s} {why}")
+        print("鍵が要るもの:")
+        for k, why in NEEDS_KEY.items():
+            print(f"  {k:16s} {why}")
+        return 0
+    if a.recheck:
+        return recheck()
+    if a.report:
+        return report()
+    if not a.group:
+        ap.print_help()
+        return 2
+    keys = list(GROUPS) if a.group == "all" else [k.strip() for k in a.group.split(",")]
+    for k in keys:
+        if k not in GROUPS:
+            print(f"知らないグループ: {k}")
+            return 2
+        print(f"=== {k} ({GROUPS[k]['desc']}) ===", flush=True)
+        recs = audit_group(k)
+        append(recs)
+        okc = sum(1 for r in recs if r.get("確認済み") == "はい")
+        print(f"    {len(recs)} シート / 取得できた {okc} / {recs[0].get('秒', '?')}秒", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
