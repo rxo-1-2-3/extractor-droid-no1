@@ -70,9 +70,38 @@ if (-not (Test-Path $zip) -or (Get-Item $zip).Length -lt 10000) {
   Say "  自動で落とせませんでした。ブラウザで落としてください（ログイン済みなら通ります）:"
   Say "    $BROWSER_URL"
   Say ""
-  $given = Read-Host "  落としたzipの場所（既定はダウンロードの main.zip）"
-  if (-not $given) { $given = Join-Path $env:USERPROFILE "Downloads\main.zip" }
-  if (-not (Test-Path $given)) { Die "zipが見つかりません: $given" }
+  # 名前はブラウザによって変わる。実際に落ちてくるのは
+  #   extractor-droid-no1-main.zip   （github.com の archive URL）
+  #   main.zip                        （名前を変えて保存した場合）
+  #   rxo-1-2-3-extractor-droid-no1-<SHA>.zip （API経路）
+  # なので決め打ちせず、新しい順に探す。
+  $look = @((Join-Path $env:USERPROFILE "Downloads"),
+            ([Environment]::GetFolderPath("Desktop")),
+            $PSScriptRoot, (Get-Location).Path) | Where-Object { $_ -and (Test-Path $_) }
+  $found = @()
+  foreach ($dir in ($look | Select-Object -Unique)) {
+    $found += Get-ChildItem $dir -Filter *.zip -File -ErrorAction SilentlyContinue |
+              Where-Object { $_.Name -match 'extractor-droid-no1|^main[^a-z]' }
+  }
+  $found = $found | Sort-Object LastWriteTime -Descending
+  $given = ""
+  if ($found.Count -ge 1) {
+    Say ""
+    Say "  見つけました:"
+    for ($i = 0; $i -lt [Math]::Min($found.Count, 5); $i++) {
+      Say ("    [{0}] {1}  ({2:yyyy-MM-dd HH:mm}, {3:N1} MB)" -f ($i + 1),
+           $found[$i].Name, $found[$i].LastWriteTime, ($found[$i].Length / 1MB))
+    }
+    $pick = Read-Host "  番号を選ぶ（[1] なら空のままEnter。別の場所なら場所を貼る）"
+    if (-not $pick) { $given = $found[0].FullName }
+    elseif ($pick -match '^\d+$' -and [int]$pick -ge 1 -and [int]$pick -le $found.Count) {
+      $given = $found[[int]$pick - 1].FullName
+    } else { $given = $pick.Trim('"') }
+  } else {
+    $given = (Read-Host "  落としたzipの場所を貼ってください").Trim('"')
+  }
+  if (-not $given -or -not (Test-Path $given)) { Die "zipが見つかりません: $given" }
+  Say "  使うzip: $(Split-Path $given -Leaf)"
   Copy-Item $given $zip -Force
 }
 OK ("zip {0:N1} MB" -f ((Get-Item $zip).Length / 1MB))

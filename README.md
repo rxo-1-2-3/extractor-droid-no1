@@ -1041,6 +1041,53 @@ https://www.jpx.co.jp/automation/markets/indices/topix/files/topixweight_j.csv
 
 判定は `core/limitexpand.py`。
 
+## ewave は Pine版と一致していない
+
+2026-12-10 に初めて突き合わせた。**忠実な移植になっていない。**
+
+7203 の1分足2,852本（TradingViewのエクスポート。Pineの判定が1,985行）で、
+設定を振って一番合う点を探した結果。
+
+| 項目 | 一致率（ATR×6・100点） |
+|---|---|
+| Wave | **34%** |
+| Status | 63% |
+| Pattern | 42% |
+| 方向 | 58% |
+| ダウ | 56% |
+
+設定を振っても**平均5割前後が上限**だった（ATR×6が最良。zigzag 0.05〜3%、
+ATR×2〜20 を試した）。符号の対応は正しい（双方 13・12・3・4 など同じ体系）。
+
+### 食い違いは wave 13 に偏っている
+
+| Pine | こちら | 件数 |
+|---|---|---|
+| 13 | 13 | 23（一致） |
+| **3** | **13** | 14 |
+| **4** | **13** | 7 |
+| **14** | **13** | 6 |
+| **12** | **13** | 5 |
+
+**13（C波）が吸い込み口になっている。** Pineが推進波（3・4）や別の修正波
+（14=D・12=B）と言う場面でも、こちらは 13 を出す。
+方向も58%（ほぼ五分）で、同じ原因と見ている。
+
+転換点の検出そのものではなく、**候補の選び方（`best = cands[0]` の順位付け）**
+が違う可能性が高い。Pine側のソースと設定が分かれば詰められる。
+
+### 測り直す道具
+
+```
+python tools/ewave_vs_pine.py <TradingViewのCSV> --sweep
+python tools/ewave_vs_pine.py <CSV> --mult 6 --step 10
+```
+
+**指標の列が空だと比較できない。** 値が出るのは `plot()` した系列だけで、
+`label` や `line` で描いたものはエクスポートに乗らない。
+実際、同時にもらった 4661 と 6522 のエクスポートは空だった
+（6522 は指標の列すら無かった）。
+
 ## エリオット波動（詳しい判定）― モード `ewscan` / `/technical`
 
 保存済みの日足だけを使う。**通信しない**ので1.5秒ルールには関係なく、何度でも回せる。
@@ -1238,7 +1285,8 @@ Japannext の **U-Market（DAYU）は制限値幅が東証の約2倍**（同社�
 |---|---|
 | `tools/selfcheck.py` | Pythonの版・ライブラリ・全モジュールの読み込み・モード定義・設定・全画面とAPI・CLIをまとめて見る（通信なし） |
 | `tools/audit_docs.py` | コードとREADME・画面を突き合わせ、記載漏れと「画面に出ていない機能」を探す |
-| `tools/factcheck.py` | 仕様書（SPEC_PROMPT.md）とコードの食い違いを機械的に探す |
+| `tools/ewave_vs_pine.py  Pine版との突き合わせ（一致率と食い違いの型）
+tools/factcheck.py` | 仕様書（SPEC_PROMPT.md）とコードの食い違いを機械的に探す |
 | `tools/build_manual.py` | README.md から取説HTML（`docs/manual.html` と `templates/_manual_body.html`）を作り直す。**READMEを直したら必ず流す** |
 
 ### 通信せずに動きを試す

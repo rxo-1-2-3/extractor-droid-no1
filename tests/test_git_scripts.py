@@ -247,6 +247,29 @@ class TestZipUpdate:
         assert 'Test-Path (Join-Path $dst ".git")' in body
         assert "Git更新.bat の方が安全" in body
 
+    def test_zipを名前で探す(self):
+        # 実際に落ちてくる名前はブラウザによって違う
+        #   extractor-droid-no1-main.zip  （github.com の archive URL）
+        #   main.zip / main (1).zip        （名前を変えた・2回目）
+        #   rxo-1-2-3-extractor-droid-no1-<SHA>.zip （API経路）
+        import re
+        body = self._body()
+        m = re.search(r"\$_\.Name -match '([^']+)'", body)
+        assert m, "zipを名前で探していない"
+        pat = re.compile(m.group(1))
+        for name in ("extractor-droid-no1-main.zip", "main.zip", "main (1).zip",
+                     "rxo-1-2-3-extractor-droid-no1-8f693b4.zip"):
+            assert pat.search(name), f"{name} を拾えない"
+        for name in ("maintenance.zip", "notes.zip", "写真.zip"):
+            assert not pat.search(name), f"{name} まで拾っている"
+
+    def test_探す場所が複数(self):
+        body = self._body()
+        assert "Downloads" in body and 'GetFolderPath("Desktop")' in body
+
+    def test_新しい順に出す(self):
+        assert "Sort-Object LastWriteTime -Descending" in self._body()
+
     def test_弱いところを書いてある(self):
         # 消えたファイルが残る、という性質を隠さない
         assert "消えたファイルが残る" in self._body()
