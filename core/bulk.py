@@ -3968,9 +3968,18 @@ def fetch_pricerange(job):
             segments = ticksize.parse_topix_weight(body)
         except Exception as e:
             job.log("warn", f"TOPIXの区分表を取れません。呼値の丸めをしません（{e}）")
+        # 通常に戻る日の判定に、効力発生日以降の四本値と売買高が要る。
+        # 解除の告示は出ないので、ここから推定するしかない。
+        bars = {}
+        try:
+            from . import store
+            for r in store.fetch_prices() or []:
+                bars.setdefault(str(r.get("code")), []).append(r)
+        except Exception as e:
+            job.log("warn", f"四本値を読めません。戻りの判定をしません（{e}）")
         stock_rows, etf_rows, notes = limitexpand.judge(
             is_business=is_business_day, closes=closes or None,
-            segments=segments or None)
+            segments=segments or None, bars=bars or None)
         if stock_rows:
             payload["値幅拡大_内国株"] = pd.DataFrame(stock_rows)
             job.log("success", f"2営業日連続で該当した内国株 {len(stock_rows)} 件。"

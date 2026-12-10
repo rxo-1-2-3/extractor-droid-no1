@@ -236,10 +236,14 @@ class TestJudge:
         assert stock == []
 
     def test_外国銘柄と戻りの注意を必ず添える(self, raws):
+        # 2026-12-10 に戻りの判定を実装した。四本値があれば判定し、
+        # 無ければ「判定していない」と書く。どちらかは必ず注記する。
         raws("2026-12-10", L.STOCK_STEM, [{"コード": "3441", "種別": "1"}])
         _, _, notes = L.judge(is_business=biz)
         assert any("重複上場外国銘柄" in n for n in notes)
-        assert any("通常に戻り" in n for n in notes)
+        assert any("判定していません" in n for n in notes), "四本値が無い旨の注記が無い"
+        _, _, n2 = L.judge(is_business=biz, bars={"3441": []})
+        assert any("通常に戻る日は" in x for x in n2) or any("判定していません" in x for x in n2)
 
     def test_呼値の丸めについて注記する(self, raws):
         # 2026-12-10 に丸めを実装した。区分表があれば丸め、無ければ丸めない。
@@ -262,3 +266,126 @@ class TestRules:
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
+
+
+class TestRelease:
+    """拡大が通常に戻る日。
+
+    公式告示の注記（確認した10本すべて同じ文言）:
+      「ストップ高（安）以外の値段で売買が成立した場合には、その翌営業日から
+        通常の制限値幅に戻ります（ストップ高（安）値段でのみ売買が成立した
+        場合や、売買がないままストップ高（安）気配で立会終了となった場合に
+        おいては、制限値幅の拡大を継続します）」
+
+    **解除の告示は出ない。** 四本値と売買高から推定するしかない。
+    """
+
+    @pytest.fixture
+    def raws(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(L, "RAW_DIR", str(tmp_path))
+        def put(day, stem, rows):
+            folder = tmp_path / day
+            folder.mkdir(exist_ok=True)
+            pd.DataFrame(rows).to_csv(folder / f"{stem}.csv", index=False,
+                                      encoding="cp932")
+        return put
+
+    # 3297 東武住販。2026-10-15 の告示で 10-16 から上限1,600円に拡大。
+    # 基準値段1,760円・ストップ高3,360円・ストップ安1,360円。
+    BARS_3297 = [
+        {"date": "2026-10-14", "open": 1460, "high": 1460, "low": 1460,
+         "close": 1460, "volume": 10400},
+        {"date": "2026-10-15", "open": 1760, "high": 1760, "low": 1760,
+         "close": 1760, "volume": 11500},
+        {"date": "2026-10-16", "open": 1994, "high": 1995, "low": 1993,
+         "close": 1994, "volume": 285000},
+        {"date": "2026-10-19", "open": 1994, "high": 1994, "low": 1993,
+         "close": 1993, "volume": 89400},
+    ]
+
+    def test_実例で戻る日が合う(self):
+        got, why, on = L.release_date(self.BARS_3297, "2026-10-16",
+                                      stop_high=3360, stop_low=1360, is_business=biz)
+        assert got == "2026-10-19", got
+        assert why == L.RELEASED and on == "2026-10-16"
+
+    def test_ストップ値段以外で約定したら解除(self):
+        off, why = L.traded_off_stop(self.BARS_3297[2], 3360, 1360)
+        assert off is True and why == L.RELEASED
+
+    def test_ストップ値段のみの約定は継続(self):
+        bar = {"date": "2026-10-15", "open": 1760, "high": 1760, "low": 1760,
+               "close": 1760, "volume": 11500}
+        off, why = L.traded_off_stop(bar, 1760, 1160)
+        assert off is False and why == L.CONTINUE_STOP_ONLY
+
+    def test_売買高0は継続(self):
+        bar = {"date": "x", "open": 1760, "high": 1760, "low": 1760,
+               "close": 1760, "volume": 0}
+        off, why = L.traded_off_stop(bar, 1760, 1160)
+        assert off is False and why == L.CONTINUE_NO_TRADE
+
+    def test_ストップ安側だけに張り付いても継続(self):
+        bar = {"date": "x", "open": 400, "high": 400, "low": 400,
+               "close": 400, "volume": 5000}
+        off, why = L.traded_off_stop(bar, 2000, 400)
+        assert off is False and why == L.CONTINUE_STOP_ONLY
+
+    def test_四本値が無ければ判定しない(self):
+        assert L.traded_off_stop(None, 100, 10) == (None, "四本値が無い")
+        assert L.traded_off_stop({"date": "x"}, 100, 10)[0] is None
+
+    def test_ストップ値段が分からなければ判定しない(self):
+        bar = {"date": "x", "close": 100, "volume": 1}
+        assert L.traded_off_stop(bar, None, None)[0] is None
+
+    def test_効力発生日より前は見ない(self):
+        # 10-14・10-15 は拡大前。ここを見て解除と言ってはいけない
+        got, _why, on = L.release_date(self.BARS_3297, "2026-10-16",
+                                       stop_high=3360, stop_low=1360, is_business=biz)
+        assert on == "2026-10-16"
+
+    def test_継続中なら戻る日を出さない(self):
+        bars = [{"date": "2026-10-16", "open": 3360, "high": 3360, "low": 3360,
+                 "close": 3360, "volume": 1000}]
+        got, why, _on = L.release_date(bars, "2026-10-16", stop_high=3360,
+                                       stop_low=1360, is_business=biz)
+        assert got is None and why == L.CONTINUE_STOP_ONLY
+
+    def test_四本値が1日も無ければNone(self):
+        got, why, _on = L.release_date([], "2026-10-16", stop_high=3360,
+                                       stop_low=1360, is_business=biz)
+        assert got is None and "四本値が無い" in why
+
+    def test_戻る日は営業日に送る(self):
+        # 金曜に解除条件を満たしたら、戻るのは翌月曜
+        bars = [{"date": "2026-10-16", "open": 1994, "high": 1995, "low": 1993,
+                 "close": 1994, "volume": 285000}]
+        got, _why, _on = L.release_date(bars, "2026-10-16", stop_high=3360,
+                                        stop_low=1360, is_business=biz)
+        assert got == "2026-10-19", "土日を飛ばしていない"
+
+    def test_judgeの行に戻る日が入る(self, raws):
+        raws("2026-10-14", L.STOCK_STEM, [{"コード": "3297", "種別": "1"}])
+        raws("2026-10-15", L.STOCK_STEM, [{"コード": "3297", "種別": "1"}])
+        import datetime as dt
+        rows, _e, _n = L.judge(as_of=dt.date(2026, 10, 15), is_business=biz,
+                               closes={"3297": 1760.0},
+                               bars={"3297": self.BARS_3297}, days=5)
+        assert len(rows) == 1
+        r = rows[0]
+        # 告示の数値と一致すること
+        assert r["基準値段"] == 1760.0
+        assert r["拡大後の制限値幅"] == 1600
+        assert r["ストップ高"] == 3360.0 and r["ストップ安"] == 1360.0
+        assert r["拡大の開始日"] == "2026-10-16"
+        assert r["通常に戻る日"] == "2026-10-19"
+        assert r["戻る判定の理由"] == L.RELEASED
+
+    def test_四本値を渡さなければ継続中と出す(self, raws):
+        raws("2026-10-14", L.STOCK_STEM, [{"コード": "3297", "種別": "1"}])
+        raws("2026-10-15", L.STOCK_STEM, [{"コード": "3297", "種別": "1"}])
+        import datetime as dt
+        rows, _e, _n = L.judge(as_of=dt.date(2026, 10, 15), is_business=biz,
+                               closes={"3297": 1760.0}, days=5)
+        assert rows[0]["通常に戻る日"] == "（継続中）"

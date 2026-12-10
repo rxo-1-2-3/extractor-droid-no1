@@ -232,7 +232,95 @@ def expanded(base_price, side, tick_kind=None):
     }
 
 
-def judge(as_of=None, is_business=None, days=30, closes=None, segments=None):
+# ── 拡大が通常に戻る日 ────────────────────────────────────────────────
+# 公式告示の注記（2026-10-15 ほか、確認した10本すべて同じ文言）:
+#   「ストップ高（安）以外の値段で売買が成立した場合には、その翌営業日から
+#     通常の制限値幅に戻ります（ストップ高（安）値段でのみ売買が成立した
+#     場合や、売買がないままストップ高（安）気配で立会終了となった場合に
+#     おいては、制限値幅の拡大を継続します）」
+#
+# **解除の告示は出ない。** JPXが出すのは拡大の告示だけなので、四本値と
+# 出来高から判定するしかない。必要な材料は prices 表にある。
+#
+# 実データで検算した例（3297 東武住販。2026-10-15 の告示で 10-16 から
+# 上限1,600円に拡大。基準値段1,760円・ストップ高3,360円）:
+#   10-16  1994/1995/1993/1994  出来高285,000
+#          → ストップ高3,360以外の値段で成立 → 10-19 から通常に戻る
+#   拡大は 10-16 の1日だけだった。
+def _next_business(day, is_business=None):
+    """その日の翌営業日。"""
+    from datetime import timedelta
+    d = day + timedelta(days=1)
+    while is_business and not is_business(d):
+        d += timedelta(days=1)
+    return d
+
+
+CONTINUE_NO_TRADE = "売買高が0（ストップ気配のまま終了）"
+CONTINUE_STOP_ONLY = "ストップ値段でのみ約定"
+RELEASED = "ストップ値段以外で約定"
+
+
+def _num(v):
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return None if f != f else f          # NaN を弾く
+
+
+def traded_off_stop(bar, stop_high=None, stop_low=None):
+    """その日がストップ値段以外で成立したか。(判定, 理由) を返す。
+
+    判定は True（解除＝翌営業日から通常）/ False（継続）/ None（分からない）。
+    """
+    if not bar:
+        return None, "四本値が無い"
+    vol = _num(bar.get("volume"))
+    o, h, l, c = (_num(bar.get(k)) for k in ("open", "high", "low", "close"))
+    if vol is not None and vol <= 0:
+        return False, CONTINUE_NO_TRADE
+    vals = [x for x in (o, h, l, c) if x is not None]
+    if not vals:
+        return None, "四本値が無い"
+    stops = [x for x in (_num(stop_high), _num(stop_low)) if x is not None]
+    if not stops:
+        return None, "ストップ値段が分からない"
+    # 全部の値段がストップのどれかに一致＝ストップでのみ成立
+    if all(any(abs(v - st) < 1e-6 for st in stops) for v in vals):
+        return False, CONTINUE_STOP_ONLY
+    return True, RELEASED
+
+
+def release_date(bars, start, stop_high=None, stop_low=None, is_business=None):
+    """拡大の効力発生日 `start` から順に見て、通常に戻る日を返す。
+
+    戻り値は (戻る日 or None, 理由, 根拠にした日)。
+    None は「まだ拡大が続いている（または判定できない）」。
+    """
+    from datetime import date, timedelta
+    rows = sorted((b for b in (bars or []) if str(b.get("date") or "") >= str(start)),
+                  key=lambda b: str(b.get("date")))
+    for bar in rows:
+        off, why = traded_off_stop(bar, stop_high, stop_low)
+        if off is None:
+            return None, why, str(bar.get("date"))
+        if off:
+            d = str(bar.get("date"))
+            try:
+                nxt = date.fromisoformat(d) + timedelta(days=1)
+            except ValueError:
+                return None, why, d
+            while is_business and not is_business(nxt):
+                nxt += timedelta(days=1)
+            return nxt.isoformat(), why, d
+        # 継続。次の営業日を見る
+    last = str(rows[-1].get("date")) if rows else ""
+    return None, (CONTINUE_STOP_ONLY if rows else "効力発生日以降の四本値が無い"), last
+
+
+def judge(as_of=None, is_business=None, days=30, closes=None, segments=None,
+          bars=None):
     """翌営業日に値幅が拡大する銘柄を出す。
 
     as_of    … 判定する日（既定は原本のいちばん新しい日）
@@ -272,6 +360,15 @@ def judge(as_of=None, is_business=None, days=30, closes=None, segments=None):
             calc = expanded(base, side, tk) if base is not None else None
             if calc:
                 row.update(calc)
+                # 拡大の効力発生日は判定日の翌営業日
+                eff = _next_business(day, is_business)
+                row["拡大の開始日"] = eff.isoformat()
+                rel, why, on = release_date((bars or {}).get(code), eff.isoformat(),
+                                            calc.get("ストップ高"), calc.get("ストップ安"),
+                                            is_business)
+                row["通常に戻る日"] = rel or "（継続中）"
+                row["戻る判定の理由"] = why
+                row["戻る判定に見た日"] = on or ""
             else:
                 row["基準値段"] = "（終値が無いため未計算）"
             bucket.append(row)
@@ -279,8 +376,13 @@ def judge(as_of=None, is_business=None, days=30, closes=None, segments=None):
                      f"うち拡大は {len(bucket)} 件")
     notes.append("重複上場外国銘柄はファイルに載りますが、原則として拡大しません"
                  "（ここでは区別していないので、外国銘柄が混じることがあります）")
-    notes.append("拡大後にストップ値段以外で売買が成立すると翌営業日から通常に戻りますが、"
-                 "該当CSVだけでは分からないため、戻りの判定はしていません")
+    if bars:
+        notes.append("通常に戻る日は、効力発生日以降の四本値と売買高から判定しています"
+                     "（ストップ値段以外で成立した日の翌営業日。売買高0や"
+                     "ストップ値段のみの成立は継続）。解除の告示は出ないため推定です")
+    else:
+        notes.append("四本値が無いため、通常に戻る日を判定していません"
+                     "（拡大したままの前提で出しています）")
     if segments:
         notes.append(f"ストップ値段は呼値の単位に合わせています"
                      f"（TOPIXの区分表 {len(segments)}銘柄を使用。"
