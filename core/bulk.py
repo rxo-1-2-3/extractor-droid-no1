@@ -464,6 +464,8 @@ def parse_mtdaily(raw_df):
 _CSV_HEAD_HINT = ("コード", "銘柄", "名称", "日付", "年月", "申込", "基準", "市場", "業種",
                   "区分", "数量", "株数", "価格", "残高", "売", "買", "比率", "単元", "順位")
 _CSV_NUM_RE = re.compile(r"^[-+]?[\d.,%／/△▲\-　\s]+$")
+_CSV_HEAD_MAXLEN = 16      # 見出しのラベルらしい長さの上限
+_CSV_FIRST_BONUS = 0.5     # 1行目の下駄（注記が無いCSVでは見出しは1行目）
 
 
 def _df_from_csv_text(text):
@@ -477,17 +479,42 @@ def _df_from_csv_text(text):
     width = max(len(r) for r in rows)
 
     def _score(r):
+        # ヒント語は「個数」ではなく「割合」で見る。
+        # 個数で数えると、銘柄名にヒント語が1つ入っているだけのデータ行が
+        # 本物の見出しを上回ってしまう。実際に JAX の全銘柄一覧で起きていた：
+        #   見出し  id,symbol,name,name_en,margin_class,…   → 3.000
+        #   データ  13,1328,ＮＥＸＴ ＦＵＮＤＳ 金価格連動型上場投信,… → 4.667
+        # 「価格」1語で勝ってしまい、列名が1行目のデータになっていた。
+        # 割合にすると 3.000 対 2.000 で見出しが勝つ。
         cells = [c.strip() for c in r if c.strip()]
         if not cells:
             return -1.0
         nonnum = sum(1 for c in cells if not _CSV_NUM_RE.match(c))
-        hint = sum(1 for c in cells if any(h in c for h in _CSV_HEAD_HINT))
-        return hint * 3 + (nonnum / len(cells)) * 2 + (len(r) / width)
+        # 見出しは「短いラベル」。長い文の中のヒント語は数えない。
+        # 「金融商品取引所における新規上場銘柄のため」のような理由文に
+        # 「銘柄」が入っているだけでデータ行が見出しに勝っていた。
+        hint = sum(1 for c in cells
+                   if len(c) <= _CSV_HEAD_MAXLEN and any(h in c for h in _CSV_HEAD_HINT))
+        return (hint / len(cells)) * 3 + (nonnum / len(cells)) * 2 + (len(r) / width)
 
-    scan = list(range(min(25, len(rows))))              # 先頭25行から見出しを探す
-    hidx = max(scan, key=lambda i: _score(rows[i]))
+    # 先頭25行から見出しを探す。引き分けや紙一重のときは先頭の行を選ぶ
+    # （注記が無いCSVでは見出しは1行目。「東証整理銘柄」のように短くて
+    #  ヒント語を含むデータ行が、英語だけの本物の見出しに勝つのを防ぐ）。
+    scan = list(range(min(25, len(rows))))
+    hidx = max(scan, key=lambda i: _score(rows[i]) + (_CSV_FIRST_BONUS if i == 0 else 0))
     if _score(rows[hidx]) < 1.0:                        # 見出しらしさが弱い→従来規則(最大列数行)
         hidx = next((i for i, r in enumerate(rows) if len(r) == width), 0)
+    # 見出し行が無いCSVもある（Japannextの Web信用情報 は TIME 行の次から
+    # いきなり "1301","KYOKUYO",100.0,"LOAN" が並ぶ）。選んだ行に数値が多ければ
+    # それはデータなので、見出しとして食べずに連番の列名を振る。
+    # 食べていたせいで、毎回1銘柄が消えて列名もその日の1銘柄の値になっていた。
+    chosen = [c.strip() for c in rows[hidx] if c.strip()]
+    if chosen and sum(1 for c in chosen if _CSV_NUM_RE.match(c)) / len(chosen) >= 0.3:
+        hw = max(len(r) for r in rows)
+        head = [f"col_{i + 1}" for i in range(hw)]
+        body = [(r + [""] * hw)[:hw] for r in rows[hidx:]]
+        return pd.DataFrame(body, columns=head)
+
     hw = len(rows[hidx])                                # 本文は見出し行の列数にそろえる
     head, used = [], set()
     for i, h in enumerate(rows[hidx]):
@@ -2235,12 +2262,34 @@ def _note_internal_date(job, sheet, df, expect=None):
 
 
 def _jpts_csv_df(raw):
-    """Japannext CSV をDataFrameに。先頭の `TIME,...` メタ行があれば落とす。"""
+    """Japannext CSV をDataFrameに。先頭のメタ行を落とす。
+
+    メタ行は2種類ある。
+      ・`TIME,...`              1行
+      ・`Market,Date` ＋ 値の行  2行（例 `NGHT,2026-12-09`）
+
+    後者は、本体の列数がメタと同じ2列だと（売買単位調整）見出しの判定で
+    引き分けて先頭のメタ行が列名に採用され、列が `Market,Date`、
+    中身が `Symbol / Security Name` という表になっていた。
+    メタ行は落とし、そこに入っていた日付は `Date` 列として本体に足す
+    （中の日付の検査にも使うため）。
+    """
     text = _decode_csv(raw)
     lines = text.splitlines()
     if lines and lines[0].upper().startswith("TIME,"):
-        text = "\n".join(lines[1:])
-    return _jpts_fix_session(_df_from_csv_text(text))
+        return _jpts_fix_session(_df_from_csv_text("\n".join(lines[1:])))
+    meta_date = ""
+    if len(lines) >= 3 and lines[0].strip().upper().replace(" ", "") == "MARKET,DATE":
+        parts = [c.strip() for c in lines[1].split(",")]
+        if len(parts) >= 2:
+            meta_date = parts[1]
+        lines = lines[2:]
+        text = "\n".join(lines)
+    df = _jpts_fix_session(_df_from_csv_text(text))
+    if meta_date and not df.empty and not any(
+            str(c).strip().lower() in ("date", "日付") for c in df.columns):
+        df["Date"] = meta_date          # 中の日付の検査が使う
+    return df
 
 
 # セッションが入る列。CSVは Market、JSONは Group。

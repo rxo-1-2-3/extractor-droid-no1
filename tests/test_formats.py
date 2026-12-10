@@ -612,3 +612,197 @@ class TestPtsInfoJs:
             full = bulk._jpts_sheet_name("2026-12-09", name)
             assert len(full) <= 31
             assert full.endswith(("_昼", "_昼X", "_Uマーケット昼", "_夜"))
+
+
+class TestCsvHeaderDetection:
+    """CSVの見出し行の判定。ヒント語を個数で数えると data 行に負ける。
+
+    実際に JAX の全銘柄一覧（4,191銘柄）で起きていた：
+      見出し  id,symbol,name,name_en,margin_class,…           → 3.000
+      データ  13,1328,ＮＥＸＴ ＦＵＮＤＳ 金価格連動型上場投信,… → 4.667
+    銘柄名の「価格」1語でデータ行が勝ち、列名が1行目のデータになっていた。
+    割合で見れば 3.000 対 2.000 で見出しが勝つ。
+    """
+
+    JAX = ("id,symbol,name,name_en,margin_class,lot_size,base_px,max_px,min_px\n"
+           "1,1301,極洋,KYOKUYO CO.,L,100,4585.0,5285.0,3885.0\n"
+           "13,1328,ＮＥＸＴ　ＦＵＮＤＳ　金価格連動型上場投信,NEXT FUNDS GOLD,L,10,285.5,365.5,205.5\n"
+           "14,1329,ｉシェアーズ・コア　日経２２５,ISHARES CORE,L,1,6187.0,7187.0,5187.0\n")
+
+    def test_英語の見出しがデータ行に負けない(self):
+        from core import bulk
+        df = bulk._df_from_csv_text(self.JAX)
+        assert list(df.columns) == ["id", "symbol", "name", "name_en", "margin_class",
+                                    "lot_size", "base_px", "max_px", "min_px"]
+        assert len(df) == 3, "行が失われている"
+
+    def test_1行目のデータが行として残る(self):
+        from core import bulk
+        df = bulk._df_from_csv_text(self.JAX)
+        assert "1301" in set(df["symbol"]), "見出しに吸われて消えている"
+
+    def test_日本語の見出しは今も勝つ(self):
+        from core import bulk
+        text = ("説明の行\n"
+                "コード,銘柄名,基準値段,制限値幅\n"
+                "1301,極洋,4585,700\n")
+        df = bulk._df_from_csv_text(text)
+        assert list(df.columns) == ["コード", "銘柄名", "基準値段", "制限値幅"]
+
+    def test_注記が先にあっても見出しを見つける(self):
+        from core import bulk
+        text = ("本資料は参考値です,,,\n"
+                ",,,\n"
+                "コード,銘柄名,価格,数量\n"
+                "1301,極洋,4585,100\n")
+        df = bulk._df_from_csv_text(text)
+        assert list(df.columns) == ["コード", "銘柄名", "価格", "数量"]
+        assert len(df) == 1
+
+
+class TestJptsPreamble:
+    """Japannext の `Market,Date` 2行メタ。
+
+    本体の列数がメタと同じ2列だと（売買単位調整）見出しの判定が引き分けて
+    メタ行が列名になり、列 `Market,Date` ／ 中身 `Symbol / Security Name`
+    という表になっていた。
+    """
+
+    TWO_COL = ("Market,Date\n"
+               "NGHT,2026-12-09\n"
+               'Symbol,"Security Name"\n'
+               '1308,"LISTED INDEX FUND TOPIX"\n'
+               '130A,"VERITAS IN SILICO INC."\n')
+    WIDE = ("Market,Date\n"
+            "DAY,2026-12-09\n"
+            "Symbol,Security Name,Base Price,Lower Price Limit\n"
+            "1301,KYOKUYO,4535,3835\n")
+    TIME_META = ("TIME,2026-12-09 15:00\n"
+                 "Symbol,Security Name\n"
+                 "1301,KYOKUYO\n")
+
+    def test_2列の表でもメタ行を列名にしない(self):
+        from core import bulk
+        df = bulk._jpts_csv_df(self.TWO_COL.encode("utf-8"))
+        assert "Symbol" in df.columns and "Market" not in df.columns
+        assert len(df) == 2
+
+    def test_メタの日付をDate列として残す(self):
+        # 中の日付の検査が使うので捨てない
+        from core import bulk
+        df = bulk._jpts_csv_df(self.TWO_COL.encode("utf-8"))
+        assert set(df["Date"]) == {"2026-12-09"}
+
+    def test_本体にDate列があれば上書きしない(self):
+        from core import bulk
+        text = ("Market,Date\nDAY,2026-12-09\n"
+                "Symbol,Date\n1301,2026-12-08\n")
+        df = bulk._jpts_csv_df(text.encode("utf-8"))
+        assert set(df["Date"]) == {"2026-12-08"}
+
+    def test_列数が多い表はこれまでどおり(self):
+        from core import bulk
+        df = bulk._jpts_csv_df(self.WIDE.encode("utf-8"))
+        assert list(df.columns)[:2] == ["Symbol", "Security Name"]
+        assert len(df) == 1
+
+    def test_TIMEメタも落とす(self):
+        from core import bulk
+        df = bulk._jpts_csv_df(self.TIME_META.encode("utf-8"))
+        assert list(df.columns)[:2] == ["Symbol", "Security Name"]
+        assert len(df) == 1
+
+    def test_メタだけで中身が無くても落ちない(self):
+        from core import bulk
+        assert len(bulk._jpts_csv_df(b"Market,Date\nNGHT,2026-12-09\n")) <= 1
+
+    def test_シート名が壊れない(self):
+        # 以前は Date 列に銘柄名が入り Japannext_TSE REIT L_… になっていた
+        import types
+
+        from core import bulk
+        df = bulk._jpts_csv_df(self.TWO_COL.encode("utf-8"))
+        job = types.SimpleNamespace(log=lambda *_a: None)
+        assert bulk._note_internal_date(job, "x", df) == "2026-12-09"
+
+
+class TestHeaderlessCsv:
+    """見出し行が無いCSV。選んだ行を食べると1行消える。
+
+    Japannext の Web信用情報 は TIME 行の次からいきなりデータが並ぶ。
+    これを見出しとして食べていたため、毎回1銘柄が消え、列名もその日の
+    1銘柄の値（'1301','KYOKUYO','100.0','LOAN'）になっていた。
+    """
+
+    HEADERLESS = ('TIME,2026-12-10 14:44:02\n'
+                  '"1301","KYOKUYO",100.0,"LOAN"\n'
+                  '"1305","IF TPX",10.0,"LOAN"\n'
+                  '"1306","NFTOPIX",10.0,"LOAN"\n')
+
+    def test_1行も失わない(self):
+        from core import bulk
+        df = bulk._jpts_csv_df(self.HEADERLESS.encode("utf-8"))
+        assert len(df) == 3, f"{len(df)}行（1行消えている）"
+        assert "1301" in set(df["col_1"])
+
+    def test_連番の列名になる(self):
+        from core import bulk
+        df = bulk._jpts_csv_df(self.HEADERLESS.encode("utf-8"))
+        assert list(df.columns) == ["col_1", "col_2", "col_3", "col_4"]
+
+    def test_列名が日によって変わらない(self):
+        # 以前はその日の1銘柄の値が列名になっていた
+        from core import bulk
+        a = bulk._jpts_csv_df(self.HEADERLESS.encode("utf-8"))
+        other = self.HEADERLESS.replace("1301", "9999").replace("KYOKUYO", "ZZZ")
+        b = bulk._jpts_csv_df(other.encode("utf-8"))
+        assert list(a.columns) == list(b.columns)
+
+    def test_本物の見出しは食べる(self):
+        from core import bulk
+        text = "symbol,name,lot_size\n1301,KYOKUYO,100\n"
+        df = bulk._df_from_csv_text(text)
+        assert list(df.columns) == ["symbol", "name", "lot_size"]
+        assert len(df) == 1
+
+
+class TestJaxColumnsStayEnglish:
+    """JAXの8本すべてで、列名が1行目のデータにならないこと。
+
+    実物の見出し（すべて英語の短いラベル）を控えとして固定する。
+    理由文の「銘柄」や「東証整理銘柄」でデータ行が勝っていた。
+    """
+
+    HEADS = {
+        "list": "id,symbol,name,name_en,margin_class,lot_size,base_px,max_px,min_px",
+        "suspension": "symbol,name,name_en,start_dt,resume_dt,reason",
+        "margin_restriction": "symbol,name,name_en,state,reason",
+        "ssr": "symbol,name,name_en,trigger_time",
+    }
+    ROWS = {
+        "list": "13,1328,ＮＥＸＴ　ＦＵＮＤＳ　金価格連動型上場投信,NEXT FUNDS GOLD,L,10,285.5,365.5,205.5",
+        "suspension": ("690A,ｉシェアーズ 日本株 半導体メーカー,ISHARES MSCI,"
+                       "2026-12-10 08:20:00,,金融商品取引所における新規上場銘柄のため"),
+        "margin_restriction": "1382,ホーブ,HOB CO. LTD.,PTS信用取引の新規売り・買い禁止,東証整理銘柄",
+        "ssr": "338A,ＺｅｎｍｕＴｅｃｈ,ZENMUTECH,2026-12-10T01:52:23Z",
+    }
+
+    def test_どの表も見出しが勝つ(self):
+        from core import bulk
+        for key, head in self.HEADS.items():
+            text = head + "\n" + self.ROWS[key] + "\n"
+            df = bulk._df_from_csv_text(text)
+            assert list(df.columns) == head.split(","), f"{key}: {list(df.columns)}"
+            assert len(df) == 1, f"{key}: 行が消えている"
+
+    def test_理由文のヒント語で負けない(self):
+        from core import bulk
+        text = (self.HEADS["suspension"] + "\n" + self.ROWS["suspension"] + "\n")
+        assert bulk._df_from_csv_text(text).columns[0] == "symbol"
+
+    def test_短くてヒント語を含むデータでも負けない(self):
+        # 「東証整理銘柄」は6字でヒント語を含むが、見出しが勝つ必要がある
+        from core import bulk
+        text = (self.HEADS["margin_restriction"] + "\n"
+                + self.ROWS["margin_restriction"] + "\n")
+        assert bulk._df_from_csv_text(text).columns[0] == "symbol"
