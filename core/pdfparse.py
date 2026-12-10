@@ -37,14 +37,28 @@ _VOL_RE = re.compile(r"^([0-9][0-9,]*\.[0-9])(.*)$")       # 売買高は小数1
 _DASH = {"－", "―", "—", "--", "-", "ー"}
 
 
-def extract_text_lines(raw):
-    """PDFのバイト列から行テキストを取り出す。"""
+def extract_text_lines(raw, progress=None):
+    """PDFのバイト列から行テキストを取り出す。
+
+    progress(済, 全体) を渡すと途中で呼ぶ。**長いPDFは本当に長い。**
+    日報の株式相場表（stq_YYYYMMDD.pdf）は421ページあり、1ページ0.24秒で
+    全部で約100秒かかる。何も出ないと壊れたと思われるので、呼び出し側が
+    進捗を出せるようにしてある。
+    """
     import pdfplumber
     lines = []
     with pdfplumber.open(io.BytesIO(raw)) as pdf:
-        for page in pdf.pages:
+        pages = pdf.pages
+        total = len(pages)
+        every = max(1, total // 20)          # 多くて20回。出しすぎてもログが埋まる
+        for i, page in enumerate(pages, 1):
             txt = page.extract_text() or ""
             lines.extend(t.strip() for t in txt.split("\n") if t.strip())
+            if progress and (i % every == 0 or i == total):
+                try:
+                    progress(i, total)
+                except Exception:
+                    progress = None          # 進捗の失敗で解析を止めない
     return lines
 
 
@@ -110,9 +124,12 @@ def _split_quote_line(rest):
     return unit, name, head + [vwap, svol, val], note
 
 
-def parse_quotes(raw):
-    """日報・株式相場表PDF → DataFrame。解析できなければ空を返す。"""
-    lines = extract_text_lines(raw)
+def parse_quotes(raw, progress=None):
+    """日報・株式相場表PDF → DataFrame。解析できなければ空を返す。
+
+    421ページ・約100秒かかるので、progress(済, 全体) を渡せる。
+    """
+    lines = extract_text_lines(raw, progress=progress)
     rows, market, sector = [], None, None
     for line in lines:
         if "市場" in line and len(line) < 20 and not CODE_LINE_RE.match(line):
