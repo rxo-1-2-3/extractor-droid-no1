@@ -1607,6 +1607,14 @@ def fetch_jax(job):
         except Exception as e:
             job.log("error", f"{name}: {e}")
 
+    # 株式相場表（銘柄別の四本値。夜間の約定値はここにしかない）
+    if not job.stop_flag.is_set():
+        try:
+            from . import jaxquote
+            jaxquote.fetch(job, payload)
+        except Exception as e:
+            job.log("error", f"{jaxquote.SHEET if 'jaxquote' in dir() else 'JAX_株式相場表'}: {e}")
+
     if not payload:
         job.log("warn", "JapanAlternativeX のデータを取得できませんでした（アクセス制限の可能性）")
         return {"エラー": pd.DataFrame([{"メッセージ": "JapanAlternativeX：取得失敗"}])}
@@ -4047,7 +4055,8 @@ MODE_ITEMS = {
                          + list(JPX_PDF_TARGETS) + list(JPX_JSON_FILE_TARGETS)
                          + list(JSDA_FILE_TARGETS))]),
     "exstats": _dedup_keep([t["sheet"] for t in EXSTATS_TARGETS]),
-    "jax": _dedup_keep([t[0] for t in JAX_CSV_TARGETS] + [t[0] for t in JAX_FILES]),
+    "jax": _dedup_keep([t[0] for t in JAX_CSV_TARGETS] + [t[0] for t in JAX_FILES]
+                       + ["JAX_株式相場表"]),   # 銘柄別の四本値（PDF）
     "jpts": _dedup_keep([t[0] for t in (list(JPTS_MASTER) + list(JPTS_CSV)
                                         + list(JPTS_INFO_JS)
                                         + list(JPTS_DATED_CSV) + list(JPTS_DATED_XLSX))]),

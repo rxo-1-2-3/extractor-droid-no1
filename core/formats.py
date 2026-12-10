@@ -18,6 +18,7 @@ bulk の include はシート名）。だが実際には
     jpxsources.JSDA_FILE_TARGETS    → pattern から
     bulk.JAX_CSV_TARGETS            → csv
     bulk.JAX_FILES                  → xlsx
+    JAX_株式相場表                   → pdf
     bulk.JPTS_MASTER                → json
     bulk.JPTS_CSV / JPTS_DATED_CSV  → csv
     bulk.JPTS_DATED_XLSX            → xlsx
@@ -95,6 +96,7 @@ def catalog():
         _add(jax, name, {"csv"})
     for name, _tpl in bulk.JAX_FILES:
         _add(jax, name, {"xlsx"})
+    _add(jax, "JAX_株式相場表", {"pdf"})      # 銘柄別の四本値はPDFのみ
 
     jpts = {}
     for name, _u in bulk.JPTS_MASTER:
