@@ -188,8 +188,18 @@ def streaks(hist, is_business=None):
     return out
 
 
-def expanded(base_price, side):
-    """拡大後の値幅とストップ値段。該当した側だけ広げ、反対側は通常のまま。"""
+def expanded(base_price, side, tick_kind=None):
+    """拡大後の値幅とストップ値段。該当した側だけ広げ、反対側は通常のまま。
+
+    tick_kind を渡すと、ストップ値段を呼値の単位に合わせる
+    （ストップ高は切り上げ、ストップ安は切り下げ）。
+    東証の告示で実際にそうなっている。
+      3441  2,027＋2,000 = 4,027 → 告示 4,030（その他の銘柄・5円刻み）
+      4516  5,023＋4,000 = 9,023 → 告示 9,023（TOPIX500・1円刻み＝丸め不要）
+    区分が分からないときは渡さない。一律に丸めると 4516 を 9,030 にして
+    しまい、かえって告示から離れる。
+    """
+    from . import ticksize
     from .pricerange import STOP_LOW_FLOOR, limit_width
     try:
         base = float(base_price)
@@ -201,25 +211,35 @@ def expanded(base_price, side):
     wide = normal * EXPAND_FACTOR
     up = wide if side == "up" else normal
     down = wide if side == "down" else normal
+    high, low = base + up, base - down
+    if tick_kind:
+        snapped_high = ticksize.round_up(high, tick_kind)
+        snapped_low = ticksize.round_down(low, tick_kind) if low > 0 else low
+        if snapped_high is not None:
+            high = snapped_high
+        if snapped_low is not None:
+            low = snapped_low
     return {
         "基準値段": base,
         "通常の制限値幅": normal,
         "拡大する側": SIDE_JP.get(side, side),
         "拡大後の制限値幅": wide,
-        "ストップ高": base + up,
+        "ストップ高": high,
         # 0円以下にはしない。既存の price_range と同じ最小呼値で止める
         # （4倍に広げると、値がさ株では下限が0を割ることがある）
-        "ストップ安": max(STOP_LOW_FLOOR, base - down),
+        "ストップ安": max(STOP_LOW_FLOOR, low),
+        "呼値の区分": ticksize.KIND_JP.get(tick_kind, "不明（丸めなし）"),
     }
 
 
-def judge(as_of=None, is_business=None, days=30, closes=None):
+def judge(as_of=None, is_business=None, days=30, closes=None, segments=None):
     """翌営業日に値幅が拡大する銘柄を出す。
 
     as_of    … 判定する日（既定は原本のいちばん新しい日）
     closes   … {証券コード: 基準値段}。あればストップ値段まで出す
     戻り値    … (内国株の行, ETF等の行, 覚書)
     """
+    from . import ticksize
     notes = []
     rows_stock, rows_etf = [], []
     for stem, need, kind_label, bucket in (
@@ -246,7 +266,10 @@ def judge(as_of=None, is_business=None, days=30, closes=None):
                    "連続した営業日数": n, "判定日": day.isoformat(),
                    "区分": kind_label, "拡大の条件": f"{need}営業日連続"}
             base = (closes or {}).get(code)
-            calc = expanded(base, side) if base is not None else None
+            # 呼値の単位は銘柄の区分で変わる。区分表が無ければ丸めない
+            tk = ticksize.kind_of(code, segments,
+                                  is_etf=(kind_label != "内国株")) if segments else None
+            calc = expanded(base, side, tk) if base is not None else None
             if calc:
                 row.update(calc)
             else:
@@ -258,6 +281,11 @@ def judge(as_of=None, is_business=None, days=30, closes=None):
                  "（ここでは区別していないので、外国銘柄が混じることがあります）")
     notes.append("拡大後にストップ値段以外で売買が成立すると翌営業日から通常に戻りますが、"
                  "該当CSVだけでは分からないため、戻りの判定はしていません")
-    notes.append("ストップ値段は呼値の単位に丸められることがあり、計算値と数円ずれる"
-                 "場合があります（実例13件中2件）。公式告示が出ていればそちらが正です")
+    if segments:
+        notes.append(f"ストップ値段は呼値の単位に合わせています"
+                     f"（TOPIXの区分表 {len(segments)}銘柄を使用。"
+                     "ストップ高は切り上げ、ストップ安は切り下げ）")
+    else:
+        notes.append("TOPIXの区分表が無いため、ストップ値段を呼値の単位に"
+                     "丸めていません（告示と数円ずれることがあります）")
     return rows_stock, rows_etf, notes
