@@ -94,14 +94,26 @@ def parse_line(line):
     return row
 
 
-def parse_pdf(raw):
-    """PDFの全ページから銘柄別の行を取り出す。[辞書, …]"""
+def parse_pdf(raw, progress=None):
+    """PDFの全ページから銘柄別の行を取り出す。[辞書, …]
+
+    progress(済, 全体) を渡すと途中で呼ぶ。この相場表は72ページあり、
+    解析に十数秒かかる。何も出ないと壊れたと思われるので進捗を出せるようにした。
+    """
     import io
 
     import pdfplumber
     out, seen = [], set()
     with pdfplumber.open(io.BytesIO(raw)) as pdf:
-        for page in pdf.pages:
+        pages = pdf.pages
+        total = len(pages)
+        every = max(1, total // 20)
+        for i, page in enumerate(pages, 1):
+            if progress and (i % every == 0 or i == total):
+                try:
+                    progress(i, total)
+                except Exception:
+                    progress = None      # 進捗の失敗で解析を止めない
             for line in (page.extract_text() or "").splitlines():
                 row = parse_line(line)
                 if not row:
@@ -194,7 +206,7 @@ def fetch(job, payload, hits=None):
                 continue
             job.log("error", f"{SHEET}: {e}")
             return 0
-        rows = parse_pdf(body)
+        rows = parse_pdf(body, progress=bulk.pdf_progress(job, SHEET))
         if not rows:
             job.log("warn", f"{SHEET}: PDFの形が変わった可能性があります（{ymd}）")
             return 0

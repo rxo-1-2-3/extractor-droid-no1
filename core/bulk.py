@@ -752,18 +752,56 @@ def _fetch_dist_file(pattern, page_url, page_cache, back=14):
     raise RuntimeError("取得不可。試した手法と理由：" + " ／ ".join(reasons))
 
 
-def _parse_pdf_best(raw, prefer):
+def pdf_progress(job, label="", every_sec=5.0):
+    """PDF解析の進捗を出す関数を作る。job が無ければ None。
+
+    **長いPDFは本当に長い。** 日報の株式相場表（stq_YYYYMMDD.pdf）は421ページで
+    約100秒、JAXの株式相場表は72ページ。途中で何も出ないと壊れたと思われるので、
+    画面（job.current）には毎回、ログには every_sec 秒に1回だけ出す。
+    ログを出しすぎると他の記録が流れて読めなくなるため、間隔を空けてある。
+    """
+    if not job:
+        return None
+    import time
+    name = label or "PDF"
+    state = {"last": None}          # 起動直後は monotonic() が小さいので 0.0 にはしない
+
+    def _progress(done, total):
+        try:
+            job.current = f"{name} 解析中 {done}/{total}ページ"
+        except Exception:
+            pass
+        now = time.monotonic()
+        first = state["last"] is None
+        if first or done >= total or now - state["last"] >= every_sec:
+            state["last"] = now
+            pct = int(done / total * 100) if total else 0
+            job.log("info", f"{name}：PDFを解析中 {done}/{total}ページ（{pct}%）")
+
+    return _progress
+
+
+def _parse_pdf_best(raw, prefer, job=None, sheet=""):
     """PDFを「読める可能性の高い順」に複数パーサで試す。最初に表が取れたものを返す。
-    返り値 (df, parser名)。全部空なら (空df, None)。"""
+    返り値 (df, parser名)。全部空なら (空df, None)。
+
+    job を渡すと解析中の進捗を出す。**長いPDFは本当に長い。**
+    日報の株式相場表（stq_YYYYMMDD.pdf）は421ページで約100秒。
+    何も出ないと壊れたと思われるので、ページの進みを画面とログに出す。
+    """
     from .pdfparse import PARSERS
     order, seen = [], set()
     for p in (prefer, "tables", "quotes", "raw"):
         if p in PARSERS and p not in seen:
             seen.add(p)
             order.append(p)
+    _progress = pdf_progress(job, sheet)
     for p in order:
         try:
-            df = PARSERS[p](raw)
+            try:
+                df = PARSERS[p](raw, progress=_progress) if job else PARSERS[p](raw)
+            except TypeError:
+                df = PARSERS[p](raw)          # progress を受けないパーサ
         except Exception:
             continue
         if df is not None and not df.empty:
@@ -1230,7 +1268,9 @@ def _fetch_jpx_pdf(job, payload, page_cache):
                 else:
                     job.log("info", f"{sheet} ← {fname}")
             _save_raw("jpx", sheet, ".pdf", raw, 0, job=job)
-            df, used = _parse_pdf_best(raw, t["parser"])   # 読める可能性の高い順に試す
+            # job を渡すと解析中のページ進捗が画面とログに出る
+            df, used = _parse_pdf_best(raw, t["parser"], job=job,
+                                       sheet=t.get("sheet", ""))
             if df.empty:
                 raise RuntimeError("PDFは取得できたが表として解釈できません"
                                    "（画像のみのPDF、または想定と違う形式の可能性）")
@@ -1903,6 +1943,25 @@ def _odx_parse(raw, filename):
     return (tidy if tidy is not None and not tidy.empty else df), (ext or ".xlsx")
 
 
+def _odx_sheets(raw):
+    """ODXの日報Excelを**全シート**読む。{シート名: DataFrame}。
+
+    日報は5シート（概算表／株券／投資信託受益証券／投資証券／その他）あり、
+    **四本値は2枚目以降にしか無い**。先頭シートだけ読むと概算表の8行で終わり、
+    株券3,692件の四本値を丸ごと捨てることになる（理念3に反する）。
+    """
+    import io
+
+    import pandas as pd
+    from .merge import _find_header
+    out = {}
+    for name, df in pd.read_excel(io.BytesIO(raw), dtype=str, header=None,
+                                  sheet_name=None, engine="openpyxl").items():
+        tidy = _find_header(df)
+        out[str(name).strip()] = tidy if tidy is not None and not tidy.empty else df
+    return out
+
+
 def _odx_get(urls, timeout=60):
     """候補URL（絶対URL1本、または相対パスを複数ベースで）を順に試して最初の成功を返す。"""
     for u in urls:
@@ -1960,11 +2019,25 @@ def fetch_odx(job):
             cand = [path] if path.startswith("http") else [urllib.parse.urljoin(b, path) for b in ODX_BASES]
             raw, url = _odx_get(cand)
             if raw is not None:
-                df, ext = _odx_parse(raw, path)
-                _save_raw("odx", f"ODX日報_{date_s}", ext, raw, len(df), job=job)
-                payload[f"ODX日報_{date_s}"] = df.astype(str)
-                total += len(df)
-                job.log("success", f"ODX日報_{date_s} — {len(df)} 行（{url.rsplit('/', 1)[-1]}）")
+                # 日報は5シート。四本値は2枚目以降にしかないので全シート読む
+                try:
+                    sheets = _odx_sheets(raw)
+                except Exception as e:
+                    df, ext = _odx_parse(raw, path)      # 読めない形なら先頭だけ
+                    sheets, ext = {"概算表": df}, ext
+                    job.log("warn", f"日報の全シート読みに失敗したので先頭だけ使います: {e}")
+                else:
+                    ext = os.path.splitext(path)[1].lower() or ".xlsx"
+                _save_raw("odx", f"ODX日報_{date_s}", ext, raw,
+                          sum(len(d) for d in sheets.values()), source_url=url, job=job)
+                for sname, df in sheets.items():
+                    key = safe_sheet_name(f"ODX日報_{sname}_{date_s}")
+                    payload[key] = df.astype(str)
+                    total += len(df)
+                    job.log("success", f"{key} — {len(df)} 行")
+                job.log("info", f"日報 {len(sheets)} シート・計 "
+                                f"{sum(len(d) for d in sheets.values())} 行"
+                                f"（{url.rsplit('/', 1)[-1]}）")
             else:
                 job.log("error", f"日報ファイルを取得できません（{path}）")
         else:
