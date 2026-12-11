@@ -218,27 +218,45 @@ def run_batch(job, fmt):
 
     from . import jobs as jobmod
 
-    batch_modes = MODES[job.mode].get("batch_modes", BATCH_MODES)
+    meta = MODES[job.mode]
+    batch_modes = meta.get("batch_modes", BATCH_MODES)
     # 取得する項目を選べる：opts["batch_include"] に実行したいモードキーのリストを渡すと、
-    # そのバッチの構成のうち選ばれたものだけを実行する（順序は元の構成を保つ）。
+    # そのバッチの構成のうち選ばれたものだけを実行する。
     include = job.opts.get("batch_include")
+    custom = bool(meta.get("require_include"))
     if include:
         want = set(include)
-        sel = [m for m in batch_modes if m in want]
+        if custom:
+            # カスタム一括は選んだ順に動かす（保存した組み合わせの並びを守る）
+            sel = [m for m in dict.fromkeys(include) if m in set(batch_modes)]
+        else:
+            sel = [m for m in batch_modes if m in want]          # 元の構成の順を保つ
         if sel:
             skipped = [MODES[m]["label"] for m in batch_modes if m not in want]
             batch_modes = sel
-            if skipped:
+            if custom:
+                job.log("info", "カスタム一括：" + " → ".join(MODES[m]["label"] for m in sel))
+            elif skipped:
                 job.log("info", f"一括：選択により {len(sel)} 項目を実行（除外 {len(skipped)}：{'、'.join(skipped)}）")
+        elif custom:
+            job.log("error", "カスタム一括：選んだモードがありません")
+            job.finish("error", "モードを1つ以上選んでください")
+            return
         else:
             job.log("warn", "一括：選択がこの構成に該当しないため、全項目を実行します")
+    elif custom:
+        # 何も選ばずに始めたときに全モード（数時間）を走らせない
+        job.log("error", "カスタム一括：取得するモードを選んでください（何も選ばれていません）")
+        job.finish("error", "モードを1つ以上選んでください")
+        return
     # このバッチに含まれるゲート付きモードは、一括では自動でオンにする
     force_gates = {MODES[m]["gate"] for m in batch_modes if MODES.get(m, {}).get("gate")}
     batch_items = MODES[job.mode].get("batch_items") or {}
     batch_opts = MODES[job.mode].get("batch_opts") or {}
 
     results = []
-    steps = len(batch_modes) + 2
+    db_export = meta.get("batch_db_export", True)
+    steps = len(batch_modes) + (2 if db_export else 0)
     job.total = steps
     job.done = 0
 
@@ -271,8 +289,12 @@ def run_batch(job, fmt):
             opts.update(extra)
             tickers = batch_child_tickers(job, mode)
             if tickers is None:
-                job.log("warn", f"[一括] {label}: 対象銘柄が無いため飛ばしました。"
-                                f"「JPX 上場銘柄一覧」を先に取得するか、銘柄ファイルを取り込んでください")
+                if custom:
+                    job.log("warn", f"[一括] {label}: 証券コードが要るモードです。"
+                                    "画面の証券コード欄に入れてから始めてください（今回は飛ばしました）")
+                else:
+                    job.log("warn", f"[一括] {label}: 対象銘柄が無いため飛ばしました。"
+                                    f"「JPX 上場銘柄一覧」を先に取得するか、銘柄ファイルを取り込んでください")
                 results.append({"ステップ": label, "状態": "skipped", "行数": 0,
                                 "ファイル": "対象銘柄なし"})
                 _add_step(job, label, mode, "skipped", 0)
@@ -303,11 +325,12 @@ def run_batch(job, fmt):
             job.step_started = None
         job.done += 1
 
-    # 12・13：DBから株価・指標を書き出す
-    for what, label, builder in (
+    # 12・13：DBから株価・指標を書き出す（一括抽出・JPX系だけ。ストップ予想・PTS系・
+    # カスタムでは、DB全件の書き出しに時間がかかるだけで使わないので省く）
+    for what, label, builder in ((
         ("prices", "株価DB書き出し", lambda: {"株価": to_jp(store.fetch_prices(), PRICE_JP)}),
         ("indicators", "指標DB書き出し", lambda: {"指標": store.fetch_indicators()}),
-    ):
+    ) if db_export else ()):
         if job.stop_flag.is_set():
             break
         job.current = label
