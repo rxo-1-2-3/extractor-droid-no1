@@ -6,6 +6,8 @@ venv/
 data/*.db
 data/*.db-wal
 data/*.db-shm
+# 空売り残高の積み上げ（原本から作り直せる実行時データ）
+data/*.sqlite
 data/backups/
 data/by_source/
 # 前回出力した列の記録（実行時データ）

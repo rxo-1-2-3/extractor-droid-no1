@@ -560,6 +560,24 @@ def summarize_short_positions(df):
     return out.sort_values("割合の合計(%)", ascending=False).reset_index(drop=True)
 
 
+def _shortpos_accumulate(job, payload, shortpos, fname):
+    """今日の空売り残高を積み上げ（core/shortpos.py）、総量の表を足す。
+    積み上げに失敗しても今日の表は出す（補助なので止めない）。"""
+    try:
+        from . import shortpos as sp
+        path = (getattr(job, "opts", {}) or {}).get("shortpos_db") or None
+        summ, hold, (start, last, nfiles) = sp.ingest_and_summarize(shortpos, fname, path)
+        if not summ.empty:
+            payload[sp.SUMMARY_SHEET] = summ          # 1銘柄1行 → JPXマスターにも載る
+            payload[sp.HOLDERS_SHEET] = hold
+        job.log("info", f"空売り残高を積み上げました（{start}〜{last}・{nfiles}ファイル）。"
+                        f"今も残っている空売り {len(hold)} 件・{len(summ)} 銘柄。"
+                        "積み上げを始める前から動いていない残高は入っていません"
+                        "（tools/shortpos_backfill.py で過去1年分を読めます）")
+    except Exception as e:
+        job.log("warn", f"空売り残高の積み上げをスキップ（今日の表は出します）: {str(e)[:100]}")
+
+
 ARB_SHEET = "裁定取引_日次"
 ARB_FIRMS_SHEET = "裁定取引_取引参加者別"
 _ARB_DATE = re.compile(r"(\d{4})年(\d{1,2})月(\d{1,2})日")
@@ -1295,6 +1313,7 @@ def _fetch_jpx_files(job, payload, page_cache, targets=None, source="jpx"):
                 day = summarize_short_positions(shortpos)
                 if day is not None and not day.empty:
                     payload[SHORT_POS_DAY_SHEET] = day      # 1銘柄1行なので JPXマスターにも載る
+                _shortpos_accumulate(job, payload, shortpos, fname)
             elif arb is not None and not arb[0].empty:
                 daily, firms = arb
                 _save_raw(source, sheet, ext, raw, 1, job=job)
@@ -1664,7 +1683,8 @@ def _fetch_jpx_pdf(job, payload, page_cache):
                     job.log("info", f"{sheet} ← {fname}")
             else:                                # ページ→目録→フォルダ遡り の順で試す
                 url, fname, raw, method = _fetch_dist_file(
-                _resolve_pattern(t["pattern"]), t["url"], page_cache)
+                _resolve_pattern(t["pattern"]), t["url"], page_cache,
+                use_catalog=t.get("catalog", True))
                 if method != "掲載ページのリンク":
                     job.log("info", f"{sheet}: 代替手法で取得（{method}）")
                 else:
@@ -5626,6 +5646,114 @@ def fetch_kabutan_night(job):
     return payload
 
 
+# ── 株探 株価注意報（/warning/?mode=X）──────────────────────────────
+# 株探の「株価注意報」は /warning/?mode=X の形で40種ほどある（決算発表予定・信用残の増減
+# ランキング・日経平均の寄与度など）。利用者のPCで巡回したクロール結果(2026-12-11)で、
+# 38種の mode が 200 で開くことを確かめた。題まで分かったのは下の6種だけなので、
+# **名前は推測しない**：実行のたびに /warning/ のトップを読み、リンクの文字から名前を取る。
+# 表は株探ランキングと同じ読み方（コード列のある最初の表・見出しから列名）。
+# こちら（開発環境）からは株探が405で読めないため、実物の表で確かめられていない。
+# 既定オフ（株探ランキングと同じ「株探を有効化」で使えるようになる）。
+KABUTAN_WARN_TOP = "https://kabutan.jp/warning/"
+KABUTAN_WARN_KNOWN = {
+    "5_1": "決算発表予定",
+    "7_1": "信用売り残の増加ランキング",
+    "7_2": "信用買い残の増加ランキング",
+    "7_3": "信用売り残の減少ランキング",
+    "7_4": "信用買い残の減少ランキング",
+    "8_1": "日経平均の寄与度ランキング",
+}
+KABUTAN_WARN_LIST_SHEET = "株価注意報_一覧"
+_KW_MODE = re.compile(r"[?&]mode=(\d+_\d+)\b")
+_KW_TITLE = re.compile(r"株価注意報\s*[-－]\s*(.+?)\s*(?:\||$)")
+
+
+def kabutan_warn_menu(html):
+    """/warning/ トップのリンクから {mode: 名前}。"""
+    from bs4 import BeautifulSoup
+    out = {}
+    for a in BeautifulSoup(html or "", "html.parser").find_all("a", href=True):
+        m = _KW_MODE.search(a["href"])
+        name = a.get_text(" ", strip=True)
+        if m and name and m.group(1) not in out:
+            out[m.group(1)] = name
+    return out
+
+
+def kabutan_warn_title(html):
+    """ページの題「株探 | 株価注意報 - 信用売り残の増加ランキング」から名前を取る。"""
+    m = re.search(r"<title[^>]*>(.*?)</title>", html or "", re.S | re.I)
+    if not m:
+        return ""
+    t = re.sub(r"\s+", " ", m.group(1)).strip()
+    m2 = _KW_TITLE.search(t)
+    return m2.group(1).strip() if m2 else ""
+
+
+def kabutan_warn_sheet(mode, title=""):
+    """シート名。日付入りの題（12月14日の決算発表予定銘柄）は日付を抜いて毎日同じ名前にする。"""
+    name = KABUTAN_WARN_KNOWN.get(mode) or re.sub(r"\d{1,2}月\d{1,2}日の?", "", title or "").strip()
+    name = re.sub(r"[\\/*?:\[\]]", "", name)
+    return ("注意報_" + (name or f"mode{mode}"))[:31]
+
+
+def fetch_kabutan_warn(job):
+    """株探の株価注意報（/warning/?mode=X）を取る。どの mode を取るかは設定
+    kabutan_warn_modes（空ならトップにあるもの全部）。各 mode のページ数は kabutan_warn_pages（既定1）。"""
+    opts = getattr(job, "opts", {}) or {}
+    want = [str(m).strip() for m in (opts.get("kabutan_warn_modes") or []) if str(m).strip()]
+    pages = max(1, min(int(opts.get("kabutan_warn_pages", 1) or 1), KABUTAN_MAX_PAGES))
+    payload, total = {}, 0
+    raw, why = fetch_page_recorded(KABUTAN_WARN_TOP, job, KABUTAN_WARN_LIST_SHEET)
+    if raw is None and any(c in why for c in ("403", "429")):
+        payload[KABUTAN_WARN_LIST_SHEET] = pd.DataFrame([{"Message": f"取得できませんでした（{why}）"}])
+        return payload                                # 断られたら mode のページも叩かない
+    menu = kabutan_warn_menu(raw.decode("utf-8", "ignore")) if raw else {}
+    modes = want or list(menu) or list(KABUTAN_WARN_KNOWN)
+    payload[KABUTAN_WARN_LIST_SHEET] = pd.DataFrame(
+        [{"mode": m, "名前": menu.get(m) or KABUTAN_WARN_KNOWN.get(m, ""),
+          "URL": f"{KABUTAN_WARN_TOP}?mode={m}"} for m in modes])
+    job.log("info", f"株価注意報: {len(modes)} 種を取ります（1種あたり {pages} ページまで）")
+    for mode in modes:
+        if job.stop_flag.is_set():
+            break
+        base = f"{KABUTAN_WARN_TOP}?mode={mode}"
+        rows, seen, title, last_why = [], set(), menu.get(mode, ""), ""
+        for page in range(1, pages + 1):
+            url = base + (f"&page={page}" if page > 1 else "")
+            raw, why = fetch_page_recorded(url, job, kabutan_warn_sheet(mode, title))
+            if raw is None:
+                last_why = why
+                break
+            html = raw.decode("utf-8", "ignore")
+            if page == 1:
+                title = kabutan_warn_title(html) or title
+            got = [r for r in _kabutan_parse_page(html) if r["証券コード"] not in seen]
+            if not got:
+                break
+            seen.update(r["証券コード"] for r in got)
+            rows += got
+        sheet = kabutan_warn_sheet(mode, title)
+        if rows:
+            df = pd.DataFrame(rows)
+            df.insert(2, "注意報", title or KABUTAN_WARN_KNOWN.get(mode, ""))
+            df.insert(3, "mode", mode)
+            payload[sheet] = df
+            total += len(df)
+            _save_raw("kabutan", sheet, ".csv", df.to_csv(index=False).encode("utf-8-sig"), len(df), job=job)
+            job.log("info", f"{sheet}: {len(df)} 銘柄")
+        elif last_why:
+            payload[sheet] = pd.DataFrame([{"Message": f"取得できませんでした（{last_why}）"}])
+            if any(c in last_why for c in ("403", "429")):
+                job.log("warn", "株価注意報: 断られたので残りの mode は取りません")
+                break
+        else:
+            payload[sheet] = pd.DataFrame([{"Message": "該当なし（表に銘柄がありません）"}])
+            _manifest.none_today(sheet, reason="表に銘柄が無い", source="kabutan", url=base)
+    job.rows = total
+    return payload
+
+
 # ── 株探 情報系（適時開示・決算速報・日本の大株主）──────────────
 # 理念は株探ランキングと同じ：公開HTMLのみ・遅延/公開値のみ・ホスト別1.5秒・既存DB非書込・既定オフ。
 KABUTAN_DISCLOSURES_URL = "https://kabutan.jp/disclosures/"
@@ -6139,6 +6267,7 @@ BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "dow": fetch_dow, "fibo": fetch_fibo,
         "kabutan_night": fetch_kabutan_night,
         "kabutan_info": fetch_kabutan_info,
+        "kabutan_warn": fetch_kabutan_warn,
         "jpxquote": fetch_jpxquote,
         "kabutan_chart": fetch_kabutan_chart,
         "alphav": fetch_alphav, "massive": fetch_massive, "tvscan": fetch_tvscan,

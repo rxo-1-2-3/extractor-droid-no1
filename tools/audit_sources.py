@@ -69,6 +69,7 @@ GROUPS = {
     "dow":        {"mode": "dow",        "desc": "ダウ平均（S&P Global）"},
     "kabutan_night": {"mode": "kabutan_night", "desc": "株探ランキング12種"},
     "kabutan_info":  {"mode": "kabutan_info",  "desc": "株探 情報系"},
+    "kabutan_warn":  {"mode": "kabutan_warn",  "desc": "株探 株価注意報（約40種）"},
     "tvscan":     {"mode": "tvscan",     "desc": "TradingView スクリーナー"},
 }
 # 鍵が要るもの・1銘柄1リクエストで何時間もかかるものは既定で走らせない。

@@ -62,3 +62,23 @@ def test_説明にファイル名が入っている種類は新しい名前に�
     ])
     _, _, add, _ = cm.plan([_crawl(f"{J}/markets/derivatives/x/t13vrt000002zzzz-att/rb20261211.csv")], cat)
     assert add[0][5] == "統計データアーカイブ（rb20261211.csv）"
+
+
+def test_6桁の年月日を証券コードと取り違えない():
+    """8103-260303.pdf を「2081年3月」と読んでいた（4桁の証券コードを YYMM と見ていた）。"""
+    from core import catalog as cat
+    assert cat._tokenize("8103-260303.pdf")[1:] == ("single", ["2026-03-03"])
+    assert cat._tokenize("261211-m.pdf")[1:] == ("single", ["2026-12-11"])
+    assert cat._tokenize("261209.xls")[1:] == ("single", ["2026-12-09"])
+    assert cat._tokenize("st_202610.pdf")[1:] == ("monthly", ["2026-10-31"]), "YYYYMM は今まで通り月次"
+    assert cat._tokenize("06_perpbr2604.pdf")[1:] == ("monthly", ["2026-04-30"]), "YYMM も今まで通り"
+    assert cat._tokenize("20261211_Short_Positions.xls")[1:] == ("single", ["2026-12-11"])
+    from datetime import date
+    assert cat._fill("x/{d6}-m.pdf", date(2026, 12, 11)) == "x/261211-m.pdf"
+
+
+def test_目録に先の年の日付が無い():
+    from core import catalog as cat
+    cat._CACHE.clear()
+    bad = [r["name"] for r in cat.load_catalog() if r["date"] and r["date"] > "2027-12-31"]
+    assert bad == []

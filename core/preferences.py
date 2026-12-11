@@ -34,7 +34,7 @@ TAB_GROUPS = {
 }
 # サブタブでまとめたページ（ヘッダーには親だけ出すが、開いているときは親を強調する）
 TAB_ALIASES = {"health": "operations", "errors": "operations", "watchlog": "operations",
-               "sourceledger": "operations"}
+               "sourceledger": "operations", "fetchresults": "operations"}
 
 # タブのキー → 実際のURL
 TAB_LINKS = {
