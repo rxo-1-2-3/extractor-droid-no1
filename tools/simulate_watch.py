@@ -61,10 +61,10 @@ def case_parse():
     check("相対リンクを絶対化", rows[0]["url"], "https://www.jpx.co.jp/markets/a.html")
     check("項目にcategoryは無い", rows[0]["category"], "")
 
-    print("\n■ 相対リンクはフィードのホストを基準にする（JSCCをJPXにしない）")
-    rows = watch.parse_updates(feed(("清算に関するお知らせ", "/news/x.html", RFC)),
-                               "https://www.jscc.co.jp/rss/feed.xml")
-    check("JSCCのまま", rows[0]["url"], "https://www.jscc.co.jp/news/x.html")
+    print("\n■ 相対リンクはフィードのホストを基準にする（JPX決め打ちにしない）")
+    rows = watch.parse_updates(feed(("お知らせ", "/news/x.html", RFC)),
+                               "https://www.fsa.go.jp/fsaNewsListAll_rss2.xml")
+    check("金融庁のまま", rows[0]["url"], "https://www.fsa.go.jp/news/x.html")
 
     print("\n■ 日付が読めない・項目が空でも落ちない")
     rows = watch.parse_updates(feed(("売買停止情報を更新しました", "", "")), "x")
@@ -114,7 +114,7 @@ def case_feed_rules():
     print("\n■ 項目が銘柄名だけのフィード（フィード単位で判定）")
     for url, want in (("https://www.jpx.co.jp/rss/equities-suspended.xml", "売買停止（株式・銘柄別）"),
                       ("https://www.jpx.co.jp/rss/alerts.xml", "注意喚起（不明確な情報等）"),
-                      ("https://www.jscc.co.jp/rss/urgent_info.xml", "JSCC緊急情報"),
+                      ("https://www.jpx.co.jp/jscc/feed/urgent_info.xml", "JSCC緊急情報"),
                       ("https://www.jpx.co.jp/rss/site-updates.xml", None)):
         r = watch._feed_rule(url)
         check(f"{url.rsplit('/', 1)[-1]} → {want}", (r or {}).get("label"), want)

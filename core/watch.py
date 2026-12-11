@@ -35,9 +35,23 @@ WATCH_FEEDS = [
     "https://www.jpx.co.jp/rss/markets_news.xml",     # マーケットニュース（新規上場・制限値幅拡大・上場廃止決定等）
     "https://www.jpx.co.jp/rss/equities-suspended.xml",  # 売買停止（株式関連）＝FEED_RULESでフィード単位に判定
     "https://www.jpx.co.jp/rss/alerts.xml",            # 注意喚起（不明確な情報等）＝同じくフィード単位
-    "https://www.jscc.co.jp/rss/feed.xml",             # JSCC公式RSSフィード
-    "https://www.jscc.co.jp/rss/urgent_info.xml",      # JSCC緊急情報フィード
+    "https://www.jpx.co.jp/jscc/feed/feed.xml",        # JSCC公式RSSフィード
+    "https://www.jpx.co.jp/jscc/feed/urgent_info.xml", # JSCC緊急情報フィード
 ]
+
+# JSCCのサイトは www.jpx.co.jp/jscc/ の下に移った。旧ドメイン www.jscc.co.jp は
+# 名前が引けない（2026-12-12に確認）。保存済みの設定や画面から旧URLが来ても
+# 新しい方を読むように、取得の入り口（fetch）で読み替える。
+MOVED_FEEDS = {
+    "https://www.jscc.co.jp/rss/feed.xml": "https://www.jpx.co.jp/jscc/feed/feed.xml",
+    "https://www.jscc.co.jp/rss/urgent_info.xml": "https://www.jpx.co.jp/jscc/feed/urgent_info.xml",
+}
+
+
+def moved(url):
+    """移転したフィードの旧URLを新URLに読み替える（知らないURLはそのまま）。"""
+    u = (url or "").strip()
+    return MOVED_FEEDS.get(u, u)
 # JPX公式のRSSは6本。jpx-news は NEWS_FEEDS 側、
 # derivatives-suspended（先物・オプションの売買停止）は個別株の取り直しが起きないので
 # 既定では見張らず、おすすめ（RECOMMENDED_FEEDS）から足せるようにしている。
@@ -60,6 +74,9 @@ FEED_RULES = {
     "derivatives-suspended": {"mode": None, "label": "売買停止（先物・オプション）",
                               "note": "先物・オプションの売買停止です。株式の取り直しは不要なので"
                                       "知らせるだけにしています（現物の停止は equities-suspended 側）"},
+    "jpx.co.jp/jscc/feed/feed": {"mode": "jscc", "label": "JSCC公式RSS更新"},
+    "jpx.co.jp/jscc/feed/urgent_info": {"mode": "jscc", "label": "JSCC緊急情報"},
+    # 旧ドメインのURLで聞かれても同じルールを返す
     "jscc.co.jp/rss/feed": {"mode": "jscc", "label": "JSCC公式RSS更新"},
     "jscc.co.jp/rss/urgent_info": {"mode": "jscc", "label": "JSCC緊急情報"},
 }
@@ -402,7 +419,7 @@ def _feed_rule(url):
 
 def fetch(url=None, timeout=30):
     """監視元を1回だけ取る。429/403はその場で止める（理念1）。"""
-    u = (url or "").strip() or WATCH_URL
+    u = moved(url) or WATCH_URL
     req = urllib.request.Request(u, headers=_headers_for(u))
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
