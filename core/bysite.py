@@ -81,7 +81,9 @@ def _read_raw_file(path):
                 except UnicodeDecodeError:
                     continue
         elif ext in (".xlsx", ".xlsm", ".xls"):
-            return pd.read_excel(path, dtype=str)
+            from .utils import read_excel_frames
+            with open(path, "rb") as fh:
+                return read_excel_frames(fh.read(), sheet_name=0, header=0, dtype=str)
     except Exception:
         return None
     return None

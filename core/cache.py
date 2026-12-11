@@ -86,6 +86,38 @@ def load(source, sheet, ext, opts=None, on=None):
         return None
 
 
+def find_any(source, sheet, ext, opts=None):
+    """日付を問わず、いちばん新しい原本のパス。**中身が変わらないもの専用**
+    （過去の半期アーカイブなど）。無ければ None。"""
+    if opts is not None and not enabled(opts):
+        return None
+    if not os.path.isdir(RAW_DIR):
+        return None
+    days = sorted((n for n in os.listdir(RAW_DIR)
+                   if os.path.isdir(os.path.join(RAW_DIR, n))), reverse=True)
+    for d in days:
+        try:
+            on = date.fromisoformat(d)
+        except ValueError:
+            continue
+        p = find(source, sheet, ext, opts={"reuse_raw_days": 0}, on=on.isoformat())
+        if p:
+            return p
+    return None
+
+
+def load_any(source, sheet, ext, opts=None):
+    """find_any の中身（bytes）。無ければ None。"""
+    path = find_any(source, sheet, ext, opts=opts)
+    if not path:
+        return None
+    try:
+        with open(path, "rb") as f:
+            return f.read() or None
+    except Exception:
+        return None
+
+
 class Counter:
     """キャッシュを何件使ったかを数えて、終わりにログへ出すための器。"""
 

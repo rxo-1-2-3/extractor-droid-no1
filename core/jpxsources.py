@@ -41,7 +41,9 @@ JSDA_TOUKEI = "https://www.jsda.or.jp/shiryoshitsu/toukei"
 JPX_REFERENCE_SOURCES = {
     "jscc_disclosure": (
         "JSCC 定量開示",
-        "https://www.jpx.co.jp/jscc/kaisya/fmi.html",
+        # fmi.html は案内だけで表が無い（2026-12-12 の実行で「抽出できませんでした」）。
+        # 定量開示（CPMI-IOSCO）の配布は fmi_pdf2.html の表にある
+        "https://www.jpx.co.jp/jscc/kaisya/fmi_pdf2.html",
         "jscc_disclosure",
     ),
 }

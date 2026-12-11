@@ -129,7 +129,9 @@ def _date_fallback(v):
 
 def _frames_from_bytes(data, filename):
     name = (filename or "").lower()
-    if name.endswith(".xls"):
+    from .utils import excel_kind
+    kind = excel_kind(data)                  # 名前ではなく中身で見分ける
+    if kind == "xls" or (kind is None and name.endswith(".xls")):
         # pandas 3.0 は .xls を読めないので xlrd で全シートを直接開く
         import xlrd
         book = xlrd.open_workbook(file_contents=data)
@@ -141,7 +143,7 @@ def _frames_from_bytes(data, filename):
             df = pd.DataFrame(rows[1:], columns=rows[0]).astype(str)
             out.append((sh.name, df))
         return out
-    if name.endswith((".xlsx", ".xlsm")):
+    if kind == "xlsx" or name.endswith((".xlsx", ".xlsm")):
         xls = pd.ExcelFile(io.BytesIO(data))
         return [(s, pd.read_excel(xls, sheet_name=s, dtype=str)) for s in xls.sheet_names]
     for enc in ("utf-8-sig", "cp932", "utf-8"):

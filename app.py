@@ -289,7 +289,8 @@ def api_parse_file():
         return jsonify({"error": "ファイルが空です"}), 400
     try:
         if name.endswith((".xlsx", ".xlsm", ".xls")):
-            df = pd.read_excel(io.BytesIO(data), header=None, dtype=str)
+            from core.utils import read_excel_frames
+            df = read_excel_frames(data, sheet_name=0, header=None, dtype=str)
         else:
             for enc in ("utf-8-sig", "cp932", "utf-8"):
                 try:
@@ -1388,7 +1389,8 @@ def _read_tabular(data, name):
     low = (name or "").lower()
     df = None
     if low.endswith((".xlsx", ".xlsm", ".xls")):
-        df = pd.read_excel(io.BytesIO(data))
+        from core.utils import read_excel_frames
+        df = read_excel_frames(data, sheet_name=0, header=0)
     elif low.endswith(".parquet"):
         df = pd.read_parquet(io.BytesIO(data))
     else:
@@ -1422,7 +1424,8 @@ def _read_all_sheets(data, name):
     """ファイルの全シートを {シート名: DataFrame} で返す（xlsxは全タブ、csv/parquetは1つ）。"""
     low = (name or "").lower()
     if low.endswith((".xlsx", ".xlsm", ".xls")):
-        d = pd.read_excel(io.BytesIO(data), sheet_name=None, dtype=str)
+        from core.utils import read_excel_frames
+        d = read_excel_frames(data, sheet_name=None, header=0, dtype=str)
         return {k: v for k, v in d.items()}
     return {"データ": _read_tabular(data, name)}
 
@@ -2824,11 +2827,10 @@ def _quiet_status_logs():
                     cur, pfx = job, ""
                     if getattr(job, "child", None) is not None:
                         cur = job.child
-                        pfx = f"[一括 {job.done + 1}/{job.total}] "
-                    pct = f"{round(cur.done / cur.total * 100)}%" if cur.total else "--%"
-                    line = (f"{pfx}[{cur.mode}] {cur.done}/{cur.total} ({pct}) "
-                            f"取得中: {cur.current or '準備中'}  行数 {cur.rows}"
-                            f"  スキップ {getattr(cur, 'skipped', 0)}  失敗 {len(cur.failures)}")
+                        pfx = f"[一括 {min(job.done + 1, job.total)}/{job.total}] "
+                    # 画面と同じ数字（Job.progress）を使う。以前は別々に計算していて、
+                    # 「13/1（1300%）」や画面とずれた数が出ていた
+                    line = pfx + cur.status_line()
                     if line != _Filter._last:
                         _Filter._last = line
                         print("  " + line, flush=True)

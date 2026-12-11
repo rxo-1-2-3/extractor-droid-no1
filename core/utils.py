@@ -10,17 +10,95 @@ from datetime import date, datetime, timedelta, timezone
 from .settings import SLEEP_FLOOR, WAF_MARKERS, load_settings
 
 
-def read_excel_bytes(data, filename="", header="infer"):
-    """Excelのbytesを読む。.xls は xlrd で直接開く（pandas 3.0 は read_excel から
-    xlrd を外したため）。.xlsx/.xlsm は openpyxl。この1関数を全モジュールで使う。"""
+def excel_kind(data):
+    """中身の先頭で Excel の種類を見分ける。拡張子は信用しない。
+
+    "xlsx"（zip）/ "xls"（旧形式 OLE）/ None（どちらでもない）。
+    """
+    head = bytes(data[:8]) if data else b""
+    if head[:4] == b"PK\x03\x04":
+        return "xlsx"
+    if head[:4] == b"\xd0\xcf\x11\xe0":
+        return "xls"
+    return None
+
+
+def _xls_cell(cell, datemode):
+    """xlrd のセルを pandas の read_excel と同じ形の値にする（日付は日時、整数は int）。"""
+    import xlrd
+    t, v = cell.ctype, cell.value
+    if t in (xlrd.XL_CELL_EMPTY, xlrd.XL_CELL_BLANK, xlrd.XL_CELL_ERROR):
+        return float("nan")                     # pandas と同じく空は NaN
+    if t == xlrd.XL_CELL_DATE:
+        try:
+            return xlrd.xldate.xldate_as_datetime(v, datemode)
+        except Exception:
+            return v
+    if t == xlrd.XL_CELL_BOOLEAN:
+        return bool(v)
+    if t == xlrd.XL_CELL_NUMBER:
+        return int(v) if float(v).is_integer() else v
+    return v if v != "" else float("nan")
+
+
+def read_excel_frames(data, sheet_name=None, header=None, dtype=None):
+    """Excel の bytes を DataFrame にする（pd.read_excel の代わり）。
+
+    **旧形式（.xls）は xlrd で直接開く。** pandas の read_excel は xlrd 2.0.1 以上を
+    求めるので、xlrd 1.2.0 が入っている PC では .xls が1つも読めなかった
+    （2026-12-12 の実行ログ：日証協の貸借アーカイブ約2,300ファイル、空売り残高・裁定取引の整形）。
+    xlrd を直接使えば 1.2.0 でも 2.x でも読める。新形式（.xlsx）は openpyxl。
+
+    sheet_name=None なら {シート名: 表}、番号か名前なら その1枚。
+    header=None なら見出しなし、0 なら1行目を見出しに。dtype=str なら値を文字に。
+    """
     import io
 
     import pandas as pd
 
-    name = (filename or "").lower()
-    if name.endswith(".xls"):
+    kind = excel_kind(data)
+    if kind != "xls":
+        return pd.read_excel(io.BytesIO(data), sheet_name=sheet_name, header=header,
+                             dtype=dtype, engine="openpyxl" if kind == "xlsx" else None)
+    import xlrd
+    book = xlrd.open_workbook(file_contents=bytes(data))
+    sheets = book.sheets()
+    if sheet_name is None:
+        pick = sheets
+    elif isinstance(sheet_name, int):
+        pick = [sheets[sheet_name]]
+    else:
+        pick = [book.sheet_by_name(sheet_name)]
+    out = {}
+    for sh in pick:
+        rows = [[_xls_cell(sh.cell(r, c), book.datemode) for c in range(sh.ncols)]
+                for r in range(sh.nrows)]
+        if header is not None and rows:
+            cols = ["" if v != v else str(v) for v in rows[header]]
+            df = pd.DataFrame(rows[header + 1:], columns=cols)
+        else:
+            df = pd.DataFrame(rows)
+        if dtype is str:
+            conv = (lambda v: v if v != v else str(v))        # NaN はそのまま
+            df = df.map(conv) if hasattr(df, "map") else df.applymap(conv)
+        out[sh.name] = df
+    return out if sheet_name is None else next(iter(out.values()))
+
+
+def read_excel_bytes(data, filename="", header="infer"):
+    """Excelのbytesを読む（先頭シートだけ・値は文字）。種類は中身の先頭で決める
+    （.xls という名前で中身が xlsx、という取り違えがあるため）。
+    .xls は xlrd で直接開く。.xlsx/.xlsm は openpyxl。"""
+    import io
+
+    import pandas as pd
+
+    kind = excel_kind(data)
+    if kind is None:
+        kind = "xls" if (filename or "").lower().endswith(".xls") else "xlsx"
+    if kind == "xls":
         import xlrd
-        book = xlrd.open_workbook(file_contents=data)
+        book = xlrd.open_workbook(file_contents=bytes(data))
         sh = book.sheet_by_index(0)
         rows = [[sh.cell_value(r, c) for c in range(sh.ncols)] for r in range(sh.nrows)]
         df = pd.DataFrame(rows).astype(str)

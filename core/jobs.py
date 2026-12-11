@@ -92,10 +92,57 @@ class Job:
                 out = out.replace(pattern, "***")
         return out
 
+    # ── 「いま何をしているか」──────────────────────────────────────────
+    # current を書いた時刻と、最後にログを書いた時刻を覚えておく。
+    # current を更新しないまま次の仕事に進むモードがあると、PowerShell には
+    # 「日報_株式相場表 解析中 420/420ページ」が20分以上出続けて止まって見えた
+    # （2026-12-12 の JPX一括DL）。ログの方が新しければ、そちらを見せる。
+    @property
+    def current(self):
+        return self.__dict__.get("_current", "")
+
+    @current.setter
+    def current(self, value):
+        self.__dict__["_current"] = value
+        self.__dict__["_current_t"] = time.time()
+
+    def activity(self, stale_sec=3.0):
+        """画面とPowerShellに出す「取得中: …」の中身。"""
+        cur = self.__dict__.get("_current", "") or ""
+        msg = self.__dict__.get("_last_msg", "")
+        if msg and self.__dict__.get("_log_t", 0) - self.__dict__.get("_current_t", 0) > stale_sec:
+            return msg[:60]
+        return cur or msg[:60] or "準備中"
+
+    def progress(self):
+        """(済, 全体, 割合%) を矛盾なく返す。
+
+        モードによっては全体を決めずに数えるので、済が全体を超えることがある
+        （JPXニュースで 13/1＝1300% と出ていた）。そのときは全体を済に合わせる。
+        全体が1以下（＝数えていない）なら割合は出さない。
+        """
+        done, total = int(self.done or 0), int(self.total or 0)
+        if done > total:
+            total = done
+        pct = int(done * 100 / total) if total > 1 else (100 if done and total else None)
+        return done, total, pct
+
+    def status_line(self):
+        """PowerShell に出す1行。画面の数字と同じものを使う。"""
+        done, total, pct = self.progress()
+        p = f"{pct}%" if pct is not None else "--%"
+        return (f"[{self.mode}] {done}/{total} ({p}) 取得中: {self.activity()}"
+                f"  行数 {self.rows:,}  スキップ {getattr(self, 'skipped', 0)}"
+                f"  失敗 {len(self.failures)}")
+
     # ── ログ ──────────────────────────────────────────────────────────
     def log(self, level, msg):
+        text = self.redact(msg)
         self.logs.append({"t": datetime.now().strftime("%H:%M:%S"),
-                          "level": level, "msg": self.redact(msg)})
+                          "level": level, "msg": text})
+        if level in ("info", "success", "warn", "error"):
+            self.__dict__["_last_msg"] = str(text).strip()
+            self.__dict__["_log_t"] = time.time()
 
     def fail(self, code, reason):
         self.failures.append({"code": code, "reason": self.redact(reason)[:200]})
@@ -166,12 +213,14 @@ class Job:
             return s
 
         elapsed = (self.finished or time.time()) - self.started
-        rate = self.done / elapsed if elapsed > 0 and self.done else 0
-        eta = int((self.total - self.done) / rate) if rate > 0 else None
+        done, total, pct = self.progress()
+        rate = done / elapsed if elapsed > 0 and done else 0
+        eta = int((total - done) / rate) if rate > 0 and total > 1 else None
         finished = self.state in ("done", "blocked", "error")
         s = {
             "id": self.id, "mode": self.mode, "state": self.state,
-            "done": self.done, "total": self.total, "current": self.current,
+            "done": done, "total": total, "percent": pct,
+            "current": self.activity() if self.state == "running" else self.current,
             "rows": self.rows, "skipped": self.skipped,
             "elapsed": int(elapsed), "eta": eta,
             "remaining_n": len(self.remaining),

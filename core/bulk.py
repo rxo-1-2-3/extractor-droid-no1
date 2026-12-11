@@ -319,6 +319,18 @@ def _decode_csv(raw):
     return raw.decode("cp932", errors="replace")
 
 
+def _header_only(raw, ext=""):
+    """見出し1行だけのCSV（その日は該当が無い日に配られる形）か。"""
+    if not raw or (ext and str(ext).lower().lstrip(".") != "csv") or len(raw) > 4096:
+        return False
+    try:
+        text = _decode_csv(raw)
+    except Exception:
+        return False
+    lines = [ln for ln in text.splitlines() if ln.strip().strip(",")]
+    return len(lines) == 1
+
+
 def _same_content_warning(job, sheet, digest):
     """同じ取得の中で、中身が1バイトも違わないファイルが2つ出たら知らせる。
 
@@ -360,7 +372,8 @@ def _save_raw(source, sheet, ext, raw, rows, source_url=None, job=None):
     d = os.path.join(RAW_DIR, on)
     os.makedirs(d, exist_ok=True)
     digest = hashlib.sha256(raw).hexdigest()        # P1-01：来歴にハッシュを残す
-    _same_content_warning(job, sheet, digest)       # 名前違い・中身同じを見つける
+    if not _header_only(raw, ext):                  # 見出しだけのCSVは同じで当たり前
+        _same_content_warning(job, sheet, digest)   # 名前違い・中身同じを見つける
     # 名前を整える（二重拡張子・元名の _csv 残留・末尾の _ ・空白・閉じ忘れ括弧）
     stem = clean_file_stem(f"{source}_{safe_sheet_name(sheet)}", ext)
     path = os.path.join(d, f"{stem}{ext}")
@@ -454,9 +467,9 @@ def parse_short_positions(raw):
     英語の銘柄名は 銘柄名_英語 として残す（捨てない・理念3）。
     見出しが見つからなければ None（呼び出し側で汎用の読み方に任せる）。
     """
-    import io as _io
+    from .utils import read_excel_frames
     try:
-        df = pd.read_excel(_io.BytesIO(raw), header=None, dtype=object)
+        df = read_excel_frames(raw, sheet_name=0, header=None, dtype=object)
     except Exception:
         return None
     hdr = None
@@ -610,9 +623,9 @@ def parse_arbitrage(raw):
     前日比の「▲」は Excel の表示形式で、値そのものは負の数で入っている。
     形が違えば None。
     """
-    import io as _io
+    from .utils import read_excel_frames
     try:
-        df = pd.read_excel(_io.BytesIO(raw), header=None, dtype=object)
+        df = read_excel_frames(raw, sheet_name=0, header=None, dtype=object)
     except Exception:
         return None
     rows = [r.tolist() for _, r in df.iterrows()]
@@ -1152,6 +1165,10 @@ def _fetch_dist_file(pattern, page_url, page_cache, back=14, use_catalog=True):
     raise RuntimeError("取得不可。試した手法と理由：" + " ／ ".join(reasons))
 
 
+class PdfStopped(Exception):
+    """PDFの解析中に停止を押された。ほかのパーサで読み直さずに止まる。"""
+
+
 def pdf_progress(job, label="", every_sec=5.0):
     """PDF解析の進捗を出す関数を作る。job が無ければ None。
 
@@ -1167,6 +1184,8 @@ def pdf_progress(job, label="", every_sec=5.0):
     state = {"last": None}          # 起動直後は monotonic() が小さいので 0.0 にはしない
 
     def _progress(done, total):
+        if getattr(job, "stop_flag", None) is not None and job.stop_flag.is_set():
+            raise PdfStopped(f"{name}: 停止要求により解析を途中でやめました（{done}/{total}ページ）")
         try:
             job.current = f"{name} 解析中 {done}/{total}ページ"
         except Exception:
@@ -1202,7 +1221,11 @@ def _parse_pdf_best(raw, prefer, job=None, sheet=""):
                 df = PARSERS[p](raw, progress=_progress) if job else PARSERS[p](raw)
             except TypeError:
                 df = PARSERS[p](raw)          # progress を受けないパーサ
+        except PdfStopped:
+            raise
         except Exception:
+            if job is not None and job.stop_flag.is_set():
+                raise PdfStopped(f"{sheet or 'PDF'}: 停止要求により解析をやめました")
             continue
         if df is not None and not df.empty:
             return df, p
@@ -1289,6 +1312,9 @@ def _fetch_jpx_files(job, payload, page_cache, targets=None, source="jpx"):
         sheet = t["sheet"]
         if not _included(job, sheet):                 # 項目選択で外されたものは取得しない
             continue
+        if job.stop_flag.is_set():
+            return
+        job.current = f"{source} {sheet}"
         if t.get("optional") and not opt_on:          # 旧・重複ターゲットは既定オフ
             job.log("info", f"{sheet}: スキップ（任意項目。設定でオンにすると取得）")
             continue
@@ -1668,6 +1694,9 @@ def _fetch_jpx_pdf(job, payload, page_cache):
         sheet = t["sheet"]
         if not _included(job, sheet):
             continue
+        if job.stop_flag.is_set():
+            return
+        job.current = f"PDF {sheet}"
         try:
             if t.get("direct"):                  # 日付でURLを直接組み立てる日報PDF
                 url, fname, raw = _recent_pdf_by_date(t["direct"])
@@ -1707,6 +1736,9 @@ def _fetch_jpx_pdf(job, payload, page_cache):
                 except Exception as e:
                     job.log("warn", f"{sheet}: CSV保存に失敗（マスター取り込みは次回）: {e}")
             job.log("success", f"{sheet} — {len(df)} 行")
+        except PdfStopped as e:
+            job.log("warn", str(e))
+            return
         except Exception as e:
             job.log("error", f"{sheet}: {e}")
         if job.stop_flag.is_set():
@@ -1824,6 +1856,7 @@ def _fetch_jpx_index_files(job, payload, page_cache, cap=40):
     for i, (label, u, ext) in enumerate(links[:cap]):
         if job.stop_flag.is_set():
             break
+        job.current = f"指数構成 {i + 1}/{min(len(links), cap)} {label[:20]}"
         try:
             raw = _get(u, timeout=60)
             _save_raw("jpx", f"指数_{label[:24]}", "." + ext, raw, 0, job=job)
@@ -1857,16 +1890,33 @@ def fetch_jpx(job):
     # 組み込み＋設定で足した追加ターゲット（目録から任意URLを追加できる）
     file_targets = list(JPX_FILE_TARGETS) + _jpx_extra(opts.get("jpx_extra_files"), ("sheet", "url", "pattern"))
     html_targets = list(JPX_HTML_TARGETS) + _jpx_extra(opts.get("jpx_extra_html"), ("sheet", "url"))
-    _fetch_jpx_files(job, payload, page_cache, file_targets)
-    _fetch_jpx_json_files(job, payload)                  # automation JSON＋日次ファイル
-    _fetch_jpx_html(job, payload, page_cache, html_targets)
-    if opts.get("jpx_browser_pages", True):              # JS描画ページをブラウザで取得
+    js_on = opts.get("jpx_browser_pages", True)
+    phases = [
+        ("配布ファイル", lambda: _fetch_jpx_files(job, payload, page_cache, file_targets)),
+        ("日次JSON", lambda: _fetch_jpx_json_files(job, payload)),   # automation JSON＋日次ファイル
+        ("HTML表", lambda: _fetch_jpx_html(job, payload, page_cache, html_targets)),
+    ]
+    if js_on:                                            # JS描画ページをブラウザで取得
         js_targets = list(JPX_JS_TARGETS) + _jpx_extra(opts.get("jpx_extra_js"), ("sheet", "url"))
-        _fetch_jpx_js(job, payload, js_targets)
-    _fetch_jpx_pdf(job, payload, page_cache)
-    _fetch_jpx_files(job, payload, page_cache, JSDA_FILE_TARGETS, source="jsda")
+        phases.append(("ブラウザ描画", lambda: _fetch_jpx_js(job, payload, js_targets)))
+    phases += [
+        ("PDF", lambda: _fetch_jpx_pdf(job, payload, page_cache)),
+        ("日証協ファイル", lambda: _fetch_jpx_files(job, payload, page_cache, JSDA_FILE_TARGETS,
+                                              source="jsda")),
+    ]
     if opts.get("jpx_optional"):                          # 任意項目ONのとき指数構成ファイルも収集
-        _fetch_jpx_index_files(job, payload, page_cache)
+        phases.append(("指数構成ファイル", lambda: _fetch_jpx_index_files(job, payload, page_cache)))
+    # 進み具合は「段階」で数える（PowerShell と画面に 3/7 のように出る）。
+    # **停止を押したら次の段階に進まない。** 以前は各段階が1件ずつ処理してから
+    # 戻っていたので、停止してもPDF（420ページ・約100秒）まで進んでいた。
+    job.total, job.done = len(phases), 0
+    for i, (label, run) in enumerate(phases):
+        if job.stop_flag.is_set():
+            job.log("warn", f"停止要求により「{label}」から先は取りません。ここまでを保存します")
+            break
+        job.current = label
+        run()
+        job.done = i + 1
 
     if not payload:
         job.rows = 0
@@ -3557,9 +3607,10 @@ def _fse_dist_links(html):
 
 def _xlsx_all_concat(raw):
     """複数シートxlsxを、全シートを縦結合した1表にする（_シート列つき・原文のまま文字列）。"""
-    import io as _io
-    _zip_bomb_guard(raw)                                # xlsx=zip：展開爆弾ガード
-    sheets = pd.read_excel(_io.BytesIO(raw), sheet_name=None, header=None)
+    from .utils import read_excel_frames
+    if raw[:2] == b"PK":
+        _zip_bomb_guard(raw)                            # xlsx=zip：展開爆弾ガード
+    sheets = read_excel_frames(raw, sheet_name=None, header=None)
     frames = []
     for sn, d in sheets.items():
         if d is None or d.empty:
@@ -4514,7 +4565,10 @@ def _offex_parse_file(raw, kind):
         return pd.DataFrame()
 
 
-_DOSUBMIT_RE = re.compile(r"doSubmit\(\s*'([^']+)'\s*,\s*(?:true|false)\s*(?:,\s*'([^']*)')?\s*\)")
+# 引数の文字列は1つ（'a=1&b=2'）のことも、複数（'a=1','b=2'）のこともある。
+# 月次相場表は後者で、1つ目しか拾わないと年が落ちて取れなかった。
+_DOSUBMIT_RE = re.compile(r"doSubmit\(\s*'([^']+)'\s*,\s*(?:true|false)\s*((?:,\s*'[^']*'\s*)*)\)")
+_DOSUBMIT_ARG = re.compile(r"'([^']*)'")
 
 
 def _offex_post_bytes(op, url, fields, referer=None):
@@ -4616,7 +4670,8 @@ def _offex_download_links(html, ctx="", src=""):
         m = _DOSUBMIT_RE.search(a.get("onclick") or "")
         if not m:
             continue
-        action, params = m.group(1), (m.group(2) or "")
+        action = m.group(1)
+        params = "&".join(_DOSUBMIT_ARG.findall(m.group(2) or ""))
         if not params:                               # パラメータ無し＝検索ボタン等。DL対象外
             continue
         key = (a.get_text() or "").strip().upper()
@@ -4668,7 +4723,9 @@ def fetch_offexch(job):
         enter = _offex_get(op, _OFFEX + "findMonthReportEnter")
         yr = _offex_year(enter)
         if yr:
-            src = _OFFEX + "findMonthReport"
+            # 検索ボタンは doSubmit('monthReportSearch')。フォームの action
+            # （findMonthReport）に送ると 404 になる（2026-12-12 の実行）
+            src = _OFFEX + "monthReportSearch"
             mr = _offex_post(op, src, {"inDto.year": yr})
             links += _offex_download_links(mr, f"月次{yr}", src)
     except Exception as e:
@@ -4676,6 +4733,12 @@ def fetch_offexch(job):
 
     def _add_sheet(label, kind, raw):
         _save_raw("jsda", f"{label}_{kind}", "." + kind, raw, 0, job=job)
+        if kind == "csv" and _header_only(raw, "csv"):
+            # 債券関係は取引が無い日も見出しだけのCSVが配られる。失敗ではない
+            job.log("info", f"{label} — 該当なし（見出しだけのファイル＝その日は取引なし）")
+            _manifest.none_today(safe_sheet_name(f"立会外_{label}"), source="jsda",
+                                 reason="見出しだけのCSV（その日は取引なし）")
+            return
         df = _offex_parse_file(raw, kind)
         if df is None or df.empty:
             job.log("info", f"{label} — 中身を表にできませんでした（{kind}）")

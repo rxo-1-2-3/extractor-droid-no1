@@ -380,6 +380,7 @@ def tidy_payload(job, payload, limit=60):
     if not payload:
         return 0
     added = 0
+    made, reasons = [], {}
     for sheet in list(payload):
         if added >= limit:
             break
@@ -400,6 +401,14 @@ def tidy_payload(job, payload, limit=60):
         key = tidy_name(name, set(payload))
         payload[key] = out
         added += 1
-        if job:
-            job.log("info", f"{key} — 列名を整えた版を足しました（{why}）")
+        made.append(key)
+        for w in str(why).split("・"):
+            reasons[w] = reasons.get(w, 0) + 1
+    if job and added:
+        # 1枚ごとに1行出すと、60枚で画面とPowerShellが埋まる（2026-12-12 の実行）。
+        # まとめて1行にする。どれを足したかは出力ファイルのシート名で分かる
+        why_text = "・".join(f"{k} {v}枚" for k, v in sorted(reasons.items(), key=lambda kv: -kv[1]))
+        eg = "、".join(made[:3]) + (" ほか" if len(made) > 3 else "")
+        job.log("info", f"列名を整えた版（_整形）を {added} 枚足しました（{why_text}）。"
+                        f"元のシートはそのまま。例: {eg}")
     return added
