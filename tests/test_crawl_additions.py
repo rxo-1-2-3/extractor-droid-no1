@@ -204,3 +204,14 @@ class TestCrawlDiff:
             pytest.skip("クロール結果が手元に無い")
         got = self._tool().read_urls(hits)
         assert sum(len(v) for v in got.values()) > 1000
+
+
+def test_ハイフン区切りの日付もかたちにまとめる():
+    """JAX の jax-margin-daily.2026-12-10.xlsx を、取得済みと見分けられるように。"""
+    sys.path.insert(0, "tools")
+    import crawl_diff as cd
+    a = cd.shape("https://www.japanalternativex.co.jp/files/margin_reports/jax-margin-daily.2026-12-10.xlsx")
+    b = cd.shape("https://www.japanalternativex.co.jp/files/margin_reports/jax-margin-daily.2026-12-11.xlsx")
+    assert a == b and "<日付>" in a
+    assert cd.known("https://www.japanalternativex.co.jp/files/margin_reports/jax-margin-daily.2026-12-10.xlsx",
+                    cd.code_text())

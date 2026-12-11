@@ -99,6 +99,7 @@ def _put(found, url):
 def shape(url):
     """URLを「かたち」にする。日付と年を伏せて同じ系列をまとめる。"""
     p = re.sub(r"https?://[^/]+", "", url)
+    p = re.sub(r"20\d\d-\d\d-\d\d", "<日付>", p)        # JAX は 2026-12-10 の形
     p = re.sub(r"/20\d\d/", "/<年>/", p)
     p = re.sub(r"\d{6,8}", "<日付>", p)
     return p
