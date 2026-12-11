@@ -3343,6 +3343,86 @@ def _tables_from_html(html):
     return [d for d in tables if len(d) > 1 and d.shape[1] > 1]
 
 
+# ── 表が無いページ：中身はPDFで配っている ──────────────────────────
+# 名証と札証の一部は、ページに <table> が無く、本体はPDF。HTML対象のままだと
+# 「表が見つかりません」で毎回失敗する（台帳の7件がこれだった）。
+# リンクは <a href> だけでなく **<select><option value>** に入っていることがある
+# （札証の空売り集計日次は4,419個のoptionが日付ごとのPDF）。両方見る。
+# どのPDFを取るかは推測せず、実際にページを見て決めた形だけを書いてある。
+_PAGE_FILE_RE = re.compile(
+    r'(?:href|value)\s*=\s*"([^"]+?\.(?:pdf|xlsx?|csv))"', re.I)
+
+# シート名 → (ファイル名の形, 新しい順に並べたとき最後を取るか)
+# 日付や年月が入るものは名前順＝日付順になるので、最後が最新。
+# ページが「その日は無い」と書いているときの言い回し。
+# 札証の空売り残高情報は12月の全日が「ございません」で、本当に無い。
+# 表が無いのを失敗に数えると、本当の失敗が埋もれる。
+_PAGE_NOTHING = re.compile(
+    r"(はございません|ありません|該当(は)?あり(ま)?せん|掲載はありません)")
+
+EXSTATS_FILES = {
+    "名証_前場相場表":     (re.compile(r"zenba\.pdf$", re.I), False),
+    "名証_相場表速報":     (re.compile(r"sokuhou\.pdf$", re.I), False),
+    "札証_空売り集計日次":  (re.compile(r"/\d{8}_short_selling\.pdf$", re.I), True),
+    "札証_空売り集計月次":  (re.compile(r"/\d{6}_monthly_short_selling\.pdf$", re.I), True),
+    "札証_月間出来高":     (re.compile(r"/\d{6}_simple_listed_stocks\.pdf$", re.I), True),
+    "札証_時価総額":       (re.compile(r"/\d{6}_all_listed_stocks\.pdf$", re.I), True),
+}
+
+
+def _page_text(html):
+    """HTMLから本文の文字だけ。「ございません」判定に使う。"""
+    try:
+        from bs4 import BeautifulSoup
+        return BeautifulSoup(html or "", "html.parser").get_text(" ", strip=True)
+    except Exception:
+        return re.sub(r"<[^>]+>", " ", html or "")
+
+
+def _files_on_page(html, base):
+    """ページに載っているファイルのURL。<a href> と <option value> の両方を見る。"""
+    out, seen = [], set()
+    for m in _PAGE_FILE_RE.finditer(html or ""):
+        u = urllib.parse.urljoin(base, m.group(1))
+        if u not in seen:
+            seen.add(u)
+            out.append(u)
+    return out
+
+
+def _exstats_pdf(job, payload, sheet, url, html, src, rendered=None):
+    """表が無いページから、そのページが配っているPDFを取って読む。
+
+    返り値 True=取れた。EXSTATS_FILES に形を書いていないシートは何もしない
+    （どのPDFが本体か分からないまま適当に拾うと、別物を掴む）。
+    """
+    pat = EXSTATS_FILES.get(sheet)
+    if not pat:
+        return False
+    rx, take_last = pat
+    found = [u for u in _files_on_page(html, url) if rx.search(u)]
+    if not found and rendered:
+        found = [u for u in _files_on_page(rendered, url) if rx.search(u)]
+    if not found:
+        return False
+    target = sorted(found)[-1] if take_last else found[0]
+    raw = _get(target, timeout=90)
+    _save_raw(src, sheet, ".pdf", raw, 0, source_url=target, job=job)
+    from .pdfparse import PARSERS
+    df, used = _parse_pdf_best(raw, "tables", job=job, sheet=sheet)
+    if df is None or df.empty:
+        job.log("warn", f"{sheet}: PDFは取れたが表を読めませんでした（{target}）")
+        payload[sheet] = pd.DataFrame(
+            [{"結果": f"PDFは取れましたが表を読めませんでした: {target}"}])
+        _manifest.failed(sheet, reason="PDFから表を読めない", url=target, source=src)
+        return True
+    payload[sheet] = df.astype(str)
+    job.log("success", f"{sheet} — {len(df)}行（ページの表ではなくPDF: "
+                       f"{target.rsplit('/', 1)[-1]}）")
+    return True
+    assert PARSERS
+
+
 def fetch_exstats(job):
     """5取引所（東京・名古屋・大阪・札幌・福岡）の公式HTMLページから統計表を総取りする。既定オフ。
     まず静的HTML、表が出なければPlaywrightで描画してから抽出。各ページは独立に処理し、
@@ -3391,11 +3471,31 @@ def fetch_exstats(job):
                         tables = _tables_from_html(rendered)
                         via = "（ブラウザ描画）"
                 if not tables:
+                    # 表が無いページは、中身をPDFで配っていることがある
+                    rendered = locals().get("rendered")
+                    body = _page_text(rendered or html)
+                    if _PAGE_NOTHING.search(body) and "ございます" not in body[:200]:
+                        payload[sheet] = pd.DataFrame(
+                            [{"結果": "該当なし（ページに「ございません」と書かれています）"}])
+                        job.log("info", f"{sheet}: 該当なし（ページがそう書いています）")
+                        _manifest.none_today(sheet, url=url, source=src,
+                                             reason="ページに「ございません」とある")
+                        job.done = i + 1
+                        if i < len(tgts) - 1 and not job.stop_flag.is_set():
+                            sleep_interruptible(wait, job.stop_flag)
+                        continue
+                    if _exstats_pdf(job, payload, sheet, url, html, src, rendered):
+                        job.done = i + 1
+                        job.rows = sum(len(v) for v in payload.values())
+                        if i < len(tgts) - 1 and not job.stop_flag.is_set():
+                            sleep_interruptible(wait, job.stop_flag)
+                        continue
                     raise RuntimeError("表が見つかりません（ファイル配布型ページか、JS描画に表が無い）")
                 _store_html_tables(job, payload, sheet, tables, via=via, source=src)
             except Exception as e:
                 payload[sheet] = pd.DataFrame([{"状態": _short_err(e)}])
                 job.log("error", f"{sheet}: {_short_err(e)}")
+                _manifest.failed(sheet, reason=_short_err(e), url=url, source=src)
             job.done = i + 1
             job.rows = sum(len(v) for v in payload.values())
             if i < len(tgts) - 1 and not job.stop_flag.is_set():
