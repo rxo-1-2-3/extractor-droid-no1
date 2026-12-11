@@ -1022,6 +1022,26 @@ robots.txt 自体が 403・429・5xx・つながらないときはそのサイ�
 （回り道はしない）／配布ファイルは中身を落とさず HEAD で確かめるだけ／Referer はリンクがあった自分のページ／
 画像・フォント・動画は読み込まない。
 
+### JAXのクロール結果を突き合わせた（2026-12-12）
+
+利用者のPCで `tools/site_crawl.py --render` を回してもらった結果（83件・配布ファイル34・API 43）。
+こちらからは403で見えないサイトだが、利用者のPCからは全部200で見えた。
+
+**データのファイルは全部取っていた。** 信用残の3本（`jax-margin-daily`・`jax-margin-daily-pub`・
+`jax-margin-summary`）と株式相場表（`ohlc-report-YYYYMMDD.pdf`）。残りは会社の方針・約款・プレスリリースのPDF。
+
+ページが裏で呼んでいるAPIは3本見つかった（`/api/stock-info/day/list`・`/api/stock-info/night/list`・
+`/api/market-info/daily-quotes-report?month=YYYY-MM`）。前の2本は全銘柄の一覧で、今取っている
+`/api/web/instruments/.../csv/` と同じ中身なので足していない。3本目は相場表PDFの「出ている日の一覧」。
+
+**JAXの配布Excelのさかのぼりが1.5秒あけていなかったのを直した（理念1）。**
+`_jax_recent_file` が urlopen を直に呼んでいて、無い日付を続けざまに叩き、403 でも次の日付を試していた。
+`_get` を通すようにして、ホストごとの間隔と「403/429で止める」が効くようにした。
+
+ついでに直したこと：`crawl_diff.py` が `2026-12-10` の形の日付をまとめず、取得済みのJAXの信用残を
+「未取得」と出していた。`site_crawl.py` は日本語の入ったURL（JAXの約款PDF）で止まっていたのと、
+Next.js がページ移動の下読みに使う `?_rsc=` の通信をAPIとして記録していた（43件の大半がこれ）。
+
 ### JPXと札証のクロール結果を突き合わせた（2026-12-12）
 
 `www.jpx.co.jp`（3,000件）と `www.sse.or.jp`（3,000件）のクロールCSVを突き合わせた。

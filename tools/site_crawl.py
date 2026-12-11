@@ -101,6 +101,26 @@ def path_of(url):
     return urllib.parse.urlsplit(url).path
 
 
+def to_ascii_url(url):
+    """日本語などの入ったURLを、送れる形（%エンコード）にする。すでに%のものは崩さない。
+    例: /files/disclosure/PTS信用取引の….pdf"""
+    p = urllib.parse.urlsplit(url)
+    host = p.hostname.encode("idna").decode() if p.hostname else ""
+    netloc = host + (f":{p.port}" if p.port else "")
+    path = urllib.parse.quote(p.path, safe="/%:@!$&'()*+,;=-._~")
+    query = urllib.parse.quote(p.query, safe="=&%/:?+,;@!$'()*-._~")
+    return urllib.parse.urlunsplit((p.scheme, netloc, path, query, ""))
+
+
+def keep_response(url, headers):
+    """描画中の通信のうち記録するもの。Next.js がページ移動の下読みに使う
+    ?_rsc= の通信（text/x-component）はデータではないので外す。"""
+    ctype = (headers.get("content-type") or "").lower()
+    if "_rsc=" in urllib.parse.urlsplit(url).query or "text/x-component" in ctype:
+        return False
+    return True
+
+
 def looks_data(url):
     return bool(DATA_EXT.search(path_of(url)))
 
@@ -178,7 +198,7 @@ class Crawler:
                "Accept-Language": "ja,en;q=0.8"}
         if referer:
             hdr["Referer"] = referer
-        req = urllib.request.Request(url, headers=hdr, method=method)
+        req = urllib.request.Request(to_ascii_url(url), headers=hdr, method=method)
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
                 h = {k.lower(): v for k, v in r.headers.items()}
@@ -268,7 +288,8 @@ class Crawler:
                     h = {k.lower(): v for k, v in resp.headers.items()}
                 except Exception:
                     h = {}
-                apis.append((resp.url, resp.status, h))
+                if keep_response(resp.url, h):
+                    apis.append((resp.url, resp.status, h))
         pg.on("response", on_resp)
         try:
             # networkidle まで待つと、通信をつなぎっぱなしにするサイトでは毎ページ

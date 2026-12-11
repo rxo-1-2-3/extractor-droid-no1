@@ -166,3 +166,17 @@ def test_1ページごとに進み具合を出す():
     c = sc.Crawler(f"{S}/", opener=opener, log=logs.append, clock=lambda: 0.0, sleep=lambda s: None)
     c.run()
     assert sum(1 for m in logs if m.lstrip().startswith("[")) == 2
+
+
+def test_日本語の入ったURLも送れる():
+    """JAX の「PTS信用取引の新規注文停止に関するガイドライン.pdf」で UnicodeEncodeError になっていた。"""
+    u = "https://www.japanalternativex.co.jp/files/disclosure/PTS信用取引の新規注文停止に関するガイドライン.pdf"
+    a = sc.to_ascii_url(u)
+    a.encode("ascii")
+    assert a.startswith("https://www.japanalternativex.co.jp/files/disclosure/PTS%E4%BF%A1")
+    assert sc.to_ascii_url("https://x.jp/a%20b.pdf?q=1&r=2") == "https://x.jp/a%20b.pdf?q=1&r=2", "二重にしない"
+
+
+def test_Nextjsの下読み通信は記録しない():
+    assert not sc.keep_response("https://x.jp/ja/market-info?_rsc=vWxQ", {"content-type": "text/x-component"})
+    assert sc.keep_response("https://x.jp/api/stock-info/day/list?page=1", {"content-type": "application/json"})

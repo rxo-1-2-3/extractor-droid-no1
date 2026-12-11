@@ -1827,19 +1827,26 @@ JAX_FILES = [
 
 
 def _jax_recent_file(template, back=12):
-    """JAXの日付入り静的ファイル（{d}=YYYY-MM-DD）を直近営業日からさかのぼって取得する。"""
+    """JAXの日付入り静的ファイル（{d}=YYYY-MM-DD）を直近営業日からさかのぼって取得する。
+
+    1本ずつ _get で取る（ホストごとの1.5秒あけ・403/429で止める＝理念1）。
+    以前は urlopen を直に呼んでいて、無い日付を続けざまに叩き、403 でも次の日付を
+    試していた（2026-12-12 に見つけて直した）。無い日付（404）だけ前の日へ進む。
+    """
     from datetime import date, timedelta
-    hdr = {**HEADERS, "Referer": f"{JAX_HOST}/ja"}
     d = date.today()
     for _ in range(back + 1):
         if d.weekday() < 5:
             u = JAX_HOST + template.format(d=d.strftime("%Y-%m-%d"))
             try:
-                req = urllib.request.Request(u, headers=hdr)
-                with urllib.request.urlopen(req, timeout=60) as r:
-                    return r.read(), u
+                return _get(u, timeout=60, referer=f"{JAX_HOST}/ja"), u
+            except RuntimeError as e:
+                if "アクセス制限" in str(e):
+                    raise                                # 断られたらそこで止める
+            except urllib.error.HTTPError:
+                pass                                     # その日のファイルが無い
             except Exception:
-                pass
+                pass                                     # つながらない日は前の日を試す
         d -= timedelta(days=1)
     return None, None
 
