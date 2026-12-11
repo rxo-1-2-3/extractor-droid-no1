@@ -184,6 +184,7 @@ def fetch_jscc(job: Any) -> dict[str, pd.DataFrame]:
     payload: dict[str, pd.DataFrame] = {}
     total_saved = 0
     total_excel = 0
+    total_links = 0          # リンクが見つかったか（0ならページ構造が変わった疑い）
 
     for page in targets:
         if job.stop_flag.is_set():
@@ -208,6 +209,7 @@ def fetch_jscc(job: Any) -> dict[str, pd.DataFrame]:
             continue
 
         links = _sort_links_newest(links)
+        total_links += len(links)
         job.log("info", f"  {len(links)} 件のリンクを検出（最新 {max_files} 件を取得）")
 
         # 最新 N 件をダウンロード
@@ -262,8 +264,23 @@ def fetch_jscc(job: Any) -> dict[str, pd.DataFrame]:
     payload["JSCC_対象ページ一覧"] = pd.DataFrame(summary_rows)
 
     if total_saved == 0 and total_excel == 0:
-        job.log("warn", "ダウンロードしたファイルはありません")
-        payload["JSCC_結果"] = pd.DataFrame([{"結果": "ダウンロードなし（ページ構造変化の可能性）"}])
+        from . import manifest
+        # 新しいファイルが1本も無い＝前回から更新が無かっただけのことが多い。
+        # リンクが取れているなら「該当なし」、1本も見つからないなら「失敗」。
+        found = total_links
+        if found:
+            job.log("info", f"新しいファイルはありません（リンクは{found}本あり。"
+                            "前回から更新が無かったとみられます）")
+            payload["JSCC_結果"] = pd.DataFrame(
+                [{"結果": "該当なし（新しいファイルがありません）"}])
+            manifest.none_today("JSCC", source="jscc",
+                                reason="新しいファイルが無い（前回から更新なし）")
+        else:
+            job.log("warn", "ダウンロードしたファイルはありません")
+            payload["JSCC_結果"] = pd.DataFrame(
+                [{"結果": "ダウンロードなし（ページ構造変化の可能性）"}])
+            manifest.failed("JSCC", source="jscc",
+                            reason="リンクが1本も見つからない（ページ構造変化の可能性）")
     else:
         job.log("success",
                 f"JSCC 完了: {total_saved} ファイル保存 / {total_excel} Excel読込")

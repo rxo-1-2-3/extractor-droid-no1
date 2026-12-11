@@ -334,7 +334,14 @@ def fetch_dow(job):
         job.log("info", f"ライブ取得します（{preset['label']} / indexId={preset['indexId']}）…")
         raw = fetch_live(preset["indexId"], cookie)
     else:
-        job.log("error", "ダウ取得には dow_json_path（推奨）か dow_cookie が必要です。")
+        # 条件が揃わないので取りに行かない。**失敗ではない**。
+        # spglobal はボット対策で接続元を選ぶ作りなので、こちらから
+        # それを押し通すことはしない（理念1）。設定が入れば取りに行く。
+        from . import manifest
+        job.log("info", "ダウは dow_json_path か dow_cookie の指定が要ります。"
+                        "指定が無いので取りに行きません（見送り）")
+        manifest.skipped("ダウ平均", source="dow",
+                         reason="dow_json_path も dow_cookie も指定が無い")
         return {"案内": pd.DataFrame([
             {"手順": "推奨：保存JSON取り込み",
              "やり方": "ブラウザでダウのページを開き、Networkで .dot のJSONを保存→その保存先を設定 dow_json_path に入れて再実行"},

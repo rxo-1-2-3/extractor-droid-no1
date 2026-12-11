@@ -154,8 +154,6 @@ JPX_HTML_TARGETS = [
     #  同内容は配布ファイルの「権利落_価格調整」(ex-rights の日次 xls)で取得する。
     {"sheet": "売買停止情報", "url": f"{EQ}/suspended/index.html"},
     {"sheet": "注意喚起情報", "url": f"{EQ}/alerts/index.html"},
-    {"sheet": "株式・債券市況", "url": f"{EQ}/summary/index.html"},
-    {"sheet": "市況_過去5営業日", "url": f"{EQ}/summary/01.html"},
     {"sheet": "最終清算数値",
      "url": f"{MARKETS}/derivatives/special-quotation/index.html"},
     # 売買高・売買代金（市場全体の日次集計）と主要指数の情報ページ（仕様・改定ニュース等の表）。
@@ -206,6 +204,12 @@ JPX_JS_TARGETS = [
     #  指数の「値」は jindex の related/value JSON が本命。これらは期間収益率/レポート一覧。
     {"sheet": "関連指数_期間投資収益率", "url": f"{MARKETS}/indices/related/ratio/index.html"},
     {"sheet": "関連指数_レポート", "url": f"{MARKETS}/indices/related/report/index.html"},
+    # 市況2ページ（2026-12-11 に移した）。
+    #  <table> の見出し（市場名/出来高/売買代金/時価総額）はHTMLに入っているが、
+    #  **行が1つも無い**。中身はJavaScriptで描いている。HTML対象のままでは
+    #  毎回0行になるので、ここ（ブラウザ描画）に移した。
+    {"sheet": "株式・債券市況", "url": f"{EQ}/summary/index.html"},
+    {"sheet": "市況_過去5営業日", "url": f"{EQ}/summary/01.html"},
 ]
 
 # ── PDF ──────────────────────────────────────────────────────────────────

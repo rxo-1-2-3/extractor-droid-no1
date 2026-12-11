@@ -5262,25 +5262,91 @@ def _jasdec_parse_csv(raw):
     return rows
 
 
+JASDEC_FOL_POST = "https://www.jasdec.com/site/folMeigaraCsvDownload/download.do"
+JASDEC_FOL_DAYS = 90          # 取る期間（日）。ページの注意書きでは一度に最大3年
+
+
+def _jasdec_form(html):
+    """ページのフォームから、送る項目を読み取る。
+
+    2026-12-11 時点の形：
+      POST /site/folMeigaraCsvDownload/download.do
+      _csrf（ページごとに変わる）/ corpList（空＝全て）/ startDay / endDay /
+      isDownload=true
+    静的な .csv リンクは1本も無い。以前の実装は .csv しか探していなかったので
+    「CSVリンク未検出」で毎回失敗していた。
+    """
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "html.parser")
+    for f in soup.find_all("form"):
+        act = str(f.get("action") or "")
+        if "folMeigaraCsvDownload" not in act:
+            continue
+        data = {}
+        for inp in f.find_all("input"):
+            nm = inp.get("name")
+            if nm and inp.get("type") in ("hidden", "text", "date"):
+                data[nm] = str(inp.get("value") or "")
+        for sel in f.find_all("select"):
+            if sel.get("name"):
+                data[sel["name"]] = ""          # 空＝全て
+        return urllib.parse.urljoin(JASDEC_FOL_PAGE, act), data
+    return "", {}
+
+
+def _jasdec_download(job, days=JASDEC_FOL_DAYS):
+    """フォームを送ってCSVを取る。(bytes, 送ったURL)。
+
+    CSRFトークンはページごとに変わるので、同じ接続でページを開いてから送る。
+    普通にブラウザでボタンを押すのと同じことをしている。
+    """
+    import http.cookiejar
+    import urllib.request
+    from datetime import date, timedelta
+    jar = http.cookiejar.CookieJar()
+    op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    req = urllib.request.Request(JASDEC_FOL_PAGE, headers=HEADERS)
+    with op.open(req, timeout=60) as r:
+        html = r.read().decode("utf-8", "replace")
+    action, data = _jasdec_form(html)
+    if not action:
+        return None, "", "ページにダウンロードのフォームがありません"
+    today = date.today()
+    data["startDay"] = (today - timedelta(days=days)).isoformat()
+    data["endDay"] = today.isoformat()
+    data.setdefault("isDownload", "true")
+    body = urllib.parse.urlencode(data).encode("utf-8")
+    hdr = {**HEADERS, "Content-Type": "application/x-www-form-urlencoded",
+           "Referer": JASDEC_FOL_PAGE}
+    time.sleep(_HOST_MIN_INTERVAL)                 # 理念1：続けて叩かない
+    req2 = urllib.request.Request(action, data=body, headers=hdr, method="POST")
+    with op.open(req2, timeout=90) as r2:
+        raw = r2.read()
+    if job:
+        job.log("info", f"JASDEC: フォームを送りました（{data['startDay']}〜"
+                        f"{data['endDay']}・対象会社=全て）")
+    return raw, action, ""
+
+
 def fetch_jasdec_fol(job):
     """JASDEC 外国人保有制限銘柄 期中公表CSVを取得する。"""
     payload = {}
+    days = int((getattr(job, "opts", {}) or {}).get("jasdec_fol_days", JASDEC_FOL_DAYS))
     try:
-        html = fetch_public_url(JASDEC_FOL_PAGE).decode("utf-8", errors="ignore")
+        raw, csv_url, why = _jasdec_download(job, days=days)
     except Exception as e:
-        job.log("warn", "JASDECページ取得で停止: %s" % e)
+        why, raw, csv_url = _short_err(e), None, ""
+    if raw is None:
+        job.log("warn", f"JASDEC: {why}")
+        _manifest.failed("外国人保有制限銘柄", reason=why, source="jasdec",
+                         url=JASDEC_FOL_PAGE)
         job.rows = 0
-        return {"外国人保有制限銘柄": pd.DataFrame([{"Message": "ページ取得失敗: %s" % e}])}
-    csv_url = _jasdec_find_csv_url(html, JASDEC_FOL_PAGE)
-    if not csv_url:
-        job.log("warn", "JASDEC: CSVリンクを検出できませんでした（構成変更の可能性）")
-        job.rows = 0
-        return {"外国人保有制限銘柄": pd.DataFrame([{"Message": "CSVリンク未検出"}])}
+        return {"外国人保有制限銘柄": pd.DataFrame([{"Message": why}])}
     try:
-        raw = fetch_public_url(csv_url)
         rows = _jasdec_parse_csv(raw)
     except Exception as e:
-        job.log("warn", "JASDEC CSV取得で停止: %s" % e)
+        job.log("warn", "JASDEC CSVを読めません: %s" % e)
+        _manifest.failed("外国人保有制限銘柄", reason=_short_err(e), source="jasdec")
         job.rows = 0
         return {"外国人保有制限銘柄": pd.DataFrame([{"Message": "CSV取得失敗: %s" % e}])}
     if rows:
@@ -5290,9 +5356,12 @@ def fetch_jasdec_fol(job):
         _save_raw("jasdec", "外国人保有制限銘柄", ".csv", df.to_csv(index=False).encode("utf-8-sig"), len(df), job=job)
         job.log("success", "JASDEC 外国人保有制限銘柄を %d 件取得（%s）" % (len(df), csv_url))
     else:
-        payload["外国人保有制限銘柄"] = pd.DataFrame([{"Message": "CSVにデータがありませんでした"}])
+        payload["外国人保有制限銘柄"] = pd.DataFrame(
+            [{"結果": "該当なし（この期間に公表された銘柄がありません）"}])
         job.rows = 0
-        job.log("warn", "JASDEC CSVにデータがありませんでした（%s）" % csv_url)
+        job.log("info", "JASDEC: この期間に該当なし（%s）" % csv_url)
+        _manifest.none_today("外国人保有制限銘柄", source="jasdec", url=csv_url,
+                             reason="この期間に公表された銘柄が無い")
     return payload
 
 
