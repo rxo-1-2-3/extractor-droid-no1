@@ -1,0 +1,293 @@
+# -*- coding: utf-8 -*-
+"""2段見出しの配布Excelを、1行の列名にほどく。
+
+なぜ要るか
+  信用残高系の配布Excelは、タイトル行のあとに見出しが**2行**ある。
+  上の行が大きな括り（合計 Total / 売残高 …）、下の行が中身（売残高 / 前日比 …）で、
+  しかも横に結合されているので、上の行は先頭の1セルにしか値が入っていない。
+
+      行3: 銘柄 | コード | ISIN |      | 合計 Total |        |        |
+      行4:      |        |      |      | 売残高     | 前日比  | 買残高  |
+
+  そのまま読むと見出しが見つからず、列名が 0,1,2… になる。
+  台帳では JAX 8,449行・ODX 8,442行・Japannext 8,393行の計25,284行が
+  この形で、コード列も認識されず横結合に乗っていなかった。
+
+ここでやること
+  上の行を右へ引き伸ばして（結合をほどいて）、下の行とつないで
+  「合計_売残高」「合計_前日比」のような1行の列名にする。
+
+**元の表は書き換えない。** 整えた表を別に返すだけ（呼ぶ側が別シートとして足す）。
+名前や列を変えると仲良し君が読めなくなるため。
+"""
+from __future__ import annotations
+
+import re
+
+# 日本語と英語が1セルに改行で入っている（「売残高\nOutstanding Sales」）。
+# 列名は日本語側だけ使う。英語まで入れると長くて読めない。
+_JA = re.compile(r"[぀-ヿ一-鿿]")
+_SPACES = re.compile(r"[　\s]+")
+
+
+def clean_label(v):
+    """セルの文字を列名向けに整える。
+
+    ・改行で分かれた日本語／英語は日本語側を採る
+    ・全角空白（銘　　柄）を詰める
+    ・前後の空白と記号を落とす
+    """
+    t = "" if v is None else str(v)
+    if t.strip().lower() in ("nan", "none", ""):
+        return ""
+    parts = [p.strip() for p in t.split("\n") if p.strip()]
+    if not parts:
+        return ""
+    ja = [p for p in parts if _JA.search(p)]
+    pick = ja[0] if ja else parts[0]
+    pick = _drop_english_tail(pick)
+    return _SPACES.sub("", pick).strip(" :：-_")
+
+
+def _drop_english_tail(text):
+    """「合計 Total」「売残高 Outstanding Sales」の英語側を落とす。
+
+    改行ではなく空白で区切って併記しているセルがある。空白を詰めるだけだと
+    「合計Total」になって読みにくいので、日本語が入っている語までで切る。
+    日本語が1語も無ければそのまま返す（英語だけの見出しは残す）。
+    """
+    words = text.split()
+    if len(words) <= 1 or not any(_JA.search(w) for w in words):
+        return text
+    keep = []
+    for w in words:
+        if _JA.search(w):
+            keep.append(w)
+        elif keep:
+            break                      # 日本語のあとに来た英語で打ち切り
+        else:
+            keep.append(w)             # 先頭が英語（単位など）なら残す
+    return " ".join(keep)
+
+
+_NUMERIC = re.compile(r"^[\d,.\u2212/%()-]+$")
+
+
+def _cells(row):
+    return [clean_label(v) for v in row]
+
+
+def _looks_like_header(row):
+    """見出し行らしいか。
+
+    決め手は2つ。
+      ・半分近くは埋まっている（タイトル行は1セルしか埋まっていない）
+      ・数字のセルが少ない（データ行は数字だらけ）
+    中身の行（極洋, 13010, JP3257200000, 株数, 0, 0, 200）を見出しと取り違えると
+    表が1行ずれるので、数字の割合で切る。
+    """
+    cells = _cells(row)
+    filled = [c for c in cells if c]
+    if not filled or len(filled) / max(1, len(cells)) < 0.4:
+        return False
+    nums = sum(1 for c in filled if _NUMERIC.fullmatch(c))
+    return nums / len(filled) <= 0.3
+
+
+def _merged_above(top, sub):
+    """上の行が結合されている跡があるか。
+
+    上が空で下に値がある列があれば、上の行は横に結合されている＝2段見出し。
+    中身の行が2行続いただけのものを2段見出しと取り違えないための印。
+    """
+    a, b = _cells(top), _cells(sub)
+    return any((not a[i]) and b[i] for i in range(min(len(a), len(b))))
+
+
+def _few_numbers(row):
+    """数字のセルが少ないか。埋まり具合は見ない（上の段は結合で疎になる）。"""
+    filled = [c for c in _cells(row) if c]
+    if not filled:
+        return False
+    nums = sum(1 for c in filled if _NUMERIC.fullmatch(c))
+    return nums / len(filled) <= 0.3
+
+
+def find_header_rows(df, look=12):
+    """見出しの行を返す。[上, 下] か [行] か []。
+
+    まず**下の段**（文字が詰まっている行）を見つけ、そのすぐ上を見る。
+    上の段は横に結合されていて疎なので、埋まり具合で探すと見つからない
+    （ODXの信用残高は16列中4つしか埋まっていなかった）。
+    """
+    limit = min(look, len(df))
+    for i in range(limit):
+        if not _looks_like_header(df.iloc[i]):
+            continue
+        # すぐ上が「数字が少なく」「結合の跡がある」なら2段見出し
+        if i >= 1 and _few_numbers(df.iloc[i - 1]) and _merged_above(
+                df.iloc[i - 1], df.iloc[i]):
+            return [i - 1, i]
+        # 逆に、下の行が上の続きという形（上が詰まっている）もある
+        if (i + 1 < limit and _looks_like_header(df.iloc[i + 1])
+                and _merged_above(df.iloc[i], df.iloc[i + 1])):
+            return [i, i + 1]
+        return [i]
+    return []
+
+
+def build_names(df, rows):
+    """見出しの行から1行ぶんの列名を作る。上の行は右へ引き伸ばす。"""
+    if not rows:
+        return []
+    if len(rows) == 1:
+        top = [""] * len(df.columns)
+        sub = [clean_label(v) for v in df.iloc[rows[0]]]
+    else:
+        top = [clean_label(v) for v in df.iloc[rows[0]]]
+        sub = [clean_label(v) for v in df.iloc[rows[1]]]
+        # 結合をほどく：上の行の値を、次の値が来るまで右へ引き伸ばす
+        carry = ""
+        for i, v in enumerate(top):
+            if v:
+                carry = v
+            elif sub[i]:
+                top[i] = carry
+            else:
+                carry = ""
+    names, used = [], {}
+    for i in range(len(df.columns)):
+        a = top[i] if i < len(top) else ""
+        b = sub[i] if i < len(sub) else ""
+        name = f"{a}_{b}" if a and b and a != b else (b or a or f"列{i + 1}")
+        n = used.get(name, 0)
+        used[name] = n + 1
+        names.append(name if n == 0 else f"{name}_{n + 1}")
+    return names
+
+
+def unfold(df, look=12):
+    """2段見出しをほどいた表を返す。ほどけなければ None。
+
+    元の df は書き換えない（コピーを返す）。
+    """
+    import pandas as pd
+    if df is None or df.empty or len(df.columns) < 2:
+        return None
+    rows = find_header_rows(df, look=look)
+    if not rows:
+        return None
+    names = build_names(df, rows)
+    if not names:
+        return None
+    body = df.iloc[rows[-1] + 1:].copy()
+    body.columns = names
+    # 全部空の行と、全部空の列を落とす
+    body = body.dropna(how="all")
+    body = body.loc[:, [c for c in body.columns
+                        if not body[c].isna().all()]]
+    body = body.reset_index(drop=True)
+    if body.empty:
+        return None
+    body.columns = tidy_columns(body.columns)
+    # 数の列はカンマを外して数にする。コードは数にしない（先頭の0が消える）。
+    for c in numeric_columns(body, skip=is_code_column):
+        body[c] = [to_number(v) for v in body[c]]
+    return body
+
+
+_CODE_COL = re.compile(r"(証券コード|銘柄コード|^コード|_コード|ｺｰﾄﾞ|"
+                       r"\bcode\b|localcode|seccode|symbol|ticker|isin)", re.I)
+_NOT_CODE = re.compile(r"(価格|値段|金額|代金|株価|終値|始値|高値|安値|時価総額|"
+                       r"残高|数量|出来高|売買高|比率|利率|price|value|amount|"
+                       r"volume|rate)", re.I)
+
+
+def is_code_column(name):
+    """コードの列か。値段の列（MinPriceLimit・権利行使価格など）は外す。
+
+    5桁の数字が並ぶからといってコードとは限らない。数に直すと先頭の0が
+    消えるので、コード列だけは文字のまま残す。
+    """
+    n = str(name or "")
+    return bool(_CODE_COL.search(n)) and not _NOT_CODE.search(n)
+
+
+TIDY_SUFFIX = "_整形"
+
+
+def tidy_name(sheet, used=None):
+    """整えた版のシート名。元の名前は残し、別シートとして足す。
+
+    Excelのシート名は31文字まで。長い名前は safe_sheet_name が詰める。
+    """
+    from .utils import safe_sheet_name
+    return safe_sheet_name(f"{sheet}{TIDY_SUFFIX}", used)
+
+
+# ── 数値と列名の整え ──────────────────────────────────────────────────
+# 配布ファイルの数値は「1,376,350」のように**カンマ付きの文字**で来ることが多い。
+# そのままだと並べ替えも足し算もできない。欠損は「－」「―」「-」など書き方が
+# ばらける（台帳で54枚が該当）。
+_NUM_OK = re.compile(r"^-?[\d,]+(\.\d+)?$")
+_DASHES = "－―—–‐−-"          # 欠損を表す記号のいろいろ
+
+
+def to_number(v):
+    """カンマ付きの文字を数にする。数にできなければ None。
+
+    欠損のダッシュ（全角半角いろいろ）も None にする。
+    コードは数にしない（先頭の0が消えるため、呼ぶ側で列を選ぶこと）。
+    """
+    t = "" if v is None else str(v).strip()
+    if not t or t.lower() in ("nan", "none"):
+        return None
+    if len(t) <= 2 and all(c in _DASHES for c in t):
+        return None
+    t = t.replace("\u3000", "").replace(" ", "")
+    if t.startswith("(") and t.endswith(")"):      # (1,234) は負の数
+        t = "-" + t[1:-1]
+    if not _NUM_OK.fullmatch(t):
+        return None
+    try:
+        f = float(t.replace(",", ""))
+    except ValueError:
+        return None
+    return int(f) if f == int(f) else f
+
+
+def numeric_columns(df, min_ratio=0.7, skip=None):
+    """数にできる列の名前。コードらしい列は外す。"""
+    out = []
+    for c in df.columns:
+        if skip and skip(c):
+            continue
+        try:
+            vals = [v for v in df[c].head(200) if str(v).strip()]
+        except Exception:
+            continue
+        if len(vals) < 3:
+            continue
+        ok = sum(1 for v in vals if to_number(v) is not None)
+        if ok / len(vals) >= min_ratio:
+            out.append(c)
+    return out
+
+
+def tidy_columns(names):
+    """列名の改行・全角半角の混在・前後の空白をそろえる。
+
+    元のシートの列名は変えない。整形版の列名を作るときだけ使う。
+    """
+    import unicodedata
+    out, used = [], {}
+    for n in names:
+        t = str(n or "")
+        t = t.replace("\n", "_").replace("\r", "")
+        t = unicodedata.normalize("NFKC", t)       # （）→() ＡＢ→AB １→1
+        t = _SPACES.sub("", t).strip("_ :：-")
+        t = t or "列"
+        k = used.get(t, 0)
+        used[t] = k + 1
+        out.append(t if k == 0 else f"{t}_{k + 1}")
+    return out

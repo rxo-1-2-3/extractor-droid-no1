@@ -369,3 +369,42 @@ class TestRecheckSafety:
         A._save_sheets("g", {"歩み値_夜": pd.DataFrame({"a": [1]})})
         got = list((tmp_path / "sheets" / "g").iterdir())
         assert got and all(str(q).endswith(".csv") for q in got), got
+
+
+class TestNoneToday:
+    """「該当なし」を失敗と分ける。失敗に数えると本当の失敗が埋もれる。"""
+
+    def test_該当なしは失敗にしない(self):
+        from tools.audit_sources import refine
+        r = refine({"行数": 1, "ヘッダー項目すべて": "結果",
+                    "先頭行": "該当なし（その日は配布ファイルが置かれていません）",
+                    "概要": "", "ログ末尾": ""})
+        assert r["確認済み"] == "該当なし"
+
+    @pytest.mark.parametrize("body", [
+        "データなし", "ございません", "該当なし（元ファイルに行が無い）",
+        "対象となる銘柄がありませんでした",
+    ])
+    def test_言い回しいろいろ(self, body):
+        from tools.audit_sources import refine
+        r = refine({"行数": 1, "ヘッダー項目すべて": "結果", "先頭行": body,
+                    "概要": "", "ログ末尾": ""})
+        assert r["確認済み"] == "該当なし", body
+
+    @pytest.mark.parametrize("body", [
+        "取得できませんでした（HTTP 405）",
+        "取得できませんでした（アクセス制限(403)。Retry-After=不明）",
+        "直近10営業日ぶんの相場表が見つかりませんでした",
+    ])
+    def test_理由が書いてあれば失敗(self, body):
+        """「データなし」とだけ書くのは嘘。取得に失敗したら理由を書く。"""
+        from tools.audit_sources import refine
+        r = refine({"行数": 1, "ヘッダー項目すべて": "結果", "先頭行": body,
+                    "概要": "", "ログ末尾": ""})
+        assert r["確認済み"] == "いいえ", body
+
+    def test_先頭行が無ければ失敗のまま(self):
+        from tools.audit_sources import refine
+        r = refine({"行数": 1, "ヘッダー項目すべて": "Message", "概要": "",
+                    "ログ末尾": "HTTP 405"})
+        assert r["確認済み"] == "いいえ"

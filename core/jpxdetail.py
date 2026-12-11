@@ -670,6 +670,55 @@ def _fetch_detail_for_ticker(opener, code4: str, sleep_sec: float,
     return got
 
 
+def todays_targets(job=None, limit=400):
+    """その日に見るべき銘柄コードを集める。通信はしない（保存済みを読むだけ）。
+
+    一括取得から銘柄を指定せずに呼ばれたときの既定の対象。
+    全銘柄を1件ずつ叩くと何時間もかかるので、動きがあったものだけに絞る。
+      ・その日のTDnetに出た銘柄
+      ・制限値幅_該当銘柄（値幅が広がった銘柄）
+    どちらも無ければ空を返す（＝該当なし。失敗ではない）。
+    """
+    import re as _re
+    out, seen = [], set()
+
+    def add(v):
+        c = _canon_code(str(v).strip())
+        if c and c not in seen:
+            seen.add(c)
+            out.append(c)
+
+    opts = getattr(job, "opts", {}) or {} if job else {}
+    for source, sheet, ext, cols in (
+            ("tdnet", None, ".csv", ("コード", "証券コード", "銘柄コード")),
+            ("jpx", "制限値幅_該当銘柄", ".csv",
+             ("銘柄コード(code)", "銘柄コード", "コード", "証券コード")),
+    ):
+        try:
+            from . import cache
+            if sheet is None:
+                # tdnet は日付がシート名になる（tdnet_<YYYYMMDD>.csv）
+                from datetime import date
+                sheet = date.today().strftime("%Y%m%d")
+            body = cache.load(source, sheet, ext, opts=opts)
+            if not body:
+                continue
+            import io
+
+            import pandas as _pd
+            df = _pd.read_csv(io.BytesIO(body), dtype=str, keep_default_na=False)
+            col = next((c for c in cols if c in df.columns), "")
+            if not col:
+                col = next((c for c in df.columns
+                            if _re.search(r"コード|code", str(c), _re.I)), "")
+            if col:
+                for v in df[col]:
+                    add(v)
+        except Exception:
+            continue
+    return out[:limit]
+
+
 def fetch_jpxdetail(job) -> dict[str, pd.DataFrame]:
     """JPX 上場会社詳細を銘柄コード別に取得する。
 
@@ -686,8 +735,21 @@ def fetch_jpxdetail(job) -> dict[str, pd.DataFrame]:
     max_tickers = int(opts.get("jpxdetail_max", 0) or 0)
 
     if not tickers:
-        job.log("error", "JPX詳細：対象の証券コードがありません")
-        return {"エラー": pd.DataFrame([{"エラー": "対象の証券コードがありません"}])}
+        # 一括から呼ばれたときは銘柄が指定されない。全銘柄を1件ずつ叩くのは
+        # 時間がかかりすぎるので、その日に動きがあった銘柄だけを対象にする。
+        #   ・その日のTDnetに出た銘柄（適時開示が出た＝何かあった）
+        #   ・制限値幅_該当銘柄（値幅が広がった＝ストップに絡む）
+        tickers = todays_targets(job)
+        if tickers:
+            job.log("info", f"JPX詳細：銘柄の指定が無いので、"
+                            f"その日のTDnetと制限値幅から {len(tickers)} 銘柄を対象にします")
+    if not tickers:
+        from . import manifest
+        job.log("info", "JPX詳細：対象の銘柄がありません（該当なし）")
+        manifest.none_today("JPX詳細", source="jpxdetail",
+                            reason="その日のTDnetにも制限値幅にも銘柄が無い")
+        return {"該当なし": pd.DataFrame(
+            [{"結果": "その日に対象となる銘柄がありませんでした"}])}
 
     # 4桁に正規化してから重複を落とす（理念4：同じものを二度取らない）。
     # 銘柄マスターは 1301 と 1301.T のように同じ銘柄を別表記で持つことがあり、

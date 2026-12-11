@@ -286,6 +286,7 @@ def fetch_kabutaiw(job):
     import pandas as pd
 
     from . import bulk, cache
+    from . import manifest
     from .utils import safe_sheet_name
 
     opts = getattr(job, "opts", {}) or {}
@@ -336,6 +337,15 @@ def fetch_kabutaiw(job):
             for sub, df in frames.items():
                 out = tidy(df)
                 name = safe_sheet_name(sheet_name(f["date"], f["kind"], sub))
+                if out.empty:
+                    # その週、この区分に行が無いだけ。元ファイル側の都合で、
+                    # 取得が失敗したわけではない。失敗に数えると本当の失敗が埋もれる。
+                    payload[name] = pd.DataFrame(
+                        [{"結果": "該当なし（その週はこの区分に行がありません）"}])
+                    job.log("info", f"{f['label']}／{sub} — 該当なし（元ファイルに行が無い）")
+                    manifest.none_today(name, source="jsda_貸借",
+                                        reason="元ファイルにこの区分の行が無い")
+                    continue
                 payload[name] = out
                 total += len(out)
                 job.log("success", f"{f['label']}{('／' + sub) if sub else ''}"
@@ -343,6 +353,7 @@ def fetch_kabutaiw(job):
         except Exception as e:
             job.log("error", f"{sheet} の取得に失敗: {e}")
             payload[safe_sheet_name(sheet)] = pd.DataFrame([{"エラー": str(e)}])
+            manifest.failed(safe_sheet_name(sheet), reason=str(e), source="jsda_貸借")
         job.done = i
 
     # 週次集計の時系列（2011年から約830週。1ファイルで済む）

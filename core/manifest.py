@@ -76,6 +76,7 @@ def begin(job) -> dict | None:
         "finished_at": None,
         "out_dir": _out_dir(),
         "warnings": [],
+        "results": [],          # 取れなかったものの記録（失敗／該当なし／見送り）
         "files": [],
         "_owner": job,
         "_mode_stack": [job.mode],
@@ -134,6 +135,54 @@ def warn(message: str) -> None:
     rec = active()
     if rec is not None and message:
         rec["warnings"].append(str(message))
+
+
+# 取れなかったものの扱い。失敗と「その日は該当が無い」は別物なので分ける。
+OUTCOME_FAILED = "失敗"        # 取れるはずのものが取れなかった
+OUTCOME_NONE = "該当なし"      # その日は元から無い（異常ではない）
+OUTCOME_SKIPPED = "見送り"     # 条件が揃わないので取りに行かなかった
+
+
+def record_result(sheet, outcome, *, source="", url="", reason="", status=None):
+    """取れなかった項目を1件記録する。
+
+    記録に残らないと「黙って抜けた」ことに後から気づけない。
+    JAXの株式相場表が12-11版から消えていて、失敗の記録も無かったのがそれ。
+
+    outcome は OUTCOME_FAILED / OUTCOME_NONE / OUTCOME_SKIPPED のどれか。
+    「該当なし」は失敗に数えない（福証の空売り規制など、無い日はファイルも無い）。
+    """
+    rec = active()
+    if rec is None or not sheet:
+        return
+    try:
+        rec.setdefault("results", []).append({
+            "sheet": str(sheet),
+            "outcome": str(outcome),
+            "source": str(source or ""),
+            "url": str(url or ""),
+            "reason": str(reason or "")[:300],
+            "status": int(status) if isinstance(status, int) else None,
+            "at": _now(),
+            "mode": rec["_mode_stack"][-1],
+        })
+    except Exception:
+        pass
+
+
+def failed(sheet, reason="", **kw):
+    """取れなかった（失敗）。"""
+    record_result(sheet, OUTCOME_FAILED, reason=reason, **kw)
+
+
+def none_today(sheet, reason="", **kw):
+    """その日は該当が無い。異常ではない。"""
+    record_result(sheet, OUTCOME_NONE, reason=reason, **kw)
+
+
+def skipped(sheet, reason="", **kw):
+    """条件が揃わないので取りに行かなかった。"""
+    record_result(sheet, OUTCOME_SKIPPED, reason=reason, **kw)
 
 
 def finish(job) -> str | None:

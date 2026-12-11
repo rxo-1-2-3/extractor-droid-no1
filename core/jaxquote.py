@@ -170,6 +170,17 @@ def to_frame(rows):
     return pd.DataFrame(rows, columns=list(COLUMNS))
 
 
+def _note_frame(message):
+    """取れなかったことを1行の表にする。
+
+    payload に入れずに返すと、台帳からシートごと消えて「黙って抜けた」ことに
+    気づけない。12-10版にあった JAX_株式相場表 が12-11版から消え、失敗の記録も
+    無かったのがこれ。取れなくても行き先は残す。
+    """
+    import pandas as pd
+    return pd.DataFrame([{"結果": str(message)}])
+
+
 def fetch(job, payload, hits=None):
     """直近の相場表を1本取って payload に入れる。取れた行数を返す。"""
     from datetime import date, timedelta
@@ -199,16 +210,32 @@ def fetch(job, payload, hits=None):
                 bulk._save_raw("jax", f"株式相場表_{ymd}", ".pdf", body, 0,
                                source_url=u, job=job)
         except Exception as e:
-            # その日の分がまだ出ていないときは 404、配信元によっては 403 を返す。
-            # どちらも「無い」なので前営業日に下がる。それ以外は止める。
-            if "404" in str(e) or "403" in str(e) or "アクセス制限" in str(e):
+            why = str(e)
+            # 404 は「その日の分がまだ出ていない」。前営業日に下がる。
+            if "404" in why:
                 day -= timedelta(days=1)
                 continue
-            job.log("error", f"{SHEET}: {e}")
+            # 403 は先方が断っている。日付を変えても同じなので、
+            # 10営業日ぶん叩き直さずにここで止める（叩き続けるのは迷惑だし、
+            # 迂回もしない）。黙って消えないよう、失敗として記録に残す。
+            from . import manifest
+            if "403" in why or "アクセス制限" in why:
+                job.log("warn", f"{SHEET}: 配信元が断っています（{why}）。"
+                                "日付を変えても同じなのでここで止めます")
+                manifest.failed(SHEET, reason=why, url=u, source="jax", status=403)
+                payload[SHEET] = _note_frame(f"取得できませんでした（{why}）")
+                return 0
+            job.log("error", f"{SHEET}: {why}")
+            manifest.failed(SHEET, reason=why, url=u, source="jax")
+            payload[SHEET] = _note_frame(f"取得できませんでした（{why}）")
             return 0
         rows = parse_pdf(body, progress=bulk.pdf_progress(job, SHEET))
         if not rows:
+            from . import manifest
             job.log("warn", f"{SHEET}: PDFの形が変わった可能性があります（{ymd}）")
+            manifest.failed(SHEET, reason=f"PDFから1行も取れない（{ymd}）",
+                            url=u, source="jax")
+            payload[SHEET] = _note_frame(f"PDFの形が変わった可能性があります（{ymd}）")
             return 0
         df = to_frame(rows)
         inner = report_date(body) or f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:]}"
@@ -217,5 +244,10 @@ def fetch(job, payload, hits=None):
         job.log("success", f"{SHEET}（{inner}）— {len(df)} 銘柄"
                            f"／うち夜間に約定 {night} 銘柄")
         return len(df)
+    from . import manifest
     job.log("warn", f"{SHEET}: 直近{BACK_DAYS}営業日ぶんが見つかりません")
+    manifest.failed(SHEET, reason=f"直近{BACK_DAYS}営業日ぶんが見つからない",
+                    source="jax")
+    payload[SHEET] = _note_frame(
+        f"直近{BACK_DAYS}営業日ぶんの相場表が見つかりませんでした")
     return 0

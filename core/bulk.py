@@ -1591,6 +1591,38 @@ def _jax_recent_file(template, back=12):
     return None, None
 
 
+def add_tidy_sheet(job, payload, sheet, raw, ext=".xlsx"):
+    """2段見出しの配布Excelから、見出しをほどいた版を**別シートとして足す**。
+
+    元のシートはそのまま残す。名前や列を変えると仲良し君が読めなくなるので、
+    整えたものは `<元の名前>_整形` という別の行き先に入れる。
+
+    ほどけなければ何もしない（無理に作らない）。返り値は足したかどうか。
+    """
+    try:
+        if not raw or str(ext).lower() not in (".xlsx", ".xls", ".xlsm"):
+            return False
+        from . import twolevel
+        from .utils import read_excel_bytes
+        grid = read_excel_bytes(raw, ext if str(ext).startswith(".") else ".xlsx",
+                                header=None)
+        out = twolevel.unfold(grid)
+        if out is None or out.empty:
+            return False
+        name = twolevel.tidy_name(sheet)
+        if name in payload:
+            return False
+        payload[name] = out
+        if job:
+            job.log("info", f"{name} — 2段見出しをほどいた版を足しました"
+                            f"（{len(out)}行 × {len(out.columns)}列）")
+        return True
+    except Exception as e:
+        if job:
+            job.log("warn", f"{sheet}: 見出しをほどけませんでした（{_short_err(e)}）")
+        return False
+
+
 def fetch_jax(job):
     """JapanAlternativeX（PTS）の規制・公表リストCSVを取得する。既定オフ。
     直GETは404。実際は /api/download に {url, filename} をPOSTしてCSVを受け取る方式。"""
@@ -1643,9 +1675,11 @@ def fetch_jax(job):
                 df = tidy
             _save_raw("jax", name, ".xlsx", raw, len(df), job=job)
             payload[name] = df.astype(str)
+            add_tidy_sheet(job, payload, name, raw, ".xlsx")
             job.log("success", f"{name} — {len(df)} 行（{u.rsplit('/', 1)[-1]}）")
         except Exception as e:
             job.log("error", f"{name}: {e}")
+            _manifest.failed(name, reason=str(e), source="jax")
 
     # 株式相場表（銘柄別の四本値。夜間の約定値はここにしかない）
     if not job.stop_flag.is_set():
@@ -2067,6 +2101,7 @@ def fetch_odx(job):
             name = f"{sheet}_{fupd}" if fupd else sheet
             _save_raw("odx", name, ext, raw, len(df), job=job)
             payload[sheet] = df.astype(str)
+            add_tidy_sheet(job, payload, sheet, raw, ext)
             total += len(df)
             cc = ""
             try:
@@ -2342,6 +2377,58 @@ def _note_internal_date(job, sheet, df, expect=None):
     return inside
 
 
+_META_DATE_RE = re.compile(r"^(20\d\d)[-/](\d{1,2})[-/](\d{1,2})")
+
+
+def _jpts_split_meta(lines, look=6):
+    """覚え書きの固まりと本体を、**空行**で切り分ける。
+
+    Japannextの配布CSVはこの形をしている。
+
+        Market,セッション,Date,Update Time (JST)      ← 覚え書き
+        DAY,J-Market 昼,2026-12-11,2026-12-11 09:17:54
+        ,,,                                          ← 空行
+        SYMBOL,SYMBOL,Security Name,Value (JPY)      ← 本当の見出し
+        6857,6857,ADVANTEST CORP.,13929828030
+
+        Update Time(JST),2026-12-11 09:18:05         ← 覚え書き（1行だけの形）
+        ,
+        Symbol,Security Name
+
+    空行までを落とさないと、覚え書きが見出しに採られて本当の列名が1行目の
+    データに落ち、列もそこで打ち切られる。売買代金別4,201行が
+    SYMBOL / Security Name / Value (JPY) を失っていたのがこれ。
+
+    返り値 (覚え書きの行, 本体の行, 覚え書きにあった日付)。
+    空行が無ければ (lines, [], "")＝そのまま使う。
+    """
+    for i, line in enumerate(lines[:look]):
+        if line.strip(", \t"):                 # 空行＝カンマと空白だけの行
+            continue
+        body = [x for x in lines[i + 1:]]
+        while body and not body[0].strip(", \t"):
+            body.pop(0)
+        if not body:
+            return lines, [], ""
+        head = lines[:i]
+        # 空行があるだけで切らない。覚え書きらしい印がある場合だけ切る。
+        # 印は実物に出ていた2つ: 先頭が Market, か、どこかに Update Time がある。
+        joined = " ".join(head).lower()
+        if not (joined.startswith("market,") or "update time" in joined):
+            return lines, [], ""
+        date = ""
+        for h in head:
+            for cell in h.split(","):
+                m = _META_DATE_RE.match(cell.strip().strip('"'))
+                if m:
+                    date = f"{m.group(1)}-{int(m.group(2)):02d}-{int(m.group(3)):02d}"
+                    break
+            if date:
+                break
+        return head, body, date
+    return lines, [], ""
+
+
 def _jpts_csv_df(raw):
     """Japannext CSV をDataFrameに。先頭のメタ行を落とす。
 
@@ -2366,6 +2453,11 @@ def _jpts_csv_df(raw):
             meta_date = parts[1]
         lines = lines[2:]
         text = "\n".join(lines)
+    else:
+        head, rest, got = _jpts_split_meta(lines)
+        if rest:
+            meta_date = got
+            lines, text = rest, "\n".join(rest)
     df = _jpts_fix_session(_df_from_csv_text(text))
     if meta_date and not df.empty and not any(
             str(c).strip().lower() in ("date", "日付") for c in df.columns):
@@ -2661,9 +2753,14 @@ def fetch_jpts(job):
                 df = _jpts_csv_df(raw) if kind == "dcsv" else _read_excel_bytes(raw, ".xlsx")
             got_dates[sheet] = datestr
             _jpts_store(job, payload, sheet, ext, raw, df, datestr)
+            if kind == "dxlsx":          # 信用残高などは2段見出し。整形版を別に足す
+                add_tidy_sheet(job, payload, f"Japannext_{datestr}_{sheet}",
+                               raw, ".xlsx")
         except Exception as e:
             payload[f"Japannext_{on}_{sheet}"] = pd.DataFrame([{"エラー": _short_err(e)}])
             job.log("error", f"{sheet}: {_short_err(e)}")
+            _manifest.failed(f"Japannext_{on}_{sheet}", reason=_short_err(e),
+                             source="jpts")
         job.done = i + 1
         job.rows = sum(len(v) for v in payload.values())
         if i < len(items) - 1 and not job.stop_flag.is_set():
@@ -2925,6 +3022,20 @@ def _fetch_fse_distribution(job, payload, wait):
     job.log("success", f"福証_株式分布状況：{n} ファイルを取り込みました")
 
 
+_NO_FILE_WORDS = ("404", "見つかりません", "not found", "No such", "直近に該当",
+                  "配布ファイルが見つかりません")
+
+
+def _looks_like_no_file(reason):
+    """「その日は元から無い」エラーかどうか。失敗と区別するために使う。
+
+    404、索引にその日が無い、ソフト404（通常ページが返る）はここに入る。
+    403や405、通信断は**入れない**。あれは取れるはずのものが取れていない。
+    """
+    t = str(reason or "")
+    return any(w in t for w in _NO_FILE_WORDS)
+
+
 def fetch_regional(job):
     """地方取引所（福証・札証・名証）の公式配布データを取得する。既定オフ。"""
     from .settings import SLEEP_FLOOR
@@ -3004,8 +3115,19 @@ def fetch_regional(job):
             else:                                       # xls / xlsx
                 _regional_add_table(job, payload, label, _read_excel_bytes(raw, ext))
         except Exception as e:
-            payload[label] = pd.DataFrame([{"エラー": _short_err(e)}])
-            job.log("error", f"{label}: {_short_err(e)}")
+            why = _short_err(e)
+            # 日付入りURLのものは、その日に該当が無いとファイル自体が置かれない。
+            # 404や「見つかりません」を失敗に数えると、何も起きていない日まで
+            # 赤くなって本当の失敗が埋もれる。異常ではないので分けて記録する。
+            if how in ("dated", "monthly") and _looks_like_no_file(why):
+                payload[label] = pd.DataFrame(
+                    [{"結果": "該当なし（その日は配布ファイルが置かれていません）"}])
+                job.log("info", f"{label}: 該当なし（{why}）")
+                _manifest.none_today(label, reason=why, source="regional")
+            else:
+                payload[label] = pd.DataFrame([{"エラー": why}])
+                job.log("error", f"{label}: {why}")
+                _manifest.failed(label, reason=why, source="regional")
         job.done = i + 1
         job.rows = sum(len(v) for v in payload.values())
         if i < len(jobs_list) - 1 and not job.stop_flag.is_set():
@@ -3318,6 +3440,86 @@ def _tables_from_html(html):
     return [d for d in tables if len(d) > 1 and d.shape[1] > 1]
 
 
+# ── 表が無いページ：中身はPDFで配っている ──────────────────────────
+# 名証と札証の一部は、ページに <table> が無く、本体はPDF。HTML対象のままだと
+# 「表が見つかりません」で毎回失敗する（台帳の7件がこれだった）。
+# リンクは <a href> だけでなく **<select><option value>** に入っていることがある
+# （札証の空売り集計日次は4,419個のoptionが日付ごとのPDF）。両方見る。
+# どのPDFを取るかは推測せず、実際にページを見て決めた形だけを書いてある。
+_PAGE_FILE_RE = re.compile(
+    r'(?:href|value)\s*=\s*"([^"]+?\.(?:pdf|xlsx?|csv))"', re.I)
+
+# シート名 → (ファイル名の形, 新しい順に並べたとき最後を取るか)
+# 日付や年月が入るものは名前順＝日付順になるので、最後が最新。
+# ページが「その日は無い」と書いているときの言い回し。
+# 札証の空売り残高情報は12月の全日が「ございません」で、本当に無い。
+# 表が無いのを失敗に数えると、本当の失敗が埋もれる。
+_PAGE_NOTHING = re.compile(
+    r"(はございません|ありません|該当(は)?あり(ま)?せん|掲載はありません)")
+
+EXSTATS_FILES = {
+    "名証_前場相場表":     (re.compile(r"zenba\.pdf$", re.I), False),
+    "名証_相場表速報":     (re.compile(r"sokuhou\.pdf$", re.I), False),
+    "札証_空売り集計日次":  (re.compile(r"/\d{8}_short_selling\.pdf$", re.I), True),
+    "札証_空売り集計月次":  (re.compile(r"/\d{6}_monthly_short_selling\.pdf$", re.I), True),
+    "札証_月間出来高":     (re.compile(r"/\d{6}_simple_listed_stocks\.pdf$", re.I), True),
+    "札証_時価総額":       (re.compile(r"/\d{6}_all_listed_stocks\.pdf$", re.I), True),
+}
+
+
+def _page_text(html):
+    """HTMLから本文の文字だけ。「ございません」判定に使う。"""
+    try:
+        from bs4 import BeautifulSoup
+        return BeautifulSoup(html or "", "html.parser").get_text(" ", strip=True)
+    except Exception:
+        return re.sub(r"<[^>]+>", " ", html or "")
+
+
+def _files_on_page(html, base):
+    """ページに載っているファイルのURL。<a href> と <option value> の両方を見る。"""
+    out, seen = [], set()
+    for m in _PAGE_FILE_RE.finditer(html or ""):
+        u = urllib.parse.urljoin(base, m.group(1))
+        if u not in seen:
+            seen.add(u)
+            out.append(u)
+    return out
+
+
+def _exstats_pdf(job, payload, sheet, url, html, src, rendered=None):
+    """表が無いページから、そのページが配っているPDFを取って読む。
+
+    返り値 True=取れた。EXSTATS_FILES に形を書いていないシートは何もしない
+    （どのPDFが本体か分からないまま適当に拾うと、別物を掴む）。
+    """
+    pat = EXSTATS_FILES.get(sheet)
+    if not pat:
+        return False
+    rx, take_last = pat
+    found = [u for u in _files_on_page(html, url) if rx.search(u)]
+    if not found and rendered:
+        found = [u for u in _files_on_page(rendered, url) if rx.search(u)]
+    if not found:
+        return False
+    target = sorted(found)[-1] if take_last else found[0]
+    raw = _get(target, timeout=90)
+    _save_raw(src, sheet, ".pdf", raw, 0, source_url=target, job=job)
+    from .pdfparse import PARSERS
+    df, used = _parse_pdf_best(raw, "tables", job=job, sheet=sheet)
+    if df is None or df.empty:
+        job.log("warn", f"{sheet}: PDFは取れたが表を読めませんでした（{target}）")
+        payload[sheet] = pd.DataFrame(
+            [{"結果": f"PDFは取れましたが表を読めませんでした: {target}"}])
+        _manifest.failed(sheet, reason="PDFから表を読めない", url=target, source=src)
+        return True
+    payload[sheet] = df.astype(str)
+    job.log("success", f"{sheet} — {len(df)}行（ページの表ではなくPDF: "
+                       f"{target.rsplit('/', 1)[-1]}）")
+    return True
+    assert PARSERS
+
+
 def fetch_exstats(job):
     """5取引所（東京・名古屋・大阪・札幌・福岡）の公式HTMLページから統計表を総取りする。既定オフ。
     まず静的HTML、表が出なければPlaywrightで描画してから抽出。各ページは独立に処理し、
@@ -3366,11 +3568,31 @@ def fetch_exstats(job):
                         tables = _tables_from_html(rendered)
                         via = "（ブラウザ描画）"
                 if not tables:
+                    # 表が無いページは、中身をPDFで配っていることがある
+                    rendered = locals().get("rendered")
+                    body = _page_text(rendered or html)
+                    if _PAGE_NOTHING.search(body) and "ございます" not in body[:200]:
+                        payload[sheet] = pd.DataFrame(
+                            [{"結果": "該当なし（ページに「ございません」と書かれています）"}])
+                        job.log("info", f"{sheet}: 該当なし（ページがそう書いています）")
+                        _manifest.none_today(sheet, url=url, source=src,
+                                             reason="ページに「ございません」とある")
+                        job.done = i + 1
+                        if i < len(tgts) - 1 and not job.stop_flag.is_set():
+                            sleep_interruptible(wait, job.stop_flag)
+                        continue
+                    if _exstats_pdf(job, payload, sheet, url, html, src, rendered):
+                        job.done = i + 1
+                        job.rows = sum(len(v) for v in payload.values())
+                        if i < len(tgts) - 1 and not job.stop_flag.is_set():
+                            sleep_interruptible(wait, job.stop_flag)
+                        continue
                     raise RuntimeError("表が見つかりません（ファイル配布型ページか、JS描画に表が無い）")
                 _store_html_tables(job, payload, sheet, tables, via=via, source=src)
             except Exception as e:
                 payload[sheet] = pd.DataFrame([{"状態": _short_err(e)}])
                 job.log("error", f"{sheet}: {_short_err(e)}")
+                _manifest.failed(sheet, reason=_short_err(e), url=url, source=src)
             job.done = i + 1
             job.rows = sum(len(v) for v in payload.values())
             if i < len(tgts) - 1 and not job.stop_flag.is_set():
@@ -4617,6 +4839,45 @@ def _kabutan_parse_page(html, schema=None):
     return rows
 
 
+_STATUS_RE = re.compile(r"\b([45]\d\d)\b")
+
+
+def fetch_page_recorded(url, job=None, sheet="", timeout=30, retry_wait=6.0):
+    """公開ページを取る。取れなければ理由と状態コードを記録して次へ進む。
+
+    **サーバーが断っているものを押し通さない。** 405/403 が返るのは先方の判断なので、
+    ヘッダを取り替えて通そうとはしない（それは迂回で、理念1に反する）。
+    やるのは「混んでいただけかもしれない」ぶんの素直な待ち直し1回だけで、
+    送るものは普段と同じ。それでも駄目なら状態コードを添えて記録し、次へ行く。
+
+    株探の405はこの開発環境の出口IPに対するもので、プロキシ経由だと200だった。
+    つまりヘッダではなく接続元の問題なので、ヘッダを変えても直らない。
+
+    返り値 (bytes または None, 失敗の理由)。
+    """
+    try:
+        return fetch_public_url(url, timeout=timeout), ""
+    except Exception as e:
+        first = str(e)
+    m = _STATUS_RE.search(first)
+    status = int(m.group(1)) if m else None
+    if status in (429, 500, 502, 503, 504) or status is None:
+        # 混雑・一時的な不調らしいときだけ、間隔を空けて1回だけ待ち直す
+        if job:
+            job.log("info", f"{sheet or url}: {first}。{retry_wait:.0f}秒待ってもう一度だけ試します")
+        time.sleep(retry_wait)
+        try:
+            return fetch_public_url(url, timeout=timeout), ""
+        except Exception as e2:
+            first = f"{first}（待ち直しても {e2}）"
+            m2 = _STATUS_RE.search(str(e2))
+            status = int(m2.group(1)) if m2 else status
+    if job:
+        job.log("warn", f"{sheet or url}: {first}")
+    _manifest.failed(sheet or url, reason=first, url=url, source="web", status=status)
+    return None, first
+
+
 def fetch_kabutan_night(job):
     """株探の /warning/ ランキング12種（全銘柄・遅延版の公開ページ）を取得する。
     モードキーは互換のため kabutan_night のまま（PTS夜間に加えPTS昼・売買代金・出来高・52週高安も収集）。"""
@@ -4624,13 +4885,14 @@ def fetch_kabutan_night(job):
     total = 0
     for sheet, (base, schema) in KABUTAN_RANKINGS.items():
         all_rows, seen = [], set()
+        last_why = ""
         for page in range(1, KABUTAN_MAX_PAGES + 1):
             url = base + ("?page=%d" % page if page > 1 else "")
-            try:
-                html = fetch_public_url(url).decode("utf-8", errors="ignore")
-            except Exception as e:
-                job.log("warn", "%s %dページ目で停止: %s" % (sheet, page, e))
-                break
+            raw, why = fetch_page_recorded(url, job, f"{sheet} {page}ページ目")
+            if raw is None:
+                last_why = why                 # 失敗の理由は表にも書く。
+                break                          # 「データなし」とだけ出すと嘘になる
+            html = raw.decode("utf-8", errors="ignore")
             rows = _kabutan_parse_page(html, schema)
             if not rows:
                 break
@@ -4647,8 +4909,14 @@ def fetch_kabutan_night(job):
             raw = df.to_csv(index=False).encode("utf-8-sig")
             _save_raw("kabutan", sheet, ".csv", raw, len(df), job=job)
             job.log("info", "%s: %d 銘柄" % (sheet, len(df)))
+        elif last_why:
+            payload[sheet] = pd.DataFrame(
+                [{"Message": f"取得できませんでした（{last_why}）"}])
         else:
-            payload[sheet] = pd.DataFrame([{"Message": "データなし（取引時間外か休場の可能性）"}])
+            payload[sheet] = pd.DataFrame(
+                [{"Message": "データなし（取引時間外か休場の可能性）"}])
+            _manifest.none_today(sheet, reason="1行も取れなかった（中身が無い）",
+                                 source="kabutan", url=base)
     job.rows = total
     if total:
         job.log("success", "株探ランキング（12種）を %d 行取得（遅延の公開値のみ）" % total)
@@ -4748,20 +5016,29 @@ def fetch_kabutan_info(job):
             ("決算速報", KABUTAN_NEWS_URL, _kabutan_parse_news),
             ("大株主ディレクトリ", KABUTAN_HOLDER_URL, _kabutan_parse_holder)]
     for sheet, url, parser in jobs:
-        try:
-            html = fetch_public_url(url).decode("utf-8", errors="ignore")
-            rows = parser(html)
-        except Exception as e:
-            job.log("warn", "%s 取得で停止: %s" % (sheet, e))
-            rows = []
+        why = ""
+        raw, why = fetch_page_recorded(url, job, sheet)
+        rows = []
+        if raw is not None:
+            try:
+                rows = parser(raw.decode("utf-8", errors="ignore"))
+            except Exception as e:
+                why = _short_err(e)
+                job.log("warn", "%s の読み取りで停止: %s" % (sheet, why))
+                _manifest.failed(sheet, reason=why, url=url, source="kabutan")
         if rows:
             df = pd.DataFrame(rows)
             payload[sheet] = df
             total += len(df)
             _save_raw("kabutan", sheet, ".csv", df.to_csv(index=False).encode("utf-8-sig"), len(df), job=job)
             job.log("info", "%s: %d 件" % (sheet, len(df)))
+        elif why:
+            payload[sheet] = pd.DataFrame(
+                [{"Message": f"取得できませんでした（{why}）"}])
         else:
-            payload[sheet] = pd.DataFrame([{"Message": "データなし（時間外か構成変更の可能性）"}])
+            payload[sheet] = pd.DataFrame(
+                [{"Message": "データなし（時間外か構成変更の可能性）"}])
+            _manifest.none_today(sheet, reason="中身が無い", url=url, source="kabutan")
     job.rows = total
     if total:
         job.log("success", "株探 情報系（適時開示/決算速報/大株主）を %d 件取得（公開値のみ）" % total)
@@ -5000,25 +5277,91 @@ def _jasdec_parse_csv(raw):
     return rows
 
 
+JASDEC_FOL_POST = "https://www.jasdec.com/site/folMeigaraCsvDownload/download.do"
+JASDEC_FOL_DAYS = 90          # 取る期間（日）。ページの注意書きでは一度に最大3年
+
+
+def _jasdec_form(html):
+    """ページのフォームから、送る項目を読み取る。
+
+    2026-12-11 時点の形：
+      POST /site/folMeigaraCsvDownload/download.do
+      _csrf（ページごとに変わる）/ corpList（空＝全て）/ startDay / endDay /
+      isDownload=true
+    静的な .csv リンクは1本も無い。以前の実装は .csv しか探していなかったので
+    「CSVリンク未検出」で毎回失敗していた。
+    """
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "html.parser")
+    for f in soup.find_all("form"):
+        act = str(f.get("action") or "")
+        if "folMeigaraCsvDownload" not in act:
+            continue
+        data = {}
+        for inp in f.find_all("input"):
+            nm = inp.get("name")
+            if nm and inp.get("type") in ("hidden", "text", "date"):
+                data[nm] = str(inp.get("value") or "")
+        for sel in f.find_all("select"):
+            if sel.get("name"):
+                data[sel["name"]] = ""          # 空＝全て
+        return urllib.parse.urljoin(JASDEC_FOL_PAGE, act), data
+    return "", {}
+
+
+def _jasdec_download(job, days=JASDEC_FOL_DAYS):
+    """フォームを送ってCSVを取る。(bytes, 送ったURL)。
+
+    CSRFトークンはページごとに変わるので、同じ接続でページを開いてから送る。
+    普通にブラウザでボタンを押すのと同じことをしている。
+    """
+    import http.cookiejar
+    import urllib.request
+    from datetime import date, timedelta
+    jar = http.cookiejar.CookieJar()
+    op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    req = urllib.request.Request(JASDEC_FOL_PAGE, headers=HEADERS)
+    with op.open(req, timeout=60) as r:
+        html = r.read().decode("utf-8", "replace")
+    action, data = _jasdec_form(html)
+    if not action:
+        return None, "", "ページにダウンロードのフォームがありません"
+    today = date.today()
+    data["startDay"] = (today - timedelta(days=days)).isoformat()
+    data["endDay"] = today.isoformat()
+    data.setdefault("isDownload", "true")
+    body = urllib.parse.urlencode(data).encode("utf-8")
+    hdr = {**HEADERS, "Content-Type": "application/x-www-form-urlencoded",
+           "Referer": JASDEC_FOL_PAGE}
+    time.sleep(_HOST_MIN_INTERVAL)                 # 理念1：続けて叩かない
+    req2 = urllib.request.Request(action, data=body, headers=hdr, method="POST")
+    with op.open(req2, timeout=90) as r2:
+        raw = r2.read()
+    if job:
+        job.log("info", f"JASDEC: フォームを送りました（{data['startDay']}〜"
+                        f"{data['endDay']}・対象会社=全て）")
+    return raw, action, ""
+
+
 def fetch_jasdec_fol(job):
     """JASDEC 外国人保有制限銘柄 期中公表CSVを取得する。"""
     payload = {}
+    days = int((getattr(job, "opts", {}) or {}).get("jasdec_fol_days", JASDEC_FOL_DAYS))
     try:
-        html = fetch_public_url(JASDEC_FOL_PAGE).decode("utf-8", errors="ignore")
+        raw, csv_url, why = _jasdec_download(job, days=days)
     except Exception as e:
-        job.log("warn", "JASDECページ取得で停止: %s" % e)
+        why, raw, csv_url = _short_err(e), None, ""
+    if raw is None:
+        job.log("warn", f"JASDEC: {why}")
+        _manifest.failed("外国人保有制限銘柄", reason=why, source="jasdec",
+                         url=JASDEC_FOL_PAGE)
         job.rows = 0
-        return {"外国人保有制限銘柄": pd.DataFrame([{"Message": "ページ取得失敗: %s" % e}])}
-    csv_url = _jasdec_find_csv_url(html, JASDEC_FOL_PAGE)
-    if not csv_url:
-        job.log("warn", "JASDEC: CSVリンクを検出できませんでした（構成変更の可能性）")
-        job.rows = 0
-        return {"外国人保有制限銘柄": pd.DataFrame([{"Message": "CSVリンク未検出"}])}
+        return {"外国人保有制限銘柄": pd.DataFrame([{"Message": why}])}
     try:
-        raw = fetch_public_url(csv_url)
         rows = _jasdec_parse_csv(raw)
     except Exception as e:
-        job.log("warn", "JASDEC CSV取得で停止: %s" % e)
+        job.log("warn", "JASDEC CSVを読めません: %s" % e)
+        _manifest.failed("外国人保有制限銘柄", reason=_short_err(e), source="jasdec")
         job.rows = 0
         return {"外国人保有制限銘柄": pd.DataFrame([{"Message": "CSV取得失敗: %s" % e}])}
     if rows:
@@ -5028,9 +5371,12 @@ def fetch_jasdec_fol(job):
         _save_raw("jasdec", "外国人保有制限銘柄", ".csv", df.to_csv(index=False).encode("utf-8-sig"), len(df), job=job)
         job.log("success", "JASDEC 外国人保有制限銘柄を %d 件取得（%s）" % (len(df), csv_url))
     else:
-        payload["外国人保有制限銘柄"] = pd.DataFrame([{"Message": "CSVにデータがありませんでした"}])
+        payload["外国人保有制限銘柄"] = pd.DataFrame(
+            [{"結果": "該当なし（この期間に公表された銘柄がありません）"}])
         job.rows = 0
-        job.log("warn", "JASDEC CSVにデータがありませんでした（%s）" % csv_url)
+        job.log("info", "JASDEC: この期間に該当なし（%s）" % csv_url)
+        _manifest.none_today("外国人保有制限銘柄", source="jasdec", url=csv_url,
+                             reason="この期間に公表された銘柄が無い")
     return payload
 
 
