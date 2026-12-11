@@ -31,6 +31,10 @@ _D8_RE = re.compile(r"(?<!\d)(" + _D8 + r")(?!\d)")
 _RANGE_RE = re.compile(r"(?<!\d)(" + _D8 + r")[-_]?(" + _D8 + r")(?!\d)")
 _YYYYMM_RE = re.compile(r"(?<!\d)(20\d{2})(0\d|1[0-2])(?!\d)")
 _YYMM_RE = re.compile(r"(?<!\d)(\d{2})(0\d|1[0-2])(?!\d)")
+# 6桁の年月日（YYMMDD）。安定操作届出書 8103-260303.pdf・空売り集計 261211-m.pdf・
+#  裁定取引 261209.xls など。これが無いと 4桁の証券コード（8103）を YYMM と読み、
+#  「2081年3月」になっていた（2026-12-12に直した）。
+_YYMMDD_RE = re.compile(r"(?<!\d)(\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?!\d)")
 
 _CACHE = {}
 
@@ -63,6 +67,10 @@ def _tokenize(name):
     if m:
         return (name[:m.start()] + "{ym}" + name[m.end():], "monthly",
                 [_month_end(int(m.group(1)), int(m.group(2)))])
+    m = _YYMMDD_RE.search(name)
+    if m:
+        return (name[:m.start()] + "{d6}" + name[m.end():], "single",
+                [f"20{m.group(1)}-{m.group(2)}-{m.group(3)}"])
     m = _YYMM_RE.search(name)
     if m:
         return (name[:m.start()] + "{ym2}" + name[m.end():], "monthly",
@@ -178,6 +186,7 @@ def search_catalog(dfrom=None, dto=None, query="", categories=None, limit=4000):
 
 def _fill(url_template, d):
     return (url_template.replace("{d}", d.strftime("%Y%m%d"))
+            .replace("{d6}", d.strftime("%y%m%d"))
             .replace("{ym}", d.strftime("%Y%m"))
             .replace("{ym2}", d.strftime("%y%m")))
 

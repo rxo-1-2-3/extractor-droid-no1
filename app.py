@@ -197,6 +197,29 @@ def source_ledger_page():
                            detail_json=srcledger.embed(d["detail_columns"]))
 
 
+@app.get("/fetch-results")
+def fetch_results_page():
+    """取れなかった・該当なし・見送りの記録（取得記録 manifest の results）。"""
+    from core import fetchresults
+    try:
+        days = max(1, min(int(request.args.get("days", 14) or 14), 90))
+    except ValueError:
+        days = 14
+    d = fetchresults.load(days=days)
+    return render_template("fetch_results.html", page="fetchresults",
+                           appearance=appearance_settings(load_settings()), res=d)
+
+
+@app.get("/api/fetch-results")
+def api_fetch_results():
+    from core import fetchresults
+    try:
+        days = max(1, min(int(request.args.get("days", 14) or 14), 90))
+    except ValueError:
+        days = 14
+    return jsonify(fetchresults.load(days=days))
+
+
 @app.get("/api/source-ledger")
 def api_source_ledger():
     """抽出先台帳をJSONで返す。画面の絞り込みはブラウザ側でやる。"""

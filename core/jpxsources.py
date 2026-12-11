@@ -231,6 +231,14 @@ JPX_JS_TARGETS = [
 # ── PDF ──────────────────────────────────────────────────────────────────
 _M = f"{ST}/monthly/index.html"
 JPX_PDF_TARGETS = [
+    # 空売り集計（日次）。毎営業日 YYMMDD-m.pdf（市場全体1行）と YYMMDD-g.pdf（業種別）。
+    #  市場全体・業種ごとの空売りの割合（銘柄ごとではない）。専用パーサ short_selling。
+    #  ファイル名で他のページの物と見分けにくいので配布目録には頼らない。ページは新しい順。
+    #  【実物確認：261211-m.pdf・261211-g.pdf】
+    {"sheet": "空売り集計_日次", "url": f"{ST}/short-selling/index.html",
+     "pattern": r"^\d{6}-m\.pdf$", "parser": "short_selling", "catalog": False},
+    {"sheet": "空売り集計_業種別", "url": f"{ST}/short-selling/index.html",
+     "pattern": r"^\d{6}-g\.pdf$", "parser": "short_selling", "catalog": False},
     # 日報（JPXがJSON+JS描画方式に変更したためHTMLにリンクが出ない。
     #  日付で決まる固定パスを直接組み立てて取る。{ym}=YYYYMM, {ymd}=YYYYMMDD）
     {"sheet": "日報_株式相場表",

@@ -251,6 +251,11 @@ MODES = {
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
         "gate": "kabutan_enabled",
     },
+    "kabutan_warn": {
+        "label": "株探 株価注意報", "desc": "株探の株価注意報（決算発表予定・信用残の増減ランキング・寄与度など約40種）。名前はトップのリンクから取る。遅延の公開値のみ・既定オフ（株探ランキングと同じ有効化）",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "gate": "kabutan_enabled",
+    },
     "kabutan_info": {
         "label": "株探 情報系", "desc": "株探の適時開示・決算速報・日本の大株主ディレクトリを取得（公開値のみ・既定オフ）",
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
@@ -519,6 +524,10 @@ DEFAULT_SETTINGS = {
     "kabutan_enabled": False,
     # 株探 情報系（kabutan_info モード）の有効化。既定オフ＝ボタン非表示・実行不可
     "kabutan_info_enabled": False,
+    # 株探 株価注意報（kabutan_warn）。空なら /warning/ トップにある mode を全部取る。
+    #  例 ["5_1", "7_1", "7_2"]。ページ数は1種あたり（多いと相手に負担なので既定1）
+    "kabutan_warn_modes": [],
+    "kabutan_warn_pages": 1,
     # 空売り機関 karauri.net（karauri モード）の有効化。既定オフ＝ボタン非表示・実行不可
     "karauri_enabled": False,
     # 外国人保有制限銘柄 JASDEC（jasdec_fol モード）の有効化。既定オフ＝ボタン非表示・実行不可

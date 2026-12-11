@@ -835,6 +835,64 @@ def parse_estset(raw):
     return df[cols]
 
 
+def parse_short_selling(raw, progress=None):
+    """JPX 空売り集計（日次）の2本を読む。
+
+      YYMMDD-m.pdf … 空売り集計（その日の市場全体1行）
+      YYMMDD-g.pdf … 空売り業種別集計（33業種＋その他の行）
+    どちらも同じ形の表（見出し2段）:
+      年月日/業種名 | 実注文 売買代金(a) 比率 | 空売り(価格規制あり) 売買代金(b) 比率 |
+      空売り(価格規制なし) 売買代金(c) 比率 | 合計(d)
+    金額は百万円。比率は%の数（53.6）にする。空売り比率(%)＝(b+c)/d を計算して足す。
+    """
+    import io
+    import re as _re
+
+    import pandas as pd
+    import pdfplumber
+    cols = ["実注文_売買代金(百万円)", "実注文_比率(%)",
+            "空売り_価格規制あり_売買代金(百万円)", "空売り_価格規制あり_比率(%)",
+            "空売り_価格規制なし_売買代金(百万円)", "空売り_価格規制なし_比率(%)",
+            "合計_売買代金(百万円)"]
+
+    def num(v):
+        t = str(v or "").replace(",", "").replace("%", "").replace("\n", "").strip()
+        try:
+            return float(t)
+        except ValueError:
+            return None
+    rows, day = [], ""
+    with pdfplumber.open(io.BytesIO(raw)) as pdf:
+        for page in pdf.pages:
+            text = page.extract_text() or ""
+            m = _re.search(r"(\d{4})年(\d{1,2})月(\d{1,2})日\s*分", text)
+            if m and not day:
+                day = f"{m.group(1)}-{int(m.group(2)):02d}-{int(m.group(3)):02d}"
+            for tb in page.extract_tables() or []:
+                for r in tb:
+                    if not r or len(r) < 8:
+                        continue
+                    head = str(r[0] or "").strip()
+                    vals = [num(x) for x in r[1:8]]
+                    if not head or head in ("年月日", "業種名") or sum(v is not None for v in vals) < 7:
+                        continue
+                    rows.append([head] + vals)
+    if not rows:
+        return pd.DataFrame()
+    key = "年月日" if _re.match(r"\d{4}年", rows[0][0]) else "業種名"
+    df = pd.DataFrame(rows, columns=[key] + cols)
+    if key == "年月日":
+        df.insert(0, "日付", [
+            "%s-%02d-%02d" % (m.group(1), int(m.group(2)), int(m.group(3)))
+            if (m := _re.match(r"(\d{4})年(\d{1,2})月(\d{1,2})日", x)) else "" for x in df[key]])
+    else:
+        df.insert(0, "日付", day)
+    d = df["合計_売買代金(百万円)"]
+    df["空売り比率(%)_計算"] = ((df["空売り_価格規制あり_売買代金(百万円)"]
+                              + df["空売り_価格規制なし_売買代金(百万円)"]) / d * 100).round(1)
+    return df
+
+
 PARSERS = {"quotes": parse_quotes, "raw": parse_raw, "tables": parse_tables,
            "nse_daily": parse_nse_daily, "nse_monthly": parse_nse_monthly,
-           "boq": parse_boq, "estset": parse_estset}
+           "boq": parse_boq, "estset": parse_estset, "short_selling": parse_short_selling}
