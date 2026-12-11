@@ -219,10 +219,23 @@ TIDY_SUFFIX = "_整形"
 def tidy_name(sheet, used=None):
     """整えた版のシート名。元の名前は残し、別シートとして足す。
 
-    Excelのシート名は31文字まで。長い名前は safe_sheet_name が詰める。
+    Excelのシート名は31文字まで。**詰めるのは元の名前の側**で、末尾の `_整形` は必ず残す
+    （後ろから切ると「…_整」「…（移動平均線）_」のような名前になり、整形版だと分からない）。
+    重なったら `名前_2_整形` のように番号を挟む。
     """
     from .utils import safe_sheet_name
-    return safe_sheet_name(f"{sheet}{TIDY_SUFFIX}", used)
+    base = safe_sheet_name(sheet)
+    room = 31 - len(TIDY_SUFFIX)
+    s = base[:room] + TIDY_SUFFIX
+    if used is None:
+        return s
+    i = 2
+    while s in used:
+        tag = f"_{i}"
+        s = base[:room - len(tag)] + tag + TIDY_SUFFIX
+        i += 1
+    used.add(s)
+    return s
 
 
 # ── 数値と列名の整え ──────────────────────────────────────────────────
@@ -371,7 +384,7 @@ def tidy_payload(job, payload, limit=60):
         if added >= limit:
             break
         name = str(sheet)
-        if name.endswith(TIDY_SUFFIX) or f"{name}{TIDY_SUFFIX}" in payload:
+        if name.endswith(TIDY_SUFFIX) or tidy_name(name) in payload:
             continue
         df = payload[sheet]
         if getattr(df, "columns", None) is None:

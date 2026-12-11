@@ -369,7 +369,7 @@ tools/db_quarantine.py  休場日/壊れた行/欠損日の隔離・復元（バ
 docs/manual.html    HTML版の取扱説明書（READMEから自動生成）
 data/quantsniper.db   蓄積DB
 data/stocks_seed.xlsx 初回起動時に取り込む銘柄マスター（JPX上場銘柄一覧、任意）
-output/               出力ファイル / raw に取得原本</code></pre><p>自動トリガーを常時動かすには <code>python app.py</code> を起動したままにする（アプリ内スケジューラ）。OS側で動かしたい場合は <code>cli.py schedule</code> をタスクスケジューラ等から起動する。</p></main>
+output/               出力ファイル / raw に取得原本</code></pre><p>自動トリガーを常時動かすには <code>python app.py</code> を起動したままにする（アプリ内スケジューラ）。OS側で動かしたい場合は <code>cli.py schedule</code> をタスクスケジューラ等から起動する。</p><h3>株探の表の列ずれを修正（2026-12-12）</h3><ul><li>株探は<b>銘柄名を行見出し（th）に入れている</b>ため、td だけ読んでいたときは銘柄名が抜け、</li></ul><p>「銘柄名」の列に市場（東Ｐ・東Ｓ…）が入り、残りが1つずつずれて「列09」「列10」が出ていた。</p><p>th も左から順に読むようにした（株探ランキング12種・株価注意報とも）。</p><ul><li>見出しの colspan（「前日比」が値と%の2列）を数えるようにした。市場の見出しが無い表でも、</li></ul><p>値が東Ｐ等なら「市場」の列にする。コードより前の順位などは落とす。</p><ul><li>それでも銘柄名が見つからない行は、銘柄名を空にして列を揃え、ログに件数を出す。</li><li>整形版のシート名が長いと「…_整」のように切れていたのを、元の名前の側を詰めて <code>_整形</code> を残すようにした。</li></ul></main>
   </div>
   <div class="statusbar"><span class="led"></span><span>README.md から自動生成（tools/build_manual.py）</span>
     <span class="sp">ローカル専用 127.0.0.1:5000</span></div>

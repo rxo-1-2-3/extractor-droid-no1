@@ -5501,13 +5501,27 @@ KABUTAN_MAX_PAGES = 30
 
 
 def _kabutan_headers(table):
-    """表のヘッダー行ラベルを拾う（th最多の行を採用。チャート等の装飾ラベルは除外）。"""
+    """表のヘッダー行ラベルを拾う（th最多の行を採用。チャート等の装飾ラベルは除外）。
+
+    colspan は数だけ並べる（「前日比」colspan=2 → 前日比・前日比(%)）。
+    数えずに1つにすると、その先の列が1つずつずれる。
+    """
     best = []
     for tr in table.find_all("tr"):
-        ths = [th.get_text(strip=True) for th in tr.find_all("th")]
-        ths = [h for h in ths if h and "チャート" not in h]
-        if len(ths) > len(best):
-            best = ths
+        labels = []
+        for th in tr.find_all("th"):
+            h = th.get_text(strip=True)
+            if not h or "チャート" in h:
+                continue
+            try:
+                span = max(1, min(int(th.get("colspan") or 1), 4))
+            except ValueError:
+                span = 1
+            labels.append(h)
+            for k in range(2, span + 1):
+                labels.append(f"{h}(%)" if (k == 2 and "比" in h) else f"{h}_{k}")
+        if len(labels) > len(best):
+            best = labels
     return best
 
 
@@ -5519,11 +5533,29 @@ def _kabutan_cell(v):
     return v
 
 
-def _kabutan_parse_page(html, schema=None):
+# 株探の市場の表記（東Ｐ・東Ｓ・東Ｇ・東Ｅ・名Ｍ・福Ｑ・札証 など）。
+# これが「銘柄名」の位置に来ていたら列がずれている。
+_KABUTAN_MARKET = re.compile(r"^[東名福札](?:[Ａ-Ｚ]|[A-Z]|証)$")
+
+
+def _kabutan_row_cells(tr):
+    """1行のセルを左から順に。**銘柄名は <th> に入っている**ので td だけでは落ちる。
+
+    2026-12-12 の実物：コードは td、銘柄名は th（行見出し）、市場から先は td。
+    td だけ拾うと銘柄名が抜けて、市場が「銘柄名」の列に入り、残りが1つずつずれた。
+    """
+    cells = [c.get_text(strip=True) for c in tr.find_all(["td", "th"])]
+    return [c for c in cells if c != ""]           # チャートアイコン等の空セルを捨てる
+
+
+def _kabutan_parse_page(html, schema=None, stats=None):
     """ランキング表の1ページ分を行dictの配列にする。
     schema（列名リスト）が与えられ、行の非空セル数と一致すればその固定スキーマで位置対応付け
     （PTS表の前日比2セル・2段ヘッダーのズレを正確に処理）。合わなければ<th>からの動的対応付け。
-    先頭2列は常に証券コード・銘柄名として固定する。"""
+    先頭2列は常に証券コード・銘柄名として固定する。
+
+    それでも銘柄名の位置に市場（東Ｐ等）が来た行は、銘柄名を空にして列を揃える
+    （ずれたまま並べない）。数は stats["銘柄名なし"] に足す。"""
     from bs4 import BeautifulSoup
     soup = BeautifulSoup(html, "html.parser")
     target = None
@@ -5535,27 +5567,38 @@ def _kabutan_parse_page(html, schema=None):
     if target is None:
         return []
     headers = _kabutan_headers(target)
-    hrest = [h for h in headers if h not in ("コード", "銘柄名")]
+    first = next((i for i, h in enumerate(headers) if "コード" in h), 0)
+    hrest = [h for h in headers[first:] if h not in ("コード", "銘柄名")]   # 順位などコードより前は落とす
     rows = []
     for tr in target.find_all("tr"):
-        cells = [td.get_text(strip=True) for td in tr.find_all("td")]
-        cells = [c for c in cells if c != ""]          # チャートアイコン等の空セルを捨てる
-        if len(cells) < 2 or not _KABUTAN_CODE.match(cells[0]):
+        cells = _kabutan_row_cells(tr)
+        lead = next((i for i, c in enumerate(cells[:3]) if _KABUTAN_CODE.match(c)), None)
+        if lead is None:
             continue
+        cells = cells[lead:]                           # 順位などがコードの前にあれば落とす
+        if len(cells) < 2:
+            continue
+        if _KABUTAN_MARKET.match(cells[1]):            # 銘柄名が無い → 空を入れて揃える
+            cells.insert(1, "")
+            if stats is not None:
+                stats["銘柄名なし"] = stats.get("銘柄名なし", 0) + 1
         if schema and len(cells) == len(schema):       # 確認済みレイアウト：固定スキーマで正確に
             rec = {}
             for label, v in zip(schema, cells):
                 rec[label] = v if label in ("証券コード", "銘柄名", "市場") else _kabutan_cell(v)
             rows.append(rec)
             continue
+        rest = list(hrest)
+        if len(cells) > 2 and _KABUTAN_MARKET.match(cells[2]) and "市場" not in rest:
+            rest.insert(0, "市場")                     # 市場の見出しが無い表でも市場の列にする
         rec = {"証券コード": cells[0], "銘柄名": cells[1]}
         for i, v in enumerate(cells[2:]):              # 動的フォールバック
-            label = hrest[i] if i < len(hrest) else ("列%02d" % (i + 3))
+            label = rest[i] if i < len(rest) else ("列%02d" % (i + 3))
             key, n = label, 2
             while key in rec:                          # 同名ヘッダーの衝突回避
                 key = "%s_%d" % (label, n)
                 n += 1
-            rec[key] = _kabutan_cell(v)
+            rec[key] = v if label == "市場" else _kabutan_cell(v)
         rows.append(rec)
     return rows
 
@@ -5599,13 +5642,21 @@ def fetch_page_recorded(url, job=None, sheet="", timeout=30, retry_wait=6.0):
     return None, first
 
 
+def _kabutan_warn_layout(job, sheet, stats, n):
+    """銘柄名が見つからなかった行があればログに出す（黙って空にしない）。"""
+    k = (stats or {}).get("銘柄名なし", 0)
+    if k and job:
+        job.log("warn", f"{sheet}: {k}/{n} 行で銘柄名が見つかりませんでした"
+                        "（株探の表の形が変わった可能性。列は揃えて、銘柄名は空にしています）")
+
+
 def fetch_kabutan_night(job):
     """株探の /warning/ ランキング12種（全銘柄・遅延版の公開ページ）を取得する。
     モードキーは互換のため kabutan_night のまま（PTS夜間に加えPTS昼・売買代金・出来高・52週高安も収集）。"""
     payload = {}
     total = 0
     for sheet, (base, schema) in KABUTAN_RANKINGS.items():
-        all_rows, seen = [], set()
+        all_rows, seen, stats = [], set(), {}
         last_why = ""
         for page in range(1, KABUTAN_MAX_PAGES + 1):
             url = base + ("?page=%d" % page if page > 1 else "")
@@ -5614,7 +5665,7 @@ def fetch_kabutan_night(job):
                 last_why = why                 # 失敗の理由は表にも書く。
                 break                          # 「データなし」とだけ出すと嘘になる
             html = raw.decode("utf-8", errors="ignore")
-            rows = _kabutan_parse_page(html, schema)
+            rows = _kabutan_parse_page(html, schema, stats)
             if not rows:
                 break
             new = [r for r in rows if r["証券コード"] not in seen]
@@ -5630,6 +5681,7 @@ def fetch_kabutan_night(job):
             raw = df.to_csv(index=False).encode("utf-8-sig")
             _save_raw("kabutan", sheet, ".csv", raw, len(df), job=job)
             job.log("info", "%s: %d 銘柄" % (sheet, len(df)))
+            _kabutan_warn_layout(job, sheet, stats, len(df))
         elif last_why:
             payload[sheet] = pd.DataFrame(
                 [{"Message": f"取得できませんでした（{last_why}）"}])
@@ -5718,7 +5770,7 @@ def fetch_kabutan_warn(job):
         if job.stop_flag.is_set():
             break
         base = f"{KABUTAN_WARN_TOP}?mode={mode}"
-        rows, seen, title, last_why = [], set(), menu.get(mode, ""), ""
+        rows, seen, title, last_why, stats = [], set(), menu.get(mode, ""), "", {}
         for page in range(1, pages + 1):
             url = base + (f"&page={page}" if page > 1 else "")
             raw, why = fetch_page_recorded(url, job, kabutan_warn_sheet(mode, title))
@@ -5728,7 +5780,7 @@ def fetch_kabutan_warn(job):
             html = raw.decode("utf-8", "ignore")
             if page == 1:
                 title = kabutan_warn_title(html) or title
-            got = [r for r in _kabutan_parse_page(html) if r["証券コード"] not in seen]
+            got = [r for r in _kabutan_parse_page(html, None, stats) if r["証券コード"] not in seen]
             if not got:
                 break
             seen.update(r["証券コード"] for r in got)
@@ -5742,6 +5794,7 @@ def fetch_kabutan_warn(job):
             total += len(df)
             _save_raw("kabutan", sheet, ".csv", df.to_csv(index=False).encode("utf-8-sig"), len(df), job=job)
             job.log("info", f"{sheet}: {len(df)} 銘柄")
+            _kabutan_warn_layout(job, sheet, stats, len(df))
         elif last_why:
             payload[sheet] = pd.DataFrame([{"Message": f"取得できませんでした（{last_why}）"}])
             if any(c in last_why for c in ("403", "429")):
