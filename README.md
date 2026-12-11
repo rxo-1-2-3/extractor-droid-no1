@@ -1002,6 +1002,24 @@ URLが分かればサイト名・形式・解析方法はURLから機械で出�
 逆に取得に失敗した fetcher は `Message` 1列の表を返す。**列名で見分ける**
 （`refine()`。`Message`/`状態`/`結果`/`エラー` の1列だけなら中身は無い）。
 
+### サイト巡回の道具（tools/site_crawl.py・2026-12-12）
+
+ODX・JAX のように、こちら（クラウド側）からは中が見えないサイトを、**利用者のPCで**巡回して
+一覧CSVを作る道具。出力の列は今まで使ってきたクローラーと同じなので、
+そのまま `crawl_diff.py` / `catalog_merge.py` にかけられる。
+
+    python tools/site_crawl.py https://www.odx.co.jp/ https://www.japanalternativex.co.jp/ --render
+
+- 出力は `output/crawl/crawl_<ホスト>_<日時>.csv`（UTF-8・BOM付きでExcelでも開ける）
+- `--render`：ブラウザ（Playwright）で描画してから読む。描画中にページが叩いた **API（XHR/fetch）も「種別=API」で記録**する。
+  ODX・JAX は表をJSで出すので付けるのがおすすめ
+- `--max-pages`（既定300）・`--max-found`（既定3000）・`--no-head`（配布ファイルの存在確認をしない）
+
+守っていること（理念1）：同じホストへは1.5秒以上あけて1件ずつ／robots.txt で禁止されたURLは開かない／
+robots.txt 自体が 403・429・5xx・つながらないときはそのサイトに入らない／ページで 403・429 が出たらそこで止める
+（回り道はしない）／配布ファイルは中身を落とさず HEAD で確かめるだけ／Referer はリンクがあった自分のページ／
+画像・フォント・動画は読み込まない。
+
 ### JPXと札証のクロール結果を突き合わせた（2026-12-12）
 
 `www.jpx.co.jp`（3,000件）と `www.sse.or.jp`（3,000件）のクロールCSVを突き合わせた。
