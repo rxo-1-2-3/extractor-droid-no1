@@ -621,6 +621,12 @@ def audit_group(key, opts_extra=None):
             job.logs.append({"level": "error", "msg": err,
                              "trace": traceback.format_exc()[-800:]})
     took = time.time() - t0
+    # runner.py と同じ整形パスを通す。通さないと台帳が本番とずれる。
+    try:
+        from core import twolevel
+        twolevel.tidy_payload(job, payload)
+    except Exception as e:
+        job.logs.append({"level": "warn", "msg": f"列名の整えをスキップ: {e}"})
 
     meta = build_meta()
     logs = []
@@ -635,6 +641,8 @@ def audit_group(key, opts_extra=None):
     recs = []
     if not isinstance(payload, dict):
         payload = {}
+    from core.twolevel import TIDY_SUFFIX
+    tidied = {k[:-len(TIDY_SUFFIX)] for k in payload if k.endswith(TIDY_SUFFIX)}
     _save_sheets(key, payload)      # あとで取り直さずに検査だけやり直せるように残す
     for sheet, df in payload.items():
         if not isinstance(df, pd.DataFrame):
@@ -659,6 +667,10 @@ def audit_group(key, opts_extra=None):
         site = m.get("site") or _site_of(url) or _site_of("https://" + rec.only_host())
         notes = check_notation(sheet, df)
         ok = len(df) > 0 and not any("0行" in n for n in notes)
+        # 1行だけの表は中身を残す。「該当なし」か「失敗」かの判断に使う。
+        first = ""
+        if len(df) <= 1 and len(df.columns) <= 2 and len(df):
+            first = " / ".join(str(v) for v in df.iloc[0] if str(v).strip())
         recs.append({
             "グループ": key,
             "モード": mode,
@@ -679,9 +691,12 @@ def audit_group(key, opts_extra=None):
             "行数": len(df),
             "列数": len(df.columns),
             "ヘッダー項目すべて": " / ".join(str(c) for c in df.columns),
+            "先頭行": first,
             "コード列": code_column(df),
             "分析方法": ("証券コードで横結合できる" if code_column(df)
                         else "コード列が無いので単独シート"),
+            "整形版": ("あり" if str(sheet) in tidied
+                     else "これが整形版" if str(sheet).endswith(TIDY_SUFFIX) else ""),
             "概要": "；".join(notes) if notes else "ずれは見つからなかった",
             "確認済み": "はい" if ok else "いいえ",
             "UI側で使えるのか": "はい（項目として選べる）",
@@ -750,7 +765,10 @@ def recheck():
         return 1
     old = {(r.get("モード"), r.get("取得内容")): r for r in load()}
     meta = build_meta()
+    # 保存した表が無いシート（名前が長くて保存に失敗した等）も落とさない。
+    # 0件で上書きして記録を消したことがあるので、取りこぼしに敏感にしてある。
     out = []
+    kept = set()
     for gdir in sorted(glob.glob(os.path.join(base, "*"))):
         group = os.path.basename(gdir)
         mode = GROUPS.get(group, {}).get("mode", group)
@@ -839,7 +857,7 @@ def load():
 COLUMNS = ["グループ", "モード", "モード名", "取得内容", "URL", "正規のファイル名", "サイト名",
            "取得内容詳細", "取得API", "取得時のファイル形式", "解析方法", "分析方法",
            "取得ページのURL", "スクレイピング手法", "行数", "列数", "コード列",
-           "ヘッダー項目すべて", "先頭行", "概要", "原因（確認済み）", "直し方",
+           "ヘッダー項目すべて", "先頭行", "整形版", "概要", "原因（確認済み）", "直し方",
            "確認済み", "UI側で使えるのか",
            "抽出ロイド君で使えるページ名", "秒", "ログ末尾", "失敗したURL"]
 
@@ -1042,10 +1060,30 @@ def fill_blanks(r):
     return r
 
 
+_HEADER_NOTE = re.compile(r"(見出し|列名|覚え書き|同名の列|縦横|2段)")
+
+
+def mark_tidied(r):
+    """整形版があるシートは、見出しの指摘に「解決済み」と添える。
+
+    原本の列名は**わざと**そのままにしてある（仲良し君が名前で読むので変えない）。
+    整形版が隣にあるのに「見出しが取れていない」とだけ出ていると、
+    直し残しと見分けがつかない。
+    """
+    if (r.get("整形版") or "") != "あり":
+        return r
+    notes = [n for n in (r.get("概要") or "").split("；") if n.strip()]
+    if any(_HEADER_NOTE.search(n) for n in notes):
+        notes.append(f"※この指摘は隣の「{r.get('取得内容')}_整形」で解決済み"
+                     "（原本の列名は仲良し君のために残している）")
+        r["概要"] = "；".join(notes)
+    return r
+
+
 def report():
     """記録から台帳（CSV・Markdown）を作る。"""
     import pandas as pd
-    recs = [fill_blanks(refine(dict(r))) for r in load()]
+    recs = [mark_tidied(fill_blanks(refine(dict(r)))) for r in load()]
     if not recs:
         print("記録がありません。先に --group を走らせてください。")
         return 1

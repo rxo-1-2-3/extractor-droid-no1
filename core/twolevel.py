@@ -291,3 +291,102 @@ def tidy_columns(names):
         used[t] = k + 1
         out.append(t if k == 0 else f"{t}_{k + 1}")
     return out
+
+
+# ── 列名を整えた版を足す（全モード共通）──────────────────────────────
+# 配布ファイルの列名は、改行・全角半角の混在・前後の空白・名無しがばらける。
+# 元の列名は**変えない**（仲良し君が名前で読んでいる）。整えた版を
+# `<元の名前>_整形` として別に足す。
+_BAD_NAME = re.compile(r"^(Unnamed:|\d+$|nan$|col_\d+$)")
+
+
+def header_lost(columns):
+    """列名が 0,1,2… や Unnamed:3 になっているか（見出しが取れていない）。
+
+    PDFやExcelから読んだ表は、見出し行が中身の1行目に紛れていることがある。
+    その場合 unfold() が中から見出しを見つけられる。
+    """
+    cols = [str(c) for c in columns]
+    if not cols:
+        return False
+    bad = sum(1 for c in cols if _BAD_NAME.match(c))
+    # 2つ以上かつ6割以上が番号なら見出しを失っている。
+    # 1つだけ番号の列（コード / 0 / 終値）は見出しが生きているので対象外。
+    return bad >= 2 and bad / len(cols) >= 0.6
+
+
+def needs_tidy(columns):
+    """列名を整える価値があるか。あるなら理由を返す。無ければ空。"""
+    cols = [str(c) for c in columns]
+    if not cols:
+        return ""
+    if header_lost(cols):
+        return "見出しが取れていない"
+    why = []
+    if any("\n" in c or "\r" in c for c in cols):
+        why.append("列名に改行")
+    if any(c != c.strip() or "\u3000" in c for c in cols):
+        why.append("列名に空白")
+    fw = any(re.search(r"[（）０-９Ａ-Ｚａ-ｚ\uff61-\uff9f]", c) for c in cols)
+    hw = any(re.search(r"[()0-9A-Za-z]", c) for c in cols)
+    if fw and hw:
+        why.append("全角と半角の混在")
+    if len(set(cols)) < len(cols):
+        why.append("同じ名前の列")
+    return "・".join(why)
+
+
+def tidy_frame(df):
+    """列名を整え、数の列を数にした表を返す。整える必要が無ければ None。
+
+    元の df は書き換えない。
+    """
+    if df is None or getattr(df, "empty", True) or len(df.columns) < 2:
+        return None
+    if not needs_tidy(df.columns):
+        return None
+    if header_lost(df.columns):
+        # 列名が番号＝見出し行が中身に紛れている。中から見つけてほどく。
+        got = unfold(df.reset_index(drop=True))
+        if got is None or got.empty or header_lost(got.columns):
+            return None
+        return got
+    out = df.copy()
+    out.columns = tidy_columns(out.columns)
+    for c in numeric_columns(out, skip=is_code_column):
+        out[c] = [to_number(v) for v in out[c]]
+    return out
+
+
+def tidy_payload(job, payload, limit=60):
+    """払い出し全体に整形版を足す。足した数を返す。
+
+    **元のシートは触らない。** 名前も列も変えない。
+    既に `_整形` があるシート（2段見出しをほどいた分）は何もしない。
+    """
+    if not payload:
+        return 0
+    added = 0
+    for sheet in list(payload):
+        if added >= limit:
+            break
+        name = str(sheet)
+        if name.endswith(TIDY_SUFFIX) or f"{name}{TIDY_SUFFIX}" in payload:
+            continue
+        df = payload[sheet]
+        if getattr(df, "columns", None) is None:
+            continue
+        if "エラー" in list(df.columns) or "結果" in list(df.columns):
+            continue                      # 取れなかったお知らせの表は整えない
+        why = needs_tidy(df.columns)
+        if not why:
+            continue
+        out = tidy_frame(df)
+        if out is None or out.empty:
+            continue
+        key = tidy_name(name, set(payload))
+        payload[key] = out
+        added += 1
+        if job:
+            job.log("info", f"{key} — 列名を整えた版を足しました（{why}）")
+    return added

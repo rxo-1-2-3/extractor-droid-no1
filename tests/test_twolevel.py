@@ -247,3 +247,125 @@ class TestUnfoldTypes:
         out = T.unfold(g)
         assert out["合計_売残高"].iloc[0] == 1234
         assert str(out["合計_売残高"].dtype).startswith(("int", "float"))
+
+
+class TestHeaderLost:
+    @pytest.mark.parametrize("cols,lost", [
+        (["0", "1", "2"], True),
+        ([0, 1, 2], True),
+        (["Unnamed: 0", "Unnamed: 1"], True),
+        (["col_1", "col_2"], True),
+        (["_シート", "0", "1", "2", "3"], True),      # 1つだけ名前がある形
+        (["コード", "銘柄名", "終値"], False),
+        (["コード", "0", "終値"], False),             # 1つ番号でも見出しは生きている
+    ])
+    def test_見出しを失っているか(self, cols, lost):
+        assert T.header_lost(cols) is lost
+
+    def test_空なら偽(self):
+        assert T.header_lost([]) is False
+
+
+class TestNeedsTidy:
+    @pytest.mark.parametrize("cols,word", [
+        (["日付\nDate", "終値"], "改行"),
+        (["始値（円）", "売買高(株)"], "混在"),
+        ([" 終値", "始値"], "空白"),
+        (["前日比", "前日比"], "同じ名前"),
+        (["0", "1", "2"], "見出しが取れていない"),
+    ])
+    def test_理由を返す(self, cols, word):
+        assert word in T.needs_tidy(cols)
+
+    @pytest.mark.parametrize("cols", [
+        ["証券コード", "銘柄名", "終値"],
+        ["Code", "Name", "Close"],
+        [],
+    ])
+    def test_きれいなら空(self, cols):
+        assert T.needs_tidy(cols) == ""
+
+
+class TestTidyFrame:
+    def test_列名をそろえる(self):
+        df = pd.DataFrame({"日付\nDate": ["2026-12-11"], "始値（円）": ["4,599"]})
+        out = T.tidy_frame(df)
+        assert list(out.columns) == ["日付_Date", "始値(円)"]
+
+    def test_見出しが番号なら中から見つける(self):
+        """PDFから読んだ表は見出し行が中身に紛れている。"""
+        df = pd.DataFrame([["銘柄コード", "銘柄名", "終値"],
+                           ["1301", "極洋", "4,599"],
+                           ["1332", "ニッスイ", "1,134"]],
+                          columns=[0, 1, 2])
+        out = T.tidy_frame(df)
+        assert list(out.columns) == ["銘柄コード", "銘柄名", "終値"]
+        assert len(out) == 2
+
+    def test_きれいならNone(self):
+        assert T.tidy_frame(pd.DataFrame({"証券コード": ["1301"], "終値": [1]})) is None
+
+    def test_元の表を書き換えない(self):
+        df = pd.DataFrame({"始値（円）": ["4,599"], "売買高(株)": ["1"]})
+        before = df.copy()
+        T.tidy_frame(df)
+        pd.testing.assert_frame_equal(df, before)
+
+    def test_ほどけなければNone(self):
+        """見出しが見つからない表は無理に作らない。"""
+        df = pd.DataFrame([[1, 2], [3, 4]], columns=[0, 1])
+        assert T.tidy_frame(df) is None
+
+
+class TestTidyPayload:
+    def job(self):
+        import types
+        j = types.SimpleNamespace(logs=[])
+        j.log = lambda lv, m: j.logs.append(m)
+        return j
+
+    def test_整形版を足す(self):
+        p = {"x": pd.DataFrame({"始値（円）": ["1,2"], "売買高(株)": ["3"]})}
+        assert T.tidy_payload(self.job(), p) == 1
+        assert "x_整形" in p and "x" in p
+
+    def test_元のシートは触らない(self):
+        orig = pd.DataFrame({"日付\nDate": ["a"], "終値": ["1"]})
+        p = {"JAX_全銘柄_デイ": orig}
+        T.tidy_payload(self.job(), p)
+        assert p["JAX_全銘柄_デイ"] is orig
+        assert list(orig.columns) == ["日付\nDate", "終値"]
+
+    def test_きれいな表には足さない(self):
+        p = {"x": pd.DataFrame({"証券コード": ["1301"], "終値": [1]})}
+        assert T.tidy_payload(self.job(), p) == 0
+        assert list(p) == ["x"]
+
+    def test_お知らせの表には足さない(self):
+        for col in ("エラー", "結果"):
+            p = {"x": pd.DataFrame([{col: "データなし"}])}
+            assert T.tidy_payload(self.job(), p) == 0
+
+    def test_整形版が既にあれば足さない(self):
+        """2段見出しをほどいた分と二重にならない。"""
+        p = {"x": pd.DataFrame({"始値（円）": ["1"], "売買高(株)": ["2"]}),
+             "x_整形": pd.DataFrame({"始値(円)": [1]})}
+        assert T.tidy_payload(self.job(), p) == 0
+
+    def test_整形版そのものは対象外(self):
+        p = {"x_整形": pd.DataFrame({"始値（円）": ["1"], "売買高(株)": ["2"]})}
+        assert T.tidy_payload(self.job(), p) == 0
+
+    def test_上限で止まる(self):
+        p = {f"s{i}": pd.DataFrame({"始値（円）": ["1"], "売買高(株)": ["2"]})
+             for i in range(10)}
+        assert T.tidy_payload(self.job(), p, limit=3) == 3
+
+    def test_空なら0(self):
+        assert T.tidy_payload(self.job(), {}) == 0
+        assert T.tidy_payload(self.job(), None) == 0
+
+    def test_理由をログに書く(self):
+        j = self.job()
+        T.tidy_payload(j, {"x": pd.DataFrame({"日付\nDate": ["a"], "終値": ["1"]})})
+        assert "改行" in j.logs[0]
