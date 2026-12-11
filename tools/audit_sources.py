@@ -105,6 +105,24 @@ _CODE_ALIASES = ("証券コード", "コード", "銘柄コード", "localCode",
                  "銘柄", "Code", "code", "ｺｰﾄﾞ", "銘柄コード（4桁）")
 
 
+# コードの列かどうかを列名で決める。値段の列を巻き込まないため。
+# MinPriceLimit・Value・権利行使価格・時価総額などは5桁の数字が並ぶが
+# コードではない。「5桁のコード」として報告すると嘘になる。
+_CODE_COL_RE = re.compile(r"(証券コード|銘柄コード|^コード|_コード|ｺｰﾄﾞ|"
+                          r"\bcode\b|localcode|seccode|symbol|ticker|isin)", re.I)
+_NOT_CODE_RE = re.compile(r"(価格|値段|金額|代金|株価|終値|始値|高値|安値|"
+                          r"時価総額|残高|数量|出来高|売買高|比率|利率|"
+                          r"pricelimit|price|value|amount|volume|rate)", re.I)
+
+
+def _is_code_column(name):
+    """列名から見て、証券コードの列か。"""
+    n = str(name or "")
+    if _NOT_CODE_RE.search(n):
+        return False
+    return bool(_CODE_COL_RE.search(n))
+
+
 def _text_cells(df, limit=400):
     """文字列のセルを少しだけ集める（全部見ると遅い）。"""
     out = []
@@ -169,7 +187,8 @@ def check_notation(sheet, df):
     commas = sum(1 for v in cells if re.fullmatch(r"-?[\d,]{4,}(\.\d+)?", v.strip())
                  and "," in v)
     if commas >= 3:
-        notes.append(f"数値がカンマ付き文字列のまま（{commas}件以上）")
+        notes.append(f"数値がカンマ付き文字列のまま（{commas}件以上）。"
+                     "読むときに bulk.to_number() で数にできる")
 
     # 9) 銘柄名の全角半角
     namecols = [c for c in cols if "銘柄名" in c or c.lower() in ("name", "name_en")]
@@ -204,7 +223,11 @@ def check_notation(sheet, df):
 
     # 13) 証券コードが5桁（4桁＋チェック桁。13010 等）。merge では4桁へ直すが、
     #     この表だけを単独で見るときは4桁コードと突き合わせられない。
-    for col in list(df.columns)[:6]:
+    #     **値段の列を巻き込まない。** MinPriceLimit・Value・権利行使価格などは
+    #     5桁の数字が並ぶが、コードではない。列名でコード列だけに絞る。
+    for col in list(df.columns)[:8]:
+        if not _is_code_column(col):
+            continue
         try:
             vals = [str(v).replace(".0", "").strip()
                     for v in df[col].dropna().head(300)]

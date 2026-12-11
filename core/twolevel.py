@@ -104,16 +104,31 @@ def _merged_above(top, sub):
     return any((not a[i]) and b[i] for i in range(min(len(a), len(b))))
 
 
+def _few_numbers(row):
+    """数字のセルが少ないか。埋まり具合は見ない（上の段は結合で疎になる）。"""
+    filled = [c for c in _cells(row) if c]
+    if not filled:
+        return False
+    nums = sum(1 for c in filled if _NUMERIC.fullmatch(c))
+    return nums / len(filled) <= 0.3
+
+
 def find_header_rows(df, look=12):
     """見出しの行を返す。[上, 下] か [行] か []。
 
-    上から順に見て、最初に見つかった見出しらしい行を使う。
-    見出しはデータより上にあるので、最初のものでよい。
+    まず**下の段**（文字が詰まっている行）を見つけ、そのすぐ上を見る。
+    上の段は横に結合されていて疎なので、埋まり具合で探すと見つからない
+    （ODXの信用残高は16列中4つしか埋まっていなかった）。
     """
     limit = min(look, len(df))
     for i in range(limit):
         if not _looks_like_header(df.iloc[i]):
             continue
+        # すぐ上が「数字が少なく」「結合の跡がある」なら2段見出し
+        if i >= 1 and _few_numbers(df.iloc[i - 1]) and _merged_above(
+                df.iloc[i - 1], df.iloc[i]):
+            return [i - 1, i]
+        # 逆に、下の行が上の続きという形（上が詰まっている）もある
         if (i + 1 < limit and _looks_like_header(df.iloc[i + 1])
                 and _merged_above(df.iloc[i], df.iloc[i + 1])):
             return [i, i + 1]
@@ -174,8 +189,28 @@ def unfold(df, look=12):
     body = body.reset_index(drop=True)
     if body.empty:
         return None
-    return body.astype(str).replace({"nan": "", "None": ""}) if isinstance(
-        body, pd.DataFrame) else None
+    body.columns = tidy_columns(body.columns)
+    # 数の列はカンマを外して数にする。コードは数にしない（先頭の0が消える）。
+    for c in numeric_columns(body, skip=is_code_column):
+        body[c] = [to_number(v) for v in body[c]]
+    return body
+
+
+_CODE_COL = re.compile(r"(証券コード|銘柄コード|^コード|_コード|ｺｰﾄﾞ|"
+                       r"\bcode\b|localcode|seccode|symbol|ticker|isin)", re.I)
+_NOT_CODE = re.compile(r"(価格|値段|金額|代金|株価|終値|始値|高値|安値|時価総額|"
+                       r"残高|数量|出来高|売買高|比率|利率|price|value|amount|"
+                       r"volume|rate)", re.I)
+
+
+def is_code_column(name):
+    """コードの列か。値段の列（MinPriceLimit・権利行使価格など）は外す。
+
+    5桁の数字が並ぶからといってコードとは限らない。数に直すと先頭の0が
+    消えるので、コード列だけは文字のまま残す。
+    """
+    n = str(name or "")
+    return bool(_CODE_COL.search(n)) and not _NOT_CODE.search(n)
 
 
 TIDY_SUFFIX = "_整形"
@@ -188,3 +223,71 @@ def tidy_name(sheet, used=None):
     """
     from .utils import safe_sheet_name
     return safe_sheet_name(f"{sheet}{TIDY_SUFFIX}", used)
+
+
+# ── 数値と列名の整え ──────────────────────────────────────────────────
+# 配布ファイルの数値は「1,376,350」のように**カンマ付きの文字**で来ることが多い。
+# そのままだと並べ替えも足し算もできない。欠損は「－」「―」「-」など書き方が
+# ばらける（台帳で54枚が該当）。
+_NUM_OK = re.compile(r"^-?[\d,]+(\.\d+)?$")
+_DASHES = "－―—–‐−-"          # 欠損を表す記号のいろいろ
+
+
+def to_number(v):
+    """カンマ付きの文字を数にする。数にできなければ None。
+
+    欠損のダッシュ（全角半角いろいろ）も None にする。
+    コードは数にしない（先頭の0が消えるため、呼ぶ側で列を選ぶこと）。
+    """
+    t = "" if v is None else str(v).strip()
+    if not t or t.lower() in ("nan", "none"):
+        return None
+    if len(t) <= 2 and all(c in _DASHES for c in t):
+        return None
+    t = t.replace("\u3000", "").replace(" ", "")
+    if t.startswith("(") and t.endswith(")"):      # (1,234) は負の数
+        t = "-" + t[1:-1]
+    if not _NUM_OK.fullmatch(t):
+        return None
+    try:
+        f = float(t.replace(",", ""))
+    except ValueError:
+        return None
+    return int(f) if f == int(f) else f
+
+
+def numeric_columns(df, min_ratio=0.7, skip=None):
+    """数にできる列の名前。コードらしい列は外す。"""
+    out = []
+    for c in df.columns:
+        if skip and skip(c):
+            continue
+        try:
+            vals = [v for v in df[c].head(200) if str(v).strip()]
+        except Exception:
+            continue
+        if len(vals) < 3:
+            continue
+        ok = sum(1 for v in vals if to_number(v) is not None)
+        if ok / len(vals) >= min_ratio:
+            out.append(c)
+    return out
+
+
+def tidy_columns(names):
+    """列名の改行・全角半角の混在・前後の空白をそろえる。
+
+    元のシートの列名は変えない。整形版の列名を作るときだけ使う。
+    """
+    import unicodedata
+    out, used = [], {}
+    for n in names:
+        t = str(n or "")
+        t = t.replace("\n", "_").replace("\r", "")
+        t = unicodedata.normalize("NFKC", t)       # （）→() ＡＢ→AB １→1
+        t = _SPACES.sub("", t).strip("_ :：-")
+        t = t or "列"
+        k = used.get(t, 0)
+        used[t] = k + 1
+        out.append(t if k == 0 else f"{t}_{k + 1}")
+    return out

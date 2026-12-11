@@ -171,3 +171,79 @@ class TestAddTidySheet:
         from core import bulk
         j = self.job()
         assert bulk.add_tidy_sheet(j, {}, "x", b"PK\x03\x04broken") is False
+
+
+class TestToNumber:
+    """数値はカンマ付きの文字で来る。そのままだと並べ替えも足し算もできない。"""
+
+    @pytest.mark.parametrize("raw,want", [
+        ("1,376,350", 1376350), ("4599.5", 4599.5), ("0", 0),
+        ("(1,234)", -1234),               # 括弧は負の数
+        ("13010", 13010),
+    ])
+    def test_数にする(self, raw, want):
+        assert T.to_number(raw) == want
+
+    @pytest.mark.parametrize("raw", ["－", "―", "—", "-", "−", "", None, "nan",
+                                     "株数", "プライム", "JP3257200000"])
+    def test_数でないものはNone(self, raw):
+        assert T.to_number(raw) is None
+
+    def test_全角空白は詰める(self):
+        assert T.to_number("1,234　") == 1234
+
+
+class TestIsCodeColumn:
+    """値段の列をコードと間違えない。"""
+
+    @pytest.mark.parametrize("n", ["証券コード", "コード", "銘柄コード", "新証券コード",
+                                   "localCode", "seccode", "ISINコード", "Symbol"])
+    def test_コード列(self, n):
+        assert T.is_code_column(n)
+
+    @pytest.mark.parametrize("n", ["MinPriceLimit", "Value (JPY)", "権利行使価格",
+                                   "時価総額", "売買代金", "終値", "銘柄名", "出来高"])
+    def test_コード列ではない(self, n):
+        assert not T.is_code_column(n)
+
+
+class TestTidyColumns:
+    def test_改行は下線にする(self):
+        assert T.tidy_columns(["日付\nDate"]) == ["日付_Date"]
+
+    def test_全角は半角にそろえる(self):
+        assert T.tidy_columns(["始値（円）", "ＮＴＴ"]) == ["始値(円)", "NTT"]
+
+    def test_前後の空白を落とす(self):
+        assert T.tidy_columns(["　前日比 "]) == ["前日比"]
+
+    def test_同じ名前には番号(self):
+        assert T.tidy_columns(["前日比", "前日比", "前日比"]) == \
+            ["前日比", "前日比_2", "前日比_3"]
+
+    def test_空なら列(self):
+        assert T.tidy_columns([""]) == ["列"]
+
+
+class TestUnfoldTypes:
+    def test_コードは文字のまま(self):
+        """数にすると先頭の0が消える。"""
+        g = pd.DataFrame([
+            ["コード", "合計", None],
+            [None, "売残高", "買残高"],
+            ["01010", "1,234", "5,678"],
+        ])
+        out = T.unfold(g)
+        assert out["コード"].iloc[0] == "01010"
+
+    def test_数の列は数にする(self):
+        g = pd.DataFrame([
+            ["コード", "合計", None],
+            [None, "売残高", "買残高"],
+            ["1301", "1,234", "5,678"],
+            ["1332", "2,345", "6,789"],
+            ["1333", "3,456", "7,890"],
+        ])
+        out = T.unfold(g)
+        assert out["合計_売残高"].iloc[0] == 1234
+        assert str(out["合計_売残高"].dtype).startswith(("int", "float"))
