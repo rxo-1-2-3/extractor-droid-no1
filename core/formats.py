@@ -19,6 +19,7 @@ bulk の include はシート名）。だが実際には
     bulk.JAX_CSV_TARGETS            → csv
     bulk.JAX_FILES                  → xlsx
     JAX_株式相場表                   → pdf
+    Japannext_権利処理お知らせ        → csv/pdf（一覧はCSV、原本はPDF）
     bulk.JPTS_MASTER                → json
     bulk.JPTS_CSV / JPTS_DATED_CSV  → csv
     bulk.JPTS_DATED_XLSX            → xlsx
@@ -109,6 +110,8 @@ def catalog():
         _add(jpts, name, {"xlsx"})
     for name, _u in getattr(bulk, "JPTS_INFO_JS", []):
         _add(jpts, name, {"json"})      # 中身はJSの配列。扱いはJSON寄り
+    # 権利処理お知らせは一覧（日付・表題・URL）なのでCSV向き。原本はPDFで残す
+    _add(jpts, getattr(bulk, "JPTS_NOTICE_SHEET", ""), {"csv", "pdf"})
 
     exstats = {}
     for t in bulk.EXSTATS_TARGETS:
