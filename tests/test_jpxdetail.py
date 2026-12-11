@@ -322,11 +322,26 @@ class TestFetchJpxdetail(unittest.TestCase):
         )
 
     @patch.object(jpxdetail, "_b")
-    def test_no_tickers_returns_error(self, mock_b):
-        """証券コードなしならエラーを返す。"""
+    @patch.object(jpxdetail, "todays_targets", return_value=[])
+    def test_no_tickers_returns_none_today(self, mock_targets, mock_b):
+        """証券コードなしで、その日の対象も0件なら「該当なし」。
+
+        以前は「エラー」を返していたが、対象が無い日は異常ではない。
+        失敗に数えると本当の失敗が埋もれるので、該当なしとして記録する。
+        """
         job = self._make_job([])
         result = jpxdetail.fetch_jpxdetail(job)
-        self.assertIn("エラー", result)
+        self.assertIn("該当なし", result)
+        self.assertNotIn("エラー", result)
+
+    @patch.object(jpxdetail, "_fetch_detail_for_ticker", return_value=None)
+    @patch.object(jpxdetail, "todays_targets", return_value=["7203", "6758"])
+    def test_no_tickers_uses_todays_targets(self, mock_targets, mock_fetch):
+        """証券コードなしなら、その日のTDnetと制限値幅から対象を決める。"""
+        job = self._make_job([])
+        jpxdetail.fetch_jpxdetail(job)
+        mock_targets.assert_called_once()
+        self.assertEqual(mock_fetch.call_count, 2)
 
     @patch.object(jpxdetail, "_fetch_detail_for_ticker", return_value=None)
     def test_duplicate_tickers_fetched_once(self, mock_fetch):

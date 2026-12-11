@@ -2925,6 +2925,20 @@ def _fetch_fse_distribution(job, payload, wait):
     job.log("success", f"福証_株式分布状況：{n} ファイルを取り込みました")
 
 
+_NO_FILE_WORDS = ("404", "見つかりません", "not found", "No such", "直近に該当",
+                  "配布ファイルが見つかりません")
+
+
+def _looks_like_no_file(reason):
+    """「その日は元から無い」エラーかどうか。失敗と区別するために使う。
+
+    404、索引にその日が無い、ソフト404（通常ページが返る）はここに入る。
+    403や405、通信断は**入れない**。あれは取れるはずのものが取れていない。
+    """
+    t = str(reason or "")
+    return any(w in t for w in _NO_FILE_WORDS)
+
+
 def fetch_regional(job):
     """地方取引所（福証・札証・名証）の公式配布データを取得する。既定オフ。"""
     from .settings import SLEEP_FLOOR
@@ -3004,8 +3018,19 @@ def fetch_regional(job):
             else:                                       # xls / xlsx
                 _regional_add_table(job, payload, label, _read_excel_bytes(raw, ext))
         except Exception as e:
-            payload[label] = pd.DataFrame([{"エラー": _short_err(e)}])
-            job.log("error", f"{label}: {_short_err(e)}")
+            why = _short_err(e)
+            # 日付入りURLのものは、その日に該当が無いとファイル自体が置かれない。
+            # 404や「見つかりません」を失敗に数えると、何も起きていない日まで
+            # 赤くなって本当の失敗が埋もれる。異常ではないので分けて記録する。
+            if how in ("dated", "monthly") and _looks_like_no_file(why):
+                payload[label] = pd.DataFrame(
+                    [{"結果": "該当なし（その日は配布ファイルが置かれていません）"}])
+                job.log("info", f"{label}: 該当なし（{why}）")
+                _manifest.none_today(label, reason=why, source="regional")
+            else:
+                payload[label] = pd.DataFrame([{"エラー": why}])
+                job.log("error", f"{label}: {why}")
+                _manifest.failed(label, reason=why, source="regional")
         job.done = i + 1
         job.rows = sum(len(v) for v in payload.values())
         if i < len(jobs_list) - 1 and not job.stop_flag.is_set():
@@ -4617,6 +4642,45 @@ def _kabutan_parse_page(html, schema=None):
     return rows
 
 
+_STATUS_RE = re.compile(r"\b([45]\d\d)\b")
+
+
+def fetch_page_recorded(url, job=None, sheet="", timeout=30, retry_wait=6.0):
+    """公開ページを取る。取れなければ理由と状態コードを記録して次へ進む。
+
+    **サーバーが断っているものを押し通さない。** 405/403 が返るのは先方の判断なので、
+    ヘッダを取り替えて通そうとはしない（それは迂回で、理念1に反する）。
+    やるのは「混んでいただけかもしれない」ぶんの素直な待ち直し1回だけで、
+    送るものは普段と同じ。それでも駄目なら状態コードを添えて記録し、次へ行く。
+
+    株探の405はこの開発環境の出口IPに対するもので、プロキシ経由だと200だった。
+    つまりヘッダではなく接続元の問題なので、ヘッダを変えても直らない。
+
+    返り値 (bytes または None, 失敗の理由)。
+    """
+    try:
+        return fetch_public_url(url, timeout=timeout), ""
+    except Exception as e:
+        first = str(e)
+    m = _STATUS_RE.search(first)
+    status = int(m.group(1)) if m else None
+    if status in (429, 500, 502, 503, 504) or status is None:
+        # 混雑・一時的な不調らしいときだけ、間隔を空けて1回だけ待ち直す
+        if job:
+            job.log("info", f"{sheet or url}: {first}。{retry_wait:.0f}秒待ってもう一度だけ試します")
+        time.sleep(retry_wait)
+        try:
+            return fetch_public_url(url, timeout=timeout), ""
+        except Exception as e2:
+            first = f"{first}（待ち直しても {e2}）"
+            m2 = _STATUS_RE.search(str(e2))
+            status = int(m2.group(1)) if m2 else status
+    if job:
+        job.log("warn", f"{sheet or url}: {first}")
+    _manifest.failed(sheet or url, reason=first, url=url, source="web", status=status)
+    return None, first
+
+
 def fetch_kabutan_night(job):
     """株探の /warning/ ランキング12種（全銘柄・遅延版の公開ページ）を取得する。
     モードキーは互換のため kabutan_night のまま（PTS夜間に加えPTS昼・売買代金・出来高・52週高安も収集）。"""
@@ -4626,11 +4690,10 @@ def fetch_kabutan_night(job):
         all_rows, seen = [], set()
         for page in range(1, KABUTAN_MAX_PAGES + 1):
             url = base + ("?page=%d" % page if page > 1 else "")
-            try:
-                html = fetch_public_url(url).decode("utf-8", errors="ignore")
-            except Exception as e:
-                job.log("warn", "%s %dページ目で停止: %s" % (sheet, page, e))
+            raw, _why = fetch_page_recorded(url, job, f"{sheet} {page}ページ目")
+            if raw is None:
                 break
+            html = raw.decode("utf-8", errors="ignore")
             rows = _kabutan_parse_page(html, schema)
             if not rows:
                 break
@@ -4649,6 +4712,8 @@ def fetch_kabutan_night(job):
             job.log("info", "%s: %d 銘柄" % (sheet, len(df)))
         else:
             payload[sheet] = pd.DataFrame([{"Message": "データなし（取引時間外か休場の可能性）"}])
+            _manifest.failed(sheet, reason="1行も取れなかった",
+                             source="kabutan", url=base)
     job.rows = total
     if total:
         job.log("success", "株探ランキング（12種）を %d 行取得（遅延の公開値のみ）" % total)
