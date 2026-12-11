@@ -130,18 +130,16 @@ def read_timeseries(raw):
     import io
 
     import pandas as pd
+    from .utils import read_excel_frames
     out = {}
     try:
-        xl = pd.ExcelFile(io.BytesIO(raw))
+        book = read_excel_frames(raw, sheet_name=None, header=None)
     except Exception:
         return out
     for src, name in TIMESERIES_SHEETS.items():
-        if src not in xl.sheet_names:
+        if src not in book:
             continue
-        try:
-            df = xl.parse(src, header=None)
-        except Exception:
-            continue
+        df = book[src]
         # 「…報告分」が並ぶ列を日付の列とみなし、その行から下を本体にする
         start = None
         for i in range(min(len(df), 30)):
@@ -277,7 +275,8 @@ def read_sheets(raw):
     # 旧 .xls（OLE）。zipでないものに爆弾ガードをかけると BadZipFile で落ちる。
     if raw[:2] == b"PK":
         bulk._zip_bomb_guard(raw)
-    got = pd.read_excel(io.BytesIO(raw), sheet_name=None, header=None)
+    from .utils import read_excel_frames
+    got = read_excel_frames(raw, sheet_name=None, header=None)   # 旧xlsはxlrdで直接（1.2.0でも読める）
     return got if isinstance(got, dict) else {"": got}
 
 
@@ -316,6 +315,7 @@ def fetch_kabutaiw(job):
     job.done = 0
     payload: dict[str, pd.DataFrame] = {}
     total = 0
+    fresh = []                          # 一覧ページ側の週（アーカイブを積むときDBにも入れる）
 
     for i, f in enumerate(want, 1):
         if job.stop_flag.is_set():
@@ -334,6 +334,7 @@ def fetch_kabutaiw(job):
                 bulk._save_raw("jsda_貸借", sheet, ".xlsx", body, 0,
                                source_url=f["url"], job=job)
             frames = read_sheets(body)
+            fresh.append((f["date"], f["kind"], frames))
             for sub, df in frames.items():
                 out = tidy(df)
                 name = safe_sheet_name(sheet_name(f["date"], f["kind"], sub))
@@ -384,7 +385,8 @@ def fetch_kabutaiw(job):
     # 半期アーカイブzip（銘柄別の明細。1本15〜40MBあるので既定では取らない）
     halves = archive_halves(opts)
     if halves and not job.stop_flag.is_set():
-        total += _fetch_archives(job, payload, halves, opts, hits, index_html)
+        _store_recent(job, fresh, opts)
+        _fetch_archives(job, payload, halves, opts, hits, index_html)
 
     if hits.note():
         job.log("success", hits.note())
@@ -395,67 +397,141 @@ def fetch_kabutaiw(job):
     return payload
 
 
-def _fetch_archives(job, payload, halves, opts, hits, index_html=""):
-    """半期アーカイブzipを開いて、中の週別xlsxを表にする。
+def _store_recent(job, fresh, opts):
+    """一覧ページ側の直近の週も、アーカイブと同じDBに入れる（DBを最新の週まで続ける）。"""
+    from . import lendstore
+    if not fresh:
+        return
+    con = lendstore.connect(opts.get("kabutaiw_db"))
+    try:
+        n = 0
+        for date8, kind, frames in fresh:
+            key = f"list/{date8}{kind}"
+            rows = 0
+            for sub, df in frames.items():
+                if kind == "j":
+                    rows += lendstore.ingest_status(con, date8, df)
+                else:
+                    rows += lendstore.ingest_frame(con, date8, kind,
+                                                   lendstore.market_of(sub), tidy(df))
+            lendstore.mark(con, key, date8, kind, rows, src="一覧ページ")
+            n += rows
+        con.commit()
+        job.log("info", f"直近の週（一覧ページ側）{n:,}行もDBに入れました")
+    except Exception as e:
+        job.log("warn", f"直近の週をDBに入れられませんでした（{e}）")
+    finally:
+        con.close()
 
-    1本15〜40MB・中に週×3種で75ファイル入っている。全部開くと重いので、
-    chunk の仕組みに乗せて、溜まったら書き出して続きから再開する。
+
+def _archive_body(job, label, url, opts, hits):
+    """半期アーカイブzipの中身。**過去の半期は変わらない**ので、
+    以前どの日に取った原本でも使う（毎回1GB近く取り直さない）。"""
+    from . import bulk, cache
+    body = cache.load("jsda_貸借", f"アーカイブ{label}", ".zip", opts=opts) \
+        or cache.load_any("jsda_貸借", f"アーカイブ{label}", ".zip", opts=opts)
+    if body:
+        hits.hit(float(opts.get("sleep_min", 1.5) or 1.5))
+        return body, True
+    hits.miss()
+    body = bulk.fetch_public_url(url, timeout=300)
+    bulk._save_raw("jsda_貸借", f"アーカイブ{label}", ".zip", body, 0, source_url=url, job=job)
+    return body, False
+
+
+def _fetch_archives(job, payload, halves, opts, hits, index_html=""):
+    """半期アーカイブzipを開いて、中の週別の明細を SQLite（core/lendstore）に積む。
+
+    1本15〜40MB・中に週×3種で約78ファイル、全31本で約1,300万行ある。
+    **表（xlsx）には入らない**（Excelは1シート104万行まで）ので、出力には
+    取り込み状況の表だけを出し、明細は data/jsda_lending.sqlite に置く。
+    一度読んだファイルは files 表に記録して二度読まない（2回目からは新しい週だけ）。
     """
     import io
     import zipfile
 
-    from . import bulk, cache, chunk
-    from .utils import safe_sheet_name
+    import pandas as pd
 
-    added = 0
+    from . import lendstore
+
     urls = archive_urls(index_html, limit=halves)
     if not urls:
         job.log("warn", "一覧ページに半期アーカイブのリンクが見つかりません")
         return 0
     job.log("info", f"半期アーカイブを {len(urls)}本さかのぼります"
-                    f"（{urls[-1][0]}〜{urls[0][0]}・1本15〜40MB）")
-    for label, url in urls:
-        if job.stop_flag.is_set():
-            job.log("warn", "停止要求により中断しました")
-            break
-        try:
-            body = cache.load("jsda_貸借", f"アーカイブ{label}", ".zip", opts=opts)
-            if body:
-                hits.hit(float(opts.get("sleep_min", 1.5) or 1.5))
-            else:
-                hits.miss()
-                body = bulk.fetch_public_url(url, timeout=300)
-                bulk._save_raw("jsda_貸借", f"アーカイブ{label}", ".zip", body, 0,
-                               source_url=url, job=job)
-            with zipfile.ZipFile(io.BytesIO(body)) as zf:
-                # 古い半期は .xls、最近の半期は .xlsx。両方拾う。
-                names = sorted(n for n in zf.namelist()
-                               if n.lower().endswith((".xls", ".xlsx")))
-                job.log("info", f"  {label}: 中のファイル {len(names)}本")
-                for n in names:
-                    if job.stop_flag.is_set():
-                        break
-                    base = n.rsplit("/", 1)[-1].rsplit(".", 1)[0]
-                    date8, kind = base[:8], base[8:9].lower()
-                    if not date8.isdigit():
-                        continue
-                    if kind not in KINDS:
-                        continue
-                    try:
-                        frames = read_sheets(zf.read(n))
-                    except Exception as e:
-                        job.log("warn", f"  {n} を読めません（{e}）")
-                        continue
-                    for sub, df in frames.items():
-                        key = safe_sheet_name(sheet_name(date8, kind, sub, with_year=True))
-                        # 一覧ページ側と重なった週は入れ直さない（向こうは年なしの名前）
-                        plain = safe_sheet_name(sheet_name(date8, kind, sub))
-                        if key in payload or plain in payload:
+                    f"（{urls[-1][0]}〜{urls[0][0]}・1本15〜40MB）。"
+                    "明細は data/jsda_lending.sqlite に積みます")
+    con = lendstore.connect(opts.get("kabutaiw_db"))
+    added, skipped, bad, local = 0, 0, [], 0
+    report = []
+    job.total, job.done = len(urls), 0
+    try:
+        for ai, (label, url) in enumerate(urls, 1):
+            if job.stop_flag.is_set():
+                job.log("warn", "停止要求により中断しました（読んだところまでは積んであります）")
+                break
+            job.current = f"アーカイブ {label}"
+            got = 0
+            try:
+                body, was_local = _archive_body(job, label, url, opts, hits)
+                local += was_local
+                with zipfile.ZipFile(io.BytesIO(body)) as zf:
+                    # 古い半期は .xls、最近の半期は .xlsx。両方拾う。
+                    names = sorted(n for n in zf.namelist()
+                                   if n.lower().endswith((".xls", ".xlsx")))
+                    todo = [n for n in names if not lendstore.loaded(con, f"{label}/{n}")]
+                    skipped += len(names) - len(todo)
+                    job.log("info", f"  {label}: 中のファイル {len(names)}本"
+                                    + (f"（うち {len(names) - len(todo)}本は読み込み済み）"
+                                       if len(todo) < len(names) else "")
+                                    + ("・手元の原本を使用" if was_local else ""))
+                    for n in todo:
+                        if job.stop_flag.is_set():
+                            break
+                        base = n.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+                        date8, kind = base[:8], base[8:9].lower()
+                        if not date8.isdigit() or kind not in KINDS:
                             continue
-                        payload[key] = df.astype(str)
-                        added += len(df)
-        except Exception as e:
-            job.log("error", f"アーカイブ {label} の取得に失敗: {e}")
-    if added:
-        job.log("success", f"アーカイブから {added:,}行")
+                        try:
+                            frames = read_sheets(zf.read(n))
+                        except Exception as e:
+                            bad.append(n)
+                            if len(bad) <= 5:
+                                job.log("warn", f"  {n} を読めません（{e}）")
+                            continue
+                        rows = 0
+                        for sub, df in frames.items():
+                            if kind == "j":
+                                rows += lendstore.ingest_status(con, date8, df)
+                            else:
+                                rows += lendstore.ingest_frame(
+                                    con, date8, kind, lendstore.market_of(sub), tidy(df))
+                        lendstore.mark(con, f"{label}/{n}", date8, kind, rows, src=label)
+                        got += rows
+                con.commit()
+            except Exception as e:
+                job.log("error", f"アーカイブ {label} の取得に失敗: {e}")
+                bad.append(label)
+            report.append({"半期": label, "読んだ行数": got})
+            added += got
+            job.done = ai
+            job.rows = (job.rows or 0) + got
+    finally:
+        con.commit()
+        sp = lendstore.span(con)
+        summ = lendstore.summary(con)
+        con.close()
+    if len(bad) > 5:
+        job.log("warn", f"  ほかに {len(bad) - 5}本 読めませんでした")
+    if local:
+        job.log("info", f"  {local}本は以前取った原本を使いました（通信なし）")
+    if skipped:
+        job.log("info", f"  {skipped:,}ファイルは前回までに読み込み済みなので飛ばしました")
+    job.log("success", f"アーカイブ：今回 {added:,}行を積みました。"
+                       f"DBの中身 {sp['rows']:,}行・{sp['codes']:,}銘柄"
+                       f"（{sp['from'] or '—'}〜{sp['to'] or '—'}）")
+    if not summ.empty:
+        payload[lendstore.SUMMARY_SHEET] = summ
+    if bad:
+        payload["貸借アーカイブ_読めなかったもの"] = pd.DataFrame({"ファイル": bad})
     return added

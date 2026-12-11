@@ -44,11 +44,13 @@ TOP_URL = f"{BASE}/rules-participants/rules/revise/"
 TAB_PAGES: list[dict[str, str]] = [
     {"key": "東証", "url": f"{TOP_URL}index.html",
      "desc": "東京証券取引所"},
-    {"key": "大証", "url": f"{TOP_URL}o-revise/index.html",
+    # 2026-12 時点のタブ（o-revise/ c-revise/ r-revise/ は 404 になった）。
+    # 東証ページのタブのリンクで確かめた: 01=大阪 / 03=東京商品 / 02=自主規制法人
+    {"key": "大証", "url": f"{TOP_URL}01.html",
      "desc": "大阪取引所"},
-    {"key": "東商取", "url": f"{TOP_URL}c-revise/index.html",
+    {"key": "東商取", "url": f"{TOP_URL}03.html",
      "desc": "東京商品取引所"},
-    {"key": "自主規制", "url": f"{TOP_URL}r-revise/index.html",
+    {"key": "自主規制", "url": f"{TOP_URL}02.html",
      "desc": "日本取引所自主規制法人"},
 ]
 
@@ -102,6 +104,22 @@ def _classify_pdf(url: str) -> str:
 
 
 # ── メインフェッチ ───────────────────────────────────────────────────────
+def discover_tabs(html) -> dict[str, str]:
+    """東証の規則改正ページのタブのリンク → {組織名: URL}。
+    タブのURLは何度か変わっている（o-revise/ → 01.html）ので、毎回ページから拾う。"""
+    from bs4 import BeautifulSoup
+    text = html.decode("utf-8", "replace") if isinstance(html, bytes) else (html or "")
+    out = {}
+    names = {t["desc"] for t in TAB_PAGES}
+    for a in BeautifulSoup(text, "html.parser").find_all("a", href=True):
+        label = a.get_text(" ", strip=True)
+        href = a["href"]
+        if label in names and "/rules-participants/rules/revise/" in href \
+                and "/english/" not in href and label not in out:
+            out[label] = urljoin(TOP_URL, href)
+    return out
+
+
 def fetch_jpx_rules(job: Any) -> dict[str, pd.DataFrame]:
     """JPX 規則改正 新旧対照表ページから PDF リンクを収集・DL する。
 
@@ -130,19 +148,29 @@ def fetch_jpx_rules(job: Any) -> dict[str, pd.DataFrame]:
     payload: dict[str, pd.DataFrame] = {}
     total_links = 0
     total_saved = 0
+    pages: dict[str, Any] = {}
+    found = {}
+    if not job.stop_flag.is_set():         # 東証のページのタブから、ほかのタブの今のURLを拾う
+        try:
+            pages[TAB_PAGES[0]["url"]] = b._get(TAB_PAGES[0]["url"])
+            found = discover_tabs(pages[TAB_PAGES[0]["url"]])
+        except Exception:
+            pass
 
     for tab in targets:
         if job.stop_flag.is_set():
             break
 
         key = tab["key"]
-        url = tab["url"]
+        url = found.get(tab["desc"]) or tab["url"]
         job.log("info", f"── {key}（{tab['desc']}）──")
 
         try:
-            raw_html = b._get(url)
+            raw_html = pages.get(url) or b._get(url)
         except Exception as e:
-            job.log("warn", f"  ページ取得失敗: {e}")
+            job.log("warn", f"  ページ取得失敗: {e}（{url}）")
+            from . import manifest
+            manifest.failed(f"JPX規則改正_{key}", reason=str(e), url=url, source="jpx_rules")
             continue
 
         html = raw_html.decode("utf-8", errors="replace") if isinstance(raw_html, bytes) else raw_html

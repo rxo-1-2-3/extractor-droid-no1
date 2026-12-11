@@ -1,0 +1,777 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<meta http-equiv="Content-Style-Type" content="text/css" />
+<meta http-equiv="Content-Script-Type" content="text/javascript" />
+<meta http-equiv="Expires" content="0">
+<title>定量的な情報開示 | 株式会社日本証券クリアリング機構</title>
+<meta name="copyright" content="Japan Securities Clearing Corporation All rights Reserved." />
+<meta name="google-site-verification" content="PhQUB8xBRxKjlDWzkfKs_vneA8MzkJsd_BtWsh7dFLQ" />
+<link rel="alternate" type="application/rss+xml" title="RSS" href="https://www.jpx.co.jp/jscc/feed/feed.xml" />
+<link rel="shortcut icon" href="/jscc/common/images/favicon.ico" />
+<meta name="keywords" content="">
+<meta name="description" content="東証を始めとする証券取引所の金融商品の清算・決済を担う。取引証拠金のSPANリスクパラメーターファイルの提供。JSCC">
+<meta name="author" content="株式会社日本証券クリアリング機構">
+<!-- css -->
+<link href="/jscc/common/css/core.css" type="text/css" rel="stylesheet" media="all" />
+<link href="/jscc/common/css/common.css" type="text/css" rel="stylesheet" media="all" />
+<link href="/jscc/common/css/layout.css" type="text/css" rel="stylesheet" media="all" />
+<link href="/jscc/common/css/main.css" type="text/css" rel="stylesheet" media="all" />
+<link href="/jscc/common/css/default_text.css" type="text/css" rel="stylesheet" />
+<link href="/jscc/common/css/home.css" type="text/css" rel="stylesheet" media="all" />
+<link href="/jscc/common/css/slide.css" type="text/css" rel="stylesheet" media="all" />
+<link href="/jscc/common/css/PaginateMyTable.css" type="text/css" rel="stylesheet" media="all" />
+<!-- javascript -->
+<script type="text/javascript" src="/jscc/common/js/jquery-1.8.2.min.js"></script>
+<script type="text/javascript" src="/jscc/common/js/main.js"></script>
+<script type="text/javascript" src="/jscc/common/js/jquery.iosslider.js"></script>
+<script type="text/javascript" src="/jscc/common/js/common.js"></script>
+<script type="text/javascript" src="/jscc/common/js/yuga.js"></script>
+<script type="text/javascript" src="/jscc/common/js/PaginateMyTable.js"></script>
+
+<!--[if IE ]>
+<link rel="stylesheet" type="text/css" href="/jscc/common/css/ie.css">
+<![endif]-->
+<link href="/jscc/common/css/print.css" type="text/css" rel="stylesheet" media="print" />
+
+
+<link rel="stylesheet" type="text/css" href="/common/stylesheets/cookieconsent_customize.css" />
+<script src="//cdnjs.cloudflare.com/ajax/libs/cookieconsent2/3.1.0/cookieconsent.min.js"></script>
+<script src="/jscc/common/js/CookieAccept.js"></script>
+<!-- Google Tag Manager -->
+<noscript>&lt;iframe src="//www.googletagmanager.com/ns.html?id=GTM-MS2WRF"
+height="0" width="0" style="display:none;visibility:hidden"&gt;&lt;/iframe&gt;</noscript>
+<script>
+function startGtm() {
+(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0], j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'//www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-MS2WRF');
+}
+</script>
+<!-- End Google Tag Manager -->
+<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-YRZL5BDEBF"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+
+  gtag('config', 'G-YRZL5BDEBF');
+</script>
+<!-- End Google tag (gtag.js) -->
+
+</head>
+
+
+<body  class="page">
+
+<div id="container">
+
+
+
+<div id="header">
+  <div id="head_logo">
+    <a href="/jscc/index.html">
+      <img src="/jscc/common/images/head_logo.png" alt="株式会社 日本証券クリアリング機構" />
+    </a>
+  </div>
+  <ul id="head_right">
+    <li>
+      <a href="/jscc/jouhou/site_map.html">サイトマップ</a>
+    </li>
+    <li>
+      <a href="/jscc/form/contact.html">お問い合わせ</a>
+    </li>
+    <li>
+      <a href="/jscc/en/">ENGLISH</a>
+    </li>
+  </ul>
+
+  <!-- global_menu -->
+  <ul id="global_menu" class="kaisya">
+    <li class="gl_kaisya"><a href="/jscc/kaisya.html">会社情報</a>
+        <div class="menu-kaisya-container">
+    <ul id="menu-kaisya-1" class="menu">
+
+
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/kaisya/jscc.html">JSCCとは</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/kaisya/gaiyou.html">会社概要</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/kaisya/rinen.html">経営理念</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/kaisya/zaimu.html">経営財務情報</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/kaisya/annai.html">会社案内</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/kaisya/koukoku.html">法定公告</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/kaisya/fmi.html">FMI原則（金融市場インフラのための原則）に基づく開示</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/kaisya/bcp.html">ビジネス・コンティニュイティ・プラン(BCP)</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/kaisya/license.html">免許・認証取得状況</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/kaisya/shikinhoushin.html">資金の運用方針について</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/kaisya/privacy_policy.html">個人情報の取扱い</a>
+            </li>
+          
+            <li class="end menu-item menu-item-type-post_type">
+              <a href="/jscc/kaisya/access.html">アクセス</a>
+            </li>
+          
+
+
+    </ul>
+  </div>
+
+    </li>
+    <li class="gl_risk"><a href="/jscc/risk.html">リスク管理</a>
+        <div class="menu-risk-container">
+    <ul id="menu-risk-1" class="menu">
+
+
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/risk/governance.html">ガバナンス</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/risk/appetite.html">リスクアペタイト・ステートメント</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/risk/membership.html">清算参加者管理</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/risk/default-waterfall.html">損失補償</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/risk/margin.html">証拠金</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/risk/clearing-fund.html">清算基金</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/risk/collateral.html">担保・決済・保管・投資</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/risk/default.html">参加者破綻処理</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/risk/close-out-netting.html">清算約定等の一括清算</a>
+            </li>
+          
+            <li class="end menu-item menu-item-type-post_type">
+              <a href="/jscc/risk/cybersecurity.html">サイバーセキュリティ基本方針</a>
+            </li>
+          
+
+
+    </ul>
+  </div>
+
+    </li>
+    <li class="gl_seisan"><a href="/jscc/seisan.html">決算・決済制度</a>
+        <div class="menu-seisan-container">
+    <ul id="menu-seisan-1" class="menu">
+
+
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/seisan/genbutsu.html">現物取引</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/seisan/sakimono.html">先物・オプション取引</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/seisan/tentou.html">国債店頭取引</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/seisan/cds.html">CDS</a>
+            </li>
+          
+            <li class="end menu-item menu-item-type-post_type">
+              <a href="/jscc/seisan/irs.html">金利スワップ</a>
+            </li>
+          
+
+
+    </ul>
+  </div>
+
+    </li>
+    <li class="gl_sankasha"><a href="/jscc/sankasha.html">清算参加者情報</a>
+        <div class="menu-sankasha-container">
+    <ul id="menu-sankasha-1" class="menu">
+
+
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/sankasha/onboarding.html">清算資格の取得について</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/sankasha/joujou_index.html">上場商品</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/sankasha/tentou_index.html">国債店頭取引</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/sankasha/cds_index.html">CDS</a>
+            </li>
+          
+            <li class="end menu-item menu-item-type-post_type">
+              <a href="/jscc/sankasha/irs_index.html">金利スワップ</a>
+            </li>
+          
+
+
+    </ul>
+  </div>
+
+    </li>
+    <li class="gl_kisoku"><a href="/jscc/kisoku.html">規則</a>
+        <div class="menu-kisoku-container">
+    <ul id="menu-kisoku-1" class="menu">
+
+
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/kisoku/listed_product.html">上場商品</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/kisoku/tentou.html">国債店頭取引</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/kisoku/index_cds.html">CDS</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/kisoku/index_irs.html">金利スワップ</a>
+            </li>
+          
+            <li class="end menu-item menu-item-type-post_type">
+              <a href="/jscc/kisoku/regulations.html">新旧対照表</a>
+            </li>
+          
+
+
+    </ul>
+  </div>
+
+    </li>
+    <li class="gl_public"><a href="/jscc/public.html">パブリック・コメント</a>
+        <div class="menu-public-container">
+    <ul id="menu-public-1" class="menu">
+
+
+      <li class="end menu-item menu-item-type-post_type">
+        <a href="/jscc/public.html">パブリック・コメント</a>
+      </li>
+    
+
+
+    </ul>
+  </div>
+
+    </li>
+    <li class="gl_jouhou"><a href="/jscc/jouhou.html">各種情報</a>
+        <div class="menu-jouhou-container">
+    <ul id="menu-jouhou-1" class="menu">
+
+
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/toukei.html">統計情報</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/jouhou/shoumei.html">各種残高証明</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/jouhou/link.html">関連リンク</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/jouhou/site_policy.html">サイト利用案内</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/jouhou/site_map.html">サイトマップ</a>
+            </li>
+          
+            <li class="end menu-item menu-item-type-post_type">
+              <a href="/jscc/jouhou/urgent_info.html">緊急のお知らせ</a>
+            </li>
+          
+
+
+    </ul>
+  </div>
+
+    </li>
+  </ul>
+
+  <!-- search -->
+  <div id="search">
+    <form id="searchbox_006011743930263202900:sqxkf4fti30" action="/jscc/search.html">
+      <div id="search_bt">
+        <input type="image" src="/jscc/common/images/search_bk.png" alt="search" value="Search" name="sa">
+      </div>
+      <div id="search_word">
+        <input type="hidden" name="cref" value="/cref_cse.xml">
+        <input type="hidden" name="cx" value="006011743930263202900:sqxkf4fti30" />
+        <input type="hidden" name="cof" value="FORID:9">
+        <input type="text" name="q" class="search-btn-field" id="search-text">
+      </div>
+    </form>
+
+  </div>
+  <!-- /search -->
+</div>
+
+<!-- contents -->
+<div id="contents">
+
+
+
+	<!-- breadcrumb -->
+	<div id="pankuzu">
+		
+<span property="itemListElement" typeof="ListItem">
+			<a href="/jscc/index.html" property="item" typeof="WebPage" title="home" class="taxonomy category"><span property="name">home</span></a><span> &gt; </span>
+</span>
+			<meta property="position" content="1">
+		
+<span property="itemListElement" typeof="ListItem">
+			<a href="/jscc/kaisya.html" property="item" typeof="WebPage" title="会社情報" class="taxonomy category"><span property="name">会社情報</span></a><span> &gt; </span>
+</span>
+			<meta property="position" content="2">
+		
+<span property="itemListElement" typeof="ListItem">
+			<a href="/jscc/kaisya/fmi.html" property="item" typeof="WebPage" title="FMI原則（金融市場インフラのための原則）に基づく開示" class="taxonomy category"><span property="name">FMI原則（金融市場インフラのための原則）に基づく開示</span></a><span> &gt; </span>
+</span>
+			<meta property="position" content="3">
+		
+<span property="itemListElement" typeof="ListItem">
+			<span property="name">定量的な情報開示</span>
+</span>
+			<meta property="position" content="4">
+		
+	</div>
+	<!-- breadcrumb end -->
+	
+
+        <div id="main_cont">
+          <h1>
+            
+
+<span>FMI原則（金融市場インフラのための原則）に基づく開示</span>定量的な情報開示
+          </h1>
+          <div id="main_body">
+            
+            <div class="box_0">
+
+				<h2 class="title_middle">定量的な情報開示</h2>
+			
+
+			<div class="wrapText">
+				<!-- ■■テキストのみ -->
+				<p>この開示につきまして御質問等がある方は、下記お問い合わせ先までご連絡をいただきますようお願いいたします。<br />
+株式会社日本証券クリアリング機構　清算企画部</p>
+			</div>
+			
+
+<a href="https://www.jpx.co.jp/jscc/form/contact.html" target="_blank" class="linkExt">お問い合わせフォーム</a><br/>
+
+			<div class="wrapText">
+				<!-- ■■テキストのみ -->
+				<p><B>＜当年の開示資料＞</B></p>
+			</div>
+			
+
+	<table>
+		<tbody>
+		
+					<tr>
+					
+						<th style="text-align: center;" scope="col">対象期間</th>
+					
+						<th style="text-align: center;" scope="col">データ</th>
+					
+						<th style="text-align: center;" scope="col">サマリ</th>
+					
+					</tr>
+				
+					<tr>
+					
+						<td>2026年第3四半期</td>
+						
+						<td style="text-align: center;" class="file_directory"><a href="/jscc/kaisya/cimhll0000000ouc-att/2026Q3_j.xlsx">
+							<img class="file_icon" src="/jscc/common/images/icon_xls.gif"/>
+						</a></td>
+						
+						<td style="text-align: center;" class="file_directory"><a href="/jscc/kaisya/cimhll0000000ouc-att/summary_j_2026Q3.pdf">
+							<img class="file_icon" src="/jscc/common/images/icon_pdf.gif"/>
+						</a></td>
+						
+					</tr>
+				
+					<tr>
+					
+						<td>2026年第2四半期</td>
+						
+						<td style="text-align: center;" class="file_directory"><a href="/jscc/kaisya/cimhll0000000ouc-att/2026Q2_j.xlsx">
+							<img class="file_icon" src="/jscc/common/images/icon_xls.gif"/>
+						</a></td>
+						
+						<td style="text-align: center;" class="file_directory"><a href="/jscc/kaisya/cimhll0000000ouc-att/summary_j_2026Q2.pdf">
+							<img class="file_icon" src="/jscc/common/images/icon_pdf.gif"/>
+						</a></td>
+						
+					</tr>
+				
+					<tr>
+					
+						<td>2026年第1四半期</td>
+						
+						<td style="text-align: center;" class="file_directory"><a href="/jscc/kaisya/cimhll0000000ouc-att/2026Q1_j.xlsx">
+							<img class="file_icon" src="/jscc/common/images/icon_xls.gif"/>
+						</a></td>
+						
+						<td style="text-align: center;" class="file_directory"><a href="/jscc/kaisya/cimhll0000000ouc-att/summary_j_2026Q1r.pdf">
+							<img class="file_icon" src="/jscc/common/images/icon_pdf.gif"/>
+						</a></td>
+						
+					</tr>
+				
+		</tbody>
+	</table>
+
+
+	<table>
+		<tbody>
+		
+					<tr>
+					
+						<th style="text-align: center;" scope="col"></th>
+					
+						<th style="text-align: center;" scope="col">動画</th>
+					
+						<th style="text-align: center;" scope="col">Q&A集</th>
+					
+					</tr>
+				
+					<tr>
+					
+						<td>定量開示説明会（英語）</td>
+						
+						<td><div style="text-align: center"><a href="https://www.youtube.com/playlist?list=PLBwxSU6g0Pe5gcw9XYIXbD0j2mrA4vHD9" target="_blank" rel="noopener noreferrer">動画アーカイブ</a></div></td>
+						
+						<td style="text-align: center;" class="file_directory"><a href="/jscc/kaisya/cimhll0000000ouc-att/Q&A_PQDwebinar_j.pdf">
+							<img class="file_icon" src="/jscc/common/images/icon_pdf.gif"/>
+						</a></td>
+						
+					</tr>
+				
+		</tbody>
+	</table>
+
+
+			<div class="wrapText">
+				<!-- ■■テキストのみ -->
+				<p><B>＜過去の開示資料＞</B></p>
+			</div>
+			
+
+	<table>
+		<tbody>
+		
+					<tr>
+					
+						<th style="text-align: center;" scope="col">対象期間</th>
+					
+						<th style="text-align: center;" scope="col">開示資料</th>
+					
+					</tr>
+				
+					<tr>
+					
+						<td>2025年第1～第4四半期</td>
+						
+						<td style="text-align: center;" class="file_directory"><a href="/jscc/kaisya/cimhll0000000ouc-att/2025_j.zip">
+							<img class="file_icon" src="/jscc/common/images/icon_zip.gif"/>
+						</a></td>
+						
+					</tr>
+				
+					<tr>
+					
+						<td>2024年第1～第4四半期</td>
+						
+						<td style="text-align: center;" class="file_directory"><a href="/jscc/kaisya/cimhll0000000ouc-att/2024_j.zip">
+							<img class="file_icon" src="/jscc/common/images/icon_zip.gif"/>
+						</a></td>
+						
+					</tr>
+				
+					<tr>
+					
+						<td>2023年第1～第4四半期</td>
+						
+						<td style="text-align: center;" class="file_directory"><a href="/jscc/kaisya/cimhll0000000ouc-att/2023_j.zip">
+							<img class="file_icon" src="/jscc/common/images/icon_zip.gif"/>
+						</a></td>
+						
+					</tr>
+				
+					<tr>
+					
+						<td>2022年第1～第4四半期</td>
+						
+						<td style="text-align: center;" class="file_directory"><a href="/jscc/kaisya/cimhll0000000ouc-att/2022_j.zip">
+							<img class="file_icon" src="/jscc/common/images/icon_zip.gif"/>
+						</a></td>
+						
+					</tr>
+				
+					<tr>
+					
+						<td>2021年第1～第4四半期</td>
+						
+						<td style="text-align: center;" class="file_directory"><a href="/jscc/kaisya/cimhll0000000ouc-att/2021_j.zip">
+							<img class="file_icon" src="/jscc/common/images/icon_zip.gif"/>
+						</a></td>
+						
+					</tr>
+				
+		</tbody>
+	</table>
+
+
+			<div class="acrobat">
+				<div class="img"><a href="http://www.adobe.com/jp/products/acrobat/readstep2.html" target="_blank"><img src="/jscc/common/images/get_adobe_reader.png" alt="Acrobat Reader"></a></div>
+				<p style="margin-bottom: 0;">PDF形式のファイルをご利用になるためには、Acrobat Readerが必要です。<br /> Acrobat Readerはアドビシステムズ社より提供されています(無償)。</p>
+			</div>
+
+
+            </div>
+          </div>
+        </div>
+        <!-- /main_cont -->
+        <!-- side_bar -->
+    <div id="side_bar">
+
+
+        <h2>
+          <a href="/jscc/kaisya.html">
+            <img src="/jscc/common/images/side_title_kaisya.png" alt="" class="empty" style="opacity: 2;">
+          </a>
+        </h2>
+          <div class="menu-kaisya-container">
+    <ul id="menu-kaisya-1" class="menu">
+
+
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/kaisya/jscc.html">JSCCとは</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/kaisya/gaiyou.html">会社概要</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/kaisya/rinen.html">経営理念</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/kaisya/zaimu.html">経営財務情報</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/kaisya/annai.html">会社案内</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/kaisya/koukoku.html">法定公告</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/kaisya/fmi.html">FMI原則（金融市場インフラのための原則）に基づく開示</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/kaisya/bcp.html">ビジネス・コンティニュイティ・プラン(BCP)</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/kaisya/license.html">免許・認証取得状況</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/kaisya/shikinhoushin.html">資金の運用方針について</a>
+            </li>
+          
+            <li class="menu-item menu-item-type-post_type">
+              <a href="/jscc/kaisya/privacy_policy.html">個人情報の取扱い</a>
+            </li>
+          
+            <li class="end menu-item menu-item-type-post_type">
+              <a href="/jscc/kaisya/access.html">アクセス</a>
+            </li>
+          
+
+
+    </ul>
+  </div>
+
+      
+
+
+  <li id="text-2" class="widget widget_text">
+    <div class="textwidget">
+      <ul class="side_bt">
+        
+                  <li>
+                    <a href="/jscc/information/index.html">
+                      <h3>NEWS</h3>
+                      <p>お知らせ・更新情報の一覧</p>
+                    </a>
+                  </li>
+            
+                  <li>
+                    <a href="/jscc/seisan/sakimono/shokokin_seido/shokokin.html">
+                      <h3>取引証拠金制度とは</h3>
+                      <p>証拠金（margin）とは？</p>
+                    </a>
+                  </li>
+            
+                  <li>
+                    <a href="/jscc/information3.html">
+                      <h3>注意喚起1</h3>
+                      <p>偽サイト、SNSや投資詐欺等にご注意ください！</p>
+                    </a>
+                  </li>
+            
+                  <li>
+                    <a href="/jscc/information2.html">
+                      <h3>注意喚起2</h3>
+                      <p>当社社名等を名乗った振込詐欺及び証券投資勧誘に関するお知らせ</p>
+                    </a>
+                  </li>
+            
+                  <li>
+                    <a href="/jscc/jouhou/link.html">
+                      <h3>関連リンク</h3>
+                      
+                    </a>
+                  </li>
+            
+      </ul>
+    </div>
+  </li>
+
+
+    </div>
+        <!-- /side_bar -->
+</div>
+<!-- #contents End -->
+
+<!-- footer -->
+<div id="footer">
+  <div id="page_top">
+    <a href="#container"><img src="/jscc/common/images/footer_top_bt.png" alt="ページトップ" /></a>
+  </div>
+  <div id="footer_logo">
+    <a href="/jscc/index.html"><img src="/jscc/common/images/footer_logo.gif" alt="株式会社 日本証券クリアリング機構" width="208" height="156" /></a>
+  </div>
+  <ul>
+    <li><h3><a href="/jscc/index.html">ホーム</a></h3></li>
+    <li><h3><a href="/jscc/information/index.html">最新情報</a></h3></li>
+    <li><h3><a href="/jscc/risk.html">リスク管理</a></h3></li>
+    <li><a href="/jscc/risk/governance.html">ガバナンス</a></li>
+    <li><a href="/jscc/risk/membership.html">清算参加者管理</a></li>
+    <li><a href="/jscc/risk/default-waterfall.html">損失補償</a></li>
+    <li><a href="/jscc/risk/margin.html">証拠金</a></li>
+    <li><a href="/jscc/risk/clearing-fund.html">清算基金</a></li>
+    <li><a href="/jscc/risk/collateral.html">担保・決済等</a></li>
+    <li><a href="/jscc/risk/default.html">破綻処理</a></li>
+  </ul>
+  <ul>
+    <li><h3><a href="/jscc/seisan.html">清算・決済サービス</a></h3></li>
+    <li><a href="/jscc/seisan.html">取引所取引</a></li>
+    <li><a href="/jscc/seisan.html">OTC取引</a></li>
+    <li><h3><a href="/jscc/sankasha.html">清算参加者情報</a></h3></li>
+    <li><h3><a href="/jscc/kisoku.html">規則</a></h3></li>
+    <li><h3><a href="/jscc/public.html">パブリック・コメント</a></h3></li>
+  </ul>
+  <ul>
+    <li><h3><a href="/jscc/kaisya.html">会社情報</a></h3></li>
+    <li><a href="/jscc/kaisya/jscc.html">JSCCとは</a></li>
+    <li><a href="/jscc/kaisya/gaiyou.html">会社概要</a></li>
+    <li><a href="/jscc/kaisya/rinen.html">経営理念</a></li>
+    <li><a href="/jscc/kaisya/zaimu.html">経営財務情報</a></li>
+    <li><a href="/jscc/kaisya/annai.html">会社案内</a></li>
+    <li><a href="/jscc/kaisya/fmi.html">FMI原則に基づく開示</a></li>
+    <li><a href="/jscc/kaisya/bcp.html">BCP</a></li>
+    <li><a href="/jscc/kaisya/license.html">免許・認証取得状況</a></li>
+    <li><a href="/jscc/kaisya/shikinhoushin.html">資金の運用方針について</a></li>
+    <li><a href="/jscc/kaisya/privacy_policy.html">個人情報の取扱い</a></li>
+    <li><a href="/jscc/kaisya/access.html">アクセス</a></li>
+  </ul>
+  <ul>
+    <li><h3><a href="/jscc/jouhou.html">各種情報</a></h3></li>
+    <li><a href="/jscc/toukei.html">統計情報</a></li>
+    <li><a href="/jscc/jouhou/shoumei.html">各種残高証明</a></li>
+    <li><a href="/jscc/jouhou/link.html">リンク集</a></li>
+    <li><a href="/jscc/jouhou/site_policy.html">サイト利用案内</a></li>
+    <li><a href="/jscc/jouhou/site_map.html">サイトマップ</a></li>
+    <li><a href="/jscc/form/contact.html">お問い合わせ</a></li>
+  </ul>
+  <!-- copy -->
+  <div id="copy">Copyright &copy; Japan Securities Clearing Corporation All rights Reserved.</div>
+  <!-- /copy -->
+</div>
+<!-- /footer -->
+
+</div>
+<!-- #container End -->
+
+
+</body>
+</html>

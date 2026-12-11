@@ -419,6 +419,14 @@ def run_catalog(job, fmt):
                "" if err == 0 else f"{err} 件でエラー（サマリー参照）")
 
 
+
+def _settle_progress(job):
+    """モードが終わったときの 済/全体。途中で止めたなら済はそのまま残す。"""
+    done, total = int(job.done or 0), int(job.total or 0)
+    total = max(total, done, 1)
+    job.total = total
+    job.done = done if job.stop_flag.is_set() and done < total else total
+
 def run_job(job):
     from . import manifest
     prev = jobmod.get_current()
@@ -471,15 +479,15 @@ def _run_job_impl(job):
             return
         if meta["engine"] == "bulk":
             payload = bulk.BULK[job.mode](job)
-            job.done = job.total = 1
+            # 終わったら「全体」に合わせる。以前は 1/1 に上書きしていて、
+            # 4504銘柄を処理したのに画面だけ「1 / 1」と出ていた
+            _settle_progress(job)
             try:
                 # 列名に改行・全角半角の混在・空白があるシートに、整えた版を
                 # 「<元の名前>_整形」として足す。**元のシートは触らない**
                 # （仲良し君が名前と列で読んでいるため）。
                 from . import twolevel
-                n = twolevel.tidy_payload(job, payload)
-                if n:
-                    job.log("info", f"列名を整えた版を {n} 枚足しました")
+                twolevel.tidy_payload(job, payload)     # 足した数はこの中で1行にまとめて出す
             except Exception as e:
                 job.log("warn", f"列名の整えをスキップ: {str(e)[:60]}")
             try:                                   # 規格書2.5：規制・売買停止等の該当を通知

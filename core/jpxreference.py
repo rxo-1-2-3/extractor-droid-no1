@@ -261,7 +261,13 @@ def fetch(job):
     if not snapshot:
         _save_raw(job.mode, label, extension, raw, job.rows)
     if not payload:
-        raise ValueError(f"{label}: 対象データを抽出できませんでした")
+        # 例外で落とすと画面に Traceback が出るだけで、何が起きたか分かりにくい。
+        # 取得記録に「失敗」として残し、理由を表にして返す
+        from . import manifest
+        why = "ページは開けたが、資料の表が見つからない（ページの作りが変わった可能性）"
+        job.log("error", f"{label}: {why}（{url}）")
+        manifest.failed(label, reason=why, url=url, source=job.mode)
+        return {label: pd.DataFrame([{"エラー": why, "URL": url}])}
     for name, frame in payload.items():
         if kind == "jscc_files":
             try:

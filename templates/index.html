@@ -732,7 +732,8 @@ table.mini th{color:var(--muted);font-weight:500}
       <div class="hero">
         <div>
           <div class="bignum"><span id="hDone">0</span><em> / <span id="hTotal">0</span></em></div>
-          <div class="heroLabel">処理済み銘柄</div>
+          <div class="heroLabel" id="hLabel">進み具合</div>
+          <div class="heroSub" id="hNow" style="font-size:12px;opacity:.75;max-width:28em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></div>
         </div>
         <div class="stats">
           <div class="stat"><span>取得行数</span><b id="sRows">0</b></div>
@@ -1617,7 +1618,9 @@ async function poll(){
   for(const entry of s.logs || []) localLog.push(entry);
   if(s.logs?.length) { paintLog(localLog.slice(hiddenLogCount)); persistLog(); }
   setPill(s.state);
-  $("hDone").textContent = s.done; $("hTotal").textContent = s.total;
+  $("hDone").textContent = (s.done || 0).toLocaleString(); $("hTotal").textContent = (s.total || 0).toLocaleString();
+  // 何を数えているかはモードで違う（銘柄・ページ・段階）。PowerShell と同じ「取得中」を出す
+  $("hNow").textContent = s.state === "running" && s.current ? "取得中: " + s.current : "";
   $("sRows").textContent = (s.rows || 0).toLocaleString();
   $("sSkip").textContent = s.skipped || 0;
   $("sFail").textContent = s.failed_n || 0;

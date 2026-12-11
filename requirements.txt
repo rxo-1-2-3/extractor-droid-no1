@@ -8,7 +8,7 @@ pyarrow>=14.0      # Parquet出力を使う場合のみ
 pdfplumber>=0.11     # JPXの相場表PDFを解析
 pypdf>=4.0           # 古いPDFのページ構造を書き直して開けるようにする（PDF変換の修復）
 lxml                 # JPXのHTML表を読む
-xlrd==1.2.0        # JPXの .xls は旧BIFF形式。2.x では読めない
+xlrd==1.2.0        # .xls は core/utils.read_excel_frames で xlrd を直接呼ぶ（pandas の read_excel は xlrd 2.0.1 以上を要求するため通さない）
 # ↓ PDF変換の追加フォールバック（任意。未導入でも本体は動く＝その手法だけスキップ）
 camelot-py[cv]       # 罫線/余白の表抽出（pdfplumberで取れない表の保険）
 pdf2image            # スキャンPDFを画像化（OCR用。別途 poppler が必要）

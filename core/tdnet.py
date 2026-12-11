@@ -247,7 +247,14 @@ def target_dates(opts: dict, today=None) -> list[str]:
     """
     import datetime as _dt
     today = today or _dt.date.today()
-    if str(opts.get("tdnet_span") or "") == "since_prev_business":
+    span = str(opts.get("tdnet_span") or "")
+    if not span and not opts.get("tdnet_date"):
+        # 土日・祝日に「今日」だけ見ると0件になる（2026-12-12 土曜の実行）。
+        # 休みの日は前営業日から今日までを見る
+        from .utils import is_business_day
+        if not is_business_day(today):
+            span = "since_prev_business"
+    if span == "since_prev_business":
         from .utils import prev_business_day
         d = prev_business_day(today)
         out = []

@@ -331,7 +331,9 @@ def fetch_jquote_detail(job):
         return {"エラー": pd.DataFrame([{"メッセージ": "銘柄コードを指定してください（例 1301,7203）"}])}
     sleep = max(float(opts.get("sleep_min", 2.0) or 2.0), 1.5)   # 理念1：下限1.5秒
     payload, price_n = {}, 0
-    job.total = len(codes) * 2
+    # 進み具合は銘柄で数える（画面の「対象 4504 件」とそろえる。1銘柄で2回取るので
+    # 以前は 9008 と出て、PowerShell と画面がずれていた）
+    job.total = len(codes)
     job.done = 0
     for ci, code in enumerate(codes):
         if job.stop_flag.is_set():
@@ -351,7 +353,6 @@ def fetch_jquote_detail(job):
                 job.log("success", f"{code}: 時系列 {len(rows)} 日をJPX印で保存")
         except Exception as e:
             job.log("warn", f"{code}: 時系列取得に失敗（{str(e)[:60]}）")
-        job.done += 1
         time.sleep(sleep)                                   # 理念1：必ず待つ
         # (2) 詳細（現在値・投資指標・決算・財務・各種指標・CF）→ 各表をシートで保全
         try:
@@ -362,7 +363,7 @@ def fetch_jquote_detail(job):
             job.log("success", f"{code}: 詳細ページの表を保存")
         except Exception as e:
             job.log("warn", f"{code}: 詳細取得に失敗（{str(e)[:60]}）")
-        job.done += 1
+        job.done = ci + 1
         job.rows = sum(len(v) for v in payload.values())
         if ci < len(codes) - 1 and not job.stop_flag.is_set():
             time.sleep(sleep)
