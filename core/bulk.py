@@ -524,6 +524,144 @@ def parse_short_positions(raw):
     return pd.DataFrame(out)
 
 
+SHORT_POS_DAY_SHEET = "空売り残高_本日報告_銘柄別"
+
+
+def summarize_short_positions(df):
+    """空売り残高（1報告1行）を銘柄ごとに1行にまとめる。
+
+    **その日のファイルに載った報告だけの集計**であって、その銘柄の空売り残高の総量ではない。
+    日々のファイルは「その日に報告（新規・0.1%以上の増減・0.5%割れ）があった分」だけが載る。
+    何か月も動いていない機関の残高はその日のファイルには出てこない。名前に「本日報告」と入れてある。
+    同じ機関が委託者・信託財産ごとに別の行で出ることがあるので、件数と機関数を分けて出す。
+    """
+    if df is None or df.empty or "銘柄コード" not in df.columns:
+        return None
+    rows = []
+    for code, g in df.groupby("銘柄コード", sort=False):
+        ratio = pd.to_numeric(g["空売り残高割合(%)"], errors="coerce")
+        prev = pd.to_numeric(g["直近空売り残高割合(%)"], errors="coerce")
+        top = g.loc[ratio.idxmax()] if ratio.notna().any() else g.iloc[0]
+        rows.append({
+            "銘柄コード": code,
+            "銘柄名": g["銘柄名"].iloc[0],
+            "公表日": g["公表日"].iloc[0],
+            "報告件数": len(g),
+            "報告した機関数": g["空売り者"].nunique(),
+            "割合の合計(%)": round(float(ratio.sum()), 4),
+            "前回の割合の合計(%)": round(float(prev.sum()), 4),
+            "前回比(ポイント)": round(float(ratio.sum() - prev.sum()), 4),
+            "0.5%割れの報告": int((ratio < 0.5).sum()),
+            "割合が最大の機関": top["空売り者"],
+            "最大の割合(%)": None if pd.isna(top["空売り残高割合(%)"]) else float(top["空売り残高割合(%)"]),
+            "最新の計算年月日": max(x for x in g["計算年月日"] if x) if any(g["計算年月日"]) else "",
+        })
+    out = pd.DataFrame(rows)
+    return out.sort_values("割合の合計(%)", ascending=False).reset_index(drop=True)
+
+
+ARB_SHEET = "裁定取引_日次"
+ARB_FIRMS_SHEET = "裁定取引_取引参加者別"
+_ARB_DATE = re.compile(r"(\d{4})年(\d{1,2})月(\d{1,2})日")
+_ARB_MD = re.compile(r"(\d{1,2})月(\d{1,2})日")
+
+
+def _arb_cells(row):
+    return [(j, v) for j, v in enumerate(row) if v is not None and not (isinstance(v, float) and pd.isna(v))
+            and str(v).strip()]
+
+
+def _arb_nums(row, start):
+    out = []
+    for _, v in _arb_cells(row)[start:]:
+        try:
+            out.append(float(str(v).replace(",", "")))
+        except ValueError:
+            out.append(None)
+    return out
+
+
+def parse_arbitrage(raw):
+    """裁定取引の日次の様式（YYMMDD.xls）を (日次1行, 取引参加者別) の2表にする。
+
+    様式は表ではなく帳票なので、列の位置ではなく見出しの文字で探す。
+      １．裁定取引に係る現物株式の売買（12月9日売買分） … 株数の行に 売付・買付（千株）
+      ２．裁定取引に係る現物ポジション（12月9日現在）   … 株数・前日比の行に
+                                                          売り(当限・翌限以降・合計)・買い(同)（千株）
+      取引参加者別（売買高上位15社）… 証券会社名・売付株数・比率・買付株数・比率・合計・比率
+    前日比の「▲」は Excel の表示形式で、値そのものは負の数で入っている。
+    形が違えば None。
+    """
+    import io as _io
+    try:
+        df = pd.read_excel(_io.BytesIO(raw), header=None, dtype=object)
+    except Exception:
+        return None
+    rows = [r.tolist() for _, r in df.iterrows()]
+    text = lambda r: " ".join(str(v) for _, v in _arb_cells(r))      # noqa: E731
+    pub = None
+    for r in rows[:6]:
+        m = _ARB_DATE.search(text(r))
+        if m:
+            pub = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+            break
+    if pub is None:
+        return None
+
+    def _md(t):
+        m = _ARB_MD.search(t)
+        if not m:
+            return ""
+        mo, d = int(m.group(1)), int(m.group(2))
+        y = pub[0] - 1 if mo > pub[1] else pub[0]            # 1月公表で12月分のとき
+        return f"{y}-{mo:02d}-{d:02d}"
+
+    sec1 = next((i for i, r in enumerate(rows) if "裁定取引に係る現物株式の売買（" in text(r)), None)
+    sec2 = next((i for i, r in enumerate(rows) if "裁定取引に係る現物ポジション（" in text(r)), None)
+    if sec1 is None or sec2 is None:
+        return None
+    rec = {"公表日": f"{pub[0]}-{pub[1]:02d}-{pub[2]:02d}",
+           "売買日": _md(text(rows[sec1])), "ポジション基準日": _md(text(rows[sec2]))}
+    shares = lambda a, b: next((r for r in rows[a:b] if text(r).replace("\u3000", "").startswith("株数")), None)  # noqa: E731
+    r1 = shares(sec1, sec2)
+    if r1 is None:
+        return None
+    n1 = _arb_nums(r1, 1)
+    rec["現物売付(千株)"], rec["現物買付(千株)"] = (n1 + [None, None])[:2]
+    r2 = shares(sec2, sec2 + 6)
+    if r2 is None:
+        return None
+    cols = ["売りポジション_当限", "売りポジション_翌限以降", "売りポジション_合計",
+            "買いポジション_当限", "買いポジション_翌限以降", "買いポジション_合計"]
+    for c, v in zip(cols, (_arb_nums(r2, 1) + [None] * 6)[:6]):
+        rec[f"{c}(千株)"] = v
+    i2 = rows.index(r2)
+    nxt = rows[i2 + 1] if i2 + 1 < len(rows) else []
+    if "前日比" in text(nxt):
+        for c, v in zip(cols, (_arb_nums(nxt, 1) + [None] * 6)[:6]):
+            rec[f"{c}_前日比(千株)"] = v
+    daily = pd.DataFrame([rec])
+
+    firms = []
+    h = next((i for i, r in enumerate(rows) if "証券会社名" in text(r)), None)
+    if h is not None:
+        for r in rows[h + 1:]:
+            t = text(r)
+            if not t or t.startswith("比率"):
+                continue
+            if t.startswith("（注）") or "Copyright" in t:
+                break
+            cells = _arb_cells(r)
+            name = str(cells[0][1]).strip()
+            if name in ("-", "－"):
+                continue                                   # 15社に満たない空き行
+            n = (_arb_nums(r, 1) + [None] * 6)[:6]
+            firms.append({"売買日": _md(text(rows[sec1])), "証券会社名": name.replace("\u3000", ""),
+                          "売付株数(千株)": n[0], "売付比率(%)": n[1], "買付株数(千株)": n[2],
+                          "買付比率(%)": n[3], "合計(千株)": n[4], "合計比率(%)": n[5]})
+    return daily, pd.DataFrame(firms)
+
+
 def _short_pos_code(v):
     """1360.0 → '1360'、'604A' → '604A'。コードの形でなければ空。"""
     if v is None or (isinstance(v, float) and pd.isna(v)):
@@ -948,7 +1086,7 @@ def _catalog_matches(pattern):
         return []
 
 
-def _fetch_dist_file(pattern, page_url, page_cache, back=14):
+def _fetch_dist_file(pattern, page_url, page_cache, back=14, use_catalog=True):
     """配布ファイルを「成功可能性の高い順」に複数手法で試す。
       1. 掲載ページのリンク（最新・最も確実。ただしJS描画だと空になる）
       2. 配布目録(jpx_catalog.csv)が知っている正確なURL（ページがJSでもこれで取れる）
@@ -970,6 +1108,9 @@ def _fetch_dist_file(pattern, page_url, page_cache, back=14):
         reasons.append(f"掲載ページを取得できない（{_short_err(e)}）")
 
     # 手法2＋3：配布目録
+    #  ファイル名だけでは他のページの物と見分けられない種類（例 261209.xls）は使わない
+    if not use_catalog:
+        raise RuntimeError("取得不可。試した手法と理由：" + " ／ ".join(reasons))
     cands = _catalog_matches(pattern)
     if not cands:
         reasons.append("配布目録(jpx_catalog.csv)にも該当ファイルが無い")
@@ -1135,7 +1276,8 @@ def _fetch_jpx_files(job, payload, page_cache, targets=None, source="jpx"):
             continue
         try:
             url, fname, raw, method = _fetch_dist_file(
-                _resolve_pattern(t["pattern"]), t["url"], page_cache)
+                _resolve_pattern(t["pattern"]), t["url"], page_cache,
+                use_catalog=t.get("catalog", True))
             if method != "掲載ページのリンク":
                 job.log("info", f"{sheet}: 代替手法で取得（{method}）")
             ext = os.path.splitext(urllib.parse.urlparse(url).path)[1].lower() or ".dat"
@@ -1144,11 +1286,24 @@ def _fetch_jpx_files(job, payload, page_cache, targets=None, source="jpx"):
             # 横結合マスターに正しく載るよう整形CSVを登録する（生Excelは原本として別名保存）
             special = parse_mtdaily(df) if sheet == "個別銘柄信用取引残高表" else None
             shortpos = parse_short_positions(raw) if sheet == SHORT_POS_SHEET else None
+            arb = parse_arbitrage(raw) if sheet == ARB_SHEET else None
             if shortpos is not None and not shortpos.empty:
                 # 原本は名前を変えずそのまま残し、表は整えたものを出す
                 _save_raw(source, sheet, ext, raw, len(shortpos), job=job)
                 payload[sheet] = shortpos
                 job.log("success", f"{sheet} — {len(shortpos)} 件・{shortpos['銘柄コード'].nunique()} 銘柄 ({fname})")
+                day = summarize_short_positions(shortpos)
+                if day is not None and not day.empty:
+                    payload[SHORT_POS_DAY_SHEET] = day      # 1銘柄1行なので JPXマスターにも載る
+            elif arb is not None and not arb[0].empty:
+                daily, firms = arb
+                _save_raw(source, sheet, ext, raw, 1, job=job)
+                payload[sheet] = daily
+                if not firms.empty:
+                    payload[ARB_FIRMS_SHEET] = firms
+                d = daily.iloc[0]
+                job.log("success", f"{sheet} — {d['売買日']}売買分・買いポジション合計 "
+                                   f"{d.get('買いポジション_合計(千株)')}千株 ({fname})")
             elif special is not None and not special.empty:
                 on = date.today().isoformat()
                 d = os.path.join(RAW_DIR, on)

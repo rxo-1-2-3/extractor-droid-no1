@@ -71,6 +71,14 @@ JPX_FILE_TARGETS = [
     #  【実物確認：2026/12/11 分 753件・クロール結果(2026-12-11)で見つけた】
     {"sheet": "空売り残高", "url": f"{MARKETS}/public/short-selling/index.html",
      "pattern": r"\d{8}_Short_Positions\.xlsx?$"},
+    #  あわせて「空売り残高_本日報告_銘柄別」（その日に報告があった分を銘柄ごとに1行）も出す。
+    # 裁定取引の日次（裁定取引に係る現物株式の売買及び現物ポジション）。前々営業日分が
+    #  毎営業日16時ごろ YYMMDD.xls で出る。市場全体の数字（銘柄ごとではない）と
+    #  売買高上位15社の内訳。帳票なので bulk.parse_arbitrage で読む。
+    #  ファイル名が日付6桁だけで他のページの物と見分けられないので、配布目録には頼らない。
+    #  掲載ページは新しい順に並んでいるので、先頭が最新。【実物確認：261209.xls】
+    {"sheet": "裁定取引_日次", "url": f"{ST}/program/index.html",
+     "pattern": r"^\d{6}\.xlsx?$", "catalog": False},
     # 権利落（分割・併合等の価格調整）。旧「分割比率調整/価格調整」HTMLの代替。日次 xls。
     {"sheet": "権利落_価格調整", "url": "https://www.jpx.co.jp/listing/others/ex-rights/index.html",
      "pattern": r"\d{8}\.xlsx?$"},
