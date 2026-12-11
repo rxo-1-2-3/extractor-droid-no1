@@ -4885,11 +4885,13 @@ def fetch_kabutan_night(job):
     total = 0
     for sheet, (base, schema) in KABUTAN_RANKINGS.items():
         all_rows, seen = [], set()
+        last_why = ""
         for page in range(1, KABUTAN_MAX_PAGES + 1):
             url = base + ("?page=%d" % page if page > 1 else "")
-            raw, _why = fetch_page_recorded(url, job, f"{sheet} {page}ページ目")
+            raw, why = fetch_page_recorded(url, job, f"{sheet} {page}ページ目")
             if raw is None:
-                break
+                last_why = why                 # 失敗の理由は表にも書く。
+                break                          # 「データなし」とだけ出すと嘘になる
             html = raw.decode("utf-8", errors="ignore")
             rows = _kabutan_parse_page(html, schema)
             if not rows:
@@ -4907,10 +4909,14 @@ def fetch_kabutan_night(job):
             raw = df.to_csv(index=False).encode("utf-8-sig")
             _save_raw("kabutan", sheet, ".csv", raw, len(df), job=job)
             job.log("info", "%s: %d 銘柄" % (sheet, len(df)))
+        elif last_why:
+            payload[sheet] = pd.DataFrame(
+                [{"Message": f"取得できませんでした（{last_why}）"}])
         else:
-            payload[sheet] = pd.DataFrame([{"Message": "データなし（取引時間外か休場の可能性）"}])
-            _manifest.failed(sheet, reason="1行も取れなかった",
-                             source="kabutan", url=base)
+            payload[sheet] = pd.DataFrame(
+                [{"Message": "データなし（取引時間外か休場の可能性）"}])
+            _manifest.none_today(sheet, reason="1行も取れなかった（中身が無い）",
+                                 source="kabutan", url=base)
     job.rows = total
     if total:
         job.log("success", "株探ランキング（12種）を %d 行取得（遅延の公開値のみ）" % total)
@@ -5010,20 +5016,29 @@ def fetch_kabutan_info(job):
             ("決算速報", KABUTAN_NEWS_URL, _kabutan_parse_news),
             ("大株主ディレクトリ", KABUTAN_HOLDER_URL, _kabutan_parse_holder)]
     for sheet, url, parser in jobs:
-        try:
-            html = fetch_public_url(url).decode("utf-8", errors="ignore")
-            rows = parser(html)
-        except Exception as e:
-            job.log("warn", "%s 取得で停止: %s" % (sheet, e))
-            rows = []
+        why = ""
+        raw, why = fetch_page_recorded(url, job, sheet)
+        rows = []
+        if raw is not None:
+            try:
+                rows = parser(raw.decode("utf-8", errors="ignore"))
+            except Exception as e:
+                why = _short_err(e)
+                job.log("warn", "%s の読み取りで停止: %s" % (sheet, why))
+                _manifest.failed(sheet, reason=why, url=url, source="kabutan")
         if rows:
             df = pd.DataFrame(rows)
             payload[sheet] = df
             total += len(df)
             _save_raw("kabutan", sheet, ".csv", df.to_csv(index=False).encode("utf-8-sig"), len(df), job=job)
             job.log("info", "%s: %d 件" % (sheet, len(df)))
+        elif why:
+            payload[sheet] = pd.DataFrame(
+                [{"Message": f"取得できませんでした（{why}）"}])
         else:
-            payload[sheet] = pd.DataFrame([{"Message": "データなし（時間外か構成変更の可能性）"}])
+            payload[sheet] = pd.DataFrame(
+                [{"Message": "データなし（時間外か構成変更の可能性）"}])
+            _manifest.none_today(sheet, reason="中身が無い", url=url, source="kabutan")
     job.rows = total
     if total:
         job.log("success", "株探 情報系（適時開示/決算速報/大株主）を %d 件取得（公開値のみ）" % total)

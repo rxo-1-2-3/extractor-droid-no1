@@ -774,7 +774,11 @@ def recheck():
             m = meta.get(sheet, {})
             notes = check_notation(sheet, df)
             cc = code_column(df)
+            first = ""
+            if len(df) <= 1 and len(df.columns) <= 2 and len(df):
+                first = " / ".join(str(v) for v in df.iloc[0] if str(v).strip())
             r = dict(prev)
+            r["先頭行"] = first
             r.update({
                 "グループ": group, "モード": mode,
                 "モード名": MODES.get(mode, {}).get("label", mode),
@@ -791,7 +795,7 @@ def recheck():
                 "ヘッダー項目すべて": " / ".join(str(c) for c in df.columns),
                 "分析方法": ("証券コードで横結合できる" if cc else "コード列が無いので単独シート"),
                 "概要": "；".join(notes) if notes else "ずれは見つからなかった",
-                "確認済み": "はい" if len(df) > 0 else "いいえ",
+    "確認済み": "はい" if len(df) > 0 else "いいえ",
                 "UI側で使えるのか": "はい（項目として選べる）",
                 "抽出ロイド君で使えるページ名": MODES.get(mode, {}).get("label", mode),
             })
@@ -835,7 +839,8 @@ def load():
 COLUMNS = ["グループ", "モード", "モード名", "取得内容", "URL", "正規のファイル名", "サイト名",
            "取得内容詳細", "取得API", "取得時のファイル形式", "解析方法", "分析方法",
            "取得ページのURL", "スクレイピング手法", "行数", "列数", "コード列",
-           "ヘッダー項目すべて", "概要", "原因（確認済み）", "直し方", "確認済み", "UI側で使えるのか",
+           "ヘッダー項目すべて", "先頭行", "概要", "原因（確認済み）", "直し方",
+           "確認済み", "UI側で使えるのか",
            "抽出ロイド君で使えるページ名", "秒", "ログ末尾", "失敗したURL"]
 
 
@@ -897,6 +902,15 @@ DIAGNOSIS = {
                      "見出しの段組みをほどいてから読む"),
 }
 
+# 「その日は元から無い」と書いてある1行。失敗ではない。
+# 「その日は元から無い」と書いてある1行。失敗ではない。
+# 「データなし」も中身を取りに行けて中身が無かった場合の言い回しで、
+# 取得に失敗したときは「取得できませんでした（…）」のように理由が書かれる。
+_NONE_RE = re.compile(r"(該当なし|ございません|ありません|該当が無い|"
+                      r"対象となる銘柄が|データなし|取得なし)")
+_FAILED_RE = re.compile(r"(取得できませんでした|アクセス制限|HTTP\s*\d{3}|"
+                        r"見つかりません|エラー|失敗)")
+
 # 失敗したときに fetcher が1行だけ返す「お知らせ用」の表。列名がこれだけなら中身は無い。
 _SENTINEL_HEADERS = {"Message", "メッセージ", "状態", "結果", "エラー", "note", "備考"}
 _HTTP_RE = re.compile(r"(HTTP\s*\d{3}|403|404|405|アクセス制限|タイムアウト|検出できません|"
@@ -946,6 +960,17 @@ def refine(r):
             r["原因（確認済み）"], r["直し方"] = d
         return r
     sentinel = len(header) <= 1 and (not header or header[0] in _SENTINEL_HEADERS)
+    # 「該当なし」は失敗ではない。その日は元から無い・元ファイルに行が無い等。
+    # 失敗に数えると本当の失敗が埋もれるので、第3の状態として分ける。
+    body = (r.get("先頭行") or "")
+    if sentinel and _NONE_RE.search(body) and not _FAILED_RE.search(body):
+        notes.insert(0, body[:120])
+        r["確認済み"] = "該当なし"
+        r["概要"] = "；".join(notes)
+        d = DIAGNOSIS.get(r.get("取得内容") or "")
+        if d:
+            r["原因（確認済み）"], r["直し方"] = d
+        return r
     if rows == 0 or sentinel:
         why = ""
         m = _HTTP_RE.search(r.get("ログ末尾") or "")
@@ -1038,11 +1063,13 @@ def report():
 
     md = os.path.join(d, "抽出先台帳.md")
     ok = (df["確認済み"] == "はい").sum()
+    none_n = (df["確認済み"] == "該当なし").sum()
     issues = df[(df["概要"] != "ずれは見つからなかった") & (df["概要"] != "")]
     with open(md, "w", encoding="utf-8") as f:
         f.write("# 抽出先の台帳\n\n")
         f.write(f"- 行数（確認したシート）: {len(df)}\n")
-        f.write(f"- 取得できた: {ok} / 取れなかった: {len(df) - ok}\n")
+        f.write(f"- 取得できた: {ok} / 該当なし（異常ではない）: {none_n} / "
+                f"取れなかった: {len(df) - ok - none_n}\n")
         f.write(f"- 気になる点があった: {len(issues)}\n\n")
         f.write("## グループごと\n\n| グループ | シート数 | 取得できた | 気になる点 |\n|---|---|---|---|\n")
         for g, sub in df.groupby("グループ", sort=True):
@@ -1051,7 +1078,8 @@ def report():
         f.write("\n## 気になる点\n\n")
         for _, r in issues.iterrows():
             f.write(f"- **{r['取得内容']}**（{r['モード']}）: {r['概要']}\n")
-    print(f"{csv}\n{md}\n{len(df)} 行 / 取得できた {ok} / 気になる点 {len(issues)}")
+    print(f"{csv}\n{md}\n{len(df)} 行 / 取得できた {ok} / 該当なし {none_n} / "
+          f"取れなかった {len(df) - ok - none_n} / 気になる点 {len(issues)}")
     return 0
 
 
