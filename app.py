@@ -334,25 +334,41 @@ def api_start():
     return jsonify({"job_id": job.id, "count": len(tickers)})
 
 
+def _client_ip():
+    return (request.headers.get("CF-Connecting-IP")
+            or (request.headers.get("X-Forwarded-For", "").split(",")[0].strip())
+            or request.remote_addr or "")
+
+
+@app.before_request
+def _tunnel_guard():
+    """Cloudflare Tunnel 越しの依頼は遠隔の受け口（/api/trigger・/api/data）だけ通す。
+    画面と /api/* は認証なしのローカル専用（理念5）なので、トンネルで丸ごと出さない。
+    CF-Connecting-IP は Cloudflare が必ず付ける。手元のブラウザからの利用には影響しない。"""
+    if not request.headers.get("CF-Connecting-IP"):
+        return None
+    from core import remote
+    if remote.tunnel_allowed(request.path):
+        return None
+    return jsonify({"ok": False, "error": "forbidden"}), 403
+
+
 @app.post("/api/trigger")
 def api_trigger():
-    """遠隔トリガー（member_front/Apps Script から）。HMAC検証・許可リスト・監査の上で
+    """遠隔の抽出（member_front/Apps Script の run）。HMAC検証・許可リスト・監査の上で
     データセットを実モードへ対応付け、Google保存ON(gsave)でバックグラウンド起動。
     手法・対応表は core/remote.py 側だけが持つ。"""
     from core import remote
     body = request.get_json(silent=True) or {}
-    ip = (request.headers.get("CF-Connecting-IP")
-          or (request.headers.get("X-Forwarded-For", "").split(",")[0].strip())
-          or request.remote_addr or "")
 
     def run_fn(mode):
         if mode not in MODES:
-            raise RuntimeError(f"未知のモードです: {mode}")
+            raise remote.BadDataset(f"未知のモードです: {mode}")
         meta = MODES[mode]
         if meta.get("tickers"):                      # ボタンは証券コード入力なし＝tickerless限定
-            raise RuntimeError("このデータセットは証券コードが必要なため遠隔ボタンでは実行できません")
+            raise remote.BadDataset("証券コードが必要なモードは遠隔ボタンでは実行できません")
         if jobmod.running_job():
-            raise RuntimeError("ほかのジョブが実行中です")
+            raise remote.Busy()
         opts = _build_opts({"options": {"gsave": True, "gmode": "append"}})  # 結果はGoogleへ
         g = meta.get("gate")
         if g:
@@ -364,14 +380,34 @@ def api_trigger():
         threading.Thread(target=run_job, args=(job,), daemon=True).start()
         return job.id
 
-    code, res = remote.verify_and_enqueue(body, ip, run_fn)
+    code, res = remote.verify_and_enqueue(body, _client_ip(), run_fn)
     return jsonify(res), code
+
+
+@app.post("/api/data")
+def api_remote_data():
+    """遠隔の受け取り（member_front/Apps Script の get）。検証は /api/trigger と同じ。
+    データセットの最新の成果物を base64 で返す（大きいときは短命URL）。実ファイルの場所は返さない。"""
+    from core import remote
+    body = request.get_json(silent=True) or {}
+    code, res = remote.verify_and_fetch(body, _client_ip())
+    return jsonify(res), code
+
+
+@app.get("/api/data/file/<token>")
+def api_remote_data_file(token):
+    """/api/data が返した短命URLの中身。発行から REMOTE_URL_TTL 秒（既定5分）だけ有効。"""
+    from core import remote
+    v = remote.url_target(token)
+    if not v:
+        return jsonify({"ok": False, "error": "expired"}), 404
+    return send_file(v["path"], mimetype=v["mime"], as_attachment=True, download_name=v["name"])
 
 
 @app.get("/api/audit")
 def api_audit():
-    """遠隔トリガーの実行履歴（誰・端末・IP・時刻・データセット・結果）。
-    ※ S2(ログイン)導入までは閉域/ローカル前提。導入後は管理者のみに限定する。"""
+    """遠隔の受け口（run/get）の受信履歴（誰・端末・IP・時刻・データセット・結果）。
+    ローカル専用。トンネル越しには _tunnel_guard が通さない。"""
     try:
         limit = min(int(request.args.get("limit", 200)), 1000)
     except ValueError:

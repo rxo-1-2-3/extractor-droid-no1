@@ -156,7 +156,7 @@ quant_sniper/
 │   ├── massive.py         Massive API（massive）。api.massive.comのREST（158+）。header/query認証・next_urlページ送り・results表化とmetaシート分離。要APIキー
 │   ├── tvscan.py          TradingViewスクリーナー（tvscan）。scanner.tradingview.com/<市場>/scan にJSON POSTし全銘柄×任意指標を取得。TSE:コードを分解し列を日本語化。SSRF検証・1.5秒ゲート・429/403停止。キー不要
 │   ├── gsink.py           Google送信シンク（S1）。抽出結果をApps Script経由で抽出_<グループ>の同名タブへHMAC署名POST
-│   ├── remote.py          遠隔トリガー(B層)。/api/trigger のHMAC検証・許可リスト・レート・監査・dataset→実モード対応（手法は持たない）
+│   ├── remote.py          遠隔の受け口(B層)。/api/trigger・/api/data のHMAC検証（action込み）・許可リスト・レート・監査・dataset→実モード対応・最新成果物の受け渡し（手法は持たない）
 │   ├── ychart.py          Yahooチャート直JSONの軽量日足取得（Playwright不要。prices Y印。2y以上・maxは約1年ずつ分割取得、maxの起点は2000-01-01以降。JST基準。返却周期が1d以外／約1か月間隔の連続は保存拒否。東証の休場日の行（Yahooの埋め草）は保存しない）
 │   ├── jpcal.py           東証の休場日カレンダー（土日・祝日〔振替・国民の休日・2019/2020/2021の特例込み〕・年末年始。外部ライブラリなし。2000〜2030年を祝日一覧と照合済み）
 │   ├── jquants.py         J-Quants(JPX公式API)日足取得（認証キー要。prices J印）
@@ -444,7 +444,7 @@ CSV/Excel  ─┼→ 整形 → ジョブ作成 → 別スレッドで実行 →
 | `bulk_files` | id | source, sheet, path, rows, fetched_on, fetched_at, sha256, source_url |
 | `jobs` | id | mode, state, total, done, rows, started_at, finished_at, file, note |
 | `failures` | なし | job_id, code, reason, at |
-| `audit` | id | ts, email, dataset（汎用ID）, mode（実モード）, ip, ua, platform, lang, tz, screen, fp（簡易指紋）, nonce, job_id, verdict（受理/拒否理由）, flags |
+| `audit` | id | ts, email, action（run/get）, dataset（汎用ID）, mode（実モード）, ip, ua, platform, lang, tz, screen, fp（簡易指紋）, nonce, job_id, verdict（受理/拒否理由）, flags |
 | `watch` | key | seen_at, date, category, title, url, rule（当たったルール）, label, mode（取り直すモード）, fired（実行/未実行の理由）, job_id, note |
 | `fetch_errors` | id | job_id, mode, url, source, reason, at |
 | `market_source` | source_id | region, url, parser, url_status, enabled, note, updated_at |
@@ -771,8 +771,10 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 | `/ledger` | GET | なし | 予想台帳のページ（ストップ高/安予想の的中率・損益・理由・使った関数/シートを見返す） |
 | `/api/parse-file` | POST | ファイル（A列に証券コード） | `{tickers, count}` |
 | `/api/start` | POST | `{mode, tickers, options}` | `{job_id, count}`。実行中なら 409 |
-| `/api/trigger` | POST | `{ts, dataset, email, nonce, device, sig}`（member_front/Apps Scriptから。HMAC署名） | `{ok, job_id, accepted, dataset}`。検証失敗は 400/403/409/429。データセット→実モード対応は `core/remote.py` のみが保持・結果はGoogle保存(gsave)でバックグラウンド起動・全経路を`audit`へ記録 |
-| `/api/audit` | GET | `?limit=`（既定200・最大1000） | `{rows:[...]}` 遠隔トリガーの実行履歴（誰・端末・IP・時刻・結果）。S2導入後は管理者限定 |
+| `/api/trigger` | POST | `{ts, action:"run", dataset, email, nonce, device, sig}`（member_front/Apps Scriptから。HMAC署名は `ts.action.dataset.email.nonce`） | `{ok, job_id, accepted, dataset}`。検証失敗は 400/403/409/429、実行中は 409 `busy`。データセット→実モード対応は `core/remote.py` のみが保持・結果はGoogle保存(gsave)でバックグラウンド起動・全経路を`audit`へ記録。契約は `docs/API_CONTRACT.md` |
+| `/api/data` | POST | `{ts, action:"get", dataset, email, nonce, device, sig}`（検証は `/api/trigger` と同じ） | `{ok, dataset, filename, mime, updated_at, content_b64}`。上限（`REMOTE_DATA_MAX_MB`）超えは `url`（短命）、出せなければ 413 `too_large`。無ければ 404 `not_ready`。一括系は各ステップのファイルを zip に束ねる |
+| `/api/data/file/<token>` | GET | なし | `/api/data` が返した短命URLの中身（既定5分）。期限切れは 404 |
+| `/api/audit` | GET | `?limit=`（既定200・最大1000） | `{rows:[...]}` 遠隔の受け口の受信履歴（誰・端末・IP・時刻・結果）。ローカル専用（トンネル越しは `_tunnel_guard` が 403） |
 | `/api/status/<job_id>` | GET | なし | 進み具合 |
 | `/api/stop/<job_id>` | POST | なし | `{ok: true}` |
 | `/api/retry-failed/<job_id>` | POST | なし | 失敗分だけの新しいジョブ |

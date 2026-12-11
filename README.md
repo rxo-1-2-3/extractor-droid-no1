@@ -1474,7 +1474,7 @@ Japannext の **U-Market（DAYU）は制限値幅が東証の約2倍**（同社�
 | `core/preferences.py` | 659 | Settings form schema, validation and safe values for client-side rendering |
 | `core/runner.py` | 569 | ジョブ実行。モードに応じて bulk / browser / local を振り分ける |
 | `core/settings.py` | 690 | Quant Sniper Engine PRO  /  設定・モード定義 |
-| `core/store.py` | 1229 | SQLite 永続化層。理念3(データを失わない)と理念4(二度取りしない)の実体 |
+| `core/store.py` | 1256 | SQLite 永続化層。理念3(データを失わない)と理念4(二度取りしない)の実体 |
 | `core/utils.py` | 361 | 共通ユーティリティ。正規化・数値変換・日付・待機制御 |
 | `core/version.py` | 179 | いま動いているコードがいつのものかを示す |
 
@@ -1545,7 +1545,7 @@ Japannext の **U-Market（DAYU）は制限値幅が東証の約2倍**（同社�
 | `core/alerts.py` | 118 | イベント駆動アクション（規格書2.5）。取得結果がビジネスルールに該当したら Slack 等の |
 | `core/change_alerts.py` | 139 | 値の変化で知らせる（出来高急増・信用残の急増など） |
 | `core/feedfinder.py` | 341 | 組織のサイトからRSSを探す |
-| `core/remote.py` | 152 | 遠隔トリガー（B層）。member_front(Apps Script) → /api/trigger の検証・監査・起動 |
+| `core/remote.py` | 403 | 遠隔受け口（B層）。member_front(Apps Script) からの2つの依頼を検証・監査して実行する。 |
 | `core/watch.py` | 476 | JPXの更新を見張って、更新された項目だけを自動で取り直す（規格書2.7） |
 
 ### その他
@@ -2103,8 +2103,28 @@ Googleスプレッドシートへの送信に使う `GSCRIPT_URL` / `GSCRIPT_SEC
 > 外から使いたい場合は、このアプリの前に置く側（リバースプロキシやVPN）で
 > 認証を掛けてください。アプリ自身に認証を持たせたい場合は作れますので、言ってください。
 
-遠隔から**実行だけ**させたいなら、`POST /api/trigger` にHMAC署名の仕組みがあります
-（`core/remote.py`。`GSCRIPT_SECRET` で署名を照合する）。こちらは実際に動いています。
+### 遠隔の受け口（member_front から抽出・受け取りだけさせる）
+
+外のメンバーに**抽出（run）と受け取り（get）だけ**させる受け口があります（`core/remote.py`）。
+画面や設定は外に出しません。取り決めは `docs/API_CONTRACT.md`（member_front と同じもの）です。
+
+| 経路 | 中身 |
+|---|---|
+| `POST /api/trigger` | データセット（A/B/C）を抽出する。バックグラウンドで起動してすぐ返す。結果はGoogle保存 |
+| `POST /api/data` | データセットの最新の成果物を返す（base64。一括系は各ステップのファイルを zip に束ねる） |
+| `GET /api/data/file/<token>` | 大きい成果物の短命ダウンロード（`/api/data` が `url` で返したときだけ） |
+
+署名は `ts.action.dataset.email.nonce` の HMAC-SHA256 で、`TRIGGER_SECRET` と照合します
+（member_front の `SHARED_SECRET` と同じ値。`SHARED_SECRET` という名前でも読みます）。
+許可メール `REMOTE_ALLOW_EMAILS` が**空なら誰も通りません**。ほかの環境変数は `docs/API_CONTRACT.md` にあります。
+
+> **2026-12-11 の訂正。** ここには以前「`GSCRIPT_SECRET` で署名を照合する」と書いてありましたが、
+> 照合に使うのは当時から `TRIGGER_SECRET` でした。また当時の受け口は署名に `action` を含まない古い形（v1）で、
+> member_front（v2）からの依頼は**すべて署名エラー**になり、受け取り（`/api/data`）はありませんでした。v2 に合わせました。
+
+Cloudflare Tunnel で外に出すときは、**`CF-Connecting-IP` の付いた依頼は上の3つ以外を 403 で止めます**
+（`app.py` の `_tunnel_guard`）。手元のブラウザからの利用は変わりません。
+トンネル側の設定でも、通すパスをこの3つに絞ってください。
 
 ## セットアップ
 
@@ -2219,7 +2239,7 @@ python tools/db_quarantine.py scan          # 休場日/壊れた行/欠損日�
 
 **画面**：`/`（＝統合ポータル。`/suite` も同じ）、`/extract`、ツール各ページ `/catalog-dl`・`/sources-dl`・`/convert-dl`・`/combine-dl`・`/assoc-dl`・`/viz-dl`・`/ml-dl`・`/ledger-dl`・`/explore`・`/stock`・`/market`、`/scrape-test`、`/fibonacci`、`/technical`、`/backtest`、`/screener`、`/watchlist`、`/errors`、`/operations`、`/health`、`/watch-log`、`/settings`、`/manual`。
 
-**取得・ジョブ**：`POST /api/parse-file`（銘柄ファイル解釈）、`POST /api/start`（取得開始・`options` で各モードのオプションを渡す）、`GET /api/status/<job_id>`（進捗・ログ・失敗URL）、`POST /api/stop/<job_id>`、`POST /api/retry-failed/<job_id>`、`GET /api/download/<job_id>`、`GET /api/jobs`（履歴）、`POST /api/trigger`／`GET /api/audit`（遠隔トリガーと監査）。
+**取得・ジョブ**：`POST /api/parse-file`（銘柄ファイル解釈）、`POST /api/start`（取得開始・`options` で各モードのオプションを渡す）、`GET /api/status/<job_id>`（進捗・ログ・失敗URL）、`POST /api/stop/<job_id>`、`POST /api/retry-failed/<job_id>`、`GET /api/download/<job_id>`、`GET /api/jobs`（履歴）、`POST /api/trigger`・`POST /api/data`・`GET /api/data/file/<token>`／`GET /api/audit`（遠隔の受け口と監査）。
 
 **DB・銘柄**：`GET /api/db/summary`・`GET /api/db/coverage`、`POST /api/db/export`、`POST /api/db/import`、`GET /api/db/backups`・`POST /api/db/backup`・`POST /api/db/restore`（DBの控えを取る／戻す）、`GET /api/stocks/search`・`/api/stocks/facets`・`/api/stocks/all`、`POST /api/stocks/import`。
 
@@ -2300,7 +2320,7 @@ core/jquants.py     J-Quants（JPX公式API）日足の取得（jquantsモード
 core/features.py    特徴量生成（調整後終値・多期間リターン・ボラ等）＋Sharpe評価（AutoML用）
 core/stqbar.py      JPX日報「株式相場表」PDFを予想判定の公式株価元にする
 core/gsink.py       Googleスプレッドシートへの送信シンク（apps_script_gsink.gs と連携）
-core/remote.py      遠隔トリガー受け口（member_front → /api/trigger の検証・監査・起動）
+core/remote.py      遠隔の受け口（member_front → /api/trigger 抽出・/api/data 受け取りの検証・監査・実行）
 core/importer.py    手持ちデータの取り込み
 core/ledger.py      予想台帳の取り込み・的中率/損益集計（/ledger）
 core/candidates.py  翌営業日のストップ高/安候補出し（pick_up/pick_down）
