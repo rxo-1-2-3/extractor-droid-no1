@@ -472,6 +472,16 @@ def _run_job_impl(job):
         if meta["engine"] == "bulk":
             payload = bulk.BULK[job.mode](job)
             job.done = job.total = 1
+            try:
+                # 列名に改行・全角半角の混在・空白があるシートに、整えた版を
+                # 「<元の名前>_整形」として足す。**元のシートは触らない**
+                # （仲良し君が名前と列で読んでいるため）。
+                from . import twolevel
+                n = twolevel.tidy_payload(job, payload)
+                if n:
+                    job.log("info", f"列名を整えた版を {n} 枚足しました")
+            except Exception as e:
+                job.log("warn", f"列名の整えをスキップ: {str(e)[:60]}")
             try:                                   # 規格書2.5：規制・売買停止等の該当を通知
                 from . import alerts
                 alerts.maybe_notify(job, meta["label"], payload or {})
