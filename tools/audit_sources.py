@@ -356,6 +356,204 @@ def build_meta():
 
 
 # ── 1モードを走らせる ────────────────────────────────────────────────
+# ── 取得中に実URLを捕まえる ──────────────────────────────────────────
+# 手書きの対応表はシート名でしか引けない。ところが払い出しのシート名には
+# 日付やセッション（_夜 など）が付くので、定義リストのキーと一致しない。
+# jpts 55枚・regional 100枚がそれで丸ごと空欄になっていた（2026-12-11に判明）。
+# そこで本番が実際に叩いたURLを取得中に記録する。これなら名前合わせが要らない。
+
+_SITES = (
+    ("jpx.co.jp", "JPX 日本取引所グループ"),
+    ("port.jpx.co.jp", "JPX 日本取引所グループ"),
+    ("www2.jpx.co.jp", "JPX 日本取引所グループ"),
+    ("jsda.or.jp", "日本証券業協会"),
+    ("japannext.co.jp", "Japannext証券（PTS）"),
+    ("japanalternativex.co.jp", "JapanAlternativeX（PTS）"),
+    ("odx.co.jp", "大阪デジタルエクスチェンジ（PTS）"),
+    ("taisyaku.jp", "日本証券金融（日証金）"),
+    ("jscc.co.jp", "日本証券クリアリング機構"),
+    ("jasdec.com", "証券保管振替機構（JASDEC）"),
+    ("fse.or.jp", "福岡証券取引所"),
+    ("nse.or.jp", "名古屋証券取引所"),
+    ("sse.or.jp", "札幌証券取引所"),
+    ("kabutan.jp", "株探"),
+    ("karauri.net", "karauri.net"),
+    ("tradingview.com", "TradingView"),
+    ("spglobal.com", "S&P Global"),
+    ("lexis-asone.jp", "レクシスネクシス（JPX規則）"),
+    ("release.tdnet.info", "TDnet（適時開示）"),
+    ("tdnet.info", "TDnet（適時開示）"),
+)
+# 拡張子 → (形式, 解析方法)
+_BY_EXT = {
+    ".xlsx": ("xlsx", "openpyxlでExcelを読む（見出し行を探して整形）"),
+    ".xls": ("xls", "xlrd/OLEでExcelを読む（見出し行を探して整形）"),
+    ".csv": ("csv", "文字コードを判定して読み、見出し行を点数付けで選ぶ"),
+    ".pdf": ("pdf", "pdfplumberで文字を取り、位置で列を揃える"),
+    ".json": ("json", "JSONを読んで表にする"),
+    ".js": ("js", "正規表現で配列代入文を取り、csv.readerで列に割る"),
+    ".html": ("html", "pandas.read_htmlで表を読む"),
+    ".htm": ("html", "pandas.read_htmlで表を読む"),
+    ".zip": ("zip", "zipを展開して中のExcel/CSVを読む"),
+    ".txt": ("txt", "テキストをそのまま読む"),
+}
+
+
+def _site_of(url):
+    u = (url or "").lower()
+    for frag, name in _SITES:
+        if frag in u:
+            return name
+    m = re.match(r"https?://([^/]+)", u)
+    return m.group(1) if m else ""
+
+
+def _fmt_of(url, ext=""):
+    e = (ext or "").lower()
+    if not e:
+        m = re.search(r"\.([a-z0-9]{2,5})(?:\?|#|$)", (url or "").lower())
+        e = "." + m.group(1) if m else ""
+    if not e.startswith("."):
+        e = "." + e
+    return _BY_EXT.get(e, ("", ""))
+
+
+_DATE_IN_NAME = re.compile(r"[_\s]?(20\d{2}[-/]?\d{2}[-/]?\d{2}|20\d{2}[-/]\d{1,2})")
+
+
+def _norm_sheet(name):
+    """日付や連番を落として名前を突き合わせやすくする。"""
+    n = _DATE_IN_NAME.sub("", str(name))
+    n = re.sub(r"_(\d{1,3})$", "", n)
+    return n.strip(" _-")
+
+
+class Recorder:
+    """本番の取得関数を包んで、シートごとの実URLを集める。
+
+    触るのは bulk の2つだけ。終わったら必ず元に戻す（戻さないと以降の
+    取得が全部記録されたままになる）。
+    """
+
+    def __init__(self, bulk):
+        self.bulk = bulk
+        self.by_sheet = {}     # シート名 → {url, ext, rows}
+        self.urls = []         # 叩いた順にURL
+        self._orig = {}
+
+    def __enter__(self):
+        b = self.bulk
+        # 最下層も包む。fetcher ごとに取得の入口が違うので、ここを押さえないと
+        # 取りこぼす（jpx 34枚・offexch 8枚などが空欄のままだった）。
+        import urllib.request
+        self._orig["urlopen"] = urllib.request.urlopen
+
+        def urlopen(req, *a, **kw):
+            try:
+                u = req.full_url if hasattr(req, "full_url") else str(req)
+                self.urls.append((u, 0))
+            except Exception:
+                pass
+            return self._orig["urlopen"](req, *a, **kw)
+
+        urllib.request.urlopen = urlopen
+        self._urllib = urllib.request
+        try:
+            import requests
+            self._orig["req_request"] = requests.Session.request
+
+            def rrequest(sess, method, url, *a, **kw):
+                self.urls.append((str(url), 0))
+                return self._orig["req_request"](sess, method, url, *a, **kw)
+
+            requests.Session.request = rrequest
+            self._requests = requests
+        except Exception:
+            self._requests = None
+        self._orig["fetch_public_url"] = b.fetch_public_url
+        self._orig["_save_raw"] = b._save_raw
+        for name in ("_get", "_get_text"):
+            if hasattr(b, name):
+                self._orig[name] = getattr(b, name)
+
+        def fetch(url, *a, **kw):
+            # 呼ぶ前に記録する。あとで足すと、例外になったURLが残らない。
+            # 取れなかったURLこそ台帳に要る（株探の405がそれで空欄になっていた）。
+            self.urls.append((str(url), 0))
+            return self._orig["fetch_public_url"](url, *a, **kw)
+
+        def wrap(name):
+            orig = self._orig[name]
+
+            def inner(url, *a, **kw):
+                self.urls.append((str(url), 0))
+                return orig(url, *a, **kw)
+            return inner
+
+        def save(source, sheet, ext, raw, rows, source_url=None, job=None, **kw):
+            url = source_url or ""
+            if not url and self.urls:
+                url = self.urls[-1][0]      # 直前に叩いたURLが素性として一番近い
+            self.by_sheet[str(sheet)] = {"url": url, "ext": str(ext or ""), "rows": rows}
+            return self._orig["_save_raw"](source, sheet, ext, raw, rows,
+                                           source_url=source_url, job=job, **kw)
+
+        b.fetch_public_url = fetch
+        b._save_raw = save
+        for name in ("_get", "_get_text"):
+            if name in self._orig:
+                setattr(b, name, wrap(name))
+        return self
+
+    def __exit__(self, *exc):
+        if "urlopen" in self._orig:
+            self._urllib.urlopen = self._orig.pop("urlopen")
+        if self._requests is not None and "req_request" in self._orig:
+            self._requests.Session.request = self._orig.pop("req_request")
+        for k, v in self._orig.items():
+            setattr(self.bulk, k, v)
+        return False
+
+    def all_urls(self, limit=3):
+        """そのモードが叩いたURL（重複を除いて順どおり）。"""
+        seen, out = set(), []
+        for u, _ in self.urls:
+            if u not in seen and u.startswith("http"):
+                seen.add(u)
+                out.append(u)
+        return out[:limit]
+
+    def lookup(self, sheet):
+        """シート名から {url, ext, rows}。日付違いも拾う。"""
+        s = str(sheet)
+        if s in self.by_sheet:
+            return self.by_sheet[s]
+        n = _norm_sheet(s)
+        for k, v in self.by_sheet.items():
+            if _norm_sheet(k) == n:
+                return v
+        for k, v in self.by_sheet.items():            # 部分一致まで緩める
+            if n and (n in k or _norm_sheet(k) in n):
+                # 名前が同じでなければ、1つのファイルを割った1枚とみなす
+                return v if _norm_sheet(k) == n else dict(v, split=True)
+        # 1つのファイルを複数シートに割ったもの（分布_…、貸借1204_…、立会外_日次 …）は
+        # 払い出し名が生ファイル名と違う。頭から順に短くして当てる。
+        parts = re.split(r"[_\s（(]", n)
+        for cut in range(len(parts) - 1, 0, -1):
+            head = "_".join(parts[:cut])
+            if len(head) < 2:
+                break
+            for k, v in self.by_sheet.items():
+                if _norm_sheet(k).startswith(head) or head.startswith(_norm_sheet(k)):
+                    return dict(v, split=True)
+        return {}
+
+    def only_host(self):
+        """そのグループで叩いたホストが1つだけならそれを返す。"""
+        hosts = {re.sub(r"^https?://([^/]+).*", r"\1", u) for u, _ in self.urls}
+        return next(iter(hosts)) if len(hosts) == 1 else ""
+
+
 def audit_group(key, opts_extra=None):
     """1グループを本番の fetcher で取得して、記録のリストを返す。"""
     import pandas as pd
@@ -380,12 +578,14 @@ def audit_group(key, opts_extra=None):
     job = Job(mode, [], opts)
     t0 = time.time()
     err = ""
-    try:
-        payload = fetcher(job)
-    except Exception as e:
-        payload = {}
-        err = f"{type(e).__name__}: {e}"
-        job.logs.append({"level": "error", "msg": err, "trace": traceback.format_exc()[-800:]})
+    with Recorder(bulk) as rec:       # 取得中に実URLを捕まえる
+        try:
+            payload = fetcher(job)
+        except Exception as e:
+            payload = {}
+            err = f"{type(e).__name__}: {e}"
+            job.logs.append({"level": "error", "msg": err,
+                             "trace": traceback.format_exc()[-800:]})
     took = time.time() - t0
 
     meta = build_meta()
@@ -408,7 +608,21 @@ def audit_group(key, opts_extra=None):
                          "概要": f"DataFrameではない（{type(df).__name__}）",
                          "確認済み": "いいえ"})
             continue
-        m = meta.get(str(sheet), {})
+        m = dict(meta.get(str(sheet), {}))
+        got = rec.lookup(sheet)                      # 実際に叩いたURL
+        url = m.get("url") or got.get("url", "")
+        many = False
+        if not url:
+            # 1枚の表を複数URLから作るもの（JSCCの一覧、JPXクオート、検索索引など）は
+            # 1本に決められない。モードが叩いたURLを並べて、そう書く。
+            lst = rec.all_urls()
+            if lst:
+                url = " ／ ".join(lst)
+                many = True
+        fname = m.get("filename") or (url.rsplit("/", 1)[-1].split("?")[0]
+                                      if url and not many else "")
+        fmt, parser = _fmt_of("" if many else url, got.get("ext", ""))
+        site = m.get("site") or _site_of(url) or _site_of("https://" + rec.only_host())
         notes = check_notation(sheet, df)
         ok = len(df) > 0 and not any("0行" in n for n in notes)
         recs.append({
@@ -416,14 +630,18 @@ def audit_group(key, opts_extra=None):
             "モード": mode,
             "モード名": MODES.get(mode, {}).get("label", mode),
             "取得内容": str(sheet),
-            "URL": m.get("url", ""),
-            "正規のファイル名": m.get("filename", ""),
-            "サイト名": m.get("site", ""),
-            "取得API": m.get("api", ""),
-            "取得時のファイル形式": m.get("fmt", ""),
-            "解析方法": m.get("parser", ""),
-            "取得ページのURL": m.get("page", ""),
-            "スクレイピング手法": m.get("how", ""),
+            "URL": url,
+            "正規のファイル名": "" if many else fname,
+            "サイト名": site,
+            "取得API": m.get("api") or ("なし（URLを直接取得）" if url else ""),
+            "取得時のファイル形式": m.get("fmt") or fmt,
+            "解析方法": m.get("parser") or parser,
+            "取得ページのURL": m.get("page") or ("直リンクのため掲載ページを経由しない"
+                                             if url else ""),
+            "スクレイピング手法": m.get("how") or (
+                ("このモードが叩いた複数URLから作る表（URL欄に並べた）" if many
+                 else "1つのファイルを複数シートに割ったうちの1枚" if got.get("split")
+                 else "本番の取得関数が叩いたURLをそのまま読む") if url else ""),
             "行数": len(df),
             "列数": len(df.columns),
             "ヘッダー項目すべて": " / ".join(str(c) for c in df.columns),
@@ -677,10 +895,64 @@ def refine(r):
     return r
 
 
+# URLを取りに行かないモード（コード内の表やDBから作る／銘柄指定が要る）。
+# 空欄のままだと「調べ漏れ」と区別がつかないので、理由を書く。
+# 原本の再利用で今回は通信していないモードの取得先。コードの定数から取った事実。
+_MODE_SITE = {
+    "jlist": "JPX 日本取引所グループ（www2.jpx.co.jp の銘柄検索）",
+    "jquote": "JPX 日本取引所グループ（quote.jpx.co.jp）",
+    "offexch": "off-exchange.jp（立会外取引）",
+    "tvscan": "TradingView（scanner.tradingview.com）",
+}
+
+_NO_URL = {
+    "値幅制限表": "取得しない。東証の呼値・制限値幅の公式表を core/ticksize.py に持っていて、そこから作る",
+    "銘柄別ストップ高安": "取得しない。手元のDBの終値と公式表から計算して作る",
+    "案内": "取得していない。ダウ平均は dow_json_path か dow_cookie の指定が要るため、手順の案内だけを返した",
+    "エラー": "取得していない。証券コードの指定が要るモードを銘柄なしで動かしたため",
+}
+
+
+def fill_blanks(r):
+    """空欄に理由を入れる。空白のままだと調べ漏れと見分けがつかない。"""
+    url = (r.get("URL") or "").strip()
+    many = "複数URL" in (r.get("スクレイピング手法") or "")
+    sheet = r.get("取得内容") or ""
+    why = _NO_URL.get(sheet)
+    if not url:
+        r["URL"] = why or "この実行では通信していない（原本の再利用、またはページ送りで複数URL）"
+        r["サイト名"] = (r.get("サイト名")
+                      or ("取得先なし（コード内の表・手元のDBから作る）" if why else "")
+                      or _MODE_SITE.get(r.get("モード") or "", "")
+                      or "取得先を特定できなかった（モードの実装を参照）")
+        r["スクレイピング手法"] = r.get("スクレイピング手法") or (
+            "取得しない（計算で作る表）" if why else "この実行では通信していない")
+    if not (r.get("正規のファイル名") or "").strip():
+        r["正規のファイル名"] = ("ファイルではなくページ" if url.endswith(("/", ".html", ".htm"))
+                          else "複数ファイル" if many
+                          else "ファイルなし（計算で作る表）" if why
+                          else "ファイル名なし")
+    if not (r.get("取得API") or "").strip():
+        r["取得API"] = "なし（APIを使わない）"
+    if not (r.get("取得ページのURL") or "").strip():
+        r["取得ページのURL"] = ("掲載ページを経由しない" if url.startswith("http")
+                           else "なし")
+    if not (r.get("取得時のファイル形式") or "").strip():
+        r["取得時のファイル形式"] = ("html" if url.endswith(("/", ".html", ".htm"))
+                            else "複数形式" if many
+                            else "なし（表を計算で作る）" if why else "不明")
+    if not (r.get("解析方法") or "").strip():
+        r["解析方法"] = ("pandas.read_htmlで表を読む" if url.endswith(("/", ".html", ".htm"))
+                     else "URLごとに形式が違うので個別（モードの実装を参照）" if many
+                     else "計算して組み立てる（取得しない）" if why
+                     else "モードの実装を参照")
+    return r
+
+
 def report():
     """記録から台帳（CSV・Markdown）を作る。"""
     import pandas as pd
-    recs = [refine(dict(r)) for r in load()]
+    recs = [fill_blanks(refine(dict(r))) for r in load()]
     if not recs:
         print("記録がありません。先に --group を走らせてください。")
         return 1
