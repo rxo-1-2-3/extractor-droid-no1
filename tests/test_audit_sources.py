@@ -159,3 +159,140 @@ class TestGroups:
         assert len(DIAGNOSIS) >= 25
         for k, v in DIAGNOSIS.items():
             assert isinstance(v, tuple) and len(v) == 2 and all(v), k
+
+
+class TestFillBlanks:
+    """空欄に理由を入れる。空白のままだと調べ漏れと見分けがつかない。"""
+
+    def test_15列が空にならない(self):
+        from tools.audit_sources import fill_blanks
+        need = ("URL 正規のファイル名 サイト名 取得API 取得時のファイル形式 解析方法 "
+                "取得ページのURL スクレイピング手法").split()
+        r = fill_blanks({"取得内容": "なにか", "モード": "jpx"})
+        for c in need:
+            assert (r.get(c) or "").strip(), c
+
+    def test_計算で作る表は理由が入る(self):
+        from tools.audit_sources import fill_blanks
+        r = fill_blanks({"取得内容": "値幅制限表", "モード": "pricerange"})
+        assert "ticksize" in r["URL"]
+        assert "取得先なし" in r["サイト名"]
+        assert "取得しない" in r["スクレイピング手法"]
+
+    def test_銘柄指定が要るものも理由が入る(self):
+        from tools.audit_sources import fill_blanks
+        r = fill_blanks({"取得内容": "エラー", "モード": "jpxdetail"})
+        assert "証券コードの指定" in r["URL"]
+
+    def test_原本の再利用はモードから取得先を出す(self):
+        from tools.audit_sources import fill_blanks
+        r = fill_blanks({"取得内容": "立会外_ダウンロード", "モード": "offexch"})
+        assert "off-exchange.jp" in r["サイト名"]
+
+    def test_URLがあるものは上書きしない(self):
+        from tools.audit_sources import fill_blanks
+        u = "https://www.jpx.co.jp/a.xlsx"
+        r = fill_blanks({"取得内容": "x", "モード": "jpx", "URL": u,
+                         "サイト名": "JPX 日本取引所グループ"})
+        assert r["URL"] == u
+        assert r["サイト名"] == "JPX 日本取引所グループ"
+
+    def test_htmlはファイル名ではなくページと書く(self):
+        from tools.audit_sources import fill_blanks
+        r = fill_blanks({"取得内容": "x", "モード": "exstats",
+                         "URL": "https://www.jpx.co.jp/markets/statistics/"})
+        assert "ページ" in r["正規のファイル名"]
+
+
+class TestRecorder:
+    """取得中に実URLを捕まえる。名前合わせに頼らないのが肝。"""
+
+    def test_叩いたURLを順に残す(self):
+        import types
+        from tools.audit_sources import Recorder
+        b = types.SimpleNamespace(
+            fetch_public_url=lambda u, *a, **k: b"x" * 10,
+            _save_raw=lambda *a, **k: None)
+        with Recorder(b) as rec:
+            b.fetch_public_url("https://example.com/a.xlsx")
+        assert rec.urls[0][0] == "https://example.com/a.xlsx"
+
+    def test_例外になったURLも残す(self):
+        """取れなかったURLこそ台帳に要る。"""
+        import types
+        from tools.audit_sources import Recorder
+
+        def boom(u, *a, **k):
+            raise RuntimeError("HTTP 405")
+
+        b = types.SimpleNamespace(fetch_public_url=boom, _save_raw=lambda *a, **k: None)
+        with Recorder(b) as rec:
+            with pytest.raises(RuntimeError):
+                b.fetch_public_url("https://kabutan.jp/x")
+        assert rec.urls and "kabutan" in rec.urls[0][0]
+
+    def test_シート名から引ける(self):
+        import types
+        from tools.audit_sources import Recorder
+        b = types.SimpleNamespace(fetch_public_url=lambda u, *a, **k: b"x",
+                                  _save_raw=lambda *a, **k: None)
+        with Recorder(b) as rec:
+            b._save_raw("s", "ODX日報_2026-12-10", ".xlsx", b"x", 1,
+                        source_url="https://www.odx.co.jp/a.xlsx")
+        assert rec.lookup("ODX日報_2026-12-10")["url"].endswith("a.xlsx")
+
+    def test_日付が違っても引ける(self):
+        import types
+        from tools.audit_sources import Recorder
+        b = types.SimpleNamespace(fetch_public_url=lambda u, *a, **k: b"x",
+                                  _save_raw=lambda *a, **k: None)
+        with Recorder(b) as rec:
+            b._save_raw("s", "歩み値_2026-12-10_夜", ".csv", b"x", 1,
+                        source_url="https://www.japannext.co.jp/a.csv")
+        assert rec.lookup("歩み値_2026-12-11_夜")["url"].endswith("a.csv")
+
+    def test_分割シートも引ける(self):
+        """1ファイルを複数シートに割ったもの。"""
+        import types
+        from tools.audit_sources import Recorder
+        b = types.SimpleNamespace(fetch_public_url=lambda u, *a, **k: b"x",
+                                  _save_raw=lambda *a, **k: None)
+        with Recorder(b) as rec:
+            b._save_raw("s", "貸借1204", ".xlsx", b"x", 1,
+                        source_url="https://www.jsda.or.jp/t.xlsx")
+        got = rec.lookup("貸借1204_新規_上場")
+        assert got.get("split") and got["url"].endswith("t.xlsx")
+
+    def test_終わったら元に戻す(self):
+        """戻さないと以降の取得が記録されたままになる。"""
+        import types
+        import urllib.request
+        from tools.audit_sources import Recorder
+        orig_f = lambda u, *a, **k: b"x"            # noqa: E731
+        orig_u = urllib.request.urlopen
+        b = types.SimpleNamespace(fetch_public_url=orig_f, _save_raw=lambda *a, **k: None)
+        with Recorder(b):
+            assert b.fetch_public_url is not orig_f
+        assert b.fetch_public_url is orig_f
+        assert urllib.request.urlopen is orig_u
+
+
+class TestSiteAndFormat:
+    def test_URLからサイト名(self):
+        from tools.audit_sources import _site_of
+        assert _site_of("https://www.jpx.co.jp/a.xlsx") == "JPX 日本取引所グループ"
+        assert _site_of("https://www.odx.co.jp/a.xlsx").startswith("大阪デジタル")
+        assert _site_of("https://kabutan.jp/x") == "株探"
+
+    def test_知らないホストはホスト名を返す(self):
+        from tools.audit_sources import _site_of
+        assert _site_of("https://example.com/a") == "example.com"
+
+    @pytest.mark.parametrize("url,fmt", [
+        ("https://x/a.xlsx", "xlsx"), ("https://x/a.csv", "csv"),
+        ("https://x/a.pdf", "pdf"), ("https://x/a.js", "js"),
+    ])
+    def test_URLから形式と解析方法(self, url, fmt):
+        from tools.audit_sources import _fmt_of
+        f, parser = _fmt_of(url)
+        assert f == fmt and parser
