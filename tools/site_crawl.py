@@ -70,6 +70,11 @@ STOP_CODES = (403, 429)
 SOURCES_KEEP = 20                                  # 検出元は先頭からこの数まで書く
 
 
+def say(msg):
+    """すぐ画面に出す（Windows の PowerShell でも溜めない）。"""
+    print(msg, flush=True)
+
+
 def base_domain(host):
     return host[4:] if host.startswith("www.") else host
 
@@ -140,7 +145,7 @@ class Crawler:
     """1サイトぶんの巡回。opener を差し替えれば通信なしで試せる。"""
 
     def __init__(self, start, max_pages=300, max_found=3000, head=True, render=False,
-                 interval=SLEEP_FLOOR, opener=None, log=print, clock=time.monotonic,
+                 interval=SLEEP_FLOOR, opener=None, log=say, clock=time.monotonic,
                  sleep=time.sleep):
         self.start = start
         self.host = (urllib.parse.urlsplit(start).hostname or "").lower()
@@ -153,6 +158,7 @@ class Crawler:
         self.sources = collections.defaultdict(list)    # URL → 見つけたページ
         self.last = {}                                  # ホスト → 最後に叩いた時刻
         self.stopped = ""                               # 止めた理由
+        self.interrupted = False                        # Ctrl+C で止めたか
         self.robots = None
         self._browser = None
 
@@ -265,8 +271,15 @@ class Crawler:
                 apis.append((resp.url, resp.status, h))
         pg.on("response", on_resp)
         try:
-            resp = pg.goto(url, wait_until="networkidle", timeout=45000,
+            # networkidle まで待つと、通信をつなぎっぱなしにするサイトでは毎ページ
+            # 上限まで待たされて止まって見える。DOMができたら、通信が落ち着くのを
+            # 最大8秒だけ待って先へ進む。
+            resp = pg.goto(url, wait_until="domcontentloaded", timeout=30000,
                            referer=referer or None)
+            try:
+                pg.wait_for_load_state("networkidle", timeout=8000)
+            except Exception:
+                pass
             code = resp.status if resp else 0
             h = {k.lower(): v for k, v in (resp.headers.items() if resp else [])}
             text = pg.content()
@@ -325,6 +338,7 @@ class Crawler:
                     continue
                 pages += 1
                 apis = []
+                t0 = time.monotonic()
                 if self.render:
                     code, h, text, final, apis = self._render(url, ref)
                 else:
@@ -352,11 +366,14 @@ class Crawler:
                         break
                     queued.add(u)
                     q.append((u, depth + 1, url))
-                if pages % 20 == 0:
-                    self.log(f"  {self.host}: {pages} ページ / {len(self.rec)} 件")
+                self.log(f"  [{pages}/{self.max_pages}] {code or '--'} {url[:90]}"
+                         f"（{time.monotonic() - t0:.1f}秒・記録 {len(self.rec)} 件）")
+        except KeyboardInterrupt:
+            self.interrupted = True
+            self.stopped = "Ctrl+C で止めた（ここまでを保存します）"
         finally:
             self.close()
-        if self.stopped:
+        if self.stopped and not self.interrupted:
             self.log(f"  {self.host}: アクセス制限のため止めました（{self.stopped}）")
         return self.rows()
 
@@ -401,16 +418,20 @@ def main(argv=None):
     for start in a.starts:
         c = Crawler(start, max_pages=a.max_pages, max_found=a.max_found, head=not a.no_head,
                     render=a.render, interval=a.interval)
-        print(f"{c.host} を巡回します（ページ上限 {a.max_pages}・間隔 {c.interval} 秒"
-              f"{'・ブラウザ描画' if a.render else ''}）")
+        say(f"{c.host} を巡回します（ページ上限 {a.max_pages}・間隔 {c.interval} 秒"
+            f"{'・ブラウザ描画' if a.render else ''}）。1ページごとに進み具合を出します。"
+            "Ctrl+C で止めてもそこまでは保存します")
         rows = c.run()
         path = os.path.join(a.out, f"crawl_{c.host}_{stamp}.csv")
         write_csv(rows, path)
         n = collections.Counter(r["種別"] for r in rows)
         data = sum(1 for r in rows if looks_data(r["URL"]))
-        print(f"  → {path}")
-        print(f"     {len(rows)} 件（配布ファイル {data}・API {n.get('API', 0)}）"
-              f"{'・途中で止めた: ' + c.stopped if c.stopped else ''}")
+        say(f"  → {path}")
+        say(f"     {len(rows)} 件（配布ファイル {data}・API {n.get('API', 0)}）"
+            f"{'・途中で止めた: ' + c.stopped if c.stopped else ''}")
+        if c.interrupted:
+            say("Ctrl+C が押されたので、残りのサイトは巡回しません")
+            break
     return 0
 
 

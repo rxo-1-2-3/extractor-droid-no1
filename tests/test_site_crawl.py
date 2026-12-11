@@ -144,3 +144,25 @@ def test_robotsが読めないときも巡回しない():
         return 503, {}, b"", url
     c, _, _ = crawl(opener)
     assert c.stopped and calls == [f"{S}/robots.txt"]
+
+
+def test_CtrlCで止めてもそこまでを返す():
+    """途中で止めても、それまでに集めた分は消さない。"""
+    def opener(url, method="GET", referer=None):
+        if url.endswith("/robots.txt"):
+            return 404, {}, b"", url
+        if url.endswith("/b"):
+            raise KeyboardInterrupt
+        return 200, HTML, b'<a href="/a">a</a><a href="/b">b</a>', url
+    c, rows, _ = crawl(opener)
+    assert c.interrupted
+    urls = {r["URL"] for r in rows}
+    assert f"{S}/" in urls and f"{S}/a" in urls
+
+
+def test_1ページごとに進み具合を出す():
+    opener, _ = site({f"{S}/": '<a href="/a">a</a>', f"{S}/a": ""})
+    logs = []
+    c = sc.Crawler(f"{S}/", opener=opener, log=logs.append, clock=lambda: 0.0, sleep=lambda s: None)
+    c.run()
+    assert sum(1 for m in logs if m.lstrip().startswith("[")) == 2
