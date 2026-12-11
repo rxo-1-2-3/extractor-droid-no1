@@ -63,6 +63,14 @@ JPX_FILE_TARGETS = [
      "pattern": r"\d{8}_Triggered_Stocks\.xlsx?$"},
     {"sheet": "空売り規制_翌日適用", "url": f"{EQ}/ss-reg/index.html",
      "pattern": r"\d{8}_Stocks_Restricted_Nextday\.csv$"},
+    # 空売り残高（公衆縦覧）。内閣府令に基づき報告された、残高割合0.5%以上の空売り。
+    #  毎営業日17時ごろ YYYYMMDD_Short_Positions.xls が出る（過去9営業日分が並ぶ）。
+    #  1報告1行で、銘柄・空売り者・割合・数量・前回の割合が入っている。
+    #  karauri.net が載せている「空売り機関」の元になっている公式ファイル（理念2：公式を先に使う）。
+    #  見出しが日英2段・銘柄名が2列なので bulk.parse_short_positions で整える。
+    #  【実物確認：2026/12/11 分 753件・クロール結果(2026-12-11)で見つけた】
+    {"sheet": "空売り残高", "url": f"{MARKETS}/public/short-selling/index.html",
+     "pattern": r"\d{8}_Short_Positions\.xlsx?$"},
     # 権利落（分割・併合等の価格調整）。旧「分割比率調整/価格調整」HTMLの代替。日次 xls。
     {"sheet": "権利落_価格調整", "url": "https://www.jpx.co.jp/listing/others/ex-rights/index.html",
      "pattern": r"\d{8}\.xlsx?$"},

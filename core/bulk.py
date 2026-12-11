@@ -425,6 +425,128 @@ _MTDAILY_COLS = {
 }
 
 
+# 空売り残高（JPX 公衆縦覧・日次 YYYYMMDD_Short_Positions.xls）の見出し → 出力の列名。
+# 見出しは日本語の行と英語の行の2段。日本語の行の文字で列を決める（列の位置は信じない）。
+SHORT_POS_COLS = (
+    ("計算年月日", "計算年月日"),
+    ("銘柄コード", "銘柄コード"),
+    ("銘柄名", "銘柄名"),
+    ("商号・名称・氏名", "空売り者"),
+    ("住所・所在地", "空売り者_住所"),
+    ("委託者・投資一任契約の相手方の商号", "委託者"),
+    ("委託者・投資一任契約の相手方の住所", "委託者_住所"),
+    ("信託財産・運用財産の名称", "信託財産"),
+    ("空売り残高割合", "空売り残高割合(%)"),
+    ("空売り残高数量", "空売り残高数量"),
+    ("空売り残高売買単位数", "空売り残高売買単位数"),
+    ("直近計算年月日", "直近計算年月日"),
+    ("直近空売り残高割合", "直近空売り残高割合(%)"),
+    ("備考", "備考"),
+)
+
+
+def parse_short_positions(raw):
+    """空売り残高（0.5%以上の報告）を 1報告1行の表にする。
+
+    元の表は、銘柄名が日本語・英語の2列に分かれ、見出しも日英の2段。
+    日付はExcelの日付、割合は 0.0174 のような小数（Excelの表示は 1.74%）。
+    ここで 日付→YYYY-MM-DD、割合→%（1.74）、コード→文字（130A も崩さない）に揃える。
+    英語の銘柄名は 銘柄名_英語 として残す（捨てない・理念3）。
+    見出しが見つからなければ None（呼び出し側で汎用の読み方に任せる）。
+    """
+    import io as _io
+    try:
+        df = pd.read_excel(_io.BytesIO(raw), header=None, dtype=object)
+    except Exception:
+        return None
+    hdr = None
+    for i in range(min(len(df), 20)):
+        cells = [str(v).strip() for v in df.iloc[i].tolist()]
+        if "銘柄コード" in cells and any(c.startswith("計算年月日") for c in cells):
+            hdr = i
+            break
+    if hdr is None:
+        return None
+    head = [str(v).replace("\n", "").strip() if pd.notna(v) else "" for v in df.iloc[hdr].tolist()]
+    pub = ""
+    for i in range(hdr):
+        row = df.iloc[i].tolist()
+        for j, v in enumerate(row):
+            if isinstance(v, str) and v.startswith("公表年月日"):
+                nxt = next((x for x in row[j + 1:] if pd.notna(x) and str(x).strip()), "")
+                pub = _short_pos_date(nxt)
+    used, where = set(), {}
+    for key, name in SHORT_POS_COLS:
+        for j, h in enumerate(head):
+            if j in used or not h.startswith(key):
+                continue
+            # 「直近計算年月日」が「計算年月日」に吸われないよう、より長い見出しを先に避ける
+            if key == "計算年月日" and h.startswith("直近"):
+                continue
+            where[name] = j
+            used.add(j)
+            break
+    if "銘柄コード" not in where:
+        return None
+    en_col = where.get("銘柄名", -9) + 1
+    body = df.iloc[hdr + 1:]
+    out = []
+    for _, r in body.iterrows():
+        vals = r.tolist()
+        code = _short_pos_code(vals[where["銘柄コード"]])
+        if not code:
+            continue                                     # 英語の見出し行・空行・注記
+        rec = {"公表日": pub}
+        for _, name in SHORT_POS_COLS:
+            j = where.get(name)
+            v = vals[j] if j is not None and j < len(vals) else None
+            if name == "銘柄コード":
+                v = code
+            elif name.endswith("年月日"):
+                v = _short_pos_date(v)
+            elif name.endswith("(%)"):
+                try:
+                    v = round(float(v) * 100, 4)
+                except (TypeError, ValueError):
+                    v = None
+            elif name in ("空売り残高数量", "空売り残高売買単位数"):
+                try:
+                    v = int(float(v))
+                except (TypeError, ValueError):
+                    v = None
+            else:
+                v = "" if v is None or (isinstance(v, float) and pd.isna(v)) else str(v).strip()
+            rec[name] = v
+            if name == "銘柄名":
+                en = vals[en_col] if 0 <= en_col < len(vals) and en_col not in used else None
+                rec["銘柄名_英語"] = "" if en is None or (isinstance(en, float) and pd.isna(en)) else str(en).strip()
+        out.append(rec)
+    return pd.DataFrame(out)
+
+
+def _short_pos_code(v):
+    """1360.0 → '1360'、'604A' → '604A'。コードの形でなければ空。"""
+    if v is None or (isinstance(v, float) and pd.isna(v)):
+        return ""
+    s = str(v).strip()
+    if re.fullmatch(r"\d+\.0", s):
+        s = s[:-2]
+    return s if re.fullmatch(r"\d{3}[0-9A-Z]", s) else ""
+
+
+def _short_pos_date(v):
+    """Excelの日付・'2026-12-09 00:00:00'・'2026/12/09' → '2026-12-09'。"""
+    if v is None or (isinstance(v, float) and pd.isna(v)):
+        return ""
+    if hasattr(v, "strftime"):
+        return v.strftime("%Y-%m-%d")
+    s = str(v).strip()
+    m = re.match(r"(\d{4})[-/](\d{1,2})[-/](\d{1,2})", s)
+    if m:
+        return f"{m.group(1)}-{int(m.group(2)):02d}-{int(m.group(3)):02d}"
+    return s
+
+
 def parse_mtdaily(raw_df):
     """個別銘柄信用取引残高表（多段ヘッダー）を 1銘柄1行の整形表にする。
     入力は header=None で読んだ DataFrame。証券コードは ×10 を戻す。"""
@@ -708,6 +830,7 @@ def fetch_taisyaku(job):
 
 # ── JPX ──────────────────────────────────────────────────────────────────
 # 取得先は core/jpxsources.py のレジストリで管理する。
+SHORT_POS_SHEET = "空売り残高"
 from .jpxsources import (JPX_FILE_TARGETS, JPX_HTML_TARGETS, JPX_JS_TARGETS,
                          JPX_JSON_FILE_TARGETS, JPX_PDF_TARGETS, JSDA_FILE_TARGETS)
 
@@ -1020,7 +1143,13 @@ def _fetch_jpx_files(job, payload, page_cache, targets=None, source="jpx"):
             # 個別銘柄信用取引残高表は多段ヘッダーなので専用整形し、
             # 横結合マスターに正しく載るよう整形CSVを登録する（生Excelは原本として別名保存）
             special = parse_mtdaily(df) if sheet == "個別銘柄信用取引残高表" else None
-            if special is not None and not special.empty:
+            shortpos = parse_short_positions(raw) if sheet == SHORT_POS_SHEET else None
+            if shortpos is not None and not shortpos.empty:
+                # 原本は名前を変えずそのまま残し、表は整えたものを出す
+                _save_raw(source, sheet, ext, raw, len(shortpos), job=job)
+                payload[sheet] = shortpos
+                job.log("success", f"{sheet} — {len(shortpos)} 件・{shortpos['銘柄コード'].nunique()} 銘柄 ({fname})")
+            elif special is not None and not special.empty:
                 on = date.today().isoformat()
                 d = os.path.join(RAW_DIR, on)
                 os.makedirs(d, exist_ok=True)
@@ -1443,6 +1572,12 @@ def _merge_by_code(job, payload):
             continue
         if col != "証券コード":
             d = d.drop(columns=[col], errors="ignore")
+        if d["証券コード"].duplicated().any():
+            # 1銘柄に何行もある表（空売り残高・売買停止・ToSTNeT など）を1銘柄1行に
+            # 潰すと行が消える（理念3）。横結合には入れず、そのまま個別シートで残す。
+            job.log("info", f"{sheet}: 1銘柄に複数行ある表（{len(d)}行・{d['証券コード'].nunique()}銘柄）"
+                            "なので横結合に入れず、個別シートでそのまま残します")
+            continue
         d = d.drop_duplicates(subset=["証券コード"])
         # 重複ラベルは横結合を指数的に膨張させる（同名列×同名列でクロス）ので先に解消
         d = d.loc[:, ~d.columns.duplicated()]
@@ -3601,6 +3736,15 @@ EXSTATS_TARGETS = [
      "url": "https://www.sse.or.jp/market/totalization"},
     {"ex": "札幌", "src": "sse", "sheet": "札証_上場会社数",
      "url": "https://www.sse.or.jp/market/corpnum"},
+    # クロール結果(2026-12-11)で見つけた札証のページ。どちらも静的HTMLの表。
+    #  売買停止情報 … 停止中の銘柄と過去の停止（日付・コード／銘柄名・理由・再開時間）
+    #  信用規制     … 信用取引に関する規制銘柄と解除銘柄（委託保証金率の引上げなど）
+    #  どちらも汎用の表読みだと崩れる（停止1件が縦長の4行×2列の表／1行だけの表は捨てられる）
+    #  ので parser で専用の読み方を使う。
+    {"ex": "札幌", "src": "sse", "sheet": "札証_売買停止情報",
+     "url": "https://www.sse.or.jp/market/noselling", "parser": "sse_halts"},
+    {"ex": "札幌", "src": "sse", "sheet": "札証_信用規制",
+     "url": "https://www.sse.or.jp/market/trust/kisei", "parser": "sse_margin_reg"},
     # 福岡（福証）
     {"ex": "福岡", "src": "fse", "sheet": "福証_過去の株価",
      "url": "https://www.fse.or.jp/market-info/daily/"},
@@ -3714,6 +3858,90 @@ def _exstats_pdf(job, payload, sheet, url, html, src, rendered=None):
     assert PARSERS
 
 
+def _sse_code_name(td):
+    """札証の「コード / 銘柄名」セル → (コード, 銘柄名)。<span>4834</span>キャリアバンク㈱ や
+    3042/㈱セキュアヴェイル の両方に対応する。"""
+    span = td.find("span") if td is not None else None
+    text = td.get_text("", strip=True) if td is not None else ""
+    if span is not None and span.get_text(strip=True):
+        code = span.get_text(strip=True)
+        return code, text[len(code):].strip() if text.startswith(code) else text
+    m = re.match(r"^\s*(\d{3}[0-9A-Z])\s*[/／]?\s*(.*)$", text)
+    return (m.group(1), m.group(2).strip()) if m else ("", text)
+
+
+def _parse_sse_halts(html):
+    """札証の売買停止情報。停止1件が「日付・コード／銘柄名・理由・再開時間」の縦長の表なので、
+    1件1行に並べ直す。見出し（売買停止中の銘柄／過去の売買停止情報）を 区分 に入れる。"""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "html.parser")
+    root = soup.find(id="market_noselling") or soup
+    rows, kind = [], ""
+    for el in root.find_all(["h3", "table"]):
+        if el.name == "h3":
+            kind = el.get_text(" ", strip=True)
+            continue
+        rec = {"区分": kind}
+        for tr in el.find_all("tr"):
+            th, td = tr.find("th"), tr.find("td")
+            if th is None:
+                continue
+            key = th.get_text("", strip=True).replace(" ", "")
+            if td is None:
+                continue
+            if "ございません" in td.get_text():
+                rec = None
+                break
+            if key.startswith("コード"):
+                rec["コード"], rec["銘柄名"] = _sse_code_name(td)
+            else:
+                rec[key] = td.get_text(" ", strip=True)
+        if rec and rec.get("コード"):
+            rows.append(rec)
+    if not rows:
+        return None
+    cols = ["区分", "日付", "コード", "銘柄名", "理由", "再開時間"]
+    df = pd.DataFrame(rows)
+    return df[[c for c in cols if c in df.columns] + [c for c in df.columns if c not in cols]]
+
+
+def _parse_sse_margin_reg(html):
+    """札証の信用取引に関する規制銘柄等一覧。規制中（class=kisei）と解除（class=kaijyo）の
+    2表を1枚にし、区分 を付ける。「―」だけの行は「該当なし」の意味なので入れない。
+    1行だけの表も捨てない（汎用の表読みは2行未満の表を捨てるため使わない）。"""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "html.parser")
+    rows = []
+    for tb in soup.find_all("table"):
+        cls = " ".join(tb.get("class") or [])
+        kind = "規制中" if "kisei" in cls else "解除" if "kaijyo" in cls else ""
+        if not kind:
+            continue
+        head = [th.get_text("", strip=True) for th in tb.select("thead th")]
+        for tr in tb.select("tbody tr"):
+            tds = tr.find_all("td")
+            vals = [td.get_text(" ", strip=True) for td in tds]
+            if not vals or all(v in ("―", "－", "-", "") for v in vals):
+                continue
+            rec = {"区分": kind}
+            for h, td, v in zip(head, tds, vals):
+                if h.startswith("コード"):
+                    rec["コード"], rec["銘柄名"] = _sse_code_name(td)
+                elif h in ("実施日", "解除日"):
+                    rec["日付"] = v
+                else:
+                    rec[h] = v
+            rows.append(rec)
+    if not rows:
+        return None
+    cols = ["区分", "日付", "コード", "銘柄名", "規制の内容", "該当基準"]
+    df = pd.DataFrame(rows)
+    return df[[c for c in cols if c in df.columns] + [c for c in df.columns if c not in cols]]
+
+
+_EXSTATS_PARSERS = {"sse_halts": _parse_sse_halts, "sse_margin_reg": _parse_sse_margin_reg}
+
+
 def fetch_exstats(job):
     """5取引所（東京・名古屋・大阪・札幌・福岡）の公式HTMLページから統計表を総取りする。既定オフ。
     まず静的HTML、表が出なければPlaywrightで描画してから抽出。各ページは独立に処理し、
@@ -3749,6 +3977,22 @@ def fetch_exstats(job):
                     job.log("error", f"{sheet}: アクセス制限を検知。取得を停止します")
                     break
                 _save_raw(src, sheet, ".html", html.encode("utf-8", "ignore"), 0, job=job)
+                parser = _EXSTATS_PARSERS.get(t.get("parser") or "")
+                if parser is not None:
+                    # 専用の読み方があるページ。読めなければ「該当なし」（ページが空のとき）
+                    df = parser(html)
+                    if df is not None and not df.empty:
+                        payload[sheet] = df
+                        job.log("success", f"{sheet} — {len(df)} 行")
+                    else:
+                        payload[sheet] = pd.DataFrame([{"結果": "該当なし（ページに載っている銘柄がありません）"}])
+                        job.log("info", f"{sheet}: 該当なし")
+                        _manifest.none_today(sheet, url=url, source=src, reason="ページに銘柄が無い")
+                    job.done = i + 1
+                    job.rows = sum(len(v) for v in payload.values())
+                    if i < len(tgts) - 1 and not job.stop_flag.is_set():
+                        sleep_interruptible(wait, job.stop_flag)
+                    continue
                 tables = _tables_from_html(html)
                 via = ""
                 # 2) 静的で表が無ければブラウザ描画にフォールバック
