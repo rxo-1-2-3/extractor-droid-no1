@@ -296,3 +296,76 @@ class TestSiteAndFormat:
         from tools.audit_sources import _fmt_of
         f, parser = _fmt_of(url)
         assert f == fmt and parser
+
+
+class TestMetaHeader:
+    """先頭の覚え書き行を見出しに採っていないか。
+
+    Japannextの配布CSVは先頭に Market,セッション,Date,Update Time などの
+    覚え書きが1〜2行あり、本当の見出しはその下にある。採り違えると本当の
+    列名が1行目のデータに落ちて、列もそこで打ち切られる。
+    """
+
+    @pytest.mark.parametrize("header", [
+        "Market / セッション / Date / Update Time (JST)",
+        "Update Time(JST) / 2026-12-11 09:18:06",
+        "Market / セッション / Date / TIME",
+    ])
+    def test_覚え書き行を見抜く(self, header):
+        from tools.audit_sources import meta_header
+        assert meta_header(header)
+
+    @pytest.mark.parametrize("header", [
+        "SYMBOL / Security Name / Value (JPY)",
+        "証券コード / 銘柄名 / 終値 / 売買高",
+        "Date / Symbol",
+        "日付(date) / 銘柄コード(code) / ストップ情報種別",
+    ])
+    def test_本物の見出しは通す(self, header):
+        from tools.audit_sources import meta_header
+        assert not meta_header(header)
+
+    def test_列が多ければ覚え書きではない(self):
+        """Date だけ一致する広い表を誤判定しない。"""
+        from tools.audit_sources import meta_header
+        assert not meta_header("Date / a / b / c / d / e")
+
+    def test_空なら偽(self):
+        from tools.audit_sources import meta_header
+        assert not meta_header("") and not meta_header(None)
+
+    def test_概要に書き出される(self):
+        from tools.audit_sources import refine
+        r = refine({"行数": 4201, "確認済み": "はい",
+                    "ヘッダー項目すべて": "Market / セッション / Date / Update Time (JST)",
+                    "概要": "ずれは見つからなかった", "ログ末尾": ""})
+        assert "覚え書き" in r["概要"]
+
+    def test_二重に書かない(self):
+        from tools.audit_sources import refine
+        r = refine({"行数": 10, "確認済み": "はい",
+                    "ヘッダー項目すべて": "Market / セッション / Date / TIME",
+                    "概要": "先頭の覚え書き行を見出しに採っている（本当の列名が下の行に落ちている）",
+                    "ログ末尾": ""})
+        assert r["概要"].count("覚え書き") == 1
+
+
+class TestRecheckSafety:
+    def test_0件なら記録を書き換えない(self, monkeypatch, tmp_path, capsys):
+        """0件で上書きして記録を消した。二度としない。"""
+        import tools.audit_sources as A
+        monkeypatch.setattr(A, "_out_dir", lambda: str(tmp_path))
+        keep = tmp_path / "records.jsonl"
+        keep.write_text('{"モード":"jpx","取得内容":"x"}\n', encoding="utf-8")
+        (tmp_path / "sheets" / "jpx").mkdir(parents=True)
+        assert A.recheck() == 1
+        assert keep.read_text(encoding="utf-8").strip()      # 消えていない
+
+    def test_保存する表には拡張子が付く(self, monkeypatch, tmp_path):
+        """付かないと recheck の glob が外れる。"""
+        import pandas as pd
+        import tools.audit_sources as A
+        monkeypatch.setattr(A, "_out_dir", lambda: str(tmp_path))
+        A._save_sheets("g", {"歩み値_夜": pd.DataFrame({"a": [1]})})
+        got = list((tmp_path / "sheets" / "g").iterdir())
+        assert got and all(str(q).endswith(".csv") for q in got), got
