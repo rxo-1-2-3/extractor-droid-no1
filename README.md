@@ -1030,9 +1030,19 @@ robots.txt 自体が 403・429・5xx・つながらないときはそのサイ�
 **データのファイルは全部取っていた。** 信用残の3本（`jax-margin-daily`・`jax-margin-daily-pub`・
 `jax-margin-summary`）と株式相場表（`ohlc-report-YYYYMMDD.pdf`）。残りは会社の方針・約款・プレスリリースのPDF。
 
-ページが裏で呼んでいるAPIは3本見つかった（`/api/stock-info/day/list`・`/api/stock-info/night/list`・
-`/api/market-info/daily-quotes-report?month=YYYY-MM`）。前の2本は全銘柄の一覧で、今取っている
-`/api/web/instruments/.../csv/` と同じ中身なので足していない。3本目は相場表PDFの「出ている日の一覧」。
+ページが裏で呼んでいるAPIは3本見つかった。利用者のブラウザで実物を開いて形を確かめ、**3本とも使えるようにした**。
+
+| 項目（jax モード） | API | 中身 |
+|---|---|---|
+| `JAX_銘柄一覧API_デイ` | `/api/stock-info/day/list?page_size=&page=&search=` | 全銘柄の基準値段・値幅上限・値幅下限・売買単位・信用区分（L/S/N）。4,199銘柄 |
+| `JAX_銘柄一覧API_ナイト` | `/api/stock-info/night/list?…` | 同じ形でナイト・セッションの値（デイと値が違う） |
+| `JAX_相場表一覧` | `/api/market-info/daily-quotes-report?month=YYYY-MM` | 相場表PDFが出ている日の一覧（取引日・表題・ファイル名・URL） |
+
+- 一覧APIは全ページを読む（ページ数は返ってくる `pages` に従う。1回500件で頼む）。原本は JSON で保存
+- Referer はその表を出しているページ（`/ja/stock-info/day` など）。`_get` を通すので1.5秒あけ・403/429で止まる
+- **株式相場表は一覧APIで最新の日を見てから取る。** 前は今日から1日ずつ下げて404を確かめていた。
+  一覧が読めないときだけ前の探し方に戻る
+- 元の CSV（`JAX_全銘柄_*` など、仲良し君が読むもの）は名前も中身も変えていない
 
 **JAXの配布Excelのさかのぼりが1.5秒あけていなかったのを直した（理念1）。**
 `_jax_recent_file` が urlopen を直に呼んでいて、無い日付を続けざまに叩き、403 でも次の日付を試していた。

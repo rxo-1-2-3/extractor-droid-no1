@@ -43,6 +43,69 @@ _CODE_RE = re.compile(r"^[0-9]{3}[0-9A-Z]$")
 _VAL_RE = re.compile(r"^(?:[-−―]|[0-9][0-9,]*(?:\.[0-9]+)?)$")
 
 
+LIST_API = HOST + "/api/market-info/daily-quotes-report?month={ym}"
+LIST_SHEET = "JAX_相場表一覧"
+
+
+def parse_report_list(data, host=HOST):
+    """相場表一覧API（[{trade_date, title, filename, file_path}, …]）を表にする。
+
+    統計情報ページ（/ja/market-info）が「どの日の相場表があるか」を出すのに使っている。
+    実物（2026-12-12 確認）:
+      {"trade_date":"2026-12-11","title":"株式相場表_20261211",
+       "filename":"ohlc-report-20261211.pdf",
+       "file_path":"/files/daily_quotes_reports/ohlc-report-20261211.pdf"}
+    """
+    import pandas as pd
+    rows = []
+    for r in data if isinstance(data, list) else []:
+        if not isinstance(r, dict) or not r.get("trade_date"):
+            continue
+        path = r.get("file_path") or ""
+        rows.append({"取引日": str(r.get("trade_date"))[:10], "表題": r.get("title") or "",
+                     "ファイル名": r.get("filename") or path.rsplit("/", 1)[-1],
+                     "URL": host + path if path.startswith("/") else path})
+    df = pd.DataFrame(rows, columns=["取引日", "表題", "ファイル名", "URL"])
+    return df.sort_values("取引日", ascending=False).reset_index(drop=True)
+
+
+def latest_from_list(job, payload, today=None):
+    """相場表一覧APIから、出ている中でいちばん新しい日を返す（無ければ None）。
+
+    日付を1日ずつ下げて404を確かめるより、一覧を1回見るほうが相手の負担が少ない。
+    月初めは今月分がまだ無いので、無ければ前の月も見る。
+    読めないときは None を返し、いつもの探し方に任せる。
+    断られた（403/429）ときは例外をそのまま上げる（同じサイトのPDFも断られるので叩かない）。
+    """
+    import json
+    from datetime import date, timedelta
+
+    from . import bulk
+    today = today or date.today()
+    frames = []
+    for d in (today, today.replace(day=1) - timedelta(days=1)):
+        ym = d.strftime("%Y-%m")
+        try:
+            raw = bulk.fetch_public_url(LIST_API.format(ym=ym), timeout=30, headers=headers())
+            df = parse_report_list(json.loads(raw.decode("utf-8-sig", "replace")))
+        except Exception as e:
+            if "アクセス制限" in str(e):
+                raise                                  # 断られた。相場表も同じなので呼び出し側で止める
+            job.log("info", f"{LIST_SHEET}: 一覧を読めませんでした（{e}）。日付をさかのぼって探します")
+            return None
+        frames.append(df)
+        if not df.empty:
+            break
+    import pandas as pd
+    df = pd.concat(frames, ignore_index=True) if frames else None
+    if df is None or df.empty:
+        return None
+    if bulk._included(job, LIST_SHEET):
+        payload[LIST_SHEET] = df
+    days = [x for x in df["取引日"] if x <= today.isoformat()]
+    return date.fromisoformat(max(days)) if days else None
+
+
 def url_for(ymd):
     """{YYYYMMDD} を入れたURL。"""
     return URL_TMPL.format(ymd=str(ymd).replace("-", ""))
@@ -191,6 +254,18 @@ def fetch(job, payload, hits=None):
     if not bulk._included(job, SHEET):
         return 0
     day, tried = date.today(), 0
+    try:
+        newest = latest_from_list(job, payload)
+    except RuntimeError as e:
+        why = str(e)
+        from . import manifest
+        job.log("warn", f"{SHEET}: 配信元が断っています（{why}）。相場表も取りにいきません")
+        manifest.failed(SHEET, reason=why, url=LIST_API.format(ym=day.strftime("%Y-%m")),
+                        source="jax", status=429 if "429" in why else 403)
+        payload[SHEET] = _note_frame(f"取得できませんでした（{why}）")
+        return 0
+    if newest is not None:
+        day = newest                       # 一覧にある最新の日から始める（404を叩かずに済む）
     while tried <= BACK_DAYS:
         if not is_business_day(day):
             day -= timedelta(days=1)

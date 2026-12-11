@@ -1826,6 +1826,98 @@ JAX_FILES = [
 ]
 
 
+# サイトの裏で使われているAPI（ページが表を描くときに叩いているJSON）。
+# 利用者のPCで site_crawl.py --render を回して見つけ、実物の形を確かめた（2026-12-12）。
+#   {"count":4199,"page":1,"pages":42,"page_size":100,
+#    "results":[{"id":1,"symbol":"1301","symbol_info":{"name":"極洋","name_en":"KYOKUYO CO., LTD."},
+#                "margin_class":"L","lot_size":100,"base_px":"4600.0000",
+#                "max_px":"5300.0000","min_px":"3900.0000"}, …]}
+# 中身は全銘柄の基準値段と制限値幅（CSVの JAX_全銘柄_* と同じ系統）。デイとナイトで値が違う。
+# Referer はその表を出しているページ。ページの数は返ってくる "pages" に従う。
+JAX_API_LISTS = [
+    ("JAX_銘柄一覧API_デイ", "デイ", "/api/stock-info/day/list", "/ja/stock-info/day"),
+    ("JAX_銘柄一覧API_ナイト", "ナイト", "/api/stock-info/night/list", "/ja/stock-info/night"),
+]
+JAX_API_PAGE_SIZE = 500      # 少ない回数で済むよう大きめに頼む。実際の件数は返ってくる値に従う
+JAX_API_MAX_PAGES = 100      # 念のための上限（4,199件÷100件でも42ページ）
+JAX_LIST_COLS = ("銘柄コード", "銘柄名", "銘柄名_英語", "信用区分", "売買単位",
+                 "基準値段", "値幅上限", "値幅下限", "セッション")
+
+
+def _jax_api_json(path, referer_path, params):
+    """JAXのAPIを1回叩いてJSONを返す。_get を通すので1.5秒あけ・403/429で止まる。"""
+    url = JAX_HOST + path + ("?" + urllib.parse.urlencode(params) if params else "")
+    raw = _get(url, timeout=30, referer=JAX_HOST + referer_path)
+    text = raw.decode("utf-8-sig", "replace").strip()
+    if text[:1] not in "[{":
+        raise RuntimeError("JSONではない応答が返りました（アクセス制限の可能性）")
+    return json.loads(text), url
+
+
+def _jax_num(v):
+    try:
+        return float(str(v).replace(",", ""))
+    except (TypeError, ValueError):
+        return None
+
+
+def jax_list_frame(results, session):
+    """銘柄一覧APIの results を表にする。数値は数に、コードは文字のまま（130A を崩さない）。"""
+    rows = []
+    for r in results or []:
+        if not isinstance(r, dict):
+            continue
+        info = r.get("symbol_info") or {}
+        rows.append({
+            "銘柄コード": str(r.get("symbol") or "").strip(),
+            "銘柄名": info.get("name") or "",
+            "銘柄名_英語": info.get("name_en") or "",
+            "信用区分": r.get("margin_class") or "",
+            "売買単位": r.get("lot_size"),
+            "基準値段": _jax_num(r.get("base_px")),
+            "値幅上限": _jax_num(r.get("max_px")),
+            "値幅下限": _jax_num(r.get("min_px")),
+            "セッション": session,
+        })
+    return pd.DataFrame(rows, columns=list(JAX_LIST_COLS))
+
+
+def fetch_jax_api_lists(job, payload):
+    """銘柄一覧API（デイ・ナイト）を全ページ取って表にする。取れた件数を返す。"""
+    total = 0
+    for name, session, path, page in JAX_API_LISTS:
+        if not _included(job, name) or job.stop_flag.is_set():
+            continue
+        results, n, pages, count, url = [], 1, 1, None, ""
+        try:
+            while n <= pages and n <= JAX_API_MAX_PAGES:
+                data, url = _jax_api_json(path, page, {"page_size": JAX_API_PAGE_SIZE,
+                                                       "page": n, "search": ""})
+                if not isinstance(data, dict) or not isinstance(data.get("results"), list):
+                    raise RuntimeError("応答の形が変わりました（results がありません）")
+                results += data["results"]
+                pages = int(data.get("pages") or 1)
+                count = data.get("count", count)
+                n += 1
+                if job.stop_flag.is_set():
+                    break
+            df = jax_list_frame(results, session)
+            raw = json.dumps({"count": count, "results": results}, ensure_ascii=False).encode("utf-8")
+            _save_raw("jax", name, ".json", raw, len(df), source_url=url, job=job)
+            payload[name] = df
+            total += len(df)
+            note = "" if count in (None, len(df)) else f"（サイトの件数は {count}。合っていません）"
+            job.log("success" if not note else "warn",
+                    f"{name} — {len(df)} 銘柄・{n - 1} ページ{note}")
+        except Exception as e:
+            why = str(e)
+            job.log("error", f"{name}: {why}")
+            _manifest.failed(name, reason=why[:200], url=url or JAX_HOST + path, source="jax")
+            if "アクセス制限" in why:
+                break                                    # 断られたら残りも叩かない
+    return total
+
+
 def _jax_recent_file(template, back=12):
     """JAXの日付入り静的ファイル（{d}=YYYY-MM-DD）を直近営業日からさかのぼって取得する。
 
@@ -1940,6 +2032,10 @@ def fetch_jax(job):
         except Exception as e:
             job.log("error", f"{name}: {e}")
             _manifest.failed(name, reason=str(e), source="jax")
+
+    # サイトの裏のAPI（銘柄一覧 デイ・ナイト）
+    if not job.stop_flag.is_set():
+        fetch_jax_api_lists(job, payload)
 
     # 株式相場表（銘柄別の四本値。夜間の約定値はここにしかない）
     if not job.stop_flag.is_set():
@@ -4805,7 +4901,9 @@ MODE_ITEMS = {
                          + list(JSDA_FILE_TARGETS))]),
     "exstats": _dedup_keep([t["sheet"] for t in EXSTATS_TARGETS]),
     "jax": _dedup_keep([t[0] for t in JAX_CSV_TARGETS] + [t[0] for t in JAX_FILES]
-                       + ["JAX_株式相場表"]),   # 銘柄別の四本値（PDF）
+                       + ["JAX_株式相場表"]     # 銘柄別の四本値（PDF）
+                       + [t[0] for t in JAX_API_LISTS]   # サイトの裏のAPI（JSON）
+                       + ["JAX_相場表一覧"]),   # 相場表PDFが出ている日の一覧（API）
     "jpts": _dedup_keep([t[0] for t in (list(JPTS_MASTER) + list(JPTS_CSV)
                                         + list(JPTS_INFO_JS)
                                         + list(JPTS_DATED_CSV) + list(JPTS_DATED_XLSX))]
