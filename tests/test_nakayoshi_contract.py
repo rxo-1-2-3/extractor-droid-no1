@@ -188,3 +188,27 @@ class TestManifest:
         """仲良し君は files を読む。足すのはよいが消さない。"""
         src = open("core/manifest.py", encoding="utf-8").read()
         assert '"files"' in src
+
+
+class TestTidySheetsAreAdditive:
+    """整形版は**足すだけ**。元のシート名と列は触らない。"""
+
+    def test_整形の接尾辞(self):
+        from core.twolevel import TIDY_SUFFIX
+        assert TIDY_SUFFIX == "_整形"
+
+    def test_保護シートに整形版を作っても元は残る(self):
+        import pandas as pd
+        from core import bulk
+        import types
+        j = types.SimpleNamespace(logs=[])
+        j.log = lambda lv, m: None
+        orig = pd.DataFrame([{"a": 1}])
+        p = {"JAX_全銘柄_デイ": orig}
+        bulk.add_tidy_sheet(j, p, "JAX_全銘柄_デイ", b"", ".xlsx")
+        assert p["JAX_全銘柄_デイ"] is orig
+
+    def test_整形版は別名になる(self):
+        from core.twolevel import tidy_name
+        for s in PROTECTED_SHEETS:
+            assert tidy_name(s) != s

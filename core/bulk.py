@@ -1591,6 +1591,38 @@ def _jax_recent_file(template, back=12):
     return None, None
 
 
+def add_tidy_sheet(job, payload, sheet, raw, ext=".xlsx"):
+    """2段見出しの配布Excelから、見出しをほどいた版を**別シートとして足す**。
+
+    元のシートはそのまま残す。名前や列を変えると仲良し君が読めなくなるので、
+    整えたものは `<元の名前>_整形` という別の行き先に入れる。
+
+    ほどけなければ何もしない（無理に作らない）。返り値は足したかどうか。
+    """
+    try:
+        if not raw or str(ext).lower() not in (".xlsx", ".xls", ".xlsm"):
+            return False
+        from . import twolevel
+        from .utils import read_excel_bytes
+        grid = read_excel_bytes(raw, ext if str(ext).startswith(".") else ".xlsx",
+                                header=None)
+        out = twolevel.unfold(grid)
+        if out is None or out.empty:
+            return False
+        name = twolevel.tidy_name(sheet)
+        if name in payload:
+            return False
+        payload[name] = out
+        if job:
+            job.log("info", f"{name} — 2段見出しをほどいた版を足しました"
+                            f"（{len(out)}行 × {len(out.columns)}列）")
+        return True
+    except Exception as e:
+        if job:
+            job.log("warn", f"{sheet}: 見出しをほどけませんでした（{_short_err(e)}）")
+        return False
+
+
 def fetch_jax(job):
     """JapanAlternativeX（PTS）の規制・公表リストCSVを取得する。既定オフ。
     直GETは404。実際は /api/download に {url, filename} をPOSTしてCSVを受け取る方式。"""
@@ -1643,9 +1675,11 @@ def fetch_jax(job):
                 df = tidy
             _save_raw("jax", name, ".xlsx", raw, len(df), job=job)
             payload[name] = df.astype(str)
+            add_tidy_sheet(job, payload, name, raw, ".xlsx")
             job.log("success", f"{name} — {len(df)} 行（{u.rsplit('/', 1)[-1]}）")
         except Exception as e:
             job.log("error", f"{name}: {e}")
+            _manifest.failed(name, reason=str(e), source="jax")
 
     # 株式相場表（銘柄別の四本値。夜間の約定値はここにしかない）
     if not job.stop_flag.is_set():
@@ -2067,6 +2101,7 @@ def fetch_odx(job):
             name = f"{sheet}_{fupd}" if fupd else sheet
             _save_raw("odx", name, ext, raw, len(df), job=job)
             payload[sheet] = df.astype(str)
+            add_tidy_sheet(job, payload, sheet, raw, ext)
             total += len(df)
             cc = ""
             try:
@@ -2342,6 +2377,58 @@ def _note_internal_date(job, sheet, df, expect=None):
     return inside
 
 
+_META_DATE_RE = re.compile(r"^(20\d\d)[-/](\d{1,2})[-/](\d{1,2})")
+
+
+def _jpts_split_meta(lines, look=6):
+    """覚え書きの固まりと本体を、**空行**で切り分ける。
+
+    Japannextの配布CSVはこの形をしている。
+
+        Market,セッション,Date,Update Time (JST)      ← 覚え書き
+        DAY,J-Market 昼,2026-12-11,2026-12-11 09:17:54
+        ,,,                                          ← 空行
+        SYMBOL,SYMBOL,Security Name,Value (JPY)      ← 本当の見出し
+        6857,6857,ADVANTEST CORP.,13929828030
+
+        Update Time(JST),2026-12-11 09:18:05         ← 覚え書き（1行だけの形）
+        ,
+        Symbol,Security Name
+
+    空行までを落とさないと、覚え書きが見出しに採られて本当の列名が1行目の
+    データに落ち、列もそこで打ち切られる。売買代金別4,201行が
+    SYMBOL / Security Name / Value (JPY) を失っていたのがこれ。
+
+    返り値 (覚え書きの行, 本体の行, 覚え書きにあった日付)。
+    空行が無ければ (lines, [], "")＝そのまま使う。
+    """
+    for i, line in enumerate(lines[:look]):
+        if line.strip(", \t"):                 # 空行＝カンマと空白だけの行
+            continue
+        body = [x for x in lines[i + 1:]]
+        while body and not body[0].strip(", \t"):
+            body.pop(0)
+        if not body:
+            return lines, [], ""
+        head = lines[:i]
+        # 空行があるだけで切らない。覚え書きらしい印がある場合だけ切る。
+        # 印は実物に出ていた2つ: 先頭が Market, か、どこかに Update Time がある。
+        joined = " ".join(head).lower()
+        if not (joined.startswith("market,") or "update time" in joined):
+            return lines, [], ""
+        date = ""
+        for h in head:
+            for cell in h.split(","):
+                m = _META_DATE_RE.match(cell.strip().strip('"'))
+                if m:
+                    date = f"{m.group(1)}-{int(m.group(2)):02d}-{int(m.group(3)):02d}"
+                    break
+            if date:
+                break
+        return head, body, date
+    return lines, [], ""
+
+
 def _jpts_csv_df(raw):
     """Japannext CSV をDataFrameに。先頭のメタ行を落とす。
 
@@ -2366,6 +2453,11 @@ def _jpts_csv_df(raw):
             meta_date = parts[1]
         lines = lines[2:]
         text = "\n".join(lines)
+    else:
+        head, rest, got = _jpts_split_meta(lines)
+        if rest:
+            meta_date = got
+            lines, text = rest, "\n".join(rest)
     df = _jpts_fix_session(_df_from_csv_text(text))
     if meta_date and not df.empty and not any(
             str(c).strip().lower() in ("date", "日付") for c in df.columns):
@@ -2661,9 +2753,14 @@ def fetch_jpts(job):
                 df = _jpts_csv_df(raw) if kind == "dcsv" else _read_excel_bytes(raw, ".xlsx")
             got_dates[sheet] = datestr
             _jpts_store(job, payload, sheet, ext, raw, df, datestr)
+            if kind == "dxlsx":          # 信用残高などは2段見出し。整形版を別に足す
+                add_tidy_sheet(job, payload, f"Japannext_{datestr}_{sheet}",
+                               raw, ".xlsx")
         except Exception as e:
             payload[f"Japannext_{on}_{sheet}"] = pd.DataFrame([{"エラー": _short_err(e)}])
             job.log("error", f"{sheet}: {_short_err(e)}")
+            _manifest.failed(f"Japannext_{on}_{sheet}", reason=_short_err(e),
+                             source="jpts")
         job.done = i + 1
         job.rows = sum(len(v) for v in payload.values())
         if i < len(items) - 1 and not job.stop_flag.is_set():

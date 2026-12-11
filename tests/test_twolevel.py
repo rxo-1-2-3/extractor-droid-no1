@@ -1,0 +1,173 @@
+# -*- coding: utf-8 -*-
+"""2段見出しをほどく。
+
+信用残高系の配布Excelはタイトル行のあとに見出しが2行あり、上の行は横に結合
+されている。そのまま読むと列名が 0,1,2… になり、コード列も見つからない。
+JAX 8,449行・ODX 8,442行・Japannext 8,393行の計25,284行がこれだった。
+
+**元の表は書き換えない。** 整えた版を `<元の名前>_整形` として別に足す。
+名前や列を変えると仲良し君が読めなくなる。
+"""
+import sys
+
+import pandas as pd
+import pytest
+
+sys.path.insert(0, ".")
+from core import twolevel as T          # noqa: E402
+
+# 実物（ODX信用残高）と同じ形。タイトル3行＋2段見出し＋1銘柄2行。
+GRID = pd.DataFrame([
+    ["銘柄別信用取引残高\nOutstanding margin", None, None, None, None, None, None],
+    [None, None, None, None, "(単位：一株、一円)", None, None],
+    ["基準日/ As of:", "2026/12/09", None, None, None, None, None],
+    ["銘　　柄\nIssue", "コード\nCode", "ISINコード\n ISIN Code", None,
+     "合計 Total", None, None],
+    [None, None, None, None, "売残高\nOutstanding Sales", "前日比\nDaily Change",
+     "買残高\nOutstanding Purchases"],
+    ["極　洋", "13010", "JP3257200000", "株数", "0", "0", "200"],
+    [None, None, None, "金額", "0", "0", "908977"],
+])
+
+
+class TestCleanLabel:
+    @pytest.mark.parametrize("raw,want", [
+        ("合計 Total", "合計"),
+        ("売残高 Outstanding Sales", "売残高"),
+        ("銘　　柄\nIssue", "銘柄"),
+        ("ISINコード\n ISIN Code", "ISINコード"),
+        ("前日比\nDaily Change", "前日比"),
+        ("Outstanding Sales", "OutstandingSales"),   # 英語だけなら残す
+        ("", ""),
+        (None, ""),
+        ("nan", ""),
+    ])
+    def test_整える(self, raw, want):
+        assert T.clean_label(raw) == want
+
+    def test_数字は数字のまま(self):
+        assert T.clean_label("13010") == "13010"
+
+
+class TestFindHeaderRows:
+    def test_2段見出しを見つける(self):
+        assert T.find_header_rows(GRID) == [3, 4]
+
+    def test_1段なら1行(self):
+        df = pd.DataFrame([["コード", "銘柄名", "終値"], ["1301", "極洋", "4599"]])
+        assert T.find_header_rows(df) == [0]
+
+    def test_見出しが無ければ空(self):
+        df = pd.DataFrame([[1, 2, 3], [4, 5, 6]])
+        assert T.find_header_rows(df) == []
+
+
+class TestBuildNames:
+    def test_結合をほどいて右へ伸ばす(self):
+        names = T.build_names(GRID, [3, 4])
+        assert names[:4] == ["銘柄", "コード", "ISINコード", "列4"]
+        assert names[4] == "合計_売残高"
+        assert names[5] == "合計_前日比"
+        assert names[6] == "合計_買残高"
+
+    def test_同じ名前には番号を振る(self):
+        """「合計」が2列に結合されていれば、下の「前日比」は両方に付く。
+        同じ名前が2つできるので、2つ目に番号を振って見分けられるようにする。"""
+        g = pd.DataFrame([["合計", None], ["前日比", "前日比"]])
+        assert T.build_names(g, [0, 1]) == ["合計_前日比", "合計_前日比_2"]
+
+    def test_名無しの列は列Nにする(self):
+        g = pd.DataFrame([[None, "名前"], [None, "値"]])
+        assert T.build_names(g, [0, 1])[0] == "列1"
+
+
+class TestUnfold:
+    def test_ほどける(self):
+        out = T.unfold(GRID)
+        assert out is not None
+        assert list(out.columns)[:3] == ["銘柄", "コード", "ISINコード"]
+        assert "合計_売残高" in out.columns
+
+    def test_見出しより下だけが中身(self):
+        out = T.unfold(GRID)
+        assert len(out) == 2                      # 極洋の株数と金額
+        assert out.iloc[0]["コード"] == "13010"
+
+    def test_元の表を書き換えない(self):
+        before = GRID.copy()
+        T.unfold(GRID)
+        pd.testing.assert_frame_equal(GRID, before)
+
+    def test_空の表はNone(self):
+        assert T.unfold(pd.DataFrame()) is None
+
+    def test_1列ならNone(self):
+        assert T.unfold(pd.DataFrame([["a"], ["b"]])) is None
+
+    def test_見出しが無ければNone(self):
+        assert T.unfold(pd.DataFrame([[1, 2], [3, 4]])) is None
+
+    def test_全部空の列は落とす(self):
+        g = pd.DataFrame([["コード", "空", "値"], ["1301", None, "5"]])
+        out = T.unfold(g)
+        assert "空" not in out.columns
+
+
+class TestTidyName:
+    def test_整形がつく(self):
+        assert T.tidy_name("ODX信用残高") == "ODX信用残高_整形"
+
+    def test_31文字に収まる(self):
+        assert len(T.tidy_name("あ" * 40)) <= 31
+
+    def test_重複を避ける(self):
+        used = {"ODX信用残高_整形"}
+        assert T.tidy_name("ODX信用残高", used) != "ODX信用残高_整形"
+
+
+class TestAddTidySheet:
+    def job(self):
+        import types
+        j = types.SimpleNamespace(logs=[])
+        j.log = lambda lv, m: j.logs.append((lv, m))
+        return j
+
+    def _xlsx(self, grid):
+        import io
+        import openpyxl
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        for row in grid.values.tolist():
+            ws.append([None if (v is None or str(v) == "nan") else v for v in row])
+        buf = io.BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
+
+    def test_別シートとして足す(self):
+        from core import bulk
+        p = {"ODX信用残高": pd.DataFrame([{"0": 1}])}
+        assert bulk.add_tidy_sheet(self.job(), p, "ODX信用残高", self._xlsx(GRID))
+        assert "ODX信用残高" in p, "元のシートを消していない"
+        assert "ODX信用残高_整形" in p
+
+    def test_二重に足さない(self):
+        from core import bulk
+        raw = self._xlsx(GRID)
+        p = {}
+        bulk.add_tidy_sheet(self.job(), p, "x", raw)
+        assert bulk.add_tidy_sheet(self.job(), p, "x", raw) is False
+
+    def test_CSVには何もしない(self):
+        from core import bulk
+        p = {}
+        assert bulk.add_tidy_sheet(self.job(), p, "x", b"a,b\n1,2\n", ".csv") is False
+        assert p == {}
+
+    def test_空のbytesは何もしない(self):
+        from core import bulk
+        assert bulk.add_tidy_sheet(self.job(), {}, "x", b"") is False
+
+    def test_壊れていても落ちない(self):
+        from core import bulk
+        j = self.job()
+        assert bulk.add_tidy_sheet(j, {}, "x", b"PK\x03\x04broken") is False
