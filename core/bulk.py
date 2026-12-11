@@ -466,6 +466,8 @@ _CSV_HEAD_HINT = ("コード", "銘柄", "名称", "日付", "年月", "申込",
 _CSV_NUM_RE = re.compile(r"^[-+]?[\d.,%／/△▲\-　\s]+$")
 _CSV_HEAD_MAXLEN = 16      # 見出しのラベルらしい長さの上限
 _CSV_FIRST_BONUS = 0.5     # 1行目の下駄（注記が無いCSVでは見出しは1行目）
+# 証券コードの形（4桁数字、または3桁数字＋英字1つ。新しいコードは130Aなど）
+_CSV_CODE_RE = re.compile(r"^\d{3}[0-9A-Z]$")
 
 
 def _df_from_csv_text(text):
@@ -501,6 +503,14 @@ def _df_from_csv_text(text):
     # （注記が無いCSVでは見出しは1行目。「東証整理銘柄」のように短くて
     #  ヒント語を含むデータ行が、英語だけの本物の見出しに勝つのを防ぐ）。
     scan = list(range(min(25, len(rows))))
+    # 見出しは表の幅の大半にまたがる。1セルだけの表題や注記の行は候補から外す。
+    # 日証金の制限措置等一覧は「表題・注記3行・見出し」の順で、表題の
+    # 「貸借取引銘柄別制限措置等一覧」が1セルしかないのにヒント語「銘柄」の
+    # 割合が100%になって勝ち、369行が1列に潰れていた（2026-12-12）。
+    need = max(2, (width + 1) // 2)
+    wide = [i for i in scan if sum(1 for c in rows[i] if c.strip()) >= need]
+    if wide:
+        scan = wide
     hidx = max(scan, key=lambda i: _score(rows[i]) + (_CSV_FIRST_BONUS if i == 0 else 0))
     if _score(rows[hidx]) < 1.0:                        # 見出しらしさが弱い→従来規則(最大列数行)
         hidx = next((i for i, r in enumerate(rows) if len(r) == width), 0)
@@ -509,7 +519,10 @@ def _df_from_csv_text(text):
     # それはデータなので、見出しとして食べずに連番の列名を振る。
     # 食べていたせいで、毎回1銘柄が消えて列名もその日の1銘柄の値になっていた。
     chosen = [c.strip() for c in rows[hidx] if c.strip()]
-    if chosen and sum(1 for c in chosen if _CSV_NUM_RE.match(c)) / len(chosen) >= 0.3:
+    # 「130A」のような英字入りの銘柄コードも中身側の印として数える。
+    # 数字だけ見ていると、1行目が130Aの日に見出しと取り違えて1銘柄消える。
+    if chosen and sum(1 for c in chosen
+                      if _CSV_NUM_RE.match(c) or _CSV_CODE_RE.match(c)) / len(chosen) >= 0.3:
         hw = max(len(r) for r in rows)
         head = [f"col_{i + 1}" for i in range(hw)]
         body = [(r + [""] * hw)[:hw] for r in rows[hidx:]]
@@ -565,6 +578,103 @@ def _taisyaku_targets(job):
     return dict(TAISYAKU_FALLBACK)
 
 
+# お知らせの一覧。CSVの「制限措置等一覧」は申込停止と注意喚起しか持たず、
+# 増担保金徴収・選定取消・権利入札の結果は載らない。お知らせはその履歴。
+# 一覧はページのJSに JSON.stringify({...}) の形で埋め込まれている（<table>は無い）。
+# PDFの中身は取らない。制限措置の銘柄はCSVと重なるので（理念2）。
+TAISYAKU_NEWS = (
+    ("制限措置等", "/news/restrictive/"),
+    ("選定関係", "/news/cancel/"),
+    ("権利処理", "/news/tender/result/"),
+)
+TAISYAKU_NEWS_SHEET = "日証金_お知らせ一覧"
+_TAISYAKU_NEWS_OBJ = re.compile(r"JSON\.stringify\((\{.*?\})\)", re.S)
+
+
+def _taisyaku_news(html, base=TAISYAKU_BASE):
+    """お知らせページのJSから一覧を取り出す。[{日付, 区分, 表題, URL, サイズ}]。"""
+    out = []
+    for m in _TAISYAKU_NEWS_OBJ.finditer(html or ""):
+        try:
+            it = json.loads(m.group(1))
+        except (ValueError, TypeError):
+            continue
+        if not isinstance(it, dict) or not it.get("title"):
+            continue
+        url = str(it.get("url") or "")
+        out.append({
+            "日付": str(it.get("datetime") or it.get("date") or ""),
+            "区分": str(it.get("label") or ""),
+            "表題": str(it.get("title") or ""),
+            "URL": urllib.parse.urljoin(base, url) if url else "",
+            "サイズ": str(it.get("file_size") or ""),
+        })
+    return out
+
+
+def fetch_taisyaku_news(job, payload):
+    """日証金のお知らせ3種を1枚の一覧にする。返り値は件数。"""
+    rows, failed = [], []
+    for i, (label, path) in enumerate(TAISYAKU_NEWS):
+        url = urllib.parse.urljoin(TAISYAKU_BASE, path)
+        if i:
+            time.sleep(_HOST_MIN_INTERVAL)          # 理念1：続けて叩かない
+        try:
+            html = fetch_public_url(url, timeout=60).decode("utf-8", errors="replace")
+        except Exception as e:
+            failed.append(f"{label}: {_short_err(e)}")
+            _manifest.failed(f"{TAISYAKU_NEWS_SHEET}_{label}", reason=_short_err(e),
+                             url=url, source="taisyaku")
+            continue
+        got = _taisyaku_news(html)
+        if not got:
+            job.log("warn", f"{TAISYAKU_NEWS_SHEET}: {label} のお知らせを読めませんでした"
+                            "（ページの作りが変わった可能性）")
+            _manifest.failed(f"{TAISYAKU_NEWS_SHEET}_{label}", url=url, source="taisyaku",
+                             reason="JSの一覧が見つからない")
+            continue
+        rows.extend(got)
+        job.log("info", f"{TAISYAKU_NEWS_SHEET}: {label} {len(got)}件")
+    if not rows:
+        payload[TAISYAKU_NEWS_SHEET] = pd.DataFrame(
+            [{"結果": "取得できませんでした（" + "／".join(failed or ["一覧なし"]) + "）"}])
+        return 0
+    # ページのJSは「最新20件」と「全件」の両方に同じ記事を持っているので二重になる
+    df = (pd.DataFrame(rows).drop_duplicates(subset=["日付", "表題", "URL"])
+          .sort_values(["日付", "区分"], ascending=[False, True], kind="stable")
+          .reset_index(drop=True))
+    payload[TAISYAKU_NEWS_SHEET] = df
+    job.log("success", f"{TAISYAKU_NEWS_SHEET} — {len(df)}件")
+    return len(df)
+
+
+def _split_tally(df):
+    """表の末尾に付いた件数の行を本体から分ける。
+
+    日証金の制限措置等一覧は、銘柄の行のあとに「注意喚起,60」「申込停止,302」の
+    ような件数が並ぶ。本体に残すと 銘柄コード の列に 60 や 302 が入ってしまう。
+    末尾から見て「2列目が数字だけ・3列目から先が全部空」の行が続くあいだを
+    件数として切り出す（途中の行は見ない。捨てずに別の表で返す）。
+    """
+    if df is None or df.empty or df.shape[1] < 3:
+        return df, None
+    vals = df.astype(str).apply(lambda col: col.str.strip())
+    n = len(df)
+    i = n
+    while i > 0:
+        row = vals.iloc[i - 1]
+        rest_empty = all(v in ("", "nan", "None") for v in row.iloc[2:])
+        if rest_empty and re.fullmatch(r"\d+", row.iloc[1] or "") and row.iloc[0] not in ("", "nan"):
+            i -= 1
+        else:
+            break
+    if i == n or i == 0:
+        return df, None
+    tally = pd.DataFrame({"区分": vals.iloc[i:, 0].tolist(),
+                          "件数": pd.to_numeric(vals.iloc[i:, 1]).tolist()})
+    return df.iloc[:i].reset_index(drop=True), tally
+
+
 def fetch_taisyaku(job):
     job.log("info", "日本証券金融から貸借取引情報を取得します")
     payload, total = {}, 0
@@ -576,14 +686,22 @@ def fetch_taisyaku(job):
                 raw = _zip_safe_first_bytes(raw)        # 展開爆弾ガード付きで先頭エントリを読む
             df = _df_from_csv_text(_decode_csv(raw))
             _save_raw("taisyaku", sheet, ".csv", raw, len(df), job=job)
+            df, tally = _split_tally(df)
             payload[sheet] = df
             total += len(df)
             job.log("success", f"{sheet} — {len(df)} 行")
+            if tally is not None:
+                payload[f"{sheet}_件数"] = tally
+                job.log("info", f"{sheet} の末尾の件数{len(tally)}行は {sheet}_件数 に分けました")
         except Exception as e:
             job.log("error", f"{sheet} の取得に失敗: {e}")
             payload[sheet] = pd.DataFrame([{"エラー": str(e)}])
+            _manifest.failed(sheet, reason=str(e)[:200], url=url, source="taisyaku")
         if job.stop_flag.is_set():
             break
+    if not job.stop_flag.is_set() and _included(job, TAISYAKU_NEWS_SHEET):
+        time.sleep(_HOST_MIN_INTERVAL)
+        total += fetch_taisyaku_news(job, payload)
     job.rows = total
     return payload
 
