@@ -2685,6 +2685,68 @@ def _jpts_wait_prev(job, payload, require, got_dates, opts, now=None, sleep=None
     return [s for s, _k, _t in pending]
 
 
+JPTS_MARGIN_INFO = "https://www.japannext.co.jp/ja/margin_info"
+JPTS_NOTICE_SHEET = "Japannext_権利処理お知らせ"
+JPTS_NOTICE_KEEP = 6          # 原本として残すPDFの本数（新しい順）
+_NOTICE_ROW_RE = re.compile(
+    r"<tr[^>]*class='data_row[^']*'[^>]*>\s*<td>([\d-]{10})</td>\s*<td>\s*"
+    r"<a[^>]*href='([^']+\.pdf)'[^>]*>([^<]+)", re.I)
+
+
+def _jpts_notices(html):
+    """権利処理お知らせの一覧（日付・表題・URL）。
+
+    掲載ページは表になっていて、1行＝1件。リンクは**シングルクォート**で
+    書かれている。株式分割の権利落に伴うPTS制度信用取引の扱いが載るので、
+    権利落_価格調整（JPX側）と対になる情報。
+    """
+    out = []
+    for m in _NOTICE_ROW_RE.finditer(html or ""):
+        out.append({"日付": m.group(1),
+                    "表題": m.group(3).strip(),
+                    "URL": m.group(2)})
+    return out
+
+
+def fetch_jpts_notices(job, payload):
+    """権利処理お知らせを一覧にして、新しいものは原本も残す。"""
+    if not _included(job, JPTS_NOTICE_SHEET):
+        return 0
+    try:
+        raw = fetch_public_url(JPTS_MARGIN_INFO, timeout=60)
+    except Exception as e:
+        job.log("warn", f"{JPTS_NOTICE_SHEET}: {_short_err(e)}")
+        _manifest.failed(JPTS_NOTICE_SHEET, reason=_short_err(e),
+                         url=JPTS_MARGIN_INFO, source="jpts")
+        payload[JPTS_NOTICE_SHEET] = pd.DataFrame(
+            [{"結果": f"取得できませんでした（{_short_err(e)}）"}])
+        return 0
+    rows = _jpts_notices(raw.decode("utf-8", errors="replace"))
+    if not rows:
+        job.log("info", f"{JPTS_NOTICE_SHEET}: 該当なし（掲載が1件もありません）")
+        _manifest.none_today(JPTS_NOTICE_SHEET, source="jpts",
+                             url=JPTS_MARGIN_INFO, reason="掲載が0件")
+        payload[JPTS_NOTICE_SHEET] = pd.DataFrame([{"結果": "該当なし（掲載0件）"}])
+        return 0
+    payload[JPTS_NOTICE_SHEET] = pd.DataFrame(rows)
+    job.log("success", f"{JPTS_NOTICE_SHEET} — {len(rows)} 件")
+    # 新しいものだけ原本を残す。全部落とすと毎回18本叩くことになる。
+    kept = 0
+    for r in rows[:JPTS_NOTICE_KEEP]:
+        name = r["URL"].rsplit("/", 1)[-1].replace(".pdf", "")
+        try:
+            time.sleep(_HOST_MIN_INTERVAL)
+            body = fetch_public_url(r["URL"], timeout=90)
+            _save_raw("jpts", name, ".pdf", body, 0,
+                      source_url=r["URL"], job=job)
+            kept += 1
+        except Exception as e:
+            job.log("warn", f"{name}: {_short_err(e)}")
+    if kept:
+        job.log("info", f"{JPTS_NOTICE_SHEET} — 原本 {kept} 本を残しました")
+    return len(rows)
+
+
 def fetch_jpts(job):
     """Japannext 詳細データ（CSV/JSON/信用残高xlsx）を網羅取得する。既定オフ。
 
@@ -2767,6 +2829,9 @@ def fetch_jpts(job):
             sleep_interruptible(wait, job.stop_flag)       # 理念1：必ず待つ
     if require and not job.stop_flag.is_set():
         _jpts_wait_prev(job, payload, require, got_dates, opts)
+    if not job.stop_flag.is_set():
+        fetch_jpts_notices(job, payload)       # 権利処理お知らせ（株式分割の権利落）
+        job.rows = sum(len(v) for v in payload.values())
     if not payload:                                        # 全件スキップ等＝空のまま返さない
         note = "すべて本日取得済みのためスキップ" if skipped else "取得対象がありません"
         payload["スキップ一覧"] = pd.DataFrame(
@@ -2804,6 +2869,9 @@ REGIONAL_FSE_MONTHLY = [
     ("福証_月末時価総額", "xlsx", f"{_FSE}/files/lir_bra/{{ym}}mjika.xlsx"),
     ("福証_業種別時価総額", "pdf", f"{_FSE}/files/lir_ind/{{ym}}gjika.pdf"),
     ("福証_上場会社一覧", "pdf", f"{_FSE}/files/lir_cmn/{{ym}}kaisya.pdf"),
+    # サイトのクロール結果(2026-12-11)で見つけた月次。info/detail.php から配られている。
+    # 月次の取引状況（総売買高・売買代金・一日平均・立会日数、上場会社数つき）。
+    ("福証_月次取引状況", "pdf", f"{_FSE}/files/cnt_inf/{{ym}}torihiki.pdf"),
 ]
 # 福証：静的URL（日付を含まない定点ファイル）
 REGIONAL_FSE_STATIC = [
@@ -2858,6 +2926,12 @@ REGIONAL_NSE_MONTHLY = [
     ("名証_月報株式投信", "pdf", f"{_NSE}/market/statistics/monthly/files/gepo_kabu_{{ym2}}.pdf"),
     ("名証_月報債券", "pdf", f"{_NSE}/market/statistics/monthly/files/gepo_saiken_{{ym2}}.pdf"),
     ("名証_月報参考統計", "pdf", f"{_NSE}/market/statistics/monthly/files/gepo_sanko_{{ym2}}.pdf"),
+    # クロール結果(2026-12-11)で見つけた配布。掲載ページは
+    # /market/statistics/etf/ と /market/statistics/reit/。
+    # ETFは受益者調査、REITは投資主調査（所有者別の投資主数・口数）。
+    # 毎月ではなく出たときだけなので、無い月は「該当なし」になる。
+    ("名証_ETF受益者調査", "xlsx", f"{_NSE}/market/statistics/table/files/ETF{{ym}}.xlsx"),
+    ("名証_REIT投資主調査", "xlsx", f"{_NSE}/market/statistics/table/files/REIT{{ym}}.xlsx"),
 ]
 
 
@@ -3446,8 +3520,10 @@ def _tables_from_html(html):
 # リンクは <a href> だけでなく **<select><option value>** に入っていることがある
 # （札証の空売り集計日次は4,419個のoptionが日付ごとのPDF）。両方見る。
 # どのPDFを取るかは推測せず、実際にページを見て決めた形だけを書いてある。
+# 引用符はダブルだけではない。Japannextの権利処理お知らせは href='...' で
+# 書かれていて、ダブルだけ見ていたら18本とも見つからなかった（2026-12-11）。
 _PAGE_FILE_RE = re.compile(
-    r'(?:href|value)\s*=\s*"([^"]+?\.(?:pdf|xlsx?|csv))"', re.I)
+    r"""(?:href|value)\s*=\s*(["'])([^"']+?\.(?:pdf|xlsx?|csv))\1""", re.I)
 
 # シート名 → (ファイル名の形, 新しい順に並べたとき最後を取るか)
 # 日付や年月が入るものは名前順＝日付順になるので、最後が最新。
@@ -3480,7 +3556,7 @@ def _files_on_page(html, base):
     """ページに載っているファイルのURL。<a href> と <option value> の両方を見る。"""
     out, seen = [], set()
     for m in _PAGE_FILE_RE.finditer(html or ""):
-        u = urllib.parse.urljoin(base, m.group(1))
+        u = urllib.parse.urljoin(base, m.group(2))
         if u not in seen:
             seen.add(u)
             out.append(u)
@@ -4363,7 +4439,10 @@ MODE_ITEMS = {
                        + ["JAX_株式相場表"]),   # 銘柄別の四本値（PDF）
     "jpts": _dedup_keep([t[0] for t in (list(JPTS_MASTER) + list(JPTS_CSV)
                                         + list(JPTS_INFO_JS)
-                                        + list(JPTS_DATED_CSV) + list(JPTS_DATED_XLSX))]),
+                                        + list(JPTS_DATED_CSV) + list(JPTS_DATED_XLSX))]
+                        # クロール結果(2026-12-11)で見つけた配布。
+                        # 株式分割の権利落に伴うPTS制度信用取引の扱い。
+                        + [JPTS_NOTICE_SHEET]),
     "regional": _dedup_keep(
         [t[0] for t in (list(REGIONAL_FSE_DATED) + list(REGIONAL_FSE_MONTHLY) + list(REGIONAL_FSE_STATIC))]
         + [t[0] for t in list(REGIONAL_SSE_STATIC)] + ["札証_日報"]
