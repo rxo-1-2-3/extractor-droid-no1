@@ -98,6 +98,9 @@ def catalog():
     for name, _tpl in bulk.JAX_FILES:
         _add(jax, name, {"xlsx"})
     _add(jax, "JAX_株式相場表", {"pdf"})      # 銘柄別の四本値はPDFのみ
+    for name, *_rest in bulk.JAX_API_LISTS:
+        _add(jax, name, {"json"})               # サイトの裏のAPI
+    _add(jax, "JAX_相場表一覧", {"json"})
 
     jpts = {}
     for name, _u in bulk.JPTS_MASTER:
