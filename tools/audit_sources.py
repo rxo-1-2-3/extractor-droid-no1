@@ -215,12 +215,23 @@ def check_notation(sheet, df):
             notes.append(f"{col}列のコードが5桁（{five[0]} 等。4桁＋チェック桁）")
             break
 
-    # 14) 列が異常に多い（行より多い）＝縦横が逆に読めている疑い。
+    # 14) メタ行を見出しにしてしまっている。Japannextの配布CSVは先頭に
+    #     「Market,セッション,Date,Update Time」などの覚え書きが1〜2行あり、
+    #     本当の見出しはその下にある。覚え書きを見出しに採ると、本当の列名が
+    #     1行目のデータに落ちて、列もそこで打ち切られる。
+    #     売買代金別 4,201行が SYMBOL/Security Name/Value(JPY) を失っていた。
+    _meta = sum(1 for c in cols if c in ("Market", "セッション", "Date", "TIME")
+                or c.startswith("Update Time")
+                or re.fullmatch(r"20\d\d-\d\d-\d\d.*", c))
+    if cols and len(cols) <= 5 and _meta >= max(1, len(cols) - 1):
+        notes.append("先頭の覚え書き行を見出しに採っている（本当の列名が下の行に落ちている）")
+
+    # 15) 列が異常に多い（行より多い）＝縦横が逆に読めている疑い。
     #     JPXの検索索引は1行×2,462列になっていた。本来は行が並ぶ表。
     if len(cols) > 60 and len(cols) > max(2, len(df)) * 2:
         notes.append(f"1行あたり{len(cols)}列で行数は{len(df)}。縦横が逆に読めている疑い")
 
-    # 15) 2段見出し（タイトル行のあとに見出しが2行ある配布Excel）の疑い。
+    # 16) 2段見出し（タイトル行のあとに見出しが2行ある配布Excel）の疑い。
     #     見出しが取れていないのに行数が多いときは、だいたいこれ。
     if unnamed and len(df) > 50:
         notes.append("2段見出しの配布Excelで見出しが取れていない疑い（結合に乗らない）")
@@ -697,6 +708,8 @@ def _save_sheets(group, payload):
             continue
         try:
             name = clean_file_stem(str(sheet), ".csv")
+            if not name.lower().endswith(".csv"):
+                name += ".csv"          # 付かないことがある。recheck の glob が外れる
             df.to_csv(os.path.join(d, name), index=False, encoding="utf-8-sig")
         except Exception:
             pass
@@ -718,7 +731,9 @@ def recheck():
     for gdir in sorted(glob.glob(os.path.join(base, "*"))):
         group = os.path.basename(gdir)
         mode = GROUPS.get(group, {}).get("mode", group)
-        for path in sorted(glob.glob(os.path.join(gdir, "*.csv"))):
+        paths = [q for q in sorted(glob.glob(os.path.join(gdir, "*")))
+                 if not os.path.isdir(q)]
+        for path in paths:
             try:
                 df = pd.read_csv(path, dtype=str, keep_default_na=False,
                                  na_values=[""], low_memory=False)
@@ -758,6 +773,10 @@ def recheck():
                 "抽出ロイド君で使えるページ名": MODES.get(mode, {}).get("label", mode),
             })
             out.append(r)
+    if not out:
+        # 0件で上書きすると記録が消える。実際に消して作り直した（2026-12-11）。
+        print("検査できる表が1枚も見つかりませんでした。記録は書き換えません。")
+        return 1
     p = os.path.join(_out_dir(), JSONL)
     with open(p, "w", encoding="utf-8") as f:
         for r in out:
@@ -861,6 +880,30 @@ _HTTP_RE = re.compile(r"(HTTP\s*\d{3}|403|404|405|アクセス制限|タイム�
                       r"見つからない|データがありません|構成変更)")
 
 
+_META_COLS = ("Market", "セッション", "Date", "TIME")
+
+
+def meta_header(header):
+    """「ヘッダー項目すべて」が先頭の覚え書き行なら True。
+
+    Japannextの配布CSVは先頭に Market,セッション,Date,Update Time などの
+    覚え書きが1〜2行あり、本当の見出しはその下にある。覚え書きを見出しに採ると
+    本当の列名が1行目のデータに落ち、列もそこで打ち切られる。
+    売買代金別 4,201行が SYMBOL / Security Name / Value (JPY) を失っていた。
+    """
+    cols = [c.strip() for c in (header or "").split(" / ") if c.strip()]
+    if not cols or len(cols) > 5:
+        return False
+    # 「Update Time」「TIME」や日付そのものが列名にあるのが決め手。
+    # これが無ければ本物の見出しとみなす（Date / Symbol は本物）。
+    strong = [c for c in cols
+              if c.startswith("Update Time") or c == "TIME"
+              or re.fullmatch(r"20\d\d-\d\d-\d\d.*", c)]
+    if not strong:
+        return False
+    return all(c in _META_COLS or c in strong for c in cols)
+
+
 def refine(r):
     """1行しかない表が「取得失敗のお知らせ」か「本当に1件だけ」かを分ける。
 
@@ -871,6 +914,8 @@ def refine(r):
     header = [h.strip() for h in (r.get("ヘッダー項目すべて") or "").split(" / ") if h.strip()]
     notes = [n for n in (r.get("概要") or "").split("；") if n.strip()]
     notes = [n for n in notes if "1行だけ" not in n and n != "ずれは見つからなかった"]
+    if meta_header(r.get("ヘッダー項目すべて")) and not any("覚え書き" in n for n in notes):
+        notes.insert(0, "先頭の覚え書き行を見出しに採っている（本当の列名が下の行に落ちている）")
     if rows is None or rows > 1:
         r["概要"] = "；".join(notes) if notes else "ずれは見つからなかった"
         d = DIAGNOSIS.get(r.get("取得内容") or "")
