@@ -28,14 +28,44 @@ from .utils import bare_code
 CODE_KEYS = ("コード", "証券コード", "銘柄コード", "銘柄", "Local Code", "Code", "LocalCode")
 
 # ソース名 → 頭文字
-SRC_INITIAL = {"jpx": "J", "taisyaku": "N", "pts": "P", "jsda": "S",
-               "jax": "X", "odx": "O", "yahoo": "Y"}
+# 以前は知らないソースを「先頭1文字の大文字」にしていたので、jpts（Japannext詳細）・
+# jscc・jasdec・jindex がみな「J」（＝JPX）になり、出所を取り違えていた。
+# 知らないソースは名前そのものを付ける（ぶつからない）。
+SRC_INITIAL = {"jpx": "J", "taisyaku": "N", "pts": "P", "jpts": "P", "jsda": "S",
+               "jsda_貸借": "S", "jax": "X", "odx": "O", "yahoo": "Y",
+               "fse": "福証", "sse": "札証", "nse": "名証", "kabutan": "株探",
+               "karauri": "空売り機関", "jasdec": "JASDEC", "jscc": "JSCC",
+               "tvscan": "TV", "jindex": "JPX指数", "jfut": "JPX先物"}
 # 列の並び順の優先度（小さいほど左）。JPXが最優先、Yahooは右。
-INIT_PRIORITY = {"J": 0, "N": 1, "P": 2, "O": 3, "S": 4, "X": 5, "Y": 9}
+INIT_PRIORITY = {"J": 0, "株価": 0, "N": 1, "P": 2, "O": 3, "S": 4, "X": 5, "Y": 9}
+PRICE_INITIAL = "株価"      # DBの株価（JPX優先・無い日はYahoo）。出所は「株価_出所」列
 
 
 def _initial(source):
-    return SRC_INITIAL.get(str(source).lower(), str(source)[:1].upper() or "X")
+    s = str(source or "").strip()
+    return SRC_INITIAL.get(s.lower(), s or "不明")
+
+
+def _latest_files(job, as_of=None, sources=None):
+    """(取得先, シート)ごとに一番新しい原本。古いものが混ざっていればログに出す。"""
+    recs = store.bulk_files_latest(as_of)
+    if sources is not None:
+        recs = [r for r in recs if r.get("source") in sources]
+    days = sorted({r.get("fetched_on") for r in recs if r.get("fetched_on")})
+    if job is not None and days:
+        job.log("info", f"一括DLの原本 {len(recs)} 件を使います（取得日 {days[0]}〜{days[-1]}。"
+                        "シートごとに一番新しいもの）")
+        try:
+            newest = datetime.date.fromisoformat(days[-1])
+            old = [r for r in recs if r.get("fetched_on")
+                   and (newest - datetime.date.fromisoformat(r["fetched_on"])).days > 7]
+            if old:
+                eg = "、".join(f"{r['source']}:{r['sheet']}（{r['fetched_on']}）" for r in old[:3])
+                job.log("warn", f"1週間より古い原本が {len(old)} 件あります（例: {eg}）。"
+                                "列の「〇_取得日」で確かめてください")
+        except ValueError:
+            pass
+    return recs
 
 
 def _clean(s):
@@ -48,7 +78,9 @@ def _canon_code(v):
     それ以外（4桁数字 1301 / 4桁英数 130A / .T 付き 7203.T）は bare_code の結果のまま。
     これで『1301』と『13010』が同一銘柄として1行に揃う（コードのみ行の交互ズレ対策）。"""
     c = bare_code(_clean(v))
-    if re.fullmatch(r"\d{5}", c):
+    # 5桁目はチェック桁。130A のような英字入りのコードも 130A0 で来る（ODX・JAX）。
+    # 以前は数字5桁だけを直していて、英字入りの銘柄が「コード不正」で毎回落ちていた
+    if re.fullmatch(r"\d{3}[0-9A-Z]\d", c):
         return c[:4]
     return c
 
@@ -300,11 +332,14 @@ def _read_bulk_file(path):
     if ext == ".csv":
         df = _read_csv_raw(path)
         return [df] if df is not None else []
-    from .utils import read_excel_bytes
+    from .utils import read_excel_frames
     with open(path, "rb") as f:
         raw = f.read()
     try:
-        return [read_excel_bytes(raw, path, header=None)]   # .xls も xlrd.open_workbook で読める
+        # **全シートを読む。** 以前は先頭シートだけで、ODX日報（2枚目が株券）や
+        # 信用残高のxlsx（2枚目以降に銘柄別）が横結合に入っていなかった
+        book = read_excel_frames(raw, sheet_name=None, header=None, dtype=str)
+        return [df for df in book.values() if df is not None and not df.empty]
     except Exception:
         head = raw.lstrip()[:16].lower()                    # 拡張子はxlsでも実体がHTML/PDFのことがある
         if head[:5] == b"%pdf-":
@@ -316,8 +351,18 @@ def _read_bulk_file(path):
         return []
 
 
+_SUB_HEAD = re.compile(r"^(数量|金額|株数|件数|残高|前週比|前日比|上場比|発行済比|増減|売|買|"
+                       r"売残|買残|新規|返済|合計|一般|制度|比率|倍率|前週比\(%\)|前日比\(%\))$")
+
+
+def _is_blank(v):
+    s = _clean(v)
+    return s == "" or s.lower() in ("nan", "none")
+
+
 def _find_header(df):
-    """上から20行を走査して、本当の見出し行を探す。見つからなければ0行目。"""
+    """上から20行を走査して、本当の見出し行を探す。見つからなければ None。
+    （ODX・JAX・JPXマスターの元シートもこれを使う。**見出しの形を変えない**こと）"""
     for i in range(min(20, len(df))):
         vals = [_clean(v) for v in df.iloc[i].values]
         if any(v in CODE_KEYS for v in vals):
@@ -327,10 +372,112 @@ def _find_header(df):
     return None
 
 
+def _find_header_2row(df):
+    """_find_header と同じだが、**2段見出し**（上段「信用売残高」・下段「数量／前週比」）なら
+    上下をつなぐ。まとめ（横結合・信用残・PTS）の中だけで使う（元のシートは変えない）。
+
+    上段だけを見出しにすると下段のある列が「col_5」のような名前になり、
+    信用残まとめで何の数字か分からなかった。
+      ・見出しの文字は英語の訳（「コード Code」「前日比 Daily Change」）を落として見る
+      ・コードの欄がある行を上段とし、すぐ下の行に内訳の言葉（数量・前日比・上場比…）が
+        2つ以上あれば下段としてつなぐ。英語だけのセルは訳なので使わない
+    """
+    from .twolevel import clean_label
+    ascii_only = re.compile(r"^[\x00-\x7f]+$")
+    look = min(20, len(df))
+    labels = [[clean_label(v) for v in df.iloc[i].values] for i in range(look)]
+    # 「銘柄」だけの行（銘柄名の欄の見出し）より、「コード」のある行を先に探す
+    order = [i for i in range(look) if any(v in _STRONG_CODE_KEYS for v in labels[i])] or \
+            [i for i in range(look) if any(v in CODE_KEYS for v in labels[i])]
+    for i in order[:1]:
+        raw_top = labels[i]
+        vals = [v if v else "" for v in raw_top]
+        start = i + 1
+        if start < len(df):
+            sub = [clean_label(v) for v in df.iloc[start].values]
+            sub = ["" if (not v or ascii_only.match(v)) else v for v in sub]
+            code_j = next((j for j, v in enumerate(vals) if v in _STRONG_CODE_KEYS),
+                          next(j for j, v in enumerate(vals) if v in CODE_KEYS))
+            if not sub[code_j] and sum(1 for v in sub if _SUB_HEAD.match(v)) >= 2:
+                carry, names = "", []
+                for j, t in enumerate(vals):
+                    carry = t or carry
+                    if sub[j] and sub[j] != carry:
+                        names.append(f"{carry}_{sub[j]}" if carry else sub[j])
+                    else:
+                        names.append(t)
+                vals, start = names, start + 1
+        out = df.iloc[start:].reset_index(drop=True)
+        out.columns = [v if v else f"col_{j}" for j, v in enumerate(vals)]
+        return out
+    return None
+
+
+def _header_frame(df):
+    """見出しを見つけて表にする（2段見出しはつなぐ）。"""
+    return _find_header_2row(df)
+
+
+_UNIT_WORDS = {"株数", "金額", "数量", "代金"}
+
+
+def _spread_units(df, ccol):
+    """1銘柄を「株数」「金額」の2行で書く表（ODX・JAX・Japannextの信用残）を1行にする。
+
+    2行目はコードの欄が空なので、そのままだと「コード不正」で金額の行が丸ごと落ちていた。
+    上のコードを下へ埋めてから、株数・金額をそれぞれ列にする（〇〇_株数 / 〇〇_金額）。
+    """
+    unit = None
+    d = df.copy()
+    for c in d.columns:
+        if c == ccol:
+            continue
+        # 「株数 Shs.」「金額 Val.」のように英語が付くこともある
+        vals = d[c].dropna().astype(str).str.strip().str.split().str[0]
+        vals = vals[vals.notna() & (vals != "")]
+        if len(vals) >= 4 and vals.isin(_UNIT_WORDS).mean() > 0.6:
+            unit = c
+            d[c] = d[c].astype(str).str.strip().str.split().str[0]
+            break
+    if unit is None:
+        return df
+    code = d[ccol].astype(object).where(~d[ccol].map(_is_blank))
+    d[ccol] = code.ffill()
+    d = d[d[unit].astype(str).str.strip().isin(_UNIT_WORDS)]
+    keep_once = [c for c in d.columns
+                 if c not in (ccol, unit) and not twolevel_numeric(d[c])]
+    out = None
+    for u in [x for x in pd.unique(d[unit].astype(str).str.strip())]:
+        part = d[d[unit].astype(str).str.strip() == u].drop(columns=[unit])
+        part = part.drop_duplicates(subset=[ccol])
+        if out is None:
+            ren = {c: f"{c}_{u}" for c in part.columns if c != ccol and c not in keep_once}
+            out = part.rename(columns=ren)
+        else:
+            part = part[[ccol] + [c for c in part.columns if c != ccol and c not in keep_once]]
+            out = out.merge(part.rename(columns={c: f"{c}_{u}" for c in part.columns if c != ccol}),
+                            on=ccol, how="left")
+    return out if out is not None else df
+
+
+def twolevel_numeric(col):
+    """数の列か（株数・金額で分ける列）。文字の列（銘柄名・ISIN）は1回だけ持つ。"""
+    vals = col.dropna().astype(str).str.replace(",", "").str.strip()
+    vals = vals[vals != ""]
+    if vals.empty:
+        return False
+    return vals.str.fullmatch(r"-?\d+(\.\d+)?").mean() > 0.7
+
+
+_STRONG_CODE_KEYS = tuple(k for k in CODE_KEYS if k != "銘柄")
+
+
 def _code_column(df):
-    for c in df.columns:
-        if _clean(c) in CODE_KEYS:
-            return c
+    """コードの列。「銘柄」（銘柄名のことが多い）は、ほかに無いときだけ。"""
+    for keys in (_STRONG_CODE_KEYS, CODE_KEYS):
+        for c in df.columns:
+            if _clean(c) in keys:
+                return c
     return None
 
 
@@ -343,12 +490,15 @@ def _prefix_values(df, initial):
 def _normalize_frame(df, initial, fetched_on=None, qa=None):
     """一括DL配布ファイルの1シートを正規化し、頭文字接頭辞と取得日列を付ける。
     同名列は捨てずに一意化し、コード不正の行は除外するが件数・例を品質レポートへ記録する。"""
-    df = _find_header(df)
+    df = _header_frame(df)
     if df is None:
         return None
+    df = _unique_columns(df, qa, f"{initial}:見出し")   # 同じ見出しが2つあると列が表で返って落ちる
     ccol = _code_column(df)
     if not ccol:
         return None
+    df = df.drop(columns=[c for c in df.columns if c == "証券コード" and c != ccol])
+    df = _spread_units(df, ccol)
     df = df.rename(columns={ccol: "証券コード"})
     _orig = df["証券コード"].astype(str)
     df["証券コード"] = _orig.map(_canon_code)
@@ -365,6 +515,14 @@ def _normalize_frame(df, initial, fetched_on=None, qa=None):
                "例: " + ",".join(bad["証券コード"].astype(str).head(5)))
     df = df[valid]
     if df.empty:
+        return None
+    dup = int(df["証券コード"].duplicated().sum())
+    if dup and dup > max(3, len(df) * 0.01):
+        # 1銘柄に何行もある表（空売り残高の機関別・貸借の有担保/無担保 など）を
+        # 先頭の1行に潰すと、残りの行が黙って消える（理念3）。横結合には入れない
+        if qa is not None:
+            qa.add("1銘柄に複数行の表は横結合に入れない", initial, dup,
+                   f"{len(df)}行・{df['証券コード'].nunique()}銘柄（元のファイルにそのまま残っています）")
         return None
     df = _unique_columns(df, qa, f"{initial}:正規化")               # 同名列を捨てずに一意化
     df = _prefix_values(df, initial)
@@ -384,6 +542,8 @@ def _db_frame(rows, initial, category, latest=True, qa=None):
     if latest and "date" in d.columns:
         d = d.sort_values("date").groupby("code").tail(1)
     d["証券コード"] = d["code"].map(_canon_code)
+    if initial == PRICE_INITIAL and "source" in d.columns:     # 株価はJPXかYahooかを残す
+        d["出所"] = d["source"].map(lambda v: "JPX" if str(v).upper() == "J" else "Yahoo")
     # name（銘柄名）は先頭の属性列と重複するので落とす
     d = d.drop(columns=["code", "updated_at", "source", "name"], errors="ignore")
     date_col = f"{initial}_{category}_日付"
@@ -412,9 +572,10 @@ def _from_db(as_of=None, qa=None):
 
     pr = store.fetch_prices(end=as_of)
     if pr:
-        f = _db_frame(pr, "Y", "株価", qa=qa)
+        # 株価はJPX優先で1日1行（無い日だけYahoo）。以前は全部「Y_」と書いていた
+        f = _db_frame(pr, PRICE_INITIAL, "株価", qa=qa)
         if f is not None:
-            frames.append(("Y:株価", f))
+            frames.append(("株価", f))
 
     mg = store.fetch_margins(end=as_of)
     if mg:
@@ -437,6 +598,8 @@ def _ts_frame(rows, initial, start=None, end=None, qa=None):
     d = _unique_columns(d, qa, f"{initial}:時系列").reset_index(drop=True)
     d["証券コード"] = d["code"].map(_canon_code)
     d = d.rename(columns={"date": "日付"})
+    if initial == PRICE_INITIAL and "source" in d.columns:     # 株価はJPXかYahooかを残す
+        d["出所"] = d["source"].map(lambda v: "JPX" if str(v).upper() == "J" else "Yahoo")
     d = d.drop(columns=["code", "updated_at", "source", "name"], errors="ignore")
     if start:
         d = d[d["日付"] >= start]
@@ -469,9 +632,9 @@ def build_timeseries(job, start=None, end=None):
                 if f is not None:
                     frames.append((f"{init}:指標", f))
 
-    f = _ts_frame(store.fetch_prices(start=start, end=end), "Y", start, end, qa=qa)
+    f = _ts_frame(store.fetch_prices(start=start, end=end), PRICE_INITIAL, start, end, qa=qa)
     if f is not None:
-        frames.append(("Y:株価", f))
+        frames.append(("株価", f))
     f = _ts_frame(store.fetch_margins(start=start, end=end), "Y", start, end, qa=qa)
     if f is not None:
         frames.append(("Y:信用", f))
@@ -524,7 +687,9 @@ def _order_columns(cols, head):
 
 # 信用残まとめ対象の一括DLシート（残高系を拾い、料率・対象銘柄・市況などは除く）
 _MARGIN_SHEET = re.compile(r"信用|貸借|残高|取組|日々公表|margin|outstanding|publication|current", re.I)
-_MARGIN_EXCLUDE = re.compile(r"料率|品貸|rate|対象銘柄|制限措置|市況|overview|規制|停止", re.I)
+# 「制度信用貸借_選定銘柄」「貸借猶予期間」は銘柄の一覧で残高ではない（まとめに入れていた）
+_MARGIN_EXCLUDE = re.compile(r"料率|品貸|rate|対象銘柄|制限措置|市況|overview|規制|停止|"
+                             r"選定|取消|猶予|一覧", re.I)
 
 
 def build_margin(job, as_of=None):
@@ -545,7 +710,7 @@ def build_margin(job, as_of=None):
     if f is not None:
         frames.append(("J:制度/一般内訳", f))
 
-    for rec in store.bulk_files_on(None):                             # 一括DLの残高系
+    for rec in _latest_files(job, as_of):                             # 一括DLの残高系
         path, sheet, source = rec["path"], rec["sheet"], rec["source"]
         if not path or not os.path.exists(path):
             continue
@@ -560,6 +725,10 @@ def build_margin(job, as_of=None):
                     frames.append((f"{initial}:{sheet}#{i}", nd))
         except Exception as e:
             job.log("warn", f"{os.path.basename(path)} を読めませんでした: {e}")
+
+    f = _lending_latest(as_of, qa)                                    # 日証協 貸借（週末残高）
+    if f is not None:
+        frames.append(("S:貸借週末残高", f))
 
     if not frames:
         job.log("warn", "信用残データがありません"
@@ -591,8 +760,44 @@ def build_margin(job, as_of=None):
     return {"信用残まとめ": master, "品質レポート": qa.frame()}
 
 
+def _lending_latest(as_of=None, qa=None):
+    """日証協の株券等貸借（data/jsda_lending.sqlite）の、基準日までで一番新しい週の残高。
+    DBが無ければ None（株券等貸借の半期アーカイブを取ったときに作られる）。"""
+    from . import lendstore
+    if not os.path.exists(lendstore.DB_PATH):
+        return None
+    try:
+        con = lendstore.connect()
+        try:
+            d8 = int(as_of.replace("-", "")) if as_of else 99999999
+            row = con.execute("SELECT MAX(date) FROM weekly WHERE kind='z' AND date<=?",
+                              (d8,)).fetchone()
+            if not row or not row[0]:
+                return None
+            cols = ", ".join(f"SUM({c}) AS \"{m}\"" for c, m in
+                             zip(lendstore._SQL_COLS, lendstore.MEASURES))
+            df = pd.read_sql_query(
+                f"SELECT code AS 証券コード, {cols} FROM weekly WHERE kind='z' AND market='上場' "
+                "AND date=? GROUP BY code", con, params=(row[0],))
+        finally:
+            con.close()
+    except Exception as e:
+        if qa is not None:
+            qa.add("日証協の貸借DLを読めない", "jsda_lending.sqlite", 0, str(e))
+        return None
+    if df.empty:
+        return None
+    df["証券コード"] = df["証券コード"].map(_canon_code)
+    df = df.rename(columns={c: f"S_貸借_{c}" for c in df.columns if c != "証券コード"})
+    df["S_貸借_週"] = lendstore._iso(row[0])
+    return df
+
+
 # PTSまとめ対象のソース（Japannext=P / ODX=O / JapanAlternativeX=X）
-_PTS_SOURCES = {"pts", "odx", "jax"}
+# jpts（Japannext詳細：FSA四本値・信用残高など）が抜けていた
+_PTS_SOURCES = {"pts", "jpts", "odx", "jax"}
+# 上位50銘柄だけのランキングは相場情報と同じ値の抜き書き。列が倍に増えるだけなので入れない
+_PTS_EXCLUDE = re.compile(r"ランキング|ムーバー|Margin_Notice|お知らせ")
 
 
 def build_pts(job, as_of=None):
@@ -600,9 +805,11 @@ def build_pts(job, as_of=None):
     一括DL（bulk_files）に溜まっているPTS系シートを読み、頭文字つきで並べる（P/O/X）。"""
     qa = _QA()
     frames = []
-    for rec in store.bulk_files_on(None):
+    for rec in _latest_files(job, as_of, _PTS_SOURCES):
         path, sheet, source = rec["path"], rec["sheet"], rec["source"]
         if source not in _PTS_SOURCES:
+            continue
+        if _PTS_EXCLUDE.search(str(sheet)):
             continue
         if not path or not os.path.exists(path):
             continue
@@ -654,7 +861,8 @@ def build_master(job, fetched_on=None, as_of=None):
     if as_of:
         job.log("info", f"基準日 {as_of} 時点のスナップショットを作ります")
 
-    for rec in store.bulk_files_on(fetched_on):
+    recs = store.bulk_files_on(fetched_on) if fetched_on else _latest_files(job, as_of)
+    for rec in recs:
         path, sheet, source = rec["path"], rec["sheet"], rec["source"]
         on = rec.get("fetched_on")
         if not path or not os.path.exists(path):

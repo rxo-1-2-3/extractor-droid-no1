@@ -104,6 +104,10 @@ def _merged_above(top, sub):
     return any((not a[i]) and b[i] for i in range(min(len(a), len(b))))
 
 
+def _filled(row):
+    return sum(1 for c in _cells(row) if c)
+
+
 def _few_numbers(row):
     """数字のセルが少ないか。埋まり具合は見ない（上の段は結合で疎になる）。"""
     filled = [c for c in _cells(row) if c]
@@ -124,9 +128,11 @@ def find_header_rows(df, look=12):
     for i in range(limit):
         if not _looks_like_header(df.iloc[i]):
             continue
-        # すぐ上が「数字が少なく」「結合の跡がある」なら2段見出し
-        if i >= 1 and _few_numbers(df.iloc[i - 1]) and _merged_above(
-                df.iloc[i - 1], df.iloc[i]):
+        # すぐ上が「数字が少なく」「結合の跡がある」なら2段見出し。
+        # ただし上の行が1セルだけ（「(単位：株、百万円)」のような注記）なら見出しではない。
+        # 日証協の貸借・ODXの日々公表で、注記の行を上段と取り違えて1行ずれていた
+        if i >= 1 and _filled(df.iloc[i - 1]) >= 2 and _few_numbers(df.iloc[i - 1]) \
+                and _merged_above(df.iloc[i - 1], df.iloc[i]):
             return [i - 1, i]
         # 逆に、下の行が上の続きという形（上が詰まっている）もある
         if (i + 1 < limit and _looks_like_header(df.iloc[i + 1])

@@ -791,8 +791,13 @@ table.mini th{color:var(--muted);font-weight:500}
         <button class="btn" id="startBatchPts">PTS系 一括</button>
       </div>
       <details class="batchpick" id="batchPick">
-        <summary>一括で取得する項目を選ぶ（既定：全部）</summary>
-        <div class="note" style="margin:4px 0">チェックした項目だけを一括で取得します。全部チェックのままなら従来どおり全項目。</div>
+        <summary id="batchPickTitle">一括で取得する項目を選ぶ（既定：全部）</summary>
+        <div class="note" id="batchPickNote" style="margin:4px 0">チェックした項目だけを一括で取得します。全部チェックのままなら従来どおり全項目。</div>
+        <div id="customBar" hidden style="margin:4px 0;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+          <select id="customSaved" style="min-width:12em"><option value="">保存した組み合わせ…</option></select>
+          <button class="btn" id="customSave" type="button">この組み合わせを保存</button>
+          <span class="note" id="customCount"></span>
+        </div>
         <div id="batchChildren" class="batchchildren"></div>
         <div style="margin-top:6px">
           <button class="btn" id="batchAll" type="button">全部選択</button>
@@ -956,7 +961,7 @@ function gateOn(v){
 }
 const MODE_GROUPS = [
   ["ストップ高安予想 専用", ["batch_stop", "batch_stop_pre"]],
-  ["一括", ["batch", "batch_jpx", "batch_pts"]],
+  ["一括", ["batch", "batch_jpx", "batch_pts", "batch_custom"]],
   ["公式取得（JPX・日証金）", ["jlist", "jquote", "jpx", "jindex", "jfut", "taisyaku", "regional"]],
   ["PTS・代替市場", ["pts", "odx", "jax", "jpts"]],
   ["Yahoo（要・証券コード）", ["daily", "price_history", "margin_history", "ychart"]],
@@ -1441,26 +1446,88 @@ const BATCH_CHILDREN = (() => {
 // 外した項目は batchOff に覚えておく。一覧はモードごとに作り直すので、
 // DOMから読むとモードを行き来しただけでチェックが戻ってしまう。
 const batchOff = new Set();
+// カスタム一括は「選んだものだけ」。既定は何も選ばない。選んだ順を覚えておく
+const customOn = [];
+const isCustom = () => !!(MODES[mode] && MODES[mode].require_include);
 function renderBatchChildren(){
   const box = $("batchChildren");
   if (!box) return;
   const keys = (MODES[mode] && MODES[mode].batch_modes) || BATCH_CHILDREN;
+  const custom = isCustom();
+  if ($("customBar")) $("customBar").hidden = !custom;
+  if ($("batchPickTitle")) $("batchPickTitle").textContent = custom
+    ? "カスタム一括で取るモードを選ぶ（選んだ順に取ります）" : "一括で取得する項目を選ぶ（既定：全部）";
+  if ($("batchPickNote")) $("batchPickNote").textContent = custom
+    ? "チェックしたモードだけを、チェックした順に1つずつ取ります。証券コードが要るモードは、上の証券コード欄に入れてください。"
+    : "チェックした項目だけを一括で取得します。全部チェックのままなら従来どおり全項目。";
+  if (custom && $("batchPick")) $("batchPick").open = true;
+  const on = k => custom ? customOn.includes(k) : !batchOff.has(k);
   box.innerHTML = keys.map(k =>
-    `<label><input type="checkbox" class="bchk" value="${k}"${batchOff.has(k) ? "" : " checked"}>`
+    `<label><input type="checkbox" class="bchk" value="${k}"${on(k) ? " checked" : ""}>`
     + `${(MODES[k] && MODES[k].label) || k}</label>`).join("");
+  if (custom) { paintCustomCount(); loadCustomSaved(); }
 }
+function paintCustomCount(){
+  if ($("customCount")) $("customCount").textContent = customOn.length
+    ? `${customOn.length}個：` + customOn.map(k => (MODES[k] && MODES[k].label) || k).join(" → ") : "まだ選んでいません";
+}
+let customPresets = [];
+async function loadCustomSaved(){
+  try {
+    const d = await (await fetch("/api/operations/presets")).json();
+    customPresets = (d.presets || []).filter(p => p.mode === "batch_custom");
+    $("customSaved").innerHTML = `<option value="">保存した組み合わせ（${customPresets.length}）…</option>`
+      + customPresets.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
+  } catch(e) {}
+}
+$("customSaved") && ($("customSaved").onchange = () => {
+  const p = customPresets.find(x => String(x.id) === $("customSaved").value);
+  if (!p) return;
+  customOn.length = 0;
+  for (const k of ((p.options || {}).batch_include || [])) if (MODES[k]) customOn.push(k);
+  renderBatchChildren();
+  toast(`「${p.name}」を読み込みました`);
+});
+$("customSave") && ($("customSave").onclick = async () => {
+  if (!customOn.length) { toast("先にモードを選んでください"); return; }
+  const name = prompt("この組み合わせの名前", "");
+  if (!name || !name.trim()) return;
+  const r = await fetch("/api/operations/presets", {method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({name: name.trim(), mode: "batch_custom",
+                          options: {export_format: "xlsx", batch_include: [...customOn]}})});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || d.error) { toast(d.error || "保存できませんでした"); return; }
+  toast(`「${name.trim()}」を保存しました`);
+  loadCustomSaved();
+});
 window.renderBatchChildren = renderBatchChildren;
 renderBatchChildren();
 $("batchChildren") && $("batchChildren").addEventListener("change", e => {
   const c = e.target.closest(".bchk"); if(!c) return;
+  if (isCustom()) {
+    const i = customOn.indexOf(c.value);
+    if (c.checked && i < 0) customOn.push(c.value);
+    if (!c.checked && i >= 0) customOn.splice(i, 1);
+    paintCustomCount();
+    return;
+  }
   if(c.checked) batchOff.delete(c.value); else batchOff.add(c.value);
 });
 $("batchAll") && ($("batchAll").onclick = () => {
+  if (isCustom()) {
+    document.querySelectorAll(".bchk").forEach(c => { c.checked = true;
+      if (!customOn.includes(c.value)) customOn.push(c.value); });
+    paintCustomCount(); return;
+  }
   batchOff.clear();
   document.querySelectorAll(".bchk").forEach(c => c.checked = true);
 });
-$("batchNone") && ($("batchNone").onclick = () =>
-  document.querySelectorAll(".bchk").forEach(c => { c.checked = false; batchOff.add(c.value); }));
+$("batchNone") && ($("batchNone").onclick = () => {
+  if (isCustom()) { customOn.length = 0;
+    document.querySelectorAll(".bchk").forEach(c => c.checked = false); paintCustomCount(); return; }
+  document.querySelectorAll(".bchk").forEach(c => { c.checked = false; batchOff.add(c.value); });
+});
 
 /* ---------- 開始・停止・再取得 ---------- */
 $("start").onclick = start;
@@ -1560,8 +1627,10 @@ async function start(){
   const opts = collectOptions();
   if (mode.startsWith("batch")) {                         // 一括：選択した項目だけ送る
     const all = document.querySelectorAll(".bchk").length;
-    const inc = [...document.querySelectorAll(".bchk:checked")].map(c => c.value);
-    if (inc.length && inc.length < all) opts.batch_include = inc;   // 全選択なら送らない＝全実行
+    const inc = isCustom() ? [...customOn]
+      : [...document.querySelectorAll(".bchk:checked")].map(c => c.value);
+    if (isCustom() ? inc.length : (inc.length && inc.length < all))
+      opts.batch_include = inc;                              // 全選択なら送らない＝全実行（カスタムは必ず送る）
     if (!inc.length) { toast("一括で取得する項目を1つ以上選んでください");
       $("start").disabled = false; $("stop").disabled = true; return; }
   }

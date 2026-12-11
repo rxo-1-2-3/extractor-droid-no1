@@ -23,4 +23,8 @@ def _isolate_output(tmp_path, monkeypatch):
     monkeypatch.setattr(chunk, "RESUME_DIR", str(tmp_path / "resume"), raising=False)
     monkeypatch.setattr(fields, "SEEN_PATH", str(tmp_path / "field_catalog.json"),
                         raising=False)
+    # 積み上げ用のDB（空売り残高・日証協の貸借）も本物を書き換えさせない
+    from core import lendstore, shortpos
+    monkeypatch.setattr(lendstore, "DB_PATH", str(tmp_path / "jsda_lending.sqlite"), raising=False)
+    monkeypatch.setattr(shortpos, "DB_PATH", str(tmp_path / "short_positions.sqlite"), raising=False)
     yield

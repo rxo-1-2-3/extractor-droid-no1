@@ -65,9 +65,12 @@ MODES = {
         "label": "一括抽出", "desc": "公式・PTS・地方・HTML統計・ニュース・立会外・値幅・まとめ・特徴量まで全取得（項目は選択可）",
         "tickers": False, "engine": "batch", "period": False, "sec_per_item": 0,
         # 既定の全項目。取得系→まとめ→最後に特徴量（DBの株価から計算するため最後が正しい）。
-        "batch_modes": ["jquote", "jpx", "jindex", "jfut", "taisyaku",
+        # jlist を先頭に：まとめに付ける銘柄名・市場区分を最新にしてから結合する。
+        # tdnet・kabutaiw（日証協の株券等貸借）も公式なので全取得に入れる。
+        "batch_modes": ["jlist", "jquote", "jpx", "jindex", "jfut", "taisyaku",
                         "pts", "odx", "jax", "jpts",
                         "regional", "exstats", "jpxnews", "offexch", "pricerange",
+                        "tdnet", "kabutaiw",
                         "merge_margin", "merge_pts", "merge", "merge_ts",
                         "features"],
     },
@@ -75,7 +78,7 @@ MODES = {
     "batch_jpx": {
         "label": "JPX系＋日証金 一括", "desc": "JPXクオート/配布/指数/先物＋日証金→まとめ→DB書き出し",
         "tickers": False, "engine": "batch", "period": False, "sec_per_item": 0,
-        "batch_modes": ["jquote", "jpx", "jindex", "jfut", "taisyaku",
+        "batch_modes": ["jlist", "jquote", "jpx", "jindex", "jfut", "taisyaku",
                         "merge_margin", "merge", "merge_ts"],
     },
     # PTS系だけの一括（Japannext/ODX/JapanAlternativeX/Japannext詳細）
@@ -83,6 +86,8 @@ MODES = {
         "label": "PTS系 一括", "desc": "Japannext/ODX/JapanAlternativeX/Japannext詳細→PTS・信用残まとめ",
         "tickers": False, "engine": "batch", "period": False, "sec_per_item": 0,
         "batch_modes": ["pts", "odx", "jax", "jpts", "merge_pts", "merge_margin"],
+        # 最後の「株価DB・指標DBの書き出し」はPTSと関係が無いので省く（DB全件で重い）
+        "batch_db_export": False,
     },
     # ── ストップ高・ストップ安予想専用の一括 ────────────────────────────
     # 構成は予想側（仲良し君 nakayoshikun の config/sources.toml）が読むファイルに合わせてある。
@@ -126,6 +131,8 @@ MODES = {
         },
         # 証券コードが要る子モード（jpxquote）に渡す対象。domestic=内国株式のみ。
         "batch_tickers": "domestic",
+        # 予想が読むのは各モードの出力ファイル。DB全件の書き出しは時間がかかるだけなので省く
+        "batch_db_export": False,
     },
     "batch_stop_pre": {
         "label": "ストップ予想 予想直前",
@@ -154,6 +161,16 @@ MODES = {
             "tdnet": {"tdnet_span": "since_prev_business"},
             "jpts": {"jpts_require_prev": ["FSA四本値_夜", "FSA四本値_昼"]},
         },
+        "batch_db_export": False,          # 予想の直前。急ぐので書き出しは省く
+    },
+    "batch_custom": {
+        "label": "カスタム一括",
+        "desc": "好きなモードを選んで順に取得（例：JASDEC・JPX制度要綱・JPX規則改正・株券等貸借・株探の2つ）。"
+                "組み合わせは名前を付けて保存できる",
+        "tickers": False, "engine": "batch", "period": False, "sec_per_item": 0,
+        "batch_modes": [],                 # 下で全モードから作る
+        "require_include": True,           # 選ばずに始めても全部は取らない
+        "batch_db_export": False,
     },
     # Yahoo系3モードは既定オフ（SPA化で不安定なため）。設定 yahoo_enabled をオンにすると表示・実行可。
     "daily": {
@@ -414,6 +431,13 @@ MODES = {
         "gate": "jpxdetail_enabled",
     },
 }
+
+# カスタム一括で選べるモード。一括そのもの・日付指定DL（条件の入力が要る）・
+# 調査用（サイト調査・RSSを探す）・保存JSONが要るフィボナッチは外す。
+CUSTOM_EXCLUDE = {"catalog", "sitescan", "feedfind", "fibo"}
+MODES["batch_custom"]["batch_modes"] = [
+    k for k, v in MODES.items()
+    if v["engine"] not in ("batch", "catalog") and k not in CUSTOM_EXCLUDE]
 
 BROWSER_MODES = [k for k, v in MODES.items() if v["engine"] == "browser"]
 BULK_MODES = [k for k, v in MODES.items() if v["engine"] != "browser"]

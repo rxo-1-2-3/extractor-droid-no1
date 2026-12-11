@@ -12,6 +12,7 @@ SQLite 永続化層。理念3(データを失わない)と理念4(二度取り�
 
 import json
 import os
+import re
 import sqlite3
 import threading
 from datetime import datetime
@@ -708,6 +709,32 @@ def bulk_files_on(fetched_on=None):
                 "SELECT * FROM bulk_files WHERE fetched_on=(SELECT MAX(fetched_on)"
                 " FROM bulk_files) ORDER BY id").fetchall()
     return [dict(r) for r in rows]
+
+
+_DATE_IN_SHEET = re.compile(r"(?:JN)?20\d{6}|20\d{2}-\d{2}-\d{2}(?:_\d{2}_\d{2}_\d{2})?")
+
+
+def sheet_kind(sheet):
+    """シート名から日付を抜いた「種類」。Japannext_2026-12-11_FSA四本値_昼 → Japannext__FSA四本値_昼。
+    日付入りの名前のまま「一番新しいもの」を選ぶと、古い日のシートがいつまでも残るため。"""
+    return _DATE_IN_SHEET.sub("", str(sheet or ""))
+
+
+def bulk_files_latest(as_of=None):
+    """(取得先, シートの種類) ごとに、いちばん新しい原本を1つずつ返す。
+
+    bulk_files_on(None) は「最後に何かを取った日」の原本しか返さない。
+    金曜にJPX、土曜にPTSを取ると、横結合からJPXがまるごと抜けていた。
+    as_of（YYYY-MM-DD）を渡すと、その日までに取ったものの中で一番新しいもの。
+    シート名に日付が入るもの（Japannext_2026-12-11_…）は日付を除いて同じ種類とみなす。
+    """
+    q = "SELECT * FROM bulk_files" + (" WHERE fetched_on<=?" if as_of else "") + " ORDER BY id"
+    with _LOCK, _conn() as c:
+        rows = [dict(r) for r in c.execute(q, (as_of,) if as_of else ()).fetchall()]
+    latest = {}
+    for r in rows:                                    # id 順なので後のものが勝つ
+        latest[(r.get("source"), sheet_kind(r.get("sheet")))] = r
+    return sorted(latest.values(), key=lambda r: r["id"])
 
 
 def rows_since(table, since=None, id_col=None):
