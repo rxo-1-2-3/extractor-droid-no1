@@ -1,0 +1,216 @@
+{% extends "analysis_base.html" %}
+{% block art %}flowfield{% endblock %}
+{% set page = "sourceledger" %}{% block title %}抽出先台帳{% endblock %}
+{% block content %}
+{% include "_data_subnav.html" %}
+
+{# どこから何を取っているかの台帳。1行＝1シート。
+   中身は tools/audit_sources.py が作った docs/抽出先台帳_<日付>.csv で、
+   この画面は読むだけ。取り直しはコマンドでやる（画面から通信はしない）。 #}
+
+<h1>抽出先台帳</h1>
+
+{% if not ledger.ok %}
+<p>{{ ledger.error }}</p>
+{% else %}
+{% set s = ledger.summary %}
+<p>{{ ledger.date }}に全モードを実際に動かして確かめた記録です。
+  1行が1シート。出どころのURL・ファイル名・解析方法・列名ぜんぶ・気づいた点が入っています。
+  元は <code>{{ ledger.path }}</code>。</p>
+
+<div class="ledger-cards">
+  <div class="ledger-card"><b>{{ "{:,}".format(s['シート']) }}</b><span>シート</span></div>
+  <div class="ledger-card"><b>{{ "{:,}".format(s['行合計']) }}</b><span>行の合計</span></div>
+  <div class="ledger-card is-ok"><b>{{ s['取得できた'] }}</b><span>取得できた</span></div>
+  <div class="ledger-card is-ng"><b>{{ s['取れなかった'] }}</b><span>取れなかった</span></div>
+</div>
+
+<h2>見出しの状態</h2>
+<p>原本の列名がそのまま取れているか。「丸ごと番号」は列名が <code>0 / 1 / 2 …</code> に
+  なっていて、見出しが1つも取れていないものです。</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>状態</th><th>シート数</th><th>この状態だけ見る</th></tr></thead>
+  <tbody>
+  {% for name, n in s['見出しの内訳']|dictsort(by='value', reverse=true) %}
+    <tr><td>{{ name }}</td><td>{{ n }}</td>
+      <td><button type="button" class="ledger-pick" data-state="{{ name }}">絞り込む</button></td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+
+<h2>台帳</h2>
+<div class="ledger-tools">
+  <label>さがす
+    <input type="search" id="lgQ" placeholder="銘柄名・URL・サイト名・列名など" size="28">
+  </label>
+  <label>まとまり
+    <select id="lgGroup"><option value="">ぜんぶ</option></select>
+  </label>
+  <label>見出しの状態
+    <select id="lgState"><option value="">ぜんぶ</option></select>
+  </label>
+  <label>取得
+    <select id="lgOk">
+      <option value="">ぜんぶ</option>
+      <option value="はい">取得できた</option>
+      <option value="いいえ">取れなかった</option>
+    </select>
+  </label>
+  <label><input type="checkbox" id="lgAll"> 列をぜんぶ横に並べる</label>
+  <button type="button" id="lgReset">条件をもどす</button>
+  <a href="/api/source-ledger.csv">CSVで落とす</a>
+</div>
+<p class="ledger-count">行を押すと、その1枚の項目を全部ひらきます。</p>
+<p id="lgCount" class="ledger-count"></p>
+<div class="table-wrap ledger-wrap"><table id="lgTable">
+  <thead><tr id="lgHead"></tr></thead>
+  <tbody id="lgBody"></tbody>
+</table></div>
+<p id="lgEmpty" class="ledger-count" hidden>その条件に合う行はありません。</p>
+
+<style>
+  .ledger-cards { display:flex; flex-wrap:wrap; gap:.75rem; margin:1rem 0; }
+  .ledger-card { border:1px solid rgba(255,255,255,.14); border-radius:.6rem;
+                 padding:.6rem 1rem; min-width:7rem; }
+  .ledger-card b { display:block; font-size:1.5rem; line-height:1.2; }
+  .ledger-card span { font-size:.8rem; opacity:.75; }
+  .ledger-card.is-ok b { color:#10b981; }
+  .ledger-card.is-ng b { color:#f59e0b; }
+  .ledger-tools { display:flex; flex-wrap:wrap; gap:.75rem 1rem; align-items:center;
+                  margin:.75rem 0; font-size:.85rem; }
+  .ledger-tools label { display:flex; gap:.35rem; align-items:center; }
+  .ledger-count { font-size:.85rem; opacity:.8; }
+  .ledger-wrap { max-height:70vh; overflow:auto; }
+  .ledger-wrap th { position:sticky; top:0; z-index:1; background:#0b1322; }
+  .ledger-wrap td { vertical-align:top; font-size:.82rem; }
+  .ledger-wrap th { white-space:nowrap; }
+  .ledger-wrap td.lg-long { max-width:34rem; word-break:break-word; }
+  /* 一覧は7列。狭いと縦に潰れて読めないので、下限を決めておく */
+  #lgTable.is-list td:nth-child(1){min-width:16rem}
+  #lgTable.is-list td:nth-child(2){min-width:11rem}
+  #lgTable.is-list td:nth-child(7){min-width:20rem}
+  #lgTable tbody tr.lg-row { cursor:pointer; }
+  #lgTable tbody tr.lg-row:hover { background:rgba(255,255,255,.05); }
+  #lgTable tbody tr.is-open { background:rgba(6,182,212,.10); }
+  .lg-detail td { padding:0; }
+  .lg-detail dl { display:grid; grid-template-columns:12rem 1fr; gap:.3rem .9rem;
+                  margin:0; padding:.8rem 1rem 1rem; font-size:.82rem;
+                  border-left:3px solid var(--neon-cyan, #06b6d4); }
+  .lg-detail dt { opacity:.72; }
+  .lg-detail dd { margin:0; word-break:break-word; }
+  .lg-detail dd a { word-break:break-all; }
+  .lg-ng { color:#f59e0b; font-weight:700; }
+  .lg-ok { color:#10b981; }
+  .lg-note { color:#f8fafc; }
+  .lg-state { white-space:nowrap; }
+  .ledger-pick { font-size:.78rem; }
+</style>
+
+<script>
+(function(){
+  // 台帳はページに埋め込んで渡す。数百行なので毎回取りに行く必要がない。
+  const DATA = {{ rows_json|safe }};
+  const MAIN = {{ main_json|safe }};
+  const ALL  = {{ cols_json|safe }};
+  const LONG = new Set(["ヘッダー項目すべて","概要","原因（確認済み）","URL",
+                        "取得ページのURL","解析方法","スクレイピング手法","ログ末尾",
+                        "失敗したURL","直し方"]);
+  const $ = (id)=>document.getElementById(id);
+  const esc = (v)=>String(v==null?"":v).replace(/[&<>"]/g,
+      c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+  // 選択肢は実データから作る。手で書くと台帳が増えたときにずれる。
+  function fill(sel, key){
+    const seen = [...new Set(DATA.map(r=>r[key]).filter(Boolean))].sort();
+    for (const v of seen){
+      const o = document.createElement("option"); o.value = o.textContent = v;
+      sel.appendChild(o);
+    }
+  }
+  fill($("lgGroup"), "グループ");
+  fill($("lgState"), "見出しの状態");
+
+  const DETAIL = {{ detail_json|safe }};
+  function cols(){ return $("lgAll").checked ? ALL.concat(["見出しの状態"]) : MAIN; }
+
+  function cell(r, c){
+    const v = r[c];
+    if (c === "URL" || c === "取得ページのURL"){
+      if (String(v||"").startsWith("http")){
+        const first = String(v).split(" ／ ")[0];
+        return `<a href="${esc(first)}" target="_blank" rel="noopener noreferrer">${esc(v)}</a>`;
+      }
+      return esc(v);          // 「取得しない」などの説明文はそのまま出す
+    }
+    if (c === "確認済み")
+      return `<span class="${v==="はい"?"lg-ok":"lg-ng"}">${esc(v)}</span>`;
+    if (c === "見出しの状態")
+      return `<span class="lg-state ${v==="きれい"?"lg-ok":"lg-ng"}">${esc(v)}</span>`;
+    if (c === "概要" && v && v !== "ずれは見つからなかった")
+      return `<span class="lg-note">${esc(v)}</span>`;
+    return esc(v);
+  }
+
+  let shown = [];
+
+  function detailHtml(r, span){
+    const dl = DETAIL.map(c=>`<dt>${esc(c)}</dt><dd>${cell(r,c)}</dd>`).join("");
+    return `<tr class="lg-detail"><td colspan="${span}"><dl>${dl}</dl></td></tr>`;
+  }
+
+  // 行を押したら、その下に全項目を開く。もう一度押すと閉じる。
+  $("lgBody").addEventListener("click", (ev)=>{
+    const tr = ev.target.closest("tr.lg-row");
+    if (!tr || ev.target.closest("a")) return;      // リンクは普通に開かせる
+    const next = tr.nextElementSibling;
+    if (next && next.classList.contains("lg-detail")){
+      next.remove(); tr.classList.remove("is-open"); return;
+    }
+    for (const o of $("lgBody").querySelectorAll(".lg-detail")) o.remove();
+    for (const o of $("lgBody").querySelectorAll(".is-open")) o.classList.remove("is-open");
+    tr.classList.add("is-open");
+    tr.insertAdjacentHTML("afterend",
+      detailHtml(shown[Number(tr.dataset.i)], tr.children.length));
+  });
+
+  function draw(){
+    const q = $("lgQ").value.trim().toLowerCase();
+    const g = $("lgGroup").value, st = $("lgState").value, ok = $("lgOk").value;
+    const cs = cols();
+    const rows = DATA.filter(r=>{
+      if (g && r["グループ"] !== g) return false;
+      if (st && r["見出しの状態"] !== st) return false;
+      if (ok && r["確認済み"] !== ok) return false;
+      if (!q) return true;
+      return ALL.some(c=>String(r[c]||"").toLowerCase().includes(q));
+    });
+    $("lgTable").className = $("lgAll").checked ? "" : "is-list";
+    $("lgHead").innerHTML = cs.map(c=>`<th>${esc(c)}</th>`).join("");
+    $("lgBody").innerHTML = rows.map((r,i)=>
+      `<tr class="lg-row" data-i="${i}">` + cs.map(c=>
+        `<td${LONG.has(c)?' class="lg-long"':""}>${cell(r,c)}</td>`).join("") + "</tr>"
+    ).join("");
+    shown = rows;
+    $("lgCount").textContent = `${rows.length} / ${DATA.length} 行`;
+    $("lgEmpty").hidden = rows.length > 0;
+    $("lgTable").hidden = rows.length === 0;
+  }
+
+  for (const id of ["lgQ","lgGroup","lgState","lgOk","lgAll"])
+    $(id).addEventListener("input", draw);
+  $("lgReset").addEventListener("click", ()=>{
+    $("lgQ").value=""; $("lgGroup").value=""; $("lgState").value="";
+    $("lgOk").value=""; $("lgAll").checked=false; draw();
+  });
+  // 見出しの内訳の表から直接絞り込む
+  for (const b of document.querySelectorAll(".ledger-pick"))
+    b.addEventListener("click", ()=>{
+      $("lgState").value = b.dataset.state;
+      draw();
+      $("lgTable").scrollIntoView({behavior:"smooth", block:"start"});
+    });
+  draw();
+})();
+</script>
+{% endif %}
+{% endblock %}

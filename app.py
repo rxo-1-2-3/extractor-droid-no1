@@ -16,7 +16,10 @@ import threading
 from datetime import date
 
 import pandas as pd
-from flask import Flask, jsonify, render_template, request, redirect, send_file
+from urllib.parse import quote
+
+from flask import (Flask, Response, jsonify, redirect, render_template, request,
+                   send_file)
 
 from core import chunk as chunkmod
 from core import fields as fieldsmod
@@ -175,6 +178,44 @@ def settings_page():
 @app.get("/operations")
 def operations_page():
     return render_template("operations.html", appearance=appearance_settings(load_settings()))
+
+
+@app.get("/source-ledger")
+def source_ledger_page():
+    """抽出先台帳。どこから何を取っているかを1行1シートで見る。
+
+    中身は tools/audit_sources.py が作った docs/抽出先台帳_<日付>.csv。
+    「予想台帳」(/ledger-dl) とは別物。"""
+    from core import srcledger
+    d = srcledger.load()
+    return render_template("source_ledger.html", page="sourceledger",
+                           appearance=appearance_settings(load_settings()),
+                           ledger=d,
+                           rows_json=srcledger.embed(d["rows"]),
+                           main_json=srcledger.embed(d["main_columns"]),
+                           cols_json=srcledger.embed(d["columns"]),
+                           detail_json=srcledger.embed(d["detail_columns"]))
+
+
+@app.get("/api/source-ledger")
+def api_source_ledger():
+    """抽出先台帳をJSONで返す。画面の絞り込みはブラウザ側でやる。"""
+    from core import srcledger
+    return jsonify(srcledger.load())
+
+
+@app.get("/api/source-ledger.csv")
+def api_source_ledger_csv():
+    """台帳をCSVで落とす。Excelで開けるようBOM付きにする。"""
+    from core import srcledger
+    d = srcledger.load(clip=False)      # 落とすほうは全文
+    if not d["ok"]:
+        return jsonify({"error": d.get("error", "")}), 404
+    body = srcledger.to_csv(d["rows"], d["columns"])
+    name = f"抽出先台帳_{d['date']}.csv"
+    return Response("\ufeff" + body, mimetype="text/csv; charset=utf-8",
+                    headers={"Content-Disposition":
+                             f"attachment; filename*=UTF-8''{quote(name)}"})
 
 
 # ── 各ツールのページ（templates/tools/*.html）。共通ヘッダーのタブから移動する ──
