@@ -184,3 +184,108 @@ class TestSapporoPages:
         t = {x["sheet"]: x for x in bulk.EXSTATS_TARGETS}
         assert t["札証_売買停止情報"]["parser"] in bulk._EXSTATS_PARSERS
         assert t["札証_信用規制"]["parser"] in bulk._EXSTATS_PARSERS
+
+
+class TestShortPosDaySummary:
+    """空売り残高を銘柄ごとに1行に（その日に報告があった分だけの集計）。"""
+
+    def test_銘柄ごとに1行(self):
+        raw = _book([_row(1407, 0.0099, 0.0101, seller="A証券"),
+                     _row(1407, 0.0150, 0.0, seller="B証券"),
+                     _row(1407, 0.0030, 0.0060, seller="A証券"),
+                     _row("604A", 0.0124, 0.0119, name="ビーエイブル　普通株式")])
+        s = bulk.summarize_short_positions(bulk.parse_short_positions(raw))
+        assert s["銘柄コード"].tolist() == ["1407", "604A"], "割合の合計が大きい順"
+        r = s.iloc[0]
+        assert (r["報告件数"], r["報告した機関数"], r["0.5%割れの報告"]) == (3, 2, 1)
+        assert r["割合の合計(%)"] == pytest.approx(2.79)
+        assert r["前回比(ポイント)"] == pytest.approx(2.79 - 1.61)
+        assert r["割合が最大の機関"] == "B証券"
+        assert bulk.SHORT_POS_DAY_SHEET.endswith("本日報告_銘柄別"), "その日の報告分だと名前で分かる"
+
+    def test_空ならNone(self):
+        import pandas as pd
+        assert bulk.summarize_short_positions(pd.DataFrame()) is None
+
+
+def _arb_book():
+    """裁定取引の日次の様式（261209.xls と同じ位置に同じ文字）。"""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+
+    def put(r, c, v):
+        ws.cell(row=r + 1, column=c + 1, value=v)
+    put(1, 2, "裁定取引に係る現物株式の売買及び現物ポジション（全取引参加者報告合計）")
+    put(2, 12, "2026年12月11日")
+    put(4, 2, "１．裁定取引に係る現物株式の売買（12月9日売買分）")
+    put(5, 4, "売　付　け"); put(5, 9, "買　付　け")
+    put(6, 2, "株　　数"); put(6, 4, 13778); put(6, 9, 4646)
+    put(8, 2, "２．裁定取引に係る現物ポジション（12月9日現在）")
+    for c, v in ((4, "当限"), (5, "翌限以降"), (7, "合計"), (9, "当限"), (11, "翌限以降"), (13, "合計")):
+        put(10, c, v)
+    for c, v in zip((4, 5, 7, 9, 11, 13), (17706, 0, 17706, 1029125, 71133, 1100258)):
+        put(11, c, v)
+    put(11, 2, "株　　数")
+    put(12, 3, "前日比")
+    for c, v in zip((4, 5, 7, 9, 11, 13), (10031, 0, 10031, -11162, 14406, 3244)):
+        put(12, c, v)
+    put(13, 2, "（注）１．前日比欄の▲印は減少、無印は増加。")
+    put(34, 2, "証券会社名"); put(34, 6, "売付株数"); put(34, 8, "買付株数"); put(34, 12, "合計")
+    put(35, 7, "比率"); put(35, 10, "比率"); put(35, 14, "比率")
+    for c, v in zip((2, 6, 7, 8, 10, 12, 14), ("み　ず　ほ", 13466, 97.7, 4646, 100.0, 18112, 98.3)):
+        put(36, c, v)
+    for c in (2, 6, 7, 8, 10, 12, 14):
+        put(37, c, "-")
+    for c, v in zip((2, 6, 7, 8, 10, 12, 14), ("全社合計", 13778, 100, 4646, 100, 18424, 100)):
+        put(38, c, v)
+    put(39, 2, "（注）合計株数の上位１５取引参加者")
+    bio = io.BytesIO()
+    wb.save(bio)
+    return bio.getvalue()
+
+
+class TestArbitrage:
+    def test_日次の数字を1行に(self):
+        daily, firms = bulk.parse_arbitrage(_arb_book())
+        d = daily.iloc[0]
+        assert (d["公表日"], d["売買日"], d["ポジション基準日"]) == ("2026-12-11", "2026-12-09", "2026-12-09")
+        assert (d["現物売付(千株)"], d["現物買付(千株)"]) == (13778, 4646)
+        assert d["買いポジション_合計(千株)"] == 1100258
+        assert d["売りポジション_翌限以降(千株)"] == 0
+        assert d["買いポジション_当限_前日比(千株)"] == -11162, "▲は表示だけ。値は負の数"
+
+    def test_取引参加者別は空き行を飛ばす(self):
+        _, firms = bulk.parse_arbitrage(_arb_book())
+        assert firms["証券会社名"].tolist() == ["みずほ", "全社合計"]
+        assert firms.iloc[0]["買付株数(千株)"] == 4646
+
+    def test_年またぎ(self):
+        raw = _arb_book().replace(b"", b"")
+        wb = openpyxl.load_workbook(io.BytesIO(raw))
+        ws = wb.active
+        ws.cell(row=3, column=13, value="2027年1月5日")
+        ws.cell(row=5, column=3, value="１．裁定取引に係る現物株式の売買（12月30日売買分）")
+        bio = io.BytesIO()
+        wb.save(bio)
+        daily, _ = bulk.parse_arbitrage(bio.getvalue())
+        assert daily.iloc[0]["売買日"] == "2026-12-30"
+
+    def test_形が違えばNone(self):
+        assert bulk.parse_arbitrage(b"not excel") is None
+        wb = openpyxl.Workbook()
+        wb.active.append(["コード", "銘柄名"])
+        bio = io.BytesIO()
+        wb.save(bio)
+        assert bulk.parse_arbitrage(bio.getvalue()) is None
+
+    def test_取得先は目録に頼らない(self):
+        t = [x for x in jpxsources.JPX_FILE_TARGETS if x["sheet"] == bulk.ARB_SHEET]
+        assert len(t) == 1 and t[0]["catalog"] is False
+
+    def test_目録に頼らない指定ならページで取れなければ失敗(self, monkeypatch):
+        monkeypatch.setattr(bulk, "_get_text", lambda url: "<html></html>")
+        called = []
+        monkeypatch.setattr(bulk, "_catalog_matches", lambda p: called.append(p) or [])
+        with pytest.raises(RuntimeError):
+            bulk._fetch_dist_file(r"^\d{6}\.xlsx?$", "https://www.jpx.co.jp/x.html", {}, use_catalog=False)
+        assert called == [], "目録を見ない"
