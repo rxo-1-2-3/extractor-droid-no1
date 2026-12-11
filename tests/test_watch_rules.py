@@ -60,10 +60,16 @@ class TestParse(unittest.TestCase):
         self.assertEqual(rows[0]["category"], "")
 
     def test_relative_links_use_the_feed_host(self):
-        """JSCCのフィードをjpx.co.jpにしない。"""
-        rows = watch.parse_updates(feed(("清算のお知らせ", "/news/x.html", RFC)),
-                                   "https://www.jscc.co.jp/rss/feed.xml")
-        self.assertEqual(rows[0]["url"], "https://www.jscc.co.jp/news/x.html")
+        """相対リンクはJPX決め打ちにせず、そのフィードのホストを基準にする。"""
+        rows = watch.parse_updates(feed(("お知らせ", "/news/x.html", RFC)),
+                                   "https://www.fsa.go.jp/fsaNewsListAll_rss2.xml")
+        self.assertEqual(rows[0]["url"], "https://www.fsa.go.jp/news/x.html")
+
+    def test_jscc_feed_on_jpx(self):
+        """JSCCは www.jpx.co.jp/jscc/ に移った。相対リンクもその下になる。"""
+        rows = watch.parse_updates(feed(("清算のお知らせ", "/jscc/information/news/x.html", RFC)),
+                                   "https://www.jpx.co.jp/jscc/feed/feed.xml")
+        self.assertEqual(rows[0]["url"], "https://www.jpx.co.jp/jscc/information/news/x.html")
 
     def test_absolute_and_protocol_relative(self):
         self.assertEqual(watch._abs_url("https://a.example/x"), "https://a.example/x")
@@ -135,6 +141,8 @@ class TestFeedRules(unittest.TestCase):
                            "売買停止（株式・銘柄別）"),
                           ("https://www.jpx.co.jp/rss/alerts.xml",
                            "注意喚起（不明確な情報等）"),
+                          ("https://www.jpx.co.jp/jscc/feed/urgent_info.xml", "JSCC緊急情報"),
+                          ("https://www.jpx.co.jp/jscc/feed/feed.xml", "JSCC公式RSS更新"),
                           ("https://www.jscc.co.jp/rss/urgent_info.xml", "JSCC緊急情報"),
                           ("https://www.jpx.co.jp/rss/site-updates.xml", None)):
             self.assertEqual((watch._feed_rule(url) or {}).get("label"), want, url)
@@ -218,3 +226,40 @@ class TestEntryKey(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestJsccMoved(unittest.TestCase):
+    """旧ドメイン www.jscc.co.jp は名前が引けない。見張りは新しい場所を読む。"""
+
+    def test_watch_feeds_use_new_host(self):
+        self.assertFalse([u for u in watch.WATCH_FEEDS if "jscc.co.jp" in u])
+        self.assertIn("https://www.jpx.co.jp/jscc/feed/feed.xml", watch.WATCH_FEEDS)
+        self.assertIn("https://www.jpx.co.jp/jscc/feed/urgent_info.xml", watch.WATCH_FEEDS)
+
+    def test_old_url_is_rewritten(self):
+        self.assertEqual(watch.moved("https://www.jscc.co.jp/rss/feed.xml"),
+                         "https://www.jpx.co.jp/jscc/feed/feed.xml")
+        self.assertEqual(watch.moved(" https://www.jpx.co.jp/rss/alerts.xml "),
+                         "https://www.jpx.co.jp/rss/alerts.xml")
+        self.assertEqual(watch.moved(""), "")
+
+    def test_fetch_reads_the_new_url(self):
+        seen = []
+
+        class R:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self, n): return b"<rss/>"
+
+        def fake(req, timeout=30):
+            seen.append(req.full_url)
+            return R()
+
+        orig = watch.urllib.request.urlopen
+        watch.urllib.request.urlopen = fake
+        try:
+            _, used = watch.fetch("https://www.jscc.co.jp/rss/urgent_info.xml")
+        finally:
+            watch.urllib.request.urlopen = orig
+        self.assertEqual(seen, ["https://www.jpx.co.jp/jscc/feed/urgent_info.xml"])
+        self.assertEqual(used, "https://www.jpx.co.jp/jscc/feed/urgent_info.xml")

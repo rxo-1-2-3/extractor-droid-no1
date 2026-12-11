@@ -397,6 +397,8 @@ def build_meta():
 # そこで本番が実際に叩いたURLを取得中に記録する。これなら名前合わせが要らない。
 
 _SITES = (
+    # 先に当たったものを使う。JSCCは jpx.co.jp/jscc/ の下にあるのでJPXより前に置く
+    ("jpx.co.jp/jscc", "日本証券クリアリング機構"),
     ("jpx.co.jp", "JPX 日本取引所グループ"),
     ("port.jpx.co.jp", "JPX 日本取引所グループ"),
     ("www2.jpx.co.jp", "JPX 日本取引所グループ"),
