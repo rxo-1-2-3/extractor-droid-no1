@@ -76,7 +76,7 @@ CREATE TABLE IF NOT EXISTS failures(
 
 CREATE TABLE IF NOT EXISTS audit(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  ts TEXT, email TEXT, dataset TEXT, mode TEXT, ip TEXT,
+  ts TEXT, email TEXT, action TEXT, dataset TEXT, mode TEXT, ip TEXT,
   ua TEXT, platform TEXT, lang TEXT, tz TEXT, screen TEXT, fp TEXT,
   nonce TEXT, job_id TEXT, verdict TEXT, flags TEXT);
 
@@ -179,6 +179,10 @@ def init_db():
         for col in ("sha256", "source_url"):
             if col not in bf_have:
                 c.execute(f"ALTER TABLE bulk_files ADD COLUMN {col} TEXT")
+        # 監査に action 列（run=抽出 / get=受け取り。契約v2）を後付け
+        au_have = {r["name"] for r in c.execute("PRAGMA table_info(audit)")}
+        if "action" not in au_have:
+            c.execute("ALTER TABLE audit ADD COLUMN action TEXT")
 
 
 def _now():
@@ -1034,8 +1038,31 @@ def recent_jobs(limit=20):
             "SELECT * FROM jobs ORDER BY started_at DESC LIMIT ?", (limit,))]
 
 
-# ── 監査ログ（遠隔トリガー /api/trigger の受信記録。誰が・どの端末から・何を・結果） ──
-_AUDIT_COLS = ("ts", "email", "dataset", "mode", "ip", "ua", "platform",
+def finished_jobs(mode, states=("done",), limit=20):
+    """mode の終わったジョブ（ファイルあり）を新しい順に。遠隔の受け取り（get）が使う。"""
+    states = tuple(states) or ("done",)
+    with _LOCK, _conn() as c:
+        return [dict(r) for r in c.execute(
+            f"SELECT * FROM jobs WHERE mode=? AND state IN ({','.join('?' * len(states))})"
+            " AND file IS NOT NULL AND file<>'' AND finished_at IS NOT NULL"
+            " ORDER BY finished_at DESC LIMIT ?", (mode, *states, int(limit)))]
+
+
+def jobs_started_between(start, end, exclude_id=None):
+    """start〜end に始まったジョブ（ファイルあり）を始まった順に。
+    一括の子ジョブは親と結びついていないが、ジョブは1度に1つしか動かないので
+    親の実行時間内に始まったものが、その回の子だと分かる。"""
+    if not start or not end:
+        return []
+    with _LOCK, _conn() as c:
+        return [dict(r) for r in c.execute(
+            "SELECT * FROM jobs WHERE started_at>=? AND started_at<=? AND id IS NOT ?"
+            " AND file IS NOT NULL AND file<>'' ORDER BY started_at, rowid",
+            (start, end, exclude_id))]
+
+
+# ── 監査ログ（遠隔の受け口 /api/trigger・/api/data の受信記録。誰が・どの端末から・何を・結果） ──
+_AUDIT_COLS = ("ts", "email", "action", "dataset", "mode", "ip", "ua", "platform",
                "lang", "tz", "screen", "fp", "nonce", "job_id", "verdict", "flags")
 
 
