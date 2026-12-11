@@ -33,7 +33,8 @@ TAB_GROUPS = {
     "加工する": ["convert", "combine", "ledger"],
 }
 # サブタブでまとめたページ（ヘッダーには親だけ出すが、開いているときは親を強調する）
-TAB_ALIASES = {"health": "operations", "errors": "operations", "watchlog": "operations"}
+TAB_ALIASES = {"health": "operations", "errors": "operations", "watchlog": "operations",
+               "sourceledger": "operations"}
 
 # タブのキー → 実際のURL
 TAB_LINKS = {
