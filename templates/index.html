@@ -894,7 +894,10 @@ restoreLog();
 const MODE_ITEMS = BOOT.mode_items || {};
 const MODE_FORMATS = BOOT.mode_formats || {};
 const itemState = {};                 // mode -> {項目名: checked}
-const needsTickers = m => !!(MODES[m] && MODES[m].tickers);
+// カスタム一括は「証券コードが要るモード」を選んだときだけ証券コード欄を出す
+const needsTickers = m => !!(MODES[m] && (MODES[m].tickers
+  || (MODES[m].require_include && typeof customOn !== "undefined"
+      && customOn.some(k => MODES[k] && MODES[k].tickers))));
 const needsPeriod  = m => !!(MODES[m] && MODES[m].period);
 
 /* ---------- helpers ---------- */
@@ -1497,6 +1500,7 @@ $("customSaved") && ($("customSaved").onchange = () => {
   customOn.length = 0;
   for (const k of ((p.options || {}).batch_include || [])) if (MODES[k]) customOn.push(k);
   renderBatchChildren();
+  $("tickerPanel").hidden = !needsTickers(mode); refresh();
   toast(`「${p.name}」を読み込みました`);
 });
 $("customSave") && ($("customSave").onclick = async () => {
@@ -1521,6 +1525,7 @@ $("batchChildren") && $("batchChildren").addEventListener("change", e => {
     if (c.checked && i < 0) customOn.push(c.value);
     if (!c.checked && i >= 0) customOn.splice(i, 1);
     paintCustomCount();
+    $("tickerPanel").hidden = !needsTickers(mode); refresh();   // 証券コード欄を出す／隠す
     return;
   }
   if(c.checked) batchOff.delete(c.value); else batchOff.add(c.value);
@@ -1529,14 +1534,15 @@ $("batchAll") && ($("batchAll").onclick = () => {
   if (isCustom()) {
     document.querySelectorAll(".bchk").forEach(c => { c.checked = true;
       if (!customOn.includes(c.value)) customOn.push(c.value); });
-    paintCustomCount(); return;
+    paintCustomCount(); $("tickerPanel").hidden = !needsTickers(mode); refresh(); return;
   }
   batchOff.clear();
   document.querySelectorAll(".bchk").forEach(c => c.checked = true);
 });
 $("batchNone") && ($("batchNone").onclick = () => {
   if (isCustom()) { customOn.length = 0;
-    document.querySelectorAll(".bchk").forEach(c => c.checked = false); paintCustomCount(); return; }
+    document.querySelectorAll(".bchk").forEach(c => c.checked = false); paintCustomCount();
+    $("tickerPanel").hidden = !needsTickers(mode); refresh(); return; }
   document.querySelectorAll(".bchk").forEach(c => { c.checked = false; batchOff.add(c.value); });
 });
 

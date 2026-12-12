@@ -87,3 +87,22 @@ def test_チェックした順番の番号を出す():
     from pathlib import Path
     html = (Path(__file__).resolve().parents[1] / "templates" / "index.html").read_text(encoding="utf-8")
     assert 'class="bord"' in html and "customOn.indexOf(b.dataset.k)" in html
+
+
+def test_カスタム一括は画面の証券コードを子モードに渡す(monkeypatch):
+    import app as A
+    made = []
+
+    class _J:
+        id = "x"
+    monkeypatch.setattr(A.jobmod, "running_job", lambda: None)
+    monkeypatch.setattr(A.jobmod, "create", lambda m, t, o: made.append((m, t)) or _J())
+    monkeypatch.setattr(A.threading, "Thread", lambda **k: type("T", (), {"start": lambda s: None})())
+    c = A.app.test_client()
+    r = c.post("/api/start", json={"mode": "batch_custom", "tickers": ["7203.T"],
+                                   "options": {"batch_include": ["jquote_detail"]}})
+    assert r.status_code == 200, r.get_json()
+    assert made[-1] == ("batch_custom", ["7203.T"])
+    r = c.post("/api/start", json={"mode": "batch_custom", "tickers": [],
+                                   "options": {"batch_include": ["jasdec_fol"]}})
+    assert made[-1] == ("batch_custom", ["BULK"])

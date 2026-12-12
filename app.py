@@ -335,6 +335,9 @@ def api_start():
             return jsonify({"error": "tickers の形式が不正です"}), 400
         if not tickers:
             return jsonify({"error": "証券コードが1件もありません"}), 400
+    elif meta.get("require_include"):
+        # カスタム一括：証券コードが要るモードを選んだときだけ、画面のコードを子モードに渡す
+        tickers = normalize_list(body.get("tickers")) or ["BULK"]
     else:
         tickers = ["BULK"]
 

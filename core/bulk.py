@@ -1773,8 +1773,9 @@ def _merge_by_code(job, payload):
         if col is None:
             continue
         d = df.copy()
-        # 5桁目のチェック桁（13010・281A0）を落として4桁にそろえる。以前は英字入りの
-        # 281A0 が「コードでない」と落ち、13010 と 1301 が別の銘柄になっていた
+        # 4桁に「0」を付けた5桁（13010・281A0）は4桁にそろえる。以前は英字入りの
+        # 281A0 が「コードでない」と落ち、13010 と 1301 が別の銘柄になっていた。
+        # 末尾が0でない5桁（25935 などの優先株・種類株）は本物のコードなのでそのまま
         from .merge import _canon_code
         d["証券コード"] = d[col].map(lambda v: _canon_code(str(v).strip()))
         d = d[d["証券コード"].str.match(r"^(?:\d{3}[0-9A-Za-z]|\d{5})$", na=False)]
