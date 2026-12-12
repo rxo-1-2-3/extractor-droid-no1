@@ -21,3 +21,7 @@ data/raw/20??-??-??/
 settings.json
 .DS_Store
 Thumbs.db
+# start_all.bat などの記録（logs）と、動いている本体の管理情報（run）
+logs/*
+!logs/.gitkeep
+run/

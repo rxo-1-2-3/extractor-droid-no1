@@ -19,8 +19,8 @@
 $ErrorActionPreference = "Stop"
 $REPO = "rxo-1-2-3/extractor-droid-no1"
 $BROWSER_URL = "https://github.com/$REPO/archive/refs/heads/main.zip"
-# 触らないもの（手元のものを残す）
-$KEEP = @("settings.json", "data", "output", ".venv", ".git", ".pytest_cache")
+# 触らないもの（手元のものを残す。logs と run は start_all.bat などが作る記録と管理情報）
+$KEEP = @("settings.json", "data", "output", ".venv", ".git", ".pytest_cache", "logs", "run")
 # 残り物の一覧から外すもの（自動で作られるので、zipに無くて当たり前）
 $IGNORE_DIRS = @("__pycache__", ".venv", ".git", ".pytest_cache", "node_modules")
 $IGNORE_EXT = @(".pyc", ".pyo", ".log", ".tmp")
@@ -152,7 +152,7 @@ if ($extra.Count -eq 0) {
 
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 Say ""
-Say "  できました。起動.bat を実行してください"
+Say "  できました。start_all.bat（または 起動.bat）を実行してください"
 Say "  （ライブラリとDBのテーブルは起動時に自動で追従します）。"
 Say ""
 Read-Host "Enterで閉じる" | Out-Null

@@ -104,10 +104,12 @@
 | scikit-learn>=1.3 | ホワイトボックスAutoML（Pipeline+GridSearchCV・重要度） | /ml（AutoML）が使えない |
 | joblib>=1.3 | 学習済みモデルの保存(.pkl) | AutoMLのモデル保存ができない |
 | lightgbm | 任意。勾配ブースティングに採用（無ければsklearnのGradientBoosting） | 未導入でも本体は動く。LightGBMが選べないだけ |
+| psutil>=5.9 | 起動・終了・点検（`tools/launcher.py`）が本体のプロセスを確かめる・残った子プロセスを片付ける | start_all.bat が「ライブラリ不足」として setup を続けて実行する。stop_all.bat・health_check.bat はプロセスの確認だけ省いて動く |
 | lxml | HTMLの表を読む（JPX・Yahooの表） | JPXのHTML表と、Yahooの表読み取り方式「table」が使えない |
 | **xlrd==1.2.0** | JPX・日証協などの .xls（古い形式）を読む | JPXの信用取引残高表・空売り規制・空売り残高・裁定取引、日証協の貸借アーカイブが取れない。xlrd は 2.x でも .xls は読めるが、入れ替えると既存の環境の入れ直しが要るので 1.2.0 のまま。pandas の `read_excel` は xlrd 2.0.1 以上を求めて .xls を拒むので、**.xls は必ず `utils.read_excel_frames`（全シート・日付は日時）か `utils.read_excel_bytes`（先頭シート・文字）でxlrd を直接呼ぶ**（`pd.read_excel` を直に呼ぶ所が増えないよう `tests/test_xls_and_lending.py` が見張る）。xlsx か xls かは拡張子でなく中身の先頭で見分ける（`utils.excel_kind`） |
 
 ### 3-3 インストール手順（この順番）
+Windows なら `setup.bat` → `start_all.bat` の2つで済む（第4章の各ファイル、README「起動・終了・点検」）。手で入れるなら：
 ```
 cd （app.py があるフォルダ）
 pip install -r requirements.txt
@@ -130,6 +132,7 @@ quant_sniper/
 ├── Git保存.bat              手元の変更をGitHubに保存（setup/git_save.ps1 を呼ぶ）
 ├── Git導入.bat              Gitを入れて、このフォルダをGitHubとつなぐ（setup/git_setup.ps1 を呼ぶ）
 ├── Git更新.bat              GitHubの最新版に更新（setup/git_update.ps1 を呼ぶ）
+├── health_check.bat       ダブルクリックで点検（tools/launcher.py health）。Python・ライブラリ・Chromium・フォルダ・設定・DB・本体・ポート・競合・空き容量。何も変えない・取得先には出ない
 ├── launch.ps1             setup/launch.ps1 の複製（ルート）。起動.bat は setup/ 版を呼ぶため未使用の重複＝整理推奨
 ├── README.md              使い方の要約
 ├── REMOTE_DESIGN.md       遠隔運用化（仲間内・ログイン・Google保存）の設計書
@@ -137,7 +140,10 @@ quant_sniper/
 ├── requirements.txt       必要なライブラリ一覧（任意のPDF-OCR等も含む全部）
 ├── Script                 ブラウザのコンソールに貼るページ調査スクリプト（PageDataExtractor PRO。19種の情報を集める）
 ├── settings.sample.json   settings.json の見本（このファイル自体は読み込まれない。コピーして settings.json にする）
+├── setup.bat              ダブルクリックで準備（setup/launch.ps1 -SetupOnly）。Python探し→.venv→足りないライブラリだけ導入→Chromium→tools/launcher.py check
 ├── SPEC_PROMPT.md         この仕様書（保守・改修用）
+├── start_all.bat          ダブルクリックで起動（tools/launcher.py start）。二重起動しない・応答を確かめてからブラウザを開く・準備が足りなければ先に setup
+├── stop_all.bat           ダブルクリックで終了（tools/launcher.py stop）。このフォルダの本体だけを、取得中なら保存を待ってから止める
 ├── 起動.bat                 ダブルクリックで起動（Python探し→.venv用意→ライブラリ導入→ブラウザ起動まで一括。setup/launch.ps1 を呼ぶだけ）
 ├── core/                  処理の本体
 │   ├── __init__.py        パッケージの入口。openpyxl の印刷範囲などの不要な警告を出さない設定だけ
@@ -157,6 +163,7 @@ quant_sniper/
 │   ├── change_alerts.py   値の変化で知らせる（出来高急増・信用残の急増など）。
 │   ├── chunk.py           大量抽出の分割保存と「続きから」。
 │   ├── clean.py           HTML統計表の整形（空疎行・セル結合・指数表記の正規化）
+│   ├── consolelog.py      start_all.bat で起動した本体の画面出力を logs/server_日付.log にも残す（時刻付き・秘密の値は***・14日分）
 │   ├── dow.py             ダウ平均ほかS&P Global指数API(get-performance-data...dot)。ホルダー別にシート化＋657項目スキャン。既存テーブルに書かず出力のみ。保存JSON取込(dow_json_path)推奨/Cookie(dow_cookie)でライブ可/指数切替(dow_index)
 │   ├── elliott.py         エリオット波動の日足候補。終値の反転率でピボットを確定する。
 │   ├── ewave.py           エリオット波動＋マーケットストラクチャの判定エンジン（Pine版 EW-MSS v2 の移植）。
@@ -203,6 +210,7 @@ quant_sniper/
 │   ├── preferences.py     設定画面の項目・検証・画面に渡してよい値
 │   ├── pricerange.py      値幅制限（東証公式ルール表・制限値幅/ストップ高安の純計算。低位株のストップ安は0.1円が下限）
 │   ├── remote.py          遠隔トリガー(B層)。/api/trigger のHMAC検証・許可リスト・レート・監査・dataset→実モード対応（手法は持たない）
+│   ├── runfile.py         動いている本体の管理情報 run/server.json（PID・ポート・フォルダ・起動時刻・終了の合言葉）と、フォルダごとに本体を1つにする鍵 run/server.lock
 │   ├── runner.py          ジョブを動かす。休憩・制限検知・連続失敗の打ち切り・異常からの復旧
 │   ├── scheduler.py       自動トリガーと銘柄マスター月次更新の「いま動かすべきか」だけを決める。
 │   ├── scrapers.py        Yahoo!ファイナンスの3モード。アクセス前スキップ
@@ -236,6 +244,8 @@ quant_sniper/
 │   ├── manual.html        HTML版の取扱説明書。README.md から tools/build_manual.py で生成（手では編集しない）
 │   ├── 抽出先台帳_2026-12-11.csv 抽出先台帳（どこから何を取っているか）のCSV版
 │   └── 抽出先台帳_2026-12-11.md 抽出先台帳の読み物版
+├── logs/
+│   └── .gitkeep           start_all.bat などの記録の置き場（中身は Git に載らない。4-2）
 ├── output/
 │   ├── .gitkeep           空フォルダを残すための空ファイル
 │   └── raw/               （空）
@@ -244,7 +254,8 @@ quant_sniper/
 │   ├── git_save.ps1       変更をコミットしてGitHubへ送る（Git保存.bat から）
 │   ├── git_setup.ps1      Gitの導入とリポジトリの用意（Git導入.bat から）
 │   ├── git_update.ps1     GitHubの最新版を取り込む（Git更新.bat から）
-│   ├── launch.ps1         起動.bat の実体（PowerShell）。使えるPython(3.10〜3.14)を探し、無ければwinget導入を試み、.venvが壊れていれば作り直し、requirements-core.txt を入れて app.py を起動
+│   ├── launch.ps1         起動.bat の実体（PowerShell）。使えるPython(3.10〜3.14)を探し、無ければwinget導入を試み、.venvが壊れていれば作り直し、requirements-core.txt を入れて app.py を起動。-SetupOnly（setup.bat・start_all.bat から）は起動せず、足りないライブラリだけ入れて tools/launcher.py check で確かめる（記録 logs/setup_日時.log）
+│   ├── msg_no_python.txt  Python が見つからないときに stop_all.bat・health_check.bat が出す案内（BATに日本語を書かないため別ファイル）
 │   └── zip_update.ps1     GitHubのZIPで最新版に更新する（Gitを使わない人向け。output・DB・settings.json は上書きしない）
 ├── static/
 │   ├── anim.css           アニメ各ページ用にローカルビルドしたTailwind（CDN非依存＝オフラインでも確実に表示。/static/anim.css で配信）
@@ -351,6 +362,8 @@ quant_sniper/
 │   ├── test_kabutaiw.py   株券等貸借取引状況（週間）の取得（core/kabutaiw.py）。通信は差し替える。
 │   ├── test_kabutan_layout.py 株探の表で列がずれないこと（2026-12-12 利用者のPCでの実行結果から）。
 │   ├── test_kabutan_warn.py 株探の株価注意報（/warning/?mode=X・kabutan_warn モード）。
+│   ├── test_launcher.py   起動・終了・点検の部品（ライブラリの判定・ログの回し方・管理情報・/api/shutdown・BATの形）。
+│   ├── test_launcher_e2e.py 本体を一時フォルダで本当に起動して、起動・二重起動・点検・終了・取得中の終了・ポート使用中・起動失敗・子プロセスの片付け・同時2回・別フォルダを確かめる。
 │   ├── test_lei.py        JPX-LEI 全件ファイルの読み取りと差分（tools/lei_import.py）。
 │   ├── test_limitexpand.py 制限値幅の拡大（2営業日連続の判定）。
 │   ├── test_log_fixes_20261212.py 2026-12-12 の実行ログで見つかった個別の失敗。
@@ -415,6 +428,7 @@ quant_sniper/
     ├── db_quarantine.py   pricesの不正な行（休場日の埋め草・壊れた行・取引日の欠損日）を「scan→判定列で承認→check→--applyでバックアップ後に隔離→restoreで戻す」で片付ける保守ツール（隔離した行は _prices_quarantine 表に全列JSONで残す）
     ├── ewave_vs_pine.py   TradingViewのPine版と core/ewave.py の判定を突き合わせる。
     ├── factcheck.py       仕様書とコードの食い違いを機械的に探す（第18章）
+    ├── launcher.py        起動・終了・点検の本体（start / stop / health / check）。start_all.bat・stop_all.bat・health_check.bat・setup.bat から呼ばれる。標準ライブラリだけで動く（psutil があればプロセスも確かめる）
     ├── lei_import.py      JPX-LEI の全件ファイル（XML）を表に変換する。2本渡すと差分も出す。
     ├── selfcheck.py       配る前の最終確認。おかしいところだけ並べる。
     ├── shortpos_backfill.py 空売り残高（JPX 公衆縦覧）を過去にさかのぼって読み、積み上げに入れる。
@@ -423,12 +437,19 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **174個**（`app.py`・`cli.py` ほか直下2個、`core/` の83個、`tools/` の24個、`tests/` の65個）。
+Pythonファイルは合計 **179個**（`app.py`・`cli.py` ほか直下2個、`core/` の85個、`tools/` の25個、`tests/` の67個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
 quant_sniper/
 ├── settings.json                 設定を保存すると作られる
+├── logs/
+│   ├── launcher.log              start/stop/health/check の記録（日時・環境・ポート・成否・原因）。1MBで launcher.1.log… に回して5世代
+│   ├── server_YYYYMMDD.log       start_all.bat で起動した本体の画面出力（1行ごとに時刻。APIキーなどの値は***）。14日分
+│   └── setup_YYYYMMDD_HHMMSS.log setup.bat の記録。10本
+├── run/
+│   ├── server.json               動いている本体の管理情報（本体が書き、正常に終わると自分で消す。ウィンドウを閉じて落とすと残るが、次の start/stop が片付ける）
+│   └── server.lock               フォルダごとに本体を1つにする鍵（OSのロック。本体が落ちればOSが外す）
 ├── data/
 │   ├── quantsniper.db            ★蓄積データ本体。絶対に消さない
 │   ├── quantsniper.db-wal        データベースの一時ファイル（自動）
@@ -455,6 +476,8 @@ quant_sniper/
 | `data/by_source/*.db` | **だめ** | 取得先別の履歴。同じ日付の古い版は本番DBから消えているため、ここが唯一の記録（`snapshot/`は消してよい） |
 | `output/raw/` の古い日付 | よい | マスター作成は最新日しか使わない。当日分は残す |
 | `settings.json` | よい | 消すと初期設定に戻る |
+| `logs/` の中身 | よい | 記録だけ。古いものは自動で消える |
+| `run/server.json` | 本体が止まっていればよい | 動いている間は stop_all.bat が本体を特定するのに使う |
 | `__pycache__/` | よい | 自動で作り直される |
 
 ---
@@ -981,7 +1004,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 
 ---
 
-## 第10章 API一覧（`app.py`、全141本）
+## 第10章 API一覧（`app.py`、全142本）
 
 | パス | 方法 | 送るもの | 返るもの |
 |---|---|---|---|
@@ -1010,6 +1033,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 | `/api/audit` | GET | `?limit=`（既定200・最大1000） | `{rows:[...]}` 遠隔トリガーの実行履歴（誰・端末・IP・時刻・結果）。S2導入後は管理者限定 |
 | `/api/status/<job_id>` | GET | なし | 進み具合 |
 | `/api/stop/<job_id>` | POST | なし | `{ok: true}` |
+| `/api/shutdown` | POST | ヘッダ `X-EDN1-Token`（run/server.json の合言葉）、`{stop_jobs}` | 本体を安全に止める（stop_all.bat から）。合言葉が違えば 403。取得中で stop_jobs が無ければ 409 と `jobs`。受け付けたら 202。以後は新しい取得を始めず（POSTは503）、取得の保存と取得記録の書き出しが済んでから本体が自分で終わる |
 | `/api/retry-failed/<job_id>` | POST | なし | 失敗分だけの新しいジョブ |
 | `/api/download/<job_id>` | GET | なし | 出力ファイル |
 | `/api/jobs` | GET | なし | 直近20件の履歴 |
@@ -1103,7 +1127,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 | `/api/source-ledger.csv` | GET | なし | 台帳をCSVで落とす。Excelで開けるようBOM付きにする。 |
 | `/api/technical/elliott` | GET | なし | エリオット波動分析API。証券コードと反転率を受け取りJSON結果を返す。 |
 | `/api/technical/ewave` | GET | なし | 詳しいエリオット波動API。ダイアゴナル・フラット・トライアングル・複合波まで見る。 |
-| `/api/version` | GET | なし | いま動いているコードがいつのものか。 |
+| `/api/version` | GET | なし | いま動いているコードがいつのものか。`pid`・`port`・`closing`（終了処理中か）も返す（stop_all.bat・health_check.bat が本体を確かめるのに使う） |
 | `/api/watch/pending` | GET | なし | RSSで見つけたのに取れていない更新の一覧。 |
 | `/api/watch/retry` | POST | JSON（本文） | 取れていない更新を取り直す。body: {"key": "<更新のキー>"} |
 | `/api/watch/status` | GET | なし | 見張りがいま動いているか、最後に見たのはいつかを返す。 |
@@ -1458,6 +1482,7 @@ python cli.py schedule --at 15:20,16:50 --modes taisyaku,jpx
 | 8 | Python 3.14 で全ライブラリが動くか 【pandas 3.0 + xlrd 1.2.0 の .xls 読み取りは対応済み（#29）。他ライブラリは未確認】 | `pip install -r requirements.txt` が通るか |
 | 9 | 株価の「17時」、信用残の「火曜18時」という更新時刻 | 推測。遅れていれば1回余分にアクセスするだけで、データは壊れない |
 | 10 | 日証金以外の一括DL・Yahoo 取得を作者の環境で最新版で実行した結果 | 未実行 |
+| 11 | `setup.bat`・`start_all.bat`・`stop_all.bat`・`health_check.bat` と `setup/launch.ps1 -SetupOnly` を Windows の実機で動かした結果 【中身の `tools/launcher.py` は Linux で本体を本当に起動して確かめた（`tests/test_launcher_e2e.py`）。BAT・PowerShell・新しいウィンドウでの起動・.venv の中継役・msvcrt のロックは未確認】 | setup.bat → start_all.bat → health_check.bat → stop_all.bat の順に実行し、各窓の「結果: OK / 注意 / NG」と logs/launcher.log を見る |
 
 ---
 

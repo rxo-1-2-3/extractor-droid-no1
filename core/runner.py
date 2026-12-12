@@ -451,6 +451,15 @@ def _settle_progress(job):
     job.done = done if job.stop_flag.is_set() and done < total else total
 
 def run_job(job):
+    # 終了処理（stop_all.bat）は、ここを抜けるまで本体を止めない（jobs.busy）
+    jobmod.run_begin(job)
+    try:
+        return _run_job_tracked(job)
+    finally:
+        jobmod.run_end(job)
+
+
+def _run_job_tracked(job):
     from . import manifest
     prev = jobmod.get_current()
     jobmod.set_current(job)               # 失敗した実URLをこのジョブに記録するため

@@ -2,6 +2,12 @@
 # やること: 使えるPythonを探す（無ければ入れる）→ .venv を用意（壊れていたら作り直す）
 #           → 必要なライブラリを入れる（前回成功なら省略）→ ブラウザ用意 → app.py 起動 → ブラウザを開く
 # 本体のコードやDB・設定は一切変更しない。ネットに出るのは「ライブラリの取得」だけ。
+#
+# -SetupOnly を付けると（setup.bat・start_all.bat から）、起動はせずに準備だけして、
+# 最後に tools\launcher.py check で全部そろっているか確かめる。記録は logs\setup_日時.log。
+# 入っているライブラリの版は上げない（pip は足りないものだけ入れる）。
+
+param([switch]$SetupOnly)
 
 $ErrorActionPreference = "Stop"
 $OutputEncoding = [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -17,7 +23,17 @@ $MinOK  = [version]"3.10"
 $MaxOK  = [version]"3.14"                        # 3.15 以上は numpy/pandas が未対応で過去に起動不能になった
 
 function Say($m, $c = "White") { Write-Host $m -ForegroundColor $c }
-function Fail($m) { Say ""; Say "× $m" "Red"; Say ""; Say "このウィンドウの内容をそのまま貼って相談してください。" "Yellow"; Read-Host "Enter で閉じます"; exit 1 }
+function Fail($m) { Say ""; Say "× $m" "Red"; Say ""; Say "このウィンドウの内容をそのまま貼って相談してください。" "Yellow"; if ($SetupOnly) { try { Stop-Transcript | Out-Null } catch {} }; Read-Host "Enter で閉じます"; exit 1 }
+
+# 作業用のフォルダ（無ければ作る。中身には触らない）
+foreach ($d in @("data", "output", "logs", "run")) {
+  $p = Join-Path $Root $d
+  if (-not (Test-Path $p)) { New-Item -ItemType Directory -Path $p -Force | Out-Null }
+}
+if ($SetupOnly) {
+  $SetupLog = Join-Path $Root ("logs\setup_" + (Get-Date -Format "yyyyMMdd_HHmmss") + ".log")
+  try { Start-Transcript -Path $SetupLog -Append | Out-Null } catch {}
+}
 
 # 指定の python.exe が「中身まで」使えるか（バージョンが範囲内か）を確かめる
 function Test-Py($exe) {
@@ -93,9 +109,11 @@ if ($needCreate) {
 # 4) ライブラリ導入（requirements-core.txt が前回から変わっていなければ省略）
 $reqHash = (Get-FileHash $Req -Algorithm SHA256).Hash
 $have = (Test-Path $Marker) -and ((Get-Content $Marker -Raw).Trim() -eq $reqHash)
+$same = $have
+if ($SetupOnly) { $have = $false }   # 準備のときは毎回確かめる（足りないもの・版違いだけ入れ直す）
 if (-not $have) {
-  Say "必要なライブラリを入れます（初回・更新時のみ。数分かかります）…" "Yellow"
-  & $VenvPy -m pip install --upgrade pip --quiet
+  Say "必要なライブラリを確かめて、足りないものを入れます（初回・更新時は数分かかります）…" "Yellow"
+  if (-not $same) { & $VenvPy -m pip install --upgrade pip --quiet }   # pip 自体の更新は一覧が変わったときだけ
   & $VenvPy -m pip install -r $Req
   if ($LASTEXITCODE -ne 0) { Fail "ライブラリの導入に失敗しました（赤い行が原因）。ネット接続を確認して、もう一度実行してください。" }
   Set-Content -Path $Marker -Value $reqHash -NoNewline
@@ -111,6 +129,25 @@ if (-not $have) {
 Say "ブラウザ部品(Chromium)を確認します（未導入・不一致のときだけ取得。初回は数分）…" "Yellow"
 & $VenvPy -m playwright install chromium
 if ($LASTEXITCODE -ne 0) { Say "Chromium の取得に失敗しましたが、本体は起動します（ブラウザ取得モードだけ使えません）。" "Yellow" }
+
+# 準備だけのとき（setup.bat・start_all.bat から）は、ここで全部そろっているか確かめて終わる
+if ($SetupOnly) {
+  Say ""
+  Say "準備ができているか確かめます…" "Cyan"
+  & $VenvPy -X utf8 (Join-Path $Root "tools\launcher.py") check | Out-Host
+  $rc = $LASTEXITCODE
+  try { Stop-Transcript | Out-Null } catch {}
+  if ($rc -ne 0) {
+    Say ""
+    Say "足りないところがあります（上の NG の行と、その下の → を読んでください）。" "Yellow"
+    Say "記録: $SetupLog" "DarkGray"
+    Read-Host "Enter で閉じます" | Out-Null
+    exit 1
+  }
+  Say ""
+  Say "準備ができました。start_all.bat で起動できます。" "Green"
+  exit 0
+}
 
 # 6) 起動。ポート5000が開いたらブラウザを開く（サーバはこのウィンドウで動き続ける）
 $Url = "http://127.0.0.1:5000"
