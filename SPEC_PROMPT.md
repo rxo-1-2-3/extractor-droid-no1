@@ -105,7 +105,7 @@
 | joblib>=1.3 | 学習済みモデルの保存(.pkl) | AutoMLのモデル保存ができない |
 | lightgbm | 任意。勾配ブースティングに採用（無ければsklearnのGradientBoosting） | 未導入でも本体は動く。LightGBMが選べないだけ |
 | lxml | HTMLの表を読む（JPX・Yahooの表） | JPXのHTML表と、Yahooの表読み取り方式「table」が使えない |
-| **xlrd==1.2.0** | JPXの .xls（古い形式）を読む | JPXの信用取引残高表・空売り規制・銘柄マスターが取れない。**2.x は .xls を読めないので必ず 1.2.0**。pandas 3.0 は read_excel から xlrd を外したため、コードは `utils.read_excel_bytes` で xlrd を直接呼ぶ |
+| **xlrd==1.2.0** | JPX・日証協などの .xls（古い形式）を読む | JPXの信用取引残高表・空売り規制・空売り残高・裁定取引、日証協の貸借アーカイブが取れない。xlrd は 2.x でも .xls は読めるが、入れ替えると既存の環境の入れ直しが要るので 1.2.0 のまま。pandas の `read_excel` は xlrd 2.0.1 以上を求めて .xls を拒むので、**.xls は必ず `utils.read_excel_frames`（全シート・日付は日時）か `utils.read_excel_bytes`（先頭シート・文字）でxlrd を直接呼ぶ**（`pd.read_excel` を直に呼ぶ所が増えないよう `tests/test_xls_and_lending.py` が見張る）。xlsx か xls かは拡張子でなく中身の先頭で見分ける（`utils.excel_kind`） |
 
 ### 3-3 インストール手順（この順番）
 ```
@@ -125,101 +125,305 @@ python app.py
 quant_sniper/
 ├── app.py                 Flask本体。画面とAPIの入口。業務処理は書かない
 ├── cli.py                 コマンドで操作する入口。自動実行もここ
-├── 起動.bat               ダブルクリックで起動（Python探し→.venv用意→ライブラリ導入→ブラウザ起動まで一括。setup/launch.ps1 を呼ぶだけ）
-├── launch.ps1             setup/launch.ps1 の複製（ルート）。起動.bat は setup/ 版を呼ぶため未使用の重複＝整理推奨
-├── requirements.txt       必要なライブラリ一覧（任意のPDF-OCR等も含む全部）
-├── requirements-core.txt  起動に最低限のライブラリ（起動.bat が使う。新しすぎる版での事故を避けるため上限付き）
-├── README.md              使い方の要約
-├── SPEC_PROMPT.md         この仕様書（保守・改修用）
-├── REMOTE_DESIGN.md       遠隔運用化（仲間内・ログイン・Google保存）の設計書
 ├── apps_script_gsink.gs   Google側の受け皿（Apps Script Web App/doPost）。Driveに抽出_<グループ>を自動作成し同名タブへ書込
 ├── BUILD_PROMPT.md        ゼロから作り直すための構築プロンプト
+├── Git保存.bat              手元の変更をGitHubに保存（setup/git_save.ps1 を呼ぶ）
+├── Git導入.bat              Gitを入れて、このフォルダをGitHubとつなぐ（setup/git_setup.ps1 を呼ぶ）
+├── Git更新.bat              GitHubの最新版に更新（setup/git_update.ps1 を呼ぶ）
+├── launch.ps1             setup/launch.ps1 の複製（ルート）。起動.bat は setup/ 版を呼ぶため未使用の重複＝整理推奨
+├── README.md              使い方の要約
+├── REMOTE_DESIGN.md       遠隔運用化（仲間内・ログイン・Google保存）の設計書
+├── requirements-core.txt  起動に最低限のライブラリ（起動.bat が使う。新しすぎる版での事故を避けるため上限付き）
+├── requirements.txt       必要なライブラリ一覧（任意のPDF-OCR等も含む全部）
+├── Script                 ブラウザのコンソールに貼るページ調査スクリプト（PageDataExtractor PRO。19種の情報を集める）
+├── settings.sample.json   settings.json の見本（このファイル自体は読み込まれない。コピーして settings.json にする）
+├── SPEC_PROMPT.md         この仕様書（保守・改修用）
+├── 起動.bat                 ダブルクリックで起動（Python探し→.venv用意→ライブラリ導入→ブラウザ起動まで一括。setup/launch.ps1 を呼ぶだけ）
 ├── core/                  処理の本体
-│   ├── __init__.py        空ファイル（パッケージにするため必要）
-│   ├── settings.py        理念の数値・モード定義・列定義・設定ファイルの読み書き
-│   ├── utils.py           コード整形・数値変換・日付・営業日・待ち時間・シート名
-│   ├── store.py           SQLiteのすべての読み書き
-│   ├── jobs.py            実行中の仕事（ジョブ）の管理
-│   ├── runner.py          ジョブを動かす。休憩・制限検知・連続失敗の打ち切り・異常からの復旧
-│   ├── browser.py         ブラウザ管理。待ち方の自動切替・定期作り直し・通信の横取り
-│   ├── extract.py         表の読み取り。表→JSON→画面 の自動切替と、列の取り違え検出
-│   ├── scrapers.py        Yahoo!ファイナンスの3モード。アクセス前スキップ
-│   ├── bulk.py            日証金・JPX・PTS・JapanAlternativeXの一括ダウンロード
-│   ├── jquote.py          JPXクオートAPI（全上場銘柄の当日スナップ）
-│   ├── dow.py             ダウ平均ほかS&P Global指数API(get-performance-data...dot)。ホルダー別にシート化＋657項目スキャン。既存テーブルに書かず出力のみ。保存JSON取込(dow_json_path)推奨/Cookie(dow_cookie)でライブ可/指数切替(dow_index)
-│   ├── fibo.py            フィボナッチ・リトレースメント抽出。Investing.com保存JSONから各銘柄の水準(既定 23.6/38.2/50/61.8/78.6%、fibo_ratiosで変更可)を計算し、現在値が±許容幅(fibo_tolerance)に乗る銘柄を抽出。スイング範囲は intraday/month/year(fibo_timeframe)。市場区分別に複数JSONを fibo_sources で一括取り込み(JP株/米株/FX/先物/ETF/仮想通貨)。外部通信なし
-│   ├── jpxsources.py      JPXの取得先一覧（1行足すと取得先が増える）
-│   ├── pdfparse.py        JPXの相場表PDFを表にする。相場表はコードの後ろの注記記号（D/#/N/C/V/T。意味は未確認）も「注記」列に残す
-│   ├── merge.py           証券コードで横につなぐ（マスター作成）
-│   ├── unified.py         統合マスター。全ソースを正準スキーマ(約74列・同義語統合)1枚に突き合わせ。固定信用度優先表で機械裁定しJPX由来は上書き保護・JPX印セル着色。Excel年別シート出力。DB読取のみ・既存DB不変
-│   ├── alphav.py          Alpha Vantage API（alphav）。統一クエリAPIをfunction名で叩き9系統レスポンスを自動DataFrame化。Note/Information/Error検知で停止。要APIキー
-│   ├── massive.py         Massive API（massive）。api.massive.comのREST（158+）。header/query認証・next_urlページ送り・results表化とmetaシート分離。要APIキー
-│   ├── tvscan.py          TradingViewスクリーナー（tvscan）。scanner.tradingview.com/<市場>/scan にJSON POSTし全銘柄×任意指標を取得。TSE:コードを分解し列を日本語化。SSRF検証・1.5秒ゲート・429/403停止。キー不要
-│   ├── gsink.py           Google送信シンク（S1）。抽出結果をApps Script経由で抽出_<グループ>の同名タブへHMAC署名POST
-│   ├── remote.py          遠隔トリガー(B層)。/api/trigger のHMAC検証・許可リスト・レート・監査・dataset→実モード対応（手法は持たない）
-│   ├── ychart.py          Yahooチャート直JSONの軽量日足取得（Playwright不要。prices Y印。2y以上・maxは約1年ずつ分割取得、maxの起点は2000-01-01以降。JST基準。返却周期が1d以外／約1か月間隔の連続は保存拒否。東証の休場日の行（Yahooの埋め草）は保存しない）
-│   ├── jpcal.py           東証の休場日カレンダー（土日・祝日〔振替・国民の休日・2019/2020/2021の特例込み〕・年末年始。外部ライブラリなし。2000〜2030年を祝日一覧と照合済み）
-│   ├── jquants.py         J-Quants(JPX公式API)日足取得（認証キー要。prices J印）
-│   ├── catalog.py         JPX配布ファイル目録を索引にした日付指定ダウンロード
-│   ├── pdfconvert.py      PDFを自動解析してスプレッドシート(xlsx)に変換する
+│   ├── __init__.py        パッケージの入口。openpyxl の印刷範囲などの不要な警告を出さない設定だけ
+│   ├── acquisition_presets.py 取得設定の保存用検証。資格情報は保存対象の項目に含めない。
 │   ├── alerts.py          イベント駆動アラート（規制・売買停止等をSlack等へ通知）
-│   ├── autoviz.py         ルールベース自動グラフ生成（Plotlyダッシュボード）
+│   ├── alphav.py          Alpha Vantage API（alphav）。統一クエリAPIをfunction名で叩き9系統レスポンスを自動DataFrame化。Note/Information/Error検知で停止。要APIキー
 │   ├── assoc.py           3色アソシエーション・エンジン（選択/関連/非関連）
 │   ├── automl.py          ホワイトボックスAutoML（sklearn Pipeline＋重要度）
-│   ├── ledger.py          予想台帳の取り込み・集計（的中率＝〇の数÷判定済み件数、損益＝前日終値×騰落率×100株、sr別の的中率）、予想を立てる時点の自動補完（前日終値だけをDBの日足から埋める。PTS等はDBに無いため対象外）、取引後の自動判定（4本値で的中・騰落率・結果。空欄のみ記入・記入済みは検算・15:45前の値は不使用。前場後場別の高安があればストップに触った立会も注記）
-│   ├── stqbar.py          JPX日報「株式相場表」(stq_YYYYMMDD.pdf)を判定機能の公式株価元にする（前場後場別の四本値→日足に畳む・日付が合う行だけに使う）
-│   ├── candidates.py      翌営業日のS高/S安候補（pick_up / pick_down）。v3ルールの①②④のみ機械判定（③材料・配分・手動追加は人の判断）。しきい値は台帳306件から逆算（①:sr≥0.90、②④:逆行の許容0.05）。JAX夜間の銘柄リストがあれば基準値段・ストップ値段を公式値で判定（権利落ち・値幅拡大に対応）。別日のリストは一致率で検出して使わない
-│   ├── watch.py          JPXの更新見張り（サイト更新情報HTML／RSSを読み、更新された項目のモードだけ取り直す。同じ更新では二度実行しない・下限10分）
-│   ├── pricerange.py      値幅制限（東証公式ルール表・制限値幅/ストップ高安の純計算。低位株のストップ安は0.1円が下限）
-│   ├── features.py        特徴量生成（調整後終値・多期間リターン・ボラ・フラグ・Sharpe評価）
-│   ├── clean.py           HTML統計表の整形（空疎行・セル結合・指数表記の正規化）
-│   ├── exporter.py        Excel / CSV / Parquet(zstd)・型最適化への書き出し
-│   ├── stocklist.py       銘柄一覧ファイル（JPX形式・2列形式）の読み取り
-│   ├── importer.py        手持ちデータの取り込み
-│   ├── explore.py         データ目録と銘柄別ステータス（読み取りのみ。bulk_filesの原本＋DB4表を「ファイル×シート」に並べ、見出しは原本の先頭25行から判定。選択（AND）と期間で抽出しoutputへxlsx。見出し・本文はoutput/.explore_cacheにキャッシュ）
+│   ├── autoviz.py         ルールベース自動グラフ生成（Plotlyダッシュボード）
+│   ├── backtest.py        バックテスト（スクリーナーの条件を過去に当てはめて検証する・通信なし）。
+│   ├── browser.py         ブラウザ管理。待ち方の自動切替・定期作り直し・通信の横取り
+│   ├── bulk.py            日証金・JPX・PTS・JapanAlternativeXの一括ダウンロード
 │   ├── bysite.py          取得先（サイト）別のDBを作る（本番quantsniper.dbは読み取りのみ。data/by_source/<取得先>.dbを新規作成。prices/indicatorsはsource列で振り分け＝不明はunknownへ、margins等は分けられずその旨を明記）
+│   ├── cache.py           原本キャッシュ。理念4（同じものを二度取らない）を全モードで効かせる。
+│   ├── candidates.py      翌営業日のS高/S安候補（pick_up / pick_down）。v3ルールの①②④のみ機械判定（③材料・配分・手動追加は人の判断）。しきい値は台帳306件から逆算（①:sr≥0.90、②④:逆行の許容0.05）。JAX夜間の銘柄リストがあれば基準値段・ストップ値段を公式値で判定（権利落ち・値幅拡大に対応）。別日のリストは一致率で検出して使わない
+│   ├── catalog.py         JPX配布ファイル目録を索引にした日付指定ダウンロード
+│   ├── change_alerts.py   値の変化で知らせる（出来高急増・信用残の急増など）。
+│   ├── chunk.py           大量抽出の分割保存と「続きから」。
+│   ├── clean.py           HTML統計表の整形（空疎行・セル結合・指数表記の正規化）
+│   ├── dow.py             ダウ平均ほかS&P Global指数API(get-performance-data...dot)。ホルダー別にシート化＋657項目スキャン。既存テーブルに書かず出力のみ。保存JSON取込(dow_json_path)推奨/Cookie(dow_cookie)でライブ可/指数切替(dow_index)
+│   ├── elliott.py         エリオット波動の日足候補。終値の反転率でピボットを確定する。
+│   ├── ewave.py           エリオット波動＋マーケットストラクチャの判定エンジン（Pine版 EW-MSS v2 の移植）。
+│   ├── explore.py         データ目録と銘柄別ステータス（読み取りのみ。bulk_filesの原本＋DB4表を「ファイル×シート」に並べ、見出しは原本の先頭25行から判定。選択（AND）と期間で抽出しoutputへxlsx。見出し・本文はoutput/.explore_cacheにキャッシュ）
+│   ├── exporter.py        Excel / CSV / Parquet(zstd)・型最適化への書き出し
+│   ├── extract.py         表の読み取り。表→JSON→画面 の自動切替と、列の取り違え検出
+│   ├── features.py        特徴量生成（調整後終値・多期間リターン・ボラ・フラグ・Sharpe評価）
+│   ├── feedfinder.py      組織のサイトからRSSを探す。
+│   ├── fetchresults.py    取れなかった・該当なし・見送りの記録を、取得記録（manifest）から集めて見せる。
+│   ├── fibo.py            フィボナッチ・リトレースメント抽出。Investing.com保存JSONから各銘柄の水準(既定 23.6/38.2/50/61.8/78.6%、fibo_ratiosで変更可)を計算し、現在値が±許容幅(fibo_tolerance)に乗る銘柄を抽出。スイング範囲は intraday/month/year(fibo_timeframe)。市場区分別に複数JSONを fibo_sources で一括取り込み(JP株/米株/FX/先物/ETF/仮想通貨)。外部通信なし
+│   ├── fields.py          抽出する項目（列）を選ぶ。
+│   ├── formats.py         原本の形式（PDF・xlsx・xls・CSV・JSON・HTML）で取得対象を絞る。
+│   ├── gsink.py           Google送信シンク（S1）。抽出結果をApps Script経由で抽出_<グループ>の同名タブへHMAC署名POST
+│   ├── health.py          データの健康診断（DBを読むだけ・通信なし）。
+│   ├── importer.py        手持ちデータの取り込み
+│   ├── jaxquote.py        JAX（Japan Alternative Market）の株式相場表。銘柄別の四本値。
+│   ├── jobs.py            実行中の仕事（ジョブ）の管理
+│   ├── jpcal.py           東証の休場日カレンダー（土日・祝日〔振替・国民の休日・2019/2020/2021の特例込み〕・年末年始。外部ライブラリなし。2000〜2030年を祝日一覧と照合済み）
+│   ├── jpx_limit_news.py  JPXのお知らせから制限値幅の拡大を読む（値段は推測しない）
+│   ├── jpxdetail.py       JPX 上場会社詳細（JJK010030Action.do）自動取得モジュール。
+│   ├── jpxquote.py        JPX株価情報（quote.jpx.co.jp）の公式JSONから株価・日足・投資指標を取得する。
+│   ├── jpxreference.py    公開ページの一覧・資料リンクを取得し、既存のJPX一括とは別に保存する。
+│   ├── jpxregs.py         lexis-asone JPX 定款等諸規則 自動取得モジュール。
+│   ├── jpxrules.py        JPX 規則改正 新旧対照表 自動取得モジュール。
+│   ├── jpxsources.py      JPXの取得先一覧（1行足すと取得先が増える）
+│   ├── jquants.py         J-Quants(JPX公式API)日足取得（認証キー要。prices J印）
+│   ├── jquote.py          JPXクオートAPI（全上場銘柄の当日スナップ）
+│   ├── jscc.py            JSCC（日本証券クリアリング機構）統計データ自動取得モジュール。
+│   ├── kabutaiw.py        日本証券業協会「株券等貸借取引状況（週間）」を取る。
+│   ├── ledger.py          予想台帳の取り込み・集計（的中率＝〇の数÷判定済み件数、損益＝前日終値×騰落率×100株、sr別の的中率）、予想を立てる時点の自動補完（前日終値だけをDBの日足から埋める。PTS等はDBに無いため対象外）、取引後の自動判定（4本値で的中・騰落率・結果。空欄のみ記入・記入済みは検算・15:45前の値は不使用。前場後場別の高安があればストップに触った立会も注記）
+│   ├── lendstore.py       日証協「株券等貸借取引状況（週間）」の銘柄別明細を積んでおく場所。
+│   ├── limitexpand.py     制限値幅の拡大（2営業日連続で該当した銘柄の、翌営業日の値幅）。
+│   ├── manifest.py        取得記録（manifest）。1回の実行で保存したファイルの一覧を JSON で残す。
 │   ├── market225.py       nikkei225jp.com（日本・米国市場＝独立ソース）の取得・解析・保存。5形式のJS文字列をevalせず括弧深度走査で読む＋f=1差分圧縮の復元。確定URL10本＋URL要検証（2026-11時点、404分を含む）を登録。既存のprices/margins/indicatorsには一切書かず market_* テーブルへ。意味未確定の列は c00.. / payload(JSON) で保持
+│   ├── massive.py         Massive API（massive）。api.massive.comのREST（158+）。header/query認証・next_urlページ送り・results表化とmetaシート分離。要APIキー
+│   ├── merge.py           証券コードで横につなぐ（マスター作成）
+│   ├── nextstep.py        いまのDBの中身から「次にやること」を決める。
+│   ├── normalize.py       表記ゆれを1か所で吸収する。
+│   ├── operations.py      日次の取得状況と取り込み前の確認。
+│   ├── operations_history.py DBに記録された原本・失敗の来歴と、日次運用レポート。
+│   ├── pageguide.py       各ページの使い方説明。共通ヘッダーが page キーで引いて画面上部に出す。
+│   ├── pdfconvert.py      PDFを自動解析してスプレッドシート(xlsx)に変換する
+│   ├── pdfparse.py        JPXの相場表PDFを表にする。相場表はコードの後ろの注記記号（D/#/N/C/V/T。意味は未確認）も「注記」列に残す
+│   ├── preferences.py     設定画面の項目・検証・画面に渡してよい値
+│   ├── pricerange.py      値幅制限（東証公式ルール表・制限値幅/ストップ高安の純計算。低位株のストップ安は0.1円が下限）
+│   ├── remote.py          遠隔トリガー(B層)。/api/trigger のHMAC検証・許可リスト・レート・監査・dataset→実モード対応（手法は持たない）
+│   ├── runner.py          ジョブを動かす。休憩・制限検知・連続失敗の打ち切り・異常からの復旧
+│   ├── scheduler.py       自動トリガーと銘柄マスター月次更新の「いま動かすべきか」だけを決める。
+│   ├── scrapers.py        Yahoo!ファイナンスの3モード。アクセス前スキップ
+│   ├── screener.py        銘柄スクリーナー（自前DBに数値条件をかけて絞る・通信なし）。
+│   ├── settings.py        理念の数値・モード定義・列定義・設定ファイルの読み書き
+│   ├── shortpos.py        空売り残高（JPX 公衆縦覧・0.5%以上の報告）を積み上げて、銘柄ごとの総量を出す。
+│   ├── srcledger.py       抽出先台帳の読み込み。
+│   ├── stocklist.py       銘柄一覧ファイル（JPX形式・2列形式）の読み取り
+│   ├── store.py           SQLiteのすべての読み書き
+│   ├── stqbar.py          JPX日報「株式相場表」(stq_YYYYMMDD.pdf)を判定機能の公式株価元にする（前場後場別の四本値→日足に畳む・日付が合う行だけに使う）
+│   ├── tdnet.py           TDnet（適時開示情報閲覧サービス）自動取得モジュール。
+│   ├── techind.py         テクニカル指標の計算（DBの株価から・通信なし）。
+│   ├── ticksize.py        呼値の単位（ティックサイズ）と、ストップ値段の丸め。
+│   ├── tvscan.py          TradingViewスクリーナー（tvscan）。scanner.tradingview.com/<市場>/scan にJSON POSTし全銘柄×任意指標を取得。TSE:コードを分解し列を日本語化。SSRF検証・1.5秒ゲート・429/403停止。キー不要
+│   ├── twolevel.py        2段見出しの配布Excelを、1行の列名にほどく。
+│   ├── unified.py         統合マスター。全ソースを正準スキーマ(約74列・同義語統合)1枚に突き合わせ。固定信用度優先表で機械裁定しJPX由来は上書き保護・JPX印セル着色。Excel年別シート出力。DB読取のみ・既存DB不変
+│   ├── utils.py           コード整形・数値変換・日付・営業日・待ち時間・シート名
+│   ├── version.py         いま動いているコードがいつのものかを示す。
+│   ├── watch.py           JPXの更新見張り（サイト更新情報HTML／RSSを読み、更新された項目のモードだけ取り直す。同じ更新では二度実行しない・下限10分）
+│   ├── ychart.py          Yahooチャート直JSONの軽量日足取得（Playwright不要。prices Y印。2y以上・maxは約1年ずつ分割取得、maxの起点は2000-01-01以降。JST基準。返却周期が1d以外／約1か月間隔の連続は保存拒否。東証の休場日の行（Yahooの埋め草）は保存しない）
 │   └── data/
-│       └── jpx_catalog.csv  JPX配布ファイルの目録（日付指定DLの索引。公式URL・更新日時・内容説明）
-├── templates/
-│   ├── index.html         画面（HTML・CSS・JavaScriptを1ファイルに全部入れている）
-│   ├── sources.html       データソース一覧ページ（/sources。サイト名・取得できる情報・その場取得）
-│   ├── catalog.html       日付指定ダウンロード（/catalog。日付・種類を選んで実在ファイルを直DL）
-│   ├── convert.html       PDF解析投入（/convert。PDFを入れると自動で表→xlsxに変換）
-│   ├── viz.html           自動グラフ（/viz。表→ルールベースでダッシュボード生成）
-│   ├── assoc.html         3色アソシエーション（/assoc。選択/関連/非関連を色分け）
-│   ├── ml.html            ホワイトボックスAutoML（/ml。目的変数を選び最適モデル探索）
-│   ├── combine.html       シート結合（/combine。複数ファイルを各タブにした1冊に結合）
-│   ├── catalog_dl.html     日付指定DLの動的アニメ版（/catalog-dl。ポータルのカタログタブが埋め込み）
-│   ├── sources_dl.html     データソース一覧の動的アニメ版（/sources-dl。ポータルのSourcesタブが埋め込み）
-│   ├── convert_dl.html     PDF解析投入の動的アニメ版（/convert-dl。ポータルのConvertタブが埋め込み）
-│   ├── combine_dl.html     シート結合の動的アニメ版（/combine-dl。ポータルのCombineタブが埋め込み）
-│   ├── viz_dl.html         自動グラフの動的アニメ版（/viz-dl。ポータルのVizタブが埋め込み）
-│   ├── ml_dl.html          ホワイトボックスAutoMLの動的アニメ版（/ml-dl。ポータルのMLタブが埋め込み）
-│   ├── assoc_dl.html       3色アソシエーションの動的アニメ版（/assoc-dl。ポータルのAssocタブが埋め込み）
-│   ├── ledger_dl.html      予想台帳の動的アニメ版（/ledger-dl。ポータルの台帳タブが埋め込み。的中率・損益・理由・使った関数/シート。前日終値のDB自動入力ボタンあり）
-│   ├── explore_dl.html     データ目録（/explore-dl。ポータルのデータ目録タブが埋め込み。全ファイル名・シートタブ名・ヘッダー項目の一覧→選んだものを期間指定で抽出）
-│   ├── stock_dl.html       銘柄別ステータス（/stock-dl。ポータルの銘柄ステータスタブが埋め込み。銘柄検索→DB全表＋一括DL原本のその銘柄の行。`?code=7203`で直接開ける）
-│   ├── market_dl.html      市場データ225（/market-dl。ポータルの市場データタブが埋め込み＝別枠。点検JSON取り込み・サイト直接取得・レコード閲覧）
-│   └── suite.html         11機能統合ポータル（各機能をタブで切替。中央枠の幅は右端の取っ手をドラッグで可変＝localStorage保存。クライアントサイドで各APIを呼ぶ）
-├── setup/
-│   └── launch.ps1         起動.bat の実体（PowerShell）。使えるPython(3.10〜3.14)を探し、無ければwinget導入を試み、.venvが壊れていれば作り直し、requirements-core.txt を入れて app.py を起動
-├── static/
-│   └── anim.css           アニメ各ページ用にローカルビルドしたTailwind（CDN非依存＝オフラインでも確実に表示。/static/anim.css で配信）
-├── docs/
-│   └── manual.html        HTML版の取扱説明書。README.md から tools/build_manual.py で生成（手では編集しない）
-├── tools/
-│   ├── factcheck.py       仕様書とコードの食い違いを機械的に探す（第18章）
-│   ├── build_manual.py    README.md から HTML版取説（docs/manual.html）を生成する（外部ライブラリ不要）
-│   └── db_quarantine.py   pricesの不正な行（休場日の埋め草・壊れた行・取引日の欠損日）を「scan→判定列で承認→check→--applyでバックアップ後に隔離→restoreで戻す」で片付ける保守ツール（隔離した行は _prices_quarantine 表に全列JSONで残す）
+│       └── jpx_catalog.csv JPX配布ファイルの目録（日付指定DLの索引。公式URL・更新日時・内容説明）
 ├── data/
 │   ├── .gitkeep           空フォルダを残すための空ファイル
-│   └── stocks_seed.xlsx   JPXの上場銘柄一覧。初めて起動したとき自動で取り込む
-└── output/
-    ├── .gitkeep
-    └── raw/               （空）
+│   ├── stocks_seed.xlsx   JPXの上場銘柄一覧。初めて起動したとき自動で取り込む
+│   └── raw/
+│       └── jscc/
+│           ├── 2026Q3_j.xlsx JSCC統計の見本（テストで使う実物）
+│           └── irs_toukei_getuji_202611.xlsx JSCC統計の見本（テストで使う実物）
+├── docs/
+│   ├── manual.html        HTML版の取扱説明書。README.md から tools/build_manual.py で生成（手では編集しない）
+│   ├── 抽出先台帳_2026-12-11.csv 抽出先台帳（どこから何を取っているか）のCSV版
+│   └── 抽出先台帳_2026-12-11.md 抽出先台帳の読み物版
+├── output/
+│   ├── .gitkeep           空フォルダを残すための空ファイル
+│   └── raw/               （空）
+├── setup/
+│   ├── git_bootstrap.ps1  Gitの初回準備（Git導入.bat から）
+│   ├── git_save.ps1       変更をコミットしてGitHubへ送る（Git保存.bat から）
+│   ├── git_setup.ps1      Gitの導入とリポジトリの用意（Git導入.bat から）
+│   ├── git_update.ps1     GitHubの最新版を取り込む（Git更新.bat から）
+│   ├── launch.ps1         起動.bat の実体（PowerShell）。使えるPython(3.10〜3.14)を探し、無ければwinget導入を試み、.venvが壊れていれば作り直し、requirements-core.txt を入れて app.py を起動
+│   └── zip_update.ps1     GitHubのZIPで最新版に更新する（Gitを使わない人向け。output・DB・settings.json は上書きしない）
+├── static/
+│   ├── anim.css           アニメ各ページ用にローカルビルドしたTailwind（CDN非依存＝オフラインでも確実に表示。/static/anim.css で配信）
+│   ├── appearance.css     外観設定（色・文字・幅）を全ページに当てるCSS
+│   ├── backtest.js        バックテスト画面の動き
+│   ├── backups.js         DBの控え（バックアップ・戻す）画面の動き
+│   ├── change-alerts.js   変化アラートの設定画面の動き
+│   ├── feeds-editor.js    RSSの登録・試す画面の動き
+│   ├── fibonacci.js       フィボナッチ画面の動き
+│   ├── fields-editor.js   抽出する項目の選択画面の動き
+│   ├── gen-art.js         見出しの背景の模様（自動生成）
+│   ├── health.js          データの健康診断画面の動き
+│   ├── job-view.js        実行中ジョブの進み具合・ログの表示（各ページ共通）
+│   ├── manual-page.css    取扱説明書ページの見た目
+│   ├── manual-page.js     取扱説明書ページの目次・文字の大きさ
+│   ├── news-ticker.css    ニュースの流れる帯の見た目
+│   ├── news-ticker.js     ニュースの流れる帯（RSSを読んで流す）
+│   ├── operations-tools.js 運用ページの道具（取得プリセット・履歴・台帳）
+│   ├── operations.css     運用ページの見た目
+│   ├── operations.js      運用ページの動き（取得状況・取り直し）
+│   ├── portal-tool.css    統合ポータルの各ツールの見た目
+│   ├── preferences.js     設定画面の動き（入力・検証・保存）
+│   ├── screener.js        スクリーナー画面の動き
+│   ├── settings-legacy.js 旧設定画面の動き（後方互換）
+│   ├── site-header.css    全ページ共通のヘッダーの見た目
+│   ├── watch-log.js       RSS見張りの記録画面の動き
+│   ├── watchlist.js       ウォッチリスト画面の動き
+│   ├── workspace-page.css 作業ページの見た目
+│   └── layouts/
+│       ├── compact.svg    外観設定の配置の見本図（詰める）
+│       ├── dashboard.svg  外観設定の配置の見本図（ダッシュボード）
+│       ├── focus.svg      外観設定の配置の見本図（集中）
+│       ├── left.svg       外観設定の配置の見本図（左）
+│       ├── right.svg      外観設定の配置の見本図（右）
+│       └── top.svg        外観設定の配置の見本図（上）
+├── templates/
+│   ├── _data_subnav.html  「データの状態」の中のタブ（部品）
+│   ├── _feeds_bottom.html ページ下のRSSの帯（部品）
+│   ├── _header.html       全ページ共通のヘッダー（部品）
+│   ├── _manual_body.html  取扱説明書の本文（README.md から tools/build_manual.py が作る）
+│   ├── _next_steps.html   「次にやること」の案内（部品）
+│   ├── analysis_base.html 分析ページの共通の枠
+│   ├── appearance.html    外観設定のページ
+│   ├── backtest.html      バックテスト（/backtest）
+│   ├── errors.html        旧エラーページ（後方互換）
+│   ├── fetch_results.html 取れなかった項目（/fetch-results）
+│   ├── fibonacci.html     フィボナッチ（/fibonacci）
+│   ├── health.html        データの健康診断（/health）
+│   ├── index.html         画面（HTML・CSS・JavaScriptを1ファイルに全部入れている）
+│   ├── manual.html        取扱説明書（/manual）
+│   ├── operations.html    運用（/operations。取得状況・取得プリセット・履歴）
+│   ├── scrape_test.html   スクレイプの下調べ（/scrape-test）
+│   ├── screener.html      スクリーナー（/screener）
+│   ├── settings.html      設定（/settings）
+│   ├── source_ledger.html 抽出先台帳（/source-ledger）
+│   ├── suite.html         11機能統合ポータル（各機能をタブで切替。中央枠の幅は右端の取っ手をドラッグで可変＝localStorage保存。クライアントサイドで各APIを呼ぶ）
+│   ├── technical.html     旧テクニカル分析（後方互換）
+│   ├── watch_log.html     RSS見張りの記録（/watch-log）
+│   ├── watchlist.html     ウォッチリスト（/watchlist）
+│   ├── workspace_page.html 作業ページの共通の枠
+│   └── tools/
+│       ├── assoc.html     3色アソシエーション（ポータルのタブ）
+│       ├── catalog.html   日付指定ダウンロード（ポータルのタブ）
+│       ├── combine.html   シート結合（ポータルのタブ）
+│       ├── convert.html   PDF解析投入（ポータルのタブ）
+│       ├── explore.html   データ目録（ポータルのタブ）
+│       ├── ledger.html    予想台帳（ポータルのタブ）
+│       ├── market.html    市場データ225（ポータルのタブ）
+│       ├── ml.html        ホワイトボックスAutoML（ポータルのタブ）
+│       ├── sources.html   データソース一覧（ポータルのタブ）
+│       ├── stock.html     銘柄別ステータス（ポータルのタブ）
+│       └── viz.html       自動グラフ（ポータルのタブ）
+├── tests/
+│   ├── conftest.py        テスト全体の下敷き。
+│   ├── test_audit_fixes.py 監査で挙がった事故を、実際の処理に通して起きないようにする。
+│   ├── test_audit_sources.py 全抽出先の棚卸しツール。
+│   ├── test_batch_clock.py 一括抽出の合計経過時間（サイトが切り替わってもリセットしない）。
+│   ├── test_batch_stop.py ストップ高・ストップ安予想専用の一括（batch_stop / batch_stop_pre）。
+│   ├── test_cache.py      原本キャッシュ（core/cache.py）。理念4を1.5秒ルールを触らずに効かせる部分。
+│   ├── test_catalog_merge.py クロール結果からJPX配布目録に足す道具（tools/catalog_merge.py）。
+│   ├── test_chunk.py      大量抽出の分割保存と「続きから」（core/chunk.py）。
+│   ├── test_crawl_additions.py サイトのクロール結果（2026-12-11）で見つけた配布を取り込む。
+│   ├── test_custom_batch.py カスタム一括と、一括の見直し（2026-12-12）。
+│   ├── test_ewave.py      エリオット波動＋マーケットストラクチャの判定（core/ewave.py）。
+│   ├── test_ewave_vs_pine.py Pine版との突き合わせ道具。
+│   ├── test_exporter_limits.py Excelの行上限を超えたときに行を落とさないこと。
+│   ├── test_exstats_pdf.py 表が無いページは、中身をPDFで配っている。
+│   ├── test_feedfinder.py RSSの自動探索（core/feedfinder.py）。通信はすべて差し替える。
+│   ├── test_feeds_recommended.py おすすめRSSと、JPX公式6本すべてを見ているかの確認。
+│   ├── test_fetchresults.py 取れなかった項目の画面（core/fetchresults.py・/fetch-results）。
+│   ├── test_fields.py     抽出する項目の選択（core/fields.py）。
+│   ├── test_fields_api.py 抽出する項目と途中から再開のAPI（/api/fields・/api/resume）。
+│   ├── test_formats.py    原本の形式（PDF・xlsx・xls・CSV・JSON・HTML）での絞り込み。
+│   ├── test_git_scripts.py ダブルクリック用のGitスクリプトが壊れていないか。
+│   ├── test_jax_api.py    JAXのサイトの裏で使われているAPI（銘柄一覧 デイ・ナイト／相場表一覧）。
+│   ├── test_jax_recent_file.py JAXの日付入り配布ファイルのさかのぼり（bulk._jax_recent_file）。
+│   ├── test_jaxquote.py   JAXの株式相場表（銘柄別の四本値）。
+│   ├── test_jlist_search.py JPX上場銘柄一覧（jlist）の検索。
+│   ├── test_jpxdetail.py  JPX 上場会社詳細モジュールのユニットテスト。
+│   ├── test_jpxquote.py   JPX株価情報（quote.jpx.co.jp の公式JSON）の取得・解析を固定する。
+│   ├── test_jpxregs.py    lexis-asone JPX 諸規則モジュールのユニットテスト。
+│   ├── test_jpxrules.py   JPX 規則改正モジュールのユニットテスト。
+│   ├── test_jscc.py       JSCC モジュールのユニットテスト。
+│   ├── test_kabutaiw.py   株券等貸借取引状況（週間）の取得（core/kabutaiw.py）。通信は差し替える。
+│   ├── test_kabutan_layout.py 株探の表で列がずれないこと（2026-12-12 利用者のPCでの実行結果から）。
+│   ├── test_kabutan_warn.py 株探の株価注意報（/warning/?mode=X・kabutan_warn モード）。
+│   ├── test_lei.py        JPX-LEI 全件ファイルの読み取りと差分（tools/lei_import.py）。
+│   ├── test_limitexpand.py 制限値幅の拡大（2営業日連続の判定）。
+│   ├── test_log_fixes_20261212.py 2026-12-12 の実行ログで見つかった個別の失敗。
+│   ├── test_manifest_results.py 取れなかったものを記録に残す。
+│   ├── test_market_regressions.py 市場データの取り込みとJPXの日付のテスト（通信しない）
+│   ├── test_merge_review_20261212.py まとめ（横結合・時系列・信用残・PTS）の見直し（2026-12-12）。
+│   ├── test_nakayoshi_contract.py 仲良し君（ストップ高安予想ツール）との約束を固定する。
+│   ├── test_normalize.py  表記ゆれの吸収（core/normalize.py）と、それを使った直しの固定。
+│   ├── test_odx_report.py ODX日報を全シート読む。
+│   ├── test_operations.py 運用ページの流れのテスト（一時DB）
+│   ├── test_operations_browser.py 運用ページをブラウザで動かすテスト
+│   ├── test_operations_tools.py 取得プリセット・履歴・台帳・Excel出力のテスト
+│   ├── test_pdf_progress.py PDF解析中の進捗表示。
+│   ├── test_preferences.py 設定画面（単独・ポータル・旧データ・フィボナッチ）のテスト
+│   ├── test_progress_display.py PowerShell と画面の「進み具合」がずれないこと（2026-12-12 の実行ログ）。
+│   ├── test_reuse_resume.py 原本の再利用・分割保存・続きからを、実際の抽出ループの中で確かめる。
+│   ├── test_scheduler.py  自動トリガーと銘柄マスター月次更新の判断（core/scheduler.py）。
+│   ├── test_short_positions.py 空売り残高（JPX 公衆縦覧・日次 YYYYMMDD_Short_Positions.xls）の読み方。
+│   ├── test_short_selling_pdf.py JPX 空売り集計（日次）のPDF（実物 2026/12/11 分）。
+│   ├── test_shortpos.py   空売り残高の積み上げ（core/shortpos.py）と、さかのぼり取得（tools/shortpos_backfill.py）。
+│   ├── test_site_crawl.py サイト巡回の道具（tools/site_crawl.py）。通信の代わりに作り物のサイトを渡して確かめる。
+│   ├── test_srcledger.py  抽出先台帳の画面（/source-ledger）。
+│   ├── test_ssrf_guard.py 任意URL取得のSSRF対策（_is_public_ip）を固定する。
+│   ├── test_stop_pipeline.py ストップ高安予想へのつなぎ（取得記録・時刻ごとのモード・Japannext の待ち・TDnet の期間）。
+│   ├── test_taisyaku_crawl.py 日証金（taisyaku.jp）のクロール結果で分かったこと。
+│   ├── test_tdnet.py      TDnet モジュールのユニットテスト。
+│   ├── test_ticksize.py   呼値の単位と、ストップ値段の丸め。
+│   ├── test_twolevel.py   2段見出しをほどく。
+│   ├── test_version.py    版の表示（core/version.py）。
+│   ├── test_watch_rules.py RSS見張り（core/watch.py）の回帰防止。
+│   ├── test_weekly_trigger.py 週次トリガー（曜日を決めて週1回）の判定。
+│   ├── test_xls_and_lending.py 旧Excel（.xls）の読み込みと、日証協の貸借アーカイブの積み方。
+│   └── fixtures/
+│       ├── jpx_arbitrage_261209.xls テスト用の実物：JPX裁定取引（日次）の .xls
+│       ├── jpx_detail_1301.html テスト用の実物：JPX銘柄詳細ページ（1301）
+│       ├── jpx_jlist_no_criteria_error.html テスト用の実物：上場銘柄検索の「条件なし」エラー
+│       ├── jpx_quote_1301.json テスト用の実物：JPX株価情報のJSON（1301）
+│       ├── jpx_result_list.html テスト用の実物：上場銘柄検索の結果一覧
+│       ├── jpx_search_form.html テスト用の実物：上場銘柄検索のフォーム
+│       ├── jpx_short_selling_261211-g.pdf テスト用の実物：空売り集計（業種別）PDF
+│       ├── jpx_short_selling_261211-m.pdf テスト用の実物：空売り集計（日次）PDF
+│       ├── jpx_simple_search_form.html テスト用の実物：上場銘柄の簡易検索フォーム
+│       ├── jscc_fmi_pdf2.html テスト用の実物：JSCC定量開示のページ
+│       ├── jsda_kabutaiw_index.html テスト用の実物：日証協 株券等貸借（週間）の一覧ページ
+│       ├── tdnet_list_001_20261208.html テスト用の実物：TDnetの一覧ページ
+│       └── tdnet_main_00.html テスト用の実物：TDnetの入口ページ
+└── tools/
+    ├── __init__.py        空ファイル（tools をパッケージにする）
+    ├── audit_docs.py      コードと README・画面の突き合わせ。記載漏れと「画面に出ていない機能」を探す。
+    ├── audit_sources.py   全抽出先を実際に取得して、中身まで確認する棚卸し。
+    ├── build_manual.py    README.md から HTML版取説（docs/manual.html）を生成する（外部ライブラリ不要）
+    ├── catalog_merge.py   クロール結果から、JPX配布目録（core/data/jpx_catalog.csv）に新しいファイルを足す。
+    ├── check_batch_clock_ui.py 一括抽出の全体時計を実ブラウザで確かめる。
+    ├── check_batch_stop_ui.py ストップ予想の一括を実ブラウザで確かめる。
+    ├── check_ewave_ui.py  テクニカル分析ページの「詳しい判定」を実ブラウザで確かめる。
+    ├── check_feeds_ui.py  設定ページの「おすすめのRSS」を実ブラウザで確かめる。
+    ├── check_fields_ui.py 「抽出する項目を選ぶ」と「途中から再開」を実ブラウザで確かめる。
+    ├── check_gate_ui.py   設定でオンにしたモードが、一括抽出の画面にちゃんと出るかを実ブラウザで見る。
+    ├── check_jpxquote_ui.py JPX株価情報の「日足の日付」パネルを実ブラウザで動かして確かめる。
+    ├── check_weekly_ui.py 週次トリガーの画面を実ブラウザで確かめる。
+    ├── crawl_diff.py      サイトのクロール結果と、今の取得先を突き合わせる。
+    ├── db_quarantine.py   pricesの不正な行（休場日の埋め草・壊れた行・取引日の欠損日）を「scan→判定列で承認→check→--applyでバックアップ後に隔離→restoreで戻す」で片付ける保守ツール（隔離した行は _prices_quarantine 表に全列JSONで残す）
+    ├── ewave_vs_pine.py   TradingViewのPine版と core/ewave.py の判定を突き合わせる。
+    ├── factcheck.py       仕様書とコードの食い違いを機械的に探す（第18章）
+    ├── lei_import.py      JPX-LEI の全件ファイル（XML）を表に変換する。2本渡すと差分も出す。
+    ├── selfcheck.py       配る前の最終確認。おかしいところだけ並べる。
+    ├── shortpos_backfill.py 空売り残高（JPX 公衆縦覧）を過去にさかのぼって読み、積み上げに入れる。
+    ├── simulate_jpx.py    東証(tseHpFront)の挙動を模したローカルサーバで JPX の取得を通しで試す。
+    ├── simulate_trigger.py 自動トリガーと月次更新を、時刻を動かして試す。
+    ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
+    └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **49個**（`app.py`、`cli.py`、`tools/` の3個、`core/` の44個）。
+Pythonファイルは合計 **174個**（`app.py`・`cli.py` ほか直下2個、`core/` の83個、`tools/` の24個、`tests/` の65個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
@@ -231,10 +435,15 @@ quant_sniper/
 │   ├── quantsniper.db-shm        データベースの一時ファイル（自動）
 │   ├── backups_quarantine/       tools/db_quarantine.py が隔離・戻しの前に作るDBのバックアップ（整合性チェック済み）
 │   ├── explore_aliases.json      データ目録の「同じ意味の項目名」のまとめ方（画面で編集。無ければ既定）
+│   ├── short_positions.sqlite    空売り残高（0.5%以上の報告）を積み上げるDB（`core/shortpos.py`）。原本から作り直せる
+│   ├── jsda_lending.sqlite       日証協の株券等貸借（週間）の銘柄別明細を積むDB（`core/lendstore.py`。全31本で約750MB）。原本zipから作り直せる
+│   ├── backups/                  DBの控え（`cli.py backup`・画面の「DBの控え」。既定10世代）
+│   ├── field_catalog.json        前回出力した列の記録（項目の選択画面で使う）
 │   └── by_source/<取得先>.db     取得のたびに自動で追記される取得先別の履歴（`_mark.json`が前回の続き。snapshot/は`bysite --rebuild`の作り直し分）
 └── output/
     ├── 抽出roid君1号_<モード>_<年月日_時分秒>.xlsx   出力ファイル
-    └── raw/<年-月-日>/            一括ダウンロードした元ファイル（日付ごと）
+    ├── manifest/                  取得記録（extractor-manifest/1）。失敗した項目も「失敗」として残す
+    └── raw/<年-月-日>/            一括ダウンロードした元ファイル（日付ごと）。過去の半期アーカイブなど変わらないものは日付を問わず使い回す
 ```
 
 ### 4-3 消してよいもの・だめなもの
@@ -256,9 +465,9 @@ quant_sniper/
 
 | キー | 画面の名前 | engine | 銘柄入力 | 期間入力 | 何をするか |
 |---|---|---|---|---|---|
-| `batch` | 一括抽出 | batch | 不要 | なし | 主要ソースを順に全取得→まとめ→DB書き出しまで自動（jquote→jpx→jindex→jfut→jax→odx→taisyaku→merge_pts→merge_margin→merge→merge_ts→株価/指標DB書き出し） |
-| `batch_jpx` | JPX系＋日証金 一括 | batch | 不要 | なし | JPX系＋日証金だけの一括（jquote→jpx→jindex→jfut→taisyaku→merge_margin→merge→merge_ts→DB書き出し）。PTSは含めない |
-| `batch_pts` | PTS系 一括 | batch | 不要 | なし | PTS系だけの一括（pts→odx→jax→jpts→merge_pts→merge_margin→DB書き出し） |
+| `batch` | 一括抽出 | batch | 不要 | なし | 主要ソースを順に全取得→まとめ→特徴量→DB書き出しまで自動（jlist→jquote→jpx→jindex→jfut→taisyaku→pts→odx→jax→jpts→regional→exstats→jpxnews→offexch→pricerange→tdnet→kabutaiw→merge_margin→merge_pts→merge→merge_ts→features→株価/指標DB書き出し）。銘柄一覧（jlist）を先に取って、まとめに付ける銘柄名・市場区分を最新にする |
+| `batch_jpx` | JPX系＋日証金 一括 | batch | 不要 | なし | JPX系＋日証金だけの一括（jlist→jquote→jpx→jindex→jfut→taisyaku→merge_margin→merge→merge_ts→株価/指標DB書き出し）。PTSは含めない |
+| `batch_pts` | PTS系 一括 | batch | 不要 | なし | PTS系だけの一括（pts→odx→jax→jpts→merge_pts→merge_margin）。DB書き出しはしない（`batch_db_export: False`） |
 | `daily` | 最新データ | browser | 必要 | なし | Yahooから指標（PER・PBRなど）と最新の株価を1行ずつ |
 | `price_history` | 株価時系列 | browser | 必要 | あり | Yahooから始値・高値・安値・終値・出来高・調整後終値の履歴 |
 | `margin_history` | 信用残高履歴 | browser | 必要 | あり | Yahooから週ごとの信用売残・買残の履歴 |
@@ -291,14 +500,29 @@ quant_sniper/
 | `odx` | ODX 日報 | bulk | 不要 | なし | 大阪デジタルエクスチェンジ(PTS)の公式配布を直DL：日報＋信用残高/日々公表/信用現在高＋品貸料率（既定オフ。設定 `odx_enabled`） |
 | `kabutan_night` | 株探ランキング | bulk | 不要 | なし | 株探(kabutan.jp)の `/warning/` 公開ランキング12種（売買代金・出来高・52週高値/安値更新・PTS昼/夜の値上がり率/値下がり率/売買代金/出来高）を `fetch_public_url`（ホスト別1.5秒・429/403停止・受信上限）で全ページ巡回し取得。各ランキングを1シートに出力。PTS 8表（昼/夜×値上がり率/値下がり率/売買代金/出来高）は前日比が絶対値＋%の2セル＋2段ヘッダーでズレるため**確認済み固定スキーマ**で位置対応（通常取引終値/PTS株価/前日比/前日比(%)/出来高or売買代金/PER/PBR/利回り）。非PTS/52週表は`<th>`からの**動的対応付けに自動フォールバック**。先頭2列（証券コード/銘柄名）は常に固定。**遅延の公開値のみ**（ログイン/リアルタイムには触れない）。確認済みスラッグのみ使用（未確認ランキングは推測追加しない）。既存テーブルには書かず出力のみ・生CSV保存。既定オフ。設定 `kabutan_enabled` |
 | `kabutan_info` | 株探 情報系 | bulk | 不要 | なし | 株探(kabutan.jp)の情報系3種を取得し各1シートに出力：適時開示 `/disclosures/`（証券コード/会社名/市場/情報種別/タイトル/開示日時＋PDF）、決算速報 `/news/`（日時/種別/見出し＋記事リンク）、日本の大株主 `/holder/`（カテゴリ別の投資家・大株主名ディレクトリ）。`fetch_public_url`（ホスト別1.5秒・429/403停止・受信上限）で各1ページ取得。**公開値のみ**（ログイン/リアルタイム非接触）。既存テーブルには書かず出力のみ・生CSV保存。既定オフ。設定 `kabutan_info_enabled` |
-| `jpxquote` | JPX株価検索 | bulk | 不要 | なし | JPX公式(quote.jpx.co.jp)の公開一覧を `fetch_public_url` で取得し1シート出力。列=証券コード/銘柄名/所属部/業種/現在値/時刻/前日比/前日比(%)/売買高(千株)/ROE(%)/PER(倍)/PBR(倍)。◇□等の気配マークは除去し数値化、未約定は`-`。注：当ページはASP.NETフォーム/JSページングのためGETで得られる既定の表示範囲を取得（全ページ巡回は実リクエスト確認後に拡張）。既存DB非書込・出力のみ。既定オフ。設定 `jpxquote_enabled` |
+| `jpxquote` | JPX株価情報 | bulk | 必要 | なし | JPX公式(quote.jpx.co.jp)の株価JSONを銘柄ごとに取得。現在値・日足約360営業日・PER/PBR/ROE/配当。日足は「すべて／ほしい日付／最新だけ」で絞れる。既定オン。`--jpx-latest`（CLI）で最新1日だけにできる。設定 `jpxquote_enabled` |
 | `kabutan_chart` | 株探チャートAPI(未検証) | bulk | 不要 | なし | **機能枠のみ・未検証**。`funit.api.kabutan.jp/jp/chart` のパラメータ/スキーマ未確認のため、`chart_codes`（カンマ区切り）の各コードで GET し生レスポンス(JSON想定)を生保存するのみ（整形はスキーマ確認後）。既定オフ。設定 `kabutan_chart_enabled`・`chart_codes` |
 | `alphav` | Alpha Vantage API | bulk | 不要 | なし | `alphavantage.co` の統一クエリAPIを function 名を変えて叩き130+データを取得。`alphav_requests`（1行1件 `ラベル=function=XXX&param=...`、apikey/datatype自動付与、#コメント）。時系列/GLOBAL_QUOTE/テクニカル/TOP_GAINERS_LOSERS(3分割)/NEWS feed/SYMBOL_SEARCH/経済data/MARKET_STATUS/ファンダの9系統を自動DataFrame化。Note/Information/Error Message検知で即停止。原本JSON保存・1.5秒ゲート・429/403停止。要APIキー `alphavantage_api_key`。既定オフ。設定 `alphav_enabled`・`alphavantage_api_key`・`alphav_requests` |
 | `tvscan` | TradingViewスクリーナー | bulk | 不要 | なし | `scanner.tradingview.com/<市場>/scan` の公開スクリーナーAPIにJSON POST（`{columns,range,sort}`）し、対象市場の全銘柄×任意指標を一括取得。レスポンス `{"data":[{"s":"TSE:7203","d":[列値...]}],"totalCount":N}` を列と位置対応で表化し、`TSE:`接頭辞を証券コード/市場に分解、既定13列は日本語ヘッダ化。`tvscan_market`(既定japan)・`tvscan_columns`(空＝既定列・カンマ区切り)・`tvscan_limit`(0＝全件/上限1万)。SSRF検証・1.5秒ゲート・429/403停止・原本JSON保存。遅延/公開値のみ・キー不要・既定オフ。設定 `tvscan_enabled`・`tvscan_market`・`tvscan_columns`・`tvscan_limit` |
 | `massive` | Massive API | bulk | 不要 | なし | `api.massive.com` のREST（158+エンドポイント・全共通JSON `{status,results,count,next_url,request_id}`）。`massive_requests`（1行1件 `ラベル=path=/vN/...?a=1`、URL直書き可、#コメント）。認証は header(既定・Bearer)/query(`?apiKey=`) を `massive_auth_mode` で切替。`next_url` を `massive_pages_max`（既定1＝追わない）まで辿り縦結合。`results` を表化、メタは `_meta` シートに分離。`status!=OK` でページ送り停止。要APIキー `massive_api_key`。既定オフ。設定 `massive_enabled`・`massive_api_key`・`massive_requests`・`massive_auth_mode`・`massive_pages_max` |
 | `catalog` | 日付指定DL | catalog | 不要 | なし | JPX配布ファイル目録(`core/data/jpx_catalog.csv`)を索引に、ほしい日付・期間・種類を選んで実在ファイルを直DL（公式のみ・1.5秒厳守・取得済みスキップ）。専用ページ `/catalog` で操作 |
+| `batch_stop` | ストップ予想 大引け後 | batch | 不要 | なし | ストップ高安予想の材料を大引け後にまとめて取得（jlist→jpx→jindex→jax→tdnet→jpxquote）。jpx・jax は`batch_items` で項目を絞る。jpxquote には内国株式（`batch_tickers: domestic`）を渡す。DB書き出しはしない |
+| `batch_stop_pre` | ストップ予想 予想直前 | batch | 不要 | なし | 翌朝、予想の直前に夜の間に出た値だけを取り直す（jpx→jax→tdnet→jpts）。TDnetは前営業日〜今日、Japannext詳細は前営業日のFSA四本値（夜・昼）が出るまで待つ。DB書き出しはしない |
+| `batch_custom` | カスタム一括 | batch | 不要 | なし | 好きなモードを選び、選んだ順に1つずつ取る（`batch_include` の順）。選べるのは一括・日付指定DL・サイト調査・RSSを探す・フィボナッチ以外の全モード（`CUSTOM_EXCLUDE`）。何も選ばなければ何も取らない（`require_include`）。証券コードが要るモードは、画面の証券コード欄に入れたときだけ取る。組み合わせは取得プリセット（`acquisition_presets`）に名前を付けて保存できる。DB書き出しはしない |
+| `jscc_disclosure` | 参照資料 JSCC 定量開示 | bulk | 不要 | なし | 制度・開示資料の掲載場所を控える（既定オフ）。設定 `jpxref_enabled` |
+| `kabutan_warn` | 株探 株価注意報 | bulk | 不要 | なし | 株探の株価注意報（決算発表予定・信用残の増減ランキング・寄与度など約40種）。名前はトップのリンクから取る。遅延の公開値のみ・既定オフ（株探ランキングと同じ有効化）。設定 `kabutan_enabled` |
+| `karauri` | 空売り機関(karauri.net) | bulk | 不要 | なし | karauri.netの機関別空売り（新規/増加/返済/解消）を証券コード×機関で取得。遅延の公開値のみ・既定オフ。設定 `karauri_enabled` |
+| `jasdec_fol` | 外国人保有制限銘柄(JASDEC) | bulk | 不要 | なし | 証券保管振替機構(JASDEC)の外国人保有制限銘柄 期中公表CSVを取得（放送/航空/通信等の法定上限銘柄・公開値のみ・既定オフ）。設定 `jasdec_fol_enabled` |
+| `tdnet` | TDnet適時開示 | bulk | 不要 | なし | TDnetから適時開示情報を取得（既定オフ）。設定 `tdnet_enabled` |
+| `jpx_rules` | JPX規則改正 | bulk | 不要 | なし | JPX規則改正情報一覧を取得（既定オフ）。設定 `jpx_rules_enabled` |
+| `jpx_regs` | JPX制度要綱 | bulk | 不要 | なし | JPX制度一覧・要綱ページを取得（既定オフ）。設定 `jpx_regs_enabled` |
+| `ewscan` | エリオット波動スキャン | local | 不要 | なし | 保存済みの日足から波動カウントを判定して銘柄を絞る（通信しない）。設定 `ewscan_enabled` |
+| `kabutaiw` | 株券等貸借 週間（日証協） | bulk | 不要 | なし | 日本証券業協会の株券等貸借取引状況（週間）。銘柄別の新規成約高と週末残高。設定 `kabutaiw_enabled` |
+| `feedfind` | RSSを探す | bulk | 不要 | なし | リンク集の組織のサイトを順に開いてRSSの在りかを探す（既定オフ・調査用）。設定 `feedfind_enabled` |
+| `jscc` | JSCC統計 | bulk | 不要 | なし | JSCC清算・決済統計データを取得（既定オフ）。設定 `jscc_enabled` |
+| `jpxdetail` | JPX銘柄詳細 | bulk | 必要 | なし | JPX上場銘柄詳細ページを個別取得（既定オン・銘柄ごとに1.5秒空けるので全銘柄は時間がかかる）。設定 `jpxdetail_enabled` |
 
-`engine` の意味：`browser`＝Playwrightでブラウザを動かす（遅い）／`bulk`＝ファイルを直接ダウンロード（速い）／`local`＝データベースの中だけで処理／`custom`＝任意URLの構造を調べて取得／`batch`＝複数モードを順番に自動実行。
+`engine` の意味：`browser`＝Playwrightでブラウザを動かす（遅い）／`bulk`＝ファイルを直接ダウンロード（速い）／`local`＝データベースの中だけで処理／`custom`＝任意URLの構造を調べて取得／`batch`＝複数モードを順番に自動実行／`catalog`＝目録から日付指定でダウンロード／`unified`＝DBを読んで統合マスターを作る。
 
 ### モードを追加する手順
 1. `core/settings.py` の `MODES` に1件足す
@@ -451,6 +675,10 @@ CSV/Excel  ─┼→ 整形 → ジョブ作成 → 別スレッドで実行 →
 | `market_fetch` | fetch_id | source_id, region, request_url, http_status, content_type, fetched_at, content_sha256, byte_len, parse_status, rows, error |
 | `market_raw` | fetch_id | source_id, raw, recorded_at |
 | `market_record` | id | fetch_id, source_id, region, session, trade_date, code, idx, payload（1件=1 JSON。意味未確定の列もここに生のまま）, recorded_at |
+| `watchlist` | code | note（メモ）, added_at（足した日時） |
+| `watch_runs` | id | at（見に行った時刻）, feeds（見たフィードの数）, total, hits（ルールに当たった数）, new, fired（実行したモード）, error |
+| `acquisition_presets` | id | name（重複不可）, configuration（JSON：mode・tickers・options。カスタム一括の組み合わせもここ）, updated_at |
+| `job_logs` | job_id | mode, state, total（全体）, done（済）, rows（行数）, started_at, finished_at, logs（JSON。ジョブのログ）, note |
 
 決まりごと：
 - 書き込みは必ず `store.py` の関数を通す。ほかのファイルで直接SQLを書かない
@@ -502,7 +730,7 @@ CSV/Excel  ─┼→ 整形 → ジョブ作成 → 別スレッドで実行 →
 ### 9-3 JPX（`bulk.fetch_jpx`、取得先は `jpxsources.py`）
 **超重要：JPXのダウンロードリンクは、文字がなくアイコン画像だけ。リンクの文字では探せない。リンク先のファイル名を正規表現で探す。**
 
-配布ファイル（`JPX_FILE_TARGETS`、22件）【実物確認：ファイル名の形】
+配布ファイル（`JPX_FILE_TARGETS`、24件）【実物確認：ファイル名の形】
 | シート名 | ページ | ファイル名の形 |
 |---|---|---|
 | 個別銘柄信用取引残高表 | `/markets/statistics-equities/margin/index.html` | `20260917_mtdaily.xlsx` |
@@ -533,6 +761,10 @@ CSV/Excel  ─┼→ 整形 → ジョブ作成 → 別スレッドで実行 →
 ※ 取引最終日＝SQ日を決める一覧。**先物・オプションのSQは株価を動かすので必須**（作者の指定）。ファイル名は `<年>_<商品>_<1=取引最終日 / 2=取引開始日>_j.xlsx`。
 ※ **`{year}` の約束**：このページは同じ場所に今年分と来年分を並べて載せる【実物確認：2026/10/27 のHTMLに12本＝2026年分8本・2027年分4本】。年を取り違えると限月がまるごとズレるので、`pattern` に `{year}` と書き、`bulk._resolve_pattern` が実行時の「今年」に置き換える。置き換えた結果が無ければ素直に失敗させる（別の年のファイルで代用しない）。仕様書の表では `<年>` と書き、factcheck が今年に置き換えて突き合わせる。
 
+| 空売り残高 | `/markets/public/short-selling/index.html` | `20261211_Short_Positions.xls` |
+| 裁定取引_日次 | `/markets/statistics-equities/program/index.html` | `261209.xls` |
+※ 空売り残高は1行＝1件の報告（0.5%以上）。銘柄別のまとめ（空売り残高_本日報告_銘柄別）と、毎日の報告を積み上げた総量（空売り残高_蓄積_銘柄別／_機関別。`core/shortpos.py`・`data/short_positions.sqlite`）を足す。過去分は `tools/shortpos_backfill.py`。
+※ 裁定取引_日次はファイル名に年が無い（YYMMDD）ので目録（catalog）は使わない（`catalog: False`）。取引参加者別の表も 裁定取引_取引参加者別 として足す。
 ※ 旧「信用取引現在高_一般制度別(03.html)」「同_週次(06.html)」は 2026-09-25 に mtcurrent(04.html) へ一本化され配信停止のため削除。
 ※ 制限値幅の該当銘柄CSVは「本日拡大要件に該当した銘柄」。2営業日連続で該当すると翌営業日から値幅が拡大する＝ストップ値段が変わる。種別は 1:ストップ高 2:ストップ安 3:ストップ高気配 4:ストップ安気配。**【未実装】「2営業日連続」の判定**。本機能は取得・保存までで、連続判定はしていない。
 ※ 制限値幅CSVのファイル名は `MMDD`（4桁）で年が入らないため、最新日付の自動選択は効かない。同ページに該当CSVは2本だけなので正規表現だけで特定する（実HTMLで確認済み）。
@@ -548,8 +780,8 @@ automation JSON がファイル一覧を配信するページ（`JPX_JSON_FILE_T
 JS描画ページのうち、裏のJSONが「日付＋ファイルパス」の一覧を返すもの。JSONを1回読み、`TradeDate` が8桁の行で `File` が `-` でないものから**一番新しい日付の1本だけ**を落とす。JSONとファイルの間は SLEEP_FLOOR 以上待つ（理念1）。合計2リクエストでブラウザは不要（理念2：配布物が先）。
 ※ オプション理論価格は**毎営業日16:45頃に掲載されるCSV**。ページの静的HTMLには見出し行しか無く、上のJSONをJSが読んで表を組み立てる【実物確認：ページ内のJSにJSONのURLとキー名が書かれている】。**【未確認】CSVの中身の列**。祝日取引実施日のデータは掲載されない。
 
-HTML表（`JPX_HTML_TARGETS`、26件）
-立会外分売、自己株式立会外買付、日々公表銘柄、特別周知銘柄、信用規制銘柄、委託保証金率、売買停止情報、注意喚起情報、株式・債券市況、市況_過去5営業日、最終清算数値、売買高売買代金、指数_JPXプライム150、指数_TOPIX、指数_JPX日経400、指数_JPXスタートアップ100、指数_ラインナップ、制限値幅_ルール表、制度信用貸借_選定銘柄、制度信用貸借_選定取消銘柄、貸借猶予期間入り銘柄、呼値制限値幅OP表、新規上場銘柄一覧、TPM新規上場、市場区分の変更銘柄一覧、上場廃止銘柄一覧
+HTML表（`JPX_HTML_TARGETS`、24件）
+立会外分売、自己株式立会外買付、日々公表銘柄、特別周知銘柄、信用規制銘柄、委託保証金率、売買停止情報、注意喚起情報、最終清算数値、売買高売買代金、指数_JPXプライム150、指数_TOPIX、指数_JPX日経400、指数_JPXスタートアップ100、指数_ラインナップ、制限値幅_ルール表、制度信用貸借_選定銘柄、制度信用貸借_選定取消銘柄、貸借猶予期間入り銘柄、呼値制限値幅OP表、新規上場銘柄一覧、TPM新規上場、市場区分の変更銘柄一覧、上場廃止銘柄一覧
 ※ 指数ページは静的HTMLの仕様・改定ニュース等の表。指数の「値」は `jindex` が realvalues/3.1.txt で取得。構成銘柄ウエイト一覧・ラインナップ等のPDF/Excel/CSVは `jpx_optional` ON時に `_fetch_jpx_index_files` が各指数ページから収集・DL・表化する。
 ※ 後ろ4件【実物確認：2026/10/30 時点のHTMLで `pandas.read_html` の行数を数えた】
 | シート名 | ページ | 表 |
@@ -577,9 +809,11 @@ JSページ（`JPX_JS_TARGETS`、Playwrightで描画後に `<table>` を読む�
 売買代金ランキング（/markets/equities/ranking/index.html）、分割比率調整銘柄（/rights/index.html）、価格調整銘柄（/rights/01.html）
 理念1：ページ間はSLEEP_FLOOR以上待ち、WAF検知で停止。Playwright未導入なら自動でスキップ。
 
-PDF（`JPX_PDF_TARGETS`、27件）
+PDF（`JPX_PDF_TARGETS`、29件）
 | シート名 | ファイル名の形 | 読み方 |
 |---|---|---|
+| 空売り集計_日次 | `261211-m.pdf` | short_selling（市場全体。実注文・空売り〔価格規制あり／なし〕の売買代金と比率。`catalog: False`） |
+| 空売り集計_業種別 | `261211-g.pdf` | short_selling（33業種＋その他。`catalog: False`） |
 | 日報_株式相場表 | `stq_20260825.pdf` | quotes |
 | 日報_概算精算表 | `est-set_20260825.pdf` | estset |
 | 日報_債券相場表 | `boq_20260825.pdf` | boq |
@@ -733,6 +967,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 | 新規上場 | `jlist` | 銘柄マスター更新 |
 | 市場区分の変更 | `jlist` | 銘柄マスター更新 |
 | 制限値幅（除外されたもの） | （実行しない） | 先物・オプション等の値幅の話。記録だけ残す |
+| 清算 | `jscc` | JSCC清算関連の更新（JSCCのRSS `jpx.co.jp/jscc/feed/` の項目） |
 
 決まりごと：
 - ルールは**上から順に見て最初に当たったもの**を使う。`exclude` に挙げた語がタイトルに入っていたらそのルールは当たらず次へ進む
@@ -746,7 +981,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 
 ---
 
-## 第10章 API一覧（`app.py`、全74本）
+## 第10章 API一覧（`app.py`、全141本）
 
 | パス | 方法 | 送るもの | 返るもの |
 |---|---|---|---|
@@ -826,6 +1061,73 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 | `/api/market/fetch` | POST | `{sources?}` | 確定URLのソースをサイトから直接取得（fetch_live。直列1.5秒・403/429で全停止）。ローカルから実行 |
 | `/api/market/records` | GET | `?source=<ソース名>&all=` | そのソースの取り込み済みレコード（既定は最新取得ぶん。payloadはJSONで展開）。未知ソースは400。読み取りのみ |
 | `/api/market/export` | GET | `?all=` | 取り込み済み市場データを xlsx で書き出してダウンロード（exporter.export_market。先頭に _sources サマリー＋ソース別シート、payloadは列展開）。既定は最新取得ぶん、`all=`で全取得ぶん。データが無ければ400。読み取りのみ |
+| `/api/backtest/run` | POST | JSON（本文） | 条件を過去に当てはめて勝率・平均損益・最大ドローダウンを出す。 |
+| `/api/change-alerts/check` | POST | JSON（本文） | いま該当する銘柄を調べる。`send=true` を付けると通知も送る。 |
+| `/api/change-alerts/rules` | GET | なし | 使える条件の一覧（設定画面のプルダウン用）。 |
+| `/api/db/backup` | POST | JSON（本文） | いますぐ控えを取る。SQLiteのバックアップAPIで整合性を保ち、検査もする。 |
+| `/api/db/backups` | GET | なし | 取ってあるバックアップの一覧（新しい順）。 |
+| `/api/db/restore` | POST | JSON（本文） | バックアップからDBを戻す。戻す前に「今のDB」も自動で控える。 |
+| `/api/feeds/fetch` | GET | なし | 設定に登録したRSSを1本読む。`?url=`（設定済みのものに限る）と `?limit=`。 |
+| `/api/feeds/found` | GET | なし | モード「RSSを探す」が見つけたRSSの一覧（最後の結果のファイルから読む）。 |
+| `/api/feeds/recommended` | GET | なし | おすすめRSSの一覧。すでに足しているものには added を付けて返す。 |
+| `/api/feeds/test` | POST | JSON（本文） | 設定画面の「試す」ボタン用。未保存のURLでも1回だけ読んで中身を見せる。 |
+| `/api/fetch-results` | GET | なし | 取れなかった・該当なし・見送りの記録（`?days=` 1〜90日） |
+| `/api/fields` | GET | なし | 抽出する項目の選択（モード→表→列）と、前回出力した列の記録 |
+| `/api/fields` | POST | JSON（本文） | 抽出する項目の選択を保存する |
+| `/api/health/gaps` | GET | なし | 銘柄ごとの抜けの多い順。`?table=prices／margins`。 |
+| `/api/health/overview` | GET | なし | 全体の健康状態。`?stale_days=` で「止まっている」の判定日数を変えられる。 |
+| `/api/health/refill` | POST | JSON（本文） | 止まっている銘柄を Yahoo日足(ychart) で取り直す。実際の取得はジョブで走る。 |
+| `/api/jobs/active` | GET | なし | いま動いているジョブ（無ければ空） |
+| `/api/logs` | GET | なし | 保存されたジョブログの一覧（新しい順）。 |
+| `/api/logs/<job_id>` | GET | パスの値 | 指定ジョブのログ詳細。 |
+| `/api/operations` | GET | なし | その日の取得状況（モードごと・取得先ごと） |
+| `/api/operations/history/bulk` | GET | なし | 一括ダウンロードの原本の履歴（`bulk_files`） |
+| `/api/operations/history/jobs/<job_id>` | GET | パスの値 | 1つのジョブの記録とログ |
+| `/api/operations/history/market/<source>` | GET | パスの値 | 市場データ225の取得先ごとの履歴 |
+| `/api/operations/import` | POST | JSON（本文） | 手持ちのファイルを蓄積DBへ取り込む |
+| `/api/operations/presets` | GET | なし | 取得プリセットの一覧（カスタム一括の組み合わせも含む）と選べるモード |
+| `/api/operations/presets` | POST | JSON（本文） | 取得プリセットを保存する（`{name, mode, tickers?, options}`。同じ名前は409） |
+| `/api/operations/presets/<int:preset_id>/run` | POST | JSON（本文） | 保存した取得プリセットを実行する。 |
+| `/api/operations/report.xlsx` | GET | なし | その日の取得状況をExcelで持ち出す。中身はDBに残っているものだけ。 |
+| `/api/operations/retry-source` | POST | JSON（本文） | 取得先を1つ選んで取り直す |
+| `/api/resume` | GET | なし | 途中で止まったジョブの続きの情報 |
+| `/api/resume/clear/<mode>` | POST | JSON（本文） | そのモードの「続きから」の記録を消す |
+| `/api/scrape/test` | POST | JSON（本文） | 自作コードでテストスクレイプ。URL＋CSSセレクタ＋属性でテーブルやテキストを抜き出す。 |
+| `/api/screener/fields` | GET | なし | 条件に使える項目と演算子の一覧。 |
+| `/api/screener/run` | POST | JSON（本文） | 条件をすべて満たす銘柄を返す（AND）。 |
+| `/api/settings/backup` | GET | なし | 設定（settings.json）をファイルで持ち出す |
+| `/api/settings/migrate` | POST | JSON（本文） | 古い設定を今の形に移す |
+| `/api/settings/reset` | POST | JSON（本文） | 設定を初期値に戻す |
+| `/api/settings/restore` | POST | JSON（本文） | 持ち出した設定を戻す |
+| `/api/source-ledger` | GET | なし | 抽出先台帳をJSONで返す。画面の絞り込みはブラウザ側でやる。 |
+| `/api/source-ledger.csv` | GET | なし | 台帳をCSVで落とす。Excelで開けるようBOM付きにする。 |
+| `/api/technical/elliott` | GET | なし | エリオット波動分析API。証券コードと反転率を受け取りJSON結果を返す。 |
+| `/api/technical/ewave` | GET | なし | 詳しいエリオット波動API。ダイアゴナル・フラット・トライアングル・複合波まで見る。 |
+| `/api/version` | GET | なし | いま動いているコードがいつのものか。 |
+| `/api/watch/pending` | GET | なし | RSSで見つけたのに取れていない更新の一覧。 |
+| `/api/watch/retry` | POST | JSON（本文） | 取れていない更新を取り直す。body: {"key": "<更新のキー>"} |
+| `/api/watch/status` | GET | なし | 見張りがいま動いているか、最後に見たのはいつかを返す。 |
+| `/api/watchlist` | GET | なし | 登録銘柄と、その最新の数値をまとめて返す。 |
+| `/api/watchlist` | POST | JSON（本文） | 銘柄を足す。`codes` でまとめて足せる（カンマ区切りも可）。 |
+| `/backtest` | GET | なし | スクリーナーの条件を過去に当てはめて検証する。通信しない。 |
+| `/errors` | GET | なし | 旧エラーページ（後方互換）。 |
+| `/explore` | GET | なし | データ目録のページ |
+| `/fetch-results` | GET | なし | 取れなかった・該当なし・見送りの記録（取得記録 manifest の results）。 |
+| `/fibonacci` | GET | なし | フィボナッチのページ |
+| `/health` | GET | なし | どのデータが抜けているか・止まっているかを見る。通信しない。 |
+| `/index.html` | GET | なし | 画面（`/` と同じ） |
+| `/market` | GET | なし | 市場データ225ページ。 |
+| `/operations` | GET | なし | 運用のページ（取得状況・取得プリセット・履歴） |
+| `/scrape-test` | GET | なし | 自作コードを書く前の下調べ用。URLを叩いてセレクタと表の当たりを見る。 |
+| `/screener` | GET | なし | 自前DBに数値条件をかけて銘柄を絞る。通信しない。 |
+| `/settings` | GET | なし | 設定のページ |
+| `/source-ledger` | GET | なし | 抽出先台帳。どこから何を取っているかを1行1シートで見る。 |
+| `/stock` | GET | なし | 銘柄別ステータスのページ |
+| `/suite` | GET | なし | 画面（`/` と同じ。統合ポータル） |
+| `/suite.html` | GET | なし | 画面（`/` と同じ。統合ポータル） |
+| `/technical` | GET | なし | 旧テクニカル分析ページ（後方互換）。suite.html 内のタブから使う。 |
+| `/watch-log` | GET | なし | RSS見張りの状態と記録。「データの状態」の見方のひとつ。 |
+| `/watchlist` | GET | なし | 登録した銘柄の株価・信用残・指標を1画面に並べる。通信しない。 |
 
 データ目録・銘柄別ステータス（`core/explore.py`）：本番DB・原本ともに**読み取りのみ**でネット通信なし。キャッシュ（`output/.explore_cache/`。見出し＝headers.json、本文＝*.pkl）は原本の更新時刻・サイズが変われば自動で読み直し、消しても次回作り直すだけ。目安（300シート×2000行で実測）：一覧の初回6.5秒→2回目以降0.01秒、銘柄ステータスの初回24秒（2回に分けて進捗表示）→2回目以降1秒。
 
@@ -833,15 +1135,14 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 
 `scan_base`/`scan_js`/`scan_seeds`/`scan_max_pages`/`scan_depth`：サイト調査(`sitescan`)の設定。画面では「サイト調査を有効化」直下のパネル（基点URL=福証/札証/名証/任意、JS描画トグル、ページ上限、深さ）から渡す。`scan_base` 未指定で福証。
 
-`batch_include`：一括モード（`batch`/`batch_jpx`/`batch_pts`）で**実行する子モードを選ぶ**。実行したいモードキーのリスト（例 `["jpx","taisyaku"]`）を渡すと、そのバッチの構成のうち選ばれたものだけを元の順序で実行する（`core/runner.run_batch`）。未指定または全選択なら従来どおり全項目。画面では実行ログ付近の「一括で取得する項目を選ぶ」のチェックで指定（全チェック時は送らない）。
+`batch_include`：一括モード（`batch`/`batch_jpx`/`batch_pts`/`batch_stop`/`batch_stop_pre`/`batch_custom`）で**実行する子モードを選ぶ**。`batch_custom` は必須で、渡した順に実行する（画面では選んだ順に番号が付く）。実行したいモードキーのリスト（例 `["jpx","taisyaku"]`）を渡すと、そのバッチの構成のうち選ばれたものだけを元の順序で実行する（`core/runner.run_batch`）。未指定または全選択なら従来どおり全項目。画面では実行ログ付近の「一括で取得する項目を選ぶ」のチェックで指定（全チェック時は送らない）。
 
 ---
-
-## 第11章 コマンド（`cli.py`、サブコマンド8つ）
+## 第11章 コマンド（`cli.py`、サブコマンド9つ）
 
 | サブコマンド | 主なオプション |
 |---|---|
-| `run` | `--mode`（必須）、`--file`、`--tickers`、`--all`、`--market`、`--sector`、`--sector17`、`--scale`、`--domestic`、`--format`、`--start`、`--end`、`--as-of` |
+| `run` | `--mode`（必須）、`--file`、`--tickers`、`--all`、`--market`、`--sector`、`--sector17`、`--scale`、`--domestic`、`--format`、`--start`、`--end`、`--as-of`、`--jpx-latest`（jpxquote：日足を最新1日だけにする） |
 | `export` | `--what`（prices/margins/indicators）、`--tickers`、`--start`、`--end`、`--format` |
 | `stocks` | `--file`、`--sectors` |
 | `import` | ファイル（複数可）、`--policy`（skip/overwrite） |
@@ -849,6 +1150,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 | `market` | `--list`、`--ingest` <点検JSON｜フォルダ>、`--fetch` [ソース名,...]、`--export`、`--all` |
 | `bysite` | `--rebuild`（追記ではなく今の姿を作り直す）、`--sources`（`--rebuild`時のみ。カンマ区切り） |
 | `schedule` | `--at`、`--modes` |
+| `backup` | `--list`、`--restore`（控えからDBを戻す。戻す前に今のDBも控える）、`--keep`（残す世代数。既定10） |
 
 `refill`：株価が止まっている銘柄（最新日が「今あるはずの最新日」より`--days`日以上古い銘柄。銘柄マスター基準）を探し、Yahoo日足(ychart)で取り直す。取得期間は抜けている日数から1銘柄1リクエストで済む最小の期間（1mo/3mo/6mo/1y）を自動で選ぶ。`--dry-run`で対象・止まっている日・見込み時間だけ表示。ychartの設定がオフでも、このコマンドではオンにして実行する。
 
@@ -950,6 +1252,100 @@ python cli.py schedule --at 15:20,16:50 --modes taisyaku,jpx
 | watch_interval_min | 20 | 見に行く間隔（分）。10分より短くはならない |
 | watch_url |  | 監視先。空ならサイト更新情報（`core/watch.py` の既定）。RSSのXMLも可 |
 | watch_autorun | true | 当たった更新のモードを自動実行する（オフなら記録だけ） |
+| ewscan_enabled | true | 「エリオット波動スキャン」モードを使う（オンで画面に出て、実行できる） |
+| kabutaiw_enabled | true | 「株券等貸借 週間（日証協）」モードを使う（オンで画面に出て、実行できる） |
+| kabutaiw_weeks | 1 | 株券等貸借：さかのぼる週数（さかのぼる週数（1〜52）） |
+| kabutaiw_timeseries | true | 株券等貸借：時系列（2011年から）も取る（週次集計の時系列（1ファイル・約830週）も取る） |
+| kabutaiw_archives | 0 | 株券等貸借：半期アーカイブの本数（1本15〜40MB）（半期アーカイブzipを何本さかのぼるか（1本約40MB）） |
+| feedfind_enabled | false | 「RSSを探す」モードを使う（オンで画面に出て、実行できる） |
+| feedfind_pages | [] | RSSを探すときに見るページ（空＝既定のリンク集） |
+| reuse_raw | true | 原本を再利用して通信しない（2回目が速い） |
+| reuse_raw_days | 0 | 原本を使う日数（0＝当日のみ）（何日前の原本まで使うか（0＝当日のみ）） |
+| chunk_rows | 300000 | この行数で一旦保存して続ける（0で無効） |
+| resume_enabled | true | 途中で止まったら続きから取る（途中で止まったら、次回は済みの銘柄を飛ばして続きから） |
+| output_prefix |  | 出力ファイル名の接頭辞（出力ファイル名の接頭辞（空＝既定の「抽出roid君1号」）） |
+| fields | {} | 抽出する項目の選択（抽出する項目の選択 {"モード": {"表名": ["列", ...]}}。空＝全項目） |
+| formats | {} | 原本の形式での絞り込み {モード: [形式, …]}。空＝全部 |
+| weekly_enabled | false | 週次トリガー（曜日を決めて週1回）を使う |
+| weekly_rules | [] | 週次トリガーの予定（[["木","09:00","kabutaiw"], …]） |
+| weekly_holiday | shift | 週次トリガーが休業日に当たったら（休業日のとき shift=次の営業日/skip=見送る/run=実行） |
+| trigger_catchup_min | 10 | 時刻トリガーに遅れたとき、何分以内なら追いかけて実行するか |
+| trigger_plan | [] | 時刻トリガーの予定（画面で編集） |
+| jpts_wait_until | 06:15 | Japannext詳細で前営業日のFSA四本値が出るまで待つ最終時刻 |
+| jpts_wait_every_min | 5 | Japannext 前営業日分を取り直す間隔（分）（待つ間に取り直す間隔（分）。2分より短くはならない） |
+| manifest_enabled | true | 取得記録（output/manifest/）を出す |
+| jpxref_enabled | false | 「参照資料 JSCC 定量開示」モードを使う（オンで画面に出て、実行できる） |
+| kabutan_warn_modes | [] | 株価注意報で取る種類（空＝株探のメニューにある全部） |
+| kabutan_warn_pages | 1 | 株価注意報の1種類あたりのページ数 |
+| karauri_enabled | false | 「空売り機関(karauri.net)」モードを使う（オンで画面に出て、実行できる） |
+| jasdec_fol_enabled | false | 「外国人保有制限銘柄(JASDEC)」モードを使う（オンで画面に出て、実行できる） |
+| jpxquote_range | all | JPX株価情報の日足の範囲（all＝取れる日付すべて／range＝下の期間） |
+| jpxquote_from |  | JPX株価情報の期間の始め（YYYY-MM-DD） |
+| jpxquote_to |  | JPX株価情報の期間の終わり（YYYY-MM-DD） |
+| tdnet_enabled | false | 「TDnet適時開示」モードを使う（オンで画面に出て、実行できる） |
+| jpx_rules_enabled | false | 「JPX規則改正」モードを使う（オンで画面に出て、実行できる） |
+| jpx_regs_enabled | false | 「JPX制度要綱」モードを使う（オンで画面に出て、実行できる） |
+| jscc_enabled | false | 「JSCC統計」モードを使う（オンで画面に出て、実行できる） |
+| jpxdetail_enabled | true | 「JPX銘柄詳細」モードを使う（オンで画面に出て、実行できる） |
+| jquants_enabled | false | 「J-Quants 日足」モードを使う（オンで画面に出て、実行できる） |
+| jquants_refresh_token |  | J-Quants のリフレッシュトークン（秘密。画面には出さない） |
+| jquants_mailaddress |  | J-Quants のメールアドレス（秘密） |
+| jquants_password |  | J-Quants のパスワード（秘密） |
+| dow_enabled | false | ダウ平均の取得を使う |
+| dow_cookie |  | S&P Global のCookie（ライブ取得用。秘密） |
+| dow_index | dow | ダウ平均モードの指数（dow / dow_tr / dow_ntr / sp500） |
+| ychart_enabled | false | 「Yahoo日足(軽量)」モードを使う（オンで画面に出て、実行できる） |
+| ychart_range | 1y | Yahoo日足(軽量)の期間（1mo/3mo/6mo/1y/2y/max） |
+| fibo_sources |  | フィボナッチの取り込み元（`ラベル=パス` を改行区切り） |
+| fibo_json_path |  | フィボナッチの取り込み元（1つだけのとき） |
+| fibo_tolerance | 0.5 | 水準に乗ったとみなす幅（%） |
+| fibo_timeframe | intraday | スイングの範囲（intraday／month／year） |
+| fibo_min_range | 0.5 | 値幅がこれ未満（%）の銘柄はノイズとして除く |
+| fibo_ratios |  | 水準の比率（空＝23.6/38.2/50/61.8/78.6） |
+| gspread_key |  | Google送信の鍵（秘密） |
+| gsheet_name |  | Google送信先のシート名 |
+| jpxdata_catalog_path |  | 日付指定DLの目録ファイル（空＝core/data/jpx_catalog.csv） |
+| jlist_monthly_enabled | false | 上場銘柄一覧を毎月1回自動で取る |
+| jlist_monthly_day | 1 | 上場銘柄一覧を自動で取る日（毎月） |
+| price_limit_auto_news | false | JPXのお知らせから制限値幅の拡大を自動で読む |
+| price_limit_eligibility_path |  | 制限値幅の拡大要件のファイル（手で置く場合） |
+| price_limit_notices_path |  | 制限値幅のお知らせのファイル（手で置く場合） |
+| ui_layout | top | 画面の配置（top／left／right／focus／compact／dashboard） |
+| ui_theme | dark | 色の系統（dark／light） |
+| ui_palette | gold | 色の組み合わせ |
+| ui_font | system | 文字の種類 |
+| ui_font_size | 14 | 文字の大きさ（px） |
+| ui_width | 100 | 画面の幅（%） |
+| ui_bg | #0b0d14 | 背景の色 |
+| ui_ink | #e4ebf7 | 文字の色 |
+| ui_accent | #e8c26a | 強調の色 |
+| ui_sticky | true | ヘッダーを固定する（既定でヘッダーを画面上部に固定する（従来の挙動）） |
+| ui_sound | true | 操作音を鳴らす（操作音（押した・終わった・失敗した の短い音）） |
+| manual_width | 860 | 取説の本文幅（px） |
+| manual_font_size | 15 | 取説の文字サイズ（px）（取説の文字の大きさ（px）） |
+| manual_line_height | 1.9 | 取説の行間（取説の行の間隔） |
+| manual_toc | true | 取説に目次を出す（取説の左に目次を出す） |
+| guide_mode | closed | 各ページの「使い方」の出し方（各ページの使い方 open=開いた状態 closed=折りたたみ off=出さない） |
+| ui_button_padding | 8 | ボタンの余白（px） |
+| ui_spacing | 16 | 部品の間隔（px） |
+| ui_table_spacing | 8 | 表の行の間隔（px） |
+| ui_tab_order | [] | タブの並び順 |
+| ui_hidden_tabs | [] | 隠すタブ |
+| ui_start | suite | 「/」を開いたときのページ（「/」を開いたときに出すページ） |
+| ui_start_migrated | false | 旧既定(extract)を一度だけ統合ポータルへ寄せた印 |
+| ui_migrated | false | 古い外観設定を今の形に移した印（内部用） |
+| ui_art | auto | 見出しの背景の模様（auto／off ほか） |
+| ticker_enabled | true | ニュースの流れる帯を出す |
+| ticker_size | 12 | JPX新着の文字サイズ（px）（文字サイズ(px)） |
+| ticker_speed | 60 | JPX新着の流れる速さ（秒）（端から端まで流れきる秒数。大きいほどゆっくり） |
+| change_alert_rules | [] | 変化アラートの条件 |
+| change_alert_after_job | false | 取得が終わるたびに変化アラートを調べる |
+| custom_feeds | [] | 自分で足したRSS |
+| auto_download | true | 完了時に自動ダウンロード |
+| desktop_notify | false | 完了時にデスクトップ通知 |
+| gsave | false | 抽出結果をGoogleに送る |
+| gmode | append | Googleへの書き込み方式（append＝足す／replace＝置き換え） |
+| max_upload_mb | 512 | 取り込みで受け付けるファイルの上限（MB） |
 
 ※ `freshness_skip` から `extract_switch_after` までの5つは、画面から変更できない（`settings.json` かAPIで変更）。
 
@@ -1094,11 +1490,11 @@ A. ログの「抽出方式の内訳」を見る。json で読んでいて値が
 ### 照合している項目
 | 分類 | 何と何を比べるか |
 |---|---|
-| ツリー | 第4章のツリー ⇔ 実在するファイル（自動でできるファイルは除く）、Pythonファイルの数 |
-| API | 第10章の表 ⇔ `app.py` のルート（パスとGET/POST） |
+| ツリー | 第4章のツリー ⇔ 配布物（Gitで追跡しているファイル。Gitが無いときはフォルダを歩き、使っているうちにできるもの〔第4-2章・`.gitignore`〕を除く）、Pythonファイルの数 |
+| API | 第10章の表 ⇔ `app.py` のルート（パスとGET/POST）、見出しの本数 |
 | 設定 | 第12章の表 ⇔ `DEFAULT_SETTINGS`（キーと初期値）、画面に無い設定5つ |
 | モード | 第5章の表 ⇔ `MODES`（名前・engine・銘柄入力・期間入力） |
-| CLI | 第11章の表 ⇔ `cli.py <サブコマンド> --help` の実際のオプション |
+| CLI | 第11章の表 ⇔ `cli.py <サブコマンド> --help` の実際のオプション、見出しのサブコマンド数 |
 | 定数 | 第7章の数値 ⇔ コード（待ち時間の下限、WAFの待ち、固定待機、待ち条件、抽出の順、更新時刻、余裕日数ほか） |
 | DB | 第8章の表 ⇔ 実際に作ったテーブルの列 |
 | 依存 | 第3章の表 ⇔ `requirements.txt` |

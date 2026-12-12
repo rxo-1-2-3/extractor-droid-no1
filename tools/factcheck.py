@@ -37,17 +37,45 @@ for line in tree.splitlines():
     name = m.group(2)
     stack = stack[:depth] + [name.rstrip("/")]
     if not name.endswith("/"): listed.add("/".join(stack))
-actual = set()
-for root, dirs, files in os.walk("."):
-    dirs[:] = [d for d in dirs if d not in ("__pycache__", ".git", ".venv", "venv")]
-    for f in files:
-        rel = os.path.relpath(os.path.join(root, f), ".").replace("\\", "/")
-        if rel == ".gitignore" or rel.startswith(".git/") or \
-           rel.startswith("data/quantsniper.db") or rel == "settings.json" or \
-           rel.startswith("data/by_source/") or rel == "data/explore_aliases.json" or \
-           (rel.startswith("output/") and rel != "output/.gitkeep"):
-            continue                      # 4-2「自動でできるもの」
-        actual.add(rel)
+# 配布物（ZIPの中身）＝ Git で追跡しているファイル。Git が無い（ZIPで使っている）ときは
+# フォルダを歩き、使っているうちにできるもの（第4-2章・.gitignore）を除く。
+# 以前は歩いた結果をそのまま比べていたので、取得した原本・DBの控え・テストの一時ファイルまで
+# 「仕様書に無い」と数えていた。
+import fnmatch
+def _git_files():
+    try:
+        # quotepath=false：日本語のファイル名を "\\346..." のように引用させない
+        r = subprocess.run(["git", "-c", "core.quotepath=false", "ls-files"],
+                           capture_output=True, text=True, encoding="utf-8", timeout=30)
+        if r.returncode == 0 and r.stdout.strip():
+            return {f for f in r.stdout.splitlines() if f}
+    except Exception:
+        pass
+    return None
+_RUNTIME = ("data/quantsniper.db", "data/by_source/", "data/backups", "data/raw/", "output/",
+            ".pytest_cache/", "settings.json", "data/explore_aliases.json", "data/field_catalog.json")
+_ign = [l.strip() for l in open(".gitignore", encoding="utf-8") if l.strip() and not l.startswith(("#", "!"))]
+def _ignored(rel):
+    if rel in listed:                     # 仕様書に載せた配布物（output/.gitkeep など）は数える
+        return False
+    if rel.startswith(_RUNTIME):
+        return True
+    for pat in _ign:
+        p = pat.rstrip("/")
+        if fnmatch.fnmatch(rel, p) or fnmatch.fnmatch(rel, p + "/*") or \
+           any(fnmatch.fnmatch(part, p) for part in rel.split("/")):
+            return True
+    return False
+actual = _git_files()
+if actual is None:
+    actual = set()
+    for root, dirs, files in os.walk("."):
+        dirs[:] = [d for d in dirs if d not in ("__pycache__", ".git", ".venv", "venv")]
+        for f in files:
+            rel = os.path.relpath(os.path.join(root, f), ".").replace("\\", "/")
+            if not _ignored(rel):
+                actual.add(rel)
+actual.discard(".gitignore")
 ck("ツリー", "記載ファイルが全部実在", listed <= actual, str(sorted(listed - actual)))
 ck("ツリー", "実在ファイルが全部記載", actual <= listed | {"output/raw"}, str(sorted(actual - listed)))
 py = [p for p in actual if p.endswith(".py")]
@@ -64,7 +92,6 @@ src = open("app.py", encoding="utf-8").read()
 api_code = {(m.group(1).upper(), m.group(2)) for m in re.finditer(r'@app\.(get|post)\("([^"]+)"\)', src)}
 ck("API", "仕様書のAPI＝コードのAPI", api_doc == api_code,
    f"仕様のみ{sorted(api_doc-api_code)} コードのみ{sorted(api_code-api_doc)}")
-ck("API", "全74本", len(api_code) == 74, f"実際 {len(api_code)}")
 # 第10章の見出しに書いた本数が実数と合っているか（見出しだけ古くなる事故を防ぐ）
 _m = re.search(r"## 第10章 API一覧（`app\.py`、全(\d+)本）", DOC)
 ck("API", "見出しの本数が実数と一致", bool(_m) and int(_m.group(1)) == len(api_code),
@@ -80,7 +107,8 @@ for c in table_rows(section("## 第12章")):
     if len(c) >= 2 and re.match(r"^[a-z_]+$", c[0]): doc_set[c[0]] = c[1]
 def parse(v):
     if v in ("true", "false"): return v == "true"
-    if v.startswith("["): return json.loads(v)
+    if v == "null": return None
+    if v.startswith(("[", "{")): return json.loads(v)
     try: return float(v) if "." in v else int(v)
     except ValueError: return v
 ck("設定", "キーが一致", set(doc_set) == set(DEFAULT_SETTINGS),
@@ -113,7 +141,9 @@ for sub, flags in cli_doc.items():
     ck("CLI", f"{sub} のオプション", flags == real, f"仕様のみ{flags-real} コードのみ{real-flags}")
 out = subprocess.run([sys.executable, "cli.py", "--help"], capture_output=True, text=True).stdout
 subs = set(re.findall(r"\{([a-z,]+)\}", out)[0].split(","))
-ck("CLI", "サブコマンド8つが一致", subs == set(cli_doc), str(subs))
+ck("CLI", "サブコマンドが一致", subs == set(cli_doc), f"仕様のみ{set(cli_doc)-subs} コードのみ{subs-set(cli_doc)}")
+_m = re.search(r"## 第11章 コマンド（`cli\.py`、サブコマンド(\d+)つ）", DOC)
+ck("CLI", "見出しの数が実数と一致", bool(_m) and int(_m.group(1)) == len(subs), f"見出し {_m and _m.group(1)} / 実際 {len(subs)}")
 
 # 6. 定数・閾値
 from core import browser, extract, utils
@@ -157,7 +187,7 @@ for c in table_rows(section("## 第8章")):
         cols = set(re.sub(r"（.*?）", "", c[1] + "," + c[2]).replace(" ", "").replace("なし", "").split(","))
         doc_db[c[0].strip("`")] = {x for x in cols if x}
 real_tables = {r[0] for r in con.execute("select name from sqlite_master where type='table' and name!='sqlite_sequence'")}
-ck("DB", "テーブル15個が一致", set(doc_db) == real_tables, str(real_tables ^ set(doc_db)))
+ck("DB", "テーブルが一致", set(doc_db) == real_tables, str(real_tables ^ set(doc_db)))
 for t, cols in doc_db.items():
     real = {r[1] for r in con.execute(f"pragma table_info({t})")}
     ck("DB", f"{t} の列", cols == real, f"仕様のみ{cols-real} コードのみ{real-cols}")
@@ -173,7 +203,13 @@ from core import jpxsources as js
 _file_rows = {c[0]: c for c in table_rows(section("配布ファイル（`JPX_FILE_TARGETS`", "automation JSON がファイル一覧を配信するページ（")) if c}
 _pdf_rows2 = {c[0]: c for c in table_rows(section("PDF（`JPX_PDF_TARGETS`", "月間相場表は")) if c}
 ck("JPX", "配布ファイル数が仕様書の表と一致", len(js.JPX_FILE_TARGETS) == len(_file_rows), f"コード{len(js.JPX_FILE_TARGETS)} 表{len(_file_rows)}")
-ck("JPX", "HTML表26件", len(js.JPX_HTML_TARGETS) == 26)
+_m = re.search(r"HTML表（`JPX_HTML_TARGETS`、(\d+)件）", DOC)
+ck("JPX", "HTML表の数が仕様書と一致", bool(_m) and int(_m.group(1)) == len(js.JPX_HTML_TARGETS),
+   f"仕様 {_m and _m.group(1)} / コード {len(js.JPX_HTML_TARGETS)}")
+_m = re.search(r"配布ファイル（`JPX_FILE_TARGETS`、(\d+)件）", DOC)
+ck("JPX", "配布ファイルの見出しの数", bool(_m) and int(_m.group(1)) == len(js.JPX_FILE_TARGETS))
+_m = re.search(r"PDF（`JPX_PDF_TARGETS`、(\d+)件）", DOC)
+ck("JPX", "PDFの見出しの数", bool(_m) and int(_m.group(1)) == len(js.JPX_PDF_TARGETS))
 ck("JPX", "PDF数が仕様書の表と一致", len(js.JPX_PDF_TARGETS) == len(_pdf_rows2), f"コード{len(js.JPX_PDF_TARGETS)} 表{len(_pdf_rows2)}")
 names = [t["sheet"] for t in js.JPX_HTML_TARGETS]
 ck("JPX", "HTML表の名前が仕様書に全部ある", all(n in DOC for n in names), str([n for n in names if n not in DOC]))
