@@ -220,6 +220,11 @@ details.adv[open] summary::before{content:"− "}
 .scanrow input[type=number],.scanrow input[type=text]{font:inherit}
 .batchpick{margin:0 0 10px;font-size:12.5px}
 .batchpick summary{cursor:pointer;opacity:.85}
+/* カスタム一括：チェックした順番の番号（1, 2, 3 …） */
+.bord{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;
+  margin-right:4px;padding:0 4px;border-radius:9px;font-size:11px;font-weight:700;
+  background:var(--accent,#2563eb);color:#fff;vertical-align:middle}
+.bord:empty{display:none}
 .batchchildren{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:3px 12px;margin-top:6px}
 .batchchildren label{display:flex;gap:6px;align-items:center;white-space:nowrap;font-size:12.5px}
 
@@ -1464,12 +1469,18 @@ function renderBatchChildren(){
   const on = k => custom ? customOn.includes(k) : !batchOff.has(k);
   box.innerHTML = keys.map(k =>
     `<label><input type="checkbox" class="bchk" value="${k}"${on(k) ? " checked" : ""}>`
+    + (custom ? `<span class="bord" data-k="${k}"></span>` : "")
     + `${(MODES[k] && MODES[k].label) || k}</label>`).join("");
   if (custom) { paintCustomCount(); loadCustomSaved(); }
 }
 function paintCustomCount(){
   if ($("customCount")) $("customCount").textContent = customOn.length
     ? `${customOn.length}個：` + customOn.map(k => (MODES[k] && MODES[k].label) || k).join(" → ") : "まだ選んでいません";
+  // チェックした順番をそれぞれの横に出す。外したら後ろの番号を詰める
+  document.querySelectorAll(".bord").forEach(b => {
+    const i = customOn.indexOf(b.dataset.k);
+    b.textContent = i >= 0 ? String(i + 1) : "";
+  });
 }
 let customPresets = [];
 async function loadCustomSaved(){

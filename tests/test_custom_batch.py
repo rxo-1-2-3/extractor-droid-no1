@@ -81,3 +81,9 @@ class TestReview:
         job = jobs.Job("batch_stop_pre", ["BULK"], {})
         runner.run_batch(job, "xlsx")
         assert job.total == len(MODES["batch_stop_pre"]["batch_modes"])
+
+
+def test_チェックした順番の番号を出す():
+    from pathlib import Path
+    html = (Path(__file__).resolve().parents[1] / "templates" / "index.html").read_text(encoding="utf-8")
+    assert 'class="bord"' in html and "customOn.indexOf(b.dataset.k)" in html
