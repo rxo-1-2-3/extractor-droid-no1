@@ -13,6 +13,9 @@ from .settings import load_settings
 
 JOBS = {}
 JOBS_LOCK = threading.Lock()
+# 終了処理（stop_all.bat → /api/shutdown）に入ったら立てる。立っている間は新しいジョブを作らない
+# （自動トリガーや画面のボタンが、止めている最中に次の取得を始めないように）。
+CLOSING = threading.Event()
 _CURRENT = threading.local()            # いまこのスレッドで動いているジョブ（失敗URLの記録先）
 
 
@@ -253,6 +256,8 @@ class Job:
 
 
 def create(mode, tickers, opts):
+    if CLOSING.is_set():
+        raise RuntimeError("終了処理中のため、新しい取得は始めません")
     job = Job(mode, tickers, opts)
     with JOBS_LOCK:
         JOBS[job.id] = job
@@ -272,6 +277,35 @@ def running_job():
             if j.state in ("queued", "running", "stopping") and not j.is_child:
                 return j
     return None
+
+
+_IN_RUN = set()                         # run_job の中にいるジョブ（後始末・取得記録の書き出しも含む）
+
+
+def run_begin(job):
+    with JOBS_LOCK:
+        _IN_RUN.add(job.id)
+
+
+def run_end(job):
+    with JOBS_LOCK:
+        _IN_RUN.discard(job.id)
+
+
+def busy():
+    """まだ終わっていない取得があるか。state が done になっても、取得記録
+    （output/manifest/）の書き出しが終わるまでは「終わっていない」と見る。
+    終了処理はこれが False になるまで待ってから本体を止める（集めたものを失わない）。"""
+    with JOBS_LOCK:
+        if _IN_RUN:
+            return True
+        return any(j.state in ("queued", "running", "stopping") for j in JOBS.values())
+
+
+def active_jobs():
+    """動いている（止めている途中も含む）ジョブを全部。一括抽出の子も含む。"""
+    with JOBS_LOCK:
+        return [j for j in JOBS.values() if j.state in ("queued", "running", "stopping")]
 
 
 def purge():

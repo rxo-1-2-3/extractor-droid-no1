@@ -4,7 +4,16 @@
 
 起動:  python app.py    →  http://127.0.0.1:5000
 理念は core/settings.py の冒頭に記載。
+起動・終了・点検は start_all.bat / stop_all.bat / health_check.bat（中身は tools/launcher.py）。
 """
+
+import os as _os
+
+if __name__ == "__main__" and _os.environ.get("EDN1_LOG_DIR"):
+    # start_all.bat から起動されたときは、画面の出力を logs/server_日付.log にも残す。
+    # ライブラリの読み込みで落ちた場合も原因が残るよう、ほかの import より先に始める。
+    from core import consolelog as _consolelog
+    _consolelog.install(_os.environ["EDN1_LOG_DIR"])
 
 import hashlib
 import io
@@ -13,6 +22,7 @@ import os
 import re
 import sqlite3
 import threading
+import time
 from datetime import date
 
 import pandas as pd
@@ -323,7 +333,11 @@ def _build_opts(body):
 
 @app.post("/api/start")
 def api_start():
-    body = request.get_json(silent=True) or {}
+    return _start_job(request.get_json(silent=True) or {})
+
+
+def _start_job(body):
+    """取得を1本始める（/api/start と、DBの健康診断の「取り直す」が使う）。"""
     mode = body.get("mode", "daily")
     if mode not in MODES:
         return jsonify({"error": f"未知のモードです: {mode}"}), 400
@@ -490,7 +504,84 @@ def api_version():
     except Exception:                      # 予定の計算で画面を壊さない
         nxt = None
     return jsonify({**{k: v for k, v in BUILD.items() if not k.startswith("_")},
-                    "stale": stale_hint(BUILD), "next_run_at": nxt})
+                    "stale": stale_hint(BUILD), "next_run_at": nxt,
+                    "pid": os.getpid(), "port": _RUN.get("port"),
+                    "closing": jobmod.CLOSING.is_set()})
+
+
+# ── 安全な終了（stop_all.bat から） ───────────────────────────────────────
+# 起動時（__main__）に合言葉を作り、run/server.json に書く。stop_all.bat はそれを読んで
+# ヘッダ X-EDN1-Token に入れて送る。合言葉はファイルを読める人（この端末の利用者）しか
+# 知らないので、ブラウザで開いた他のページから本体を止められることはない
+# （独自ヘッダ付きの送信は、ブラウザが別サイトからは許さない）。
+_RUN = {"token": None, "port": None}
+_SHUTDOWN_STARTED = threading.Event()
+
+
+def _shutdown_worker():
+    """取得がすべて終わる（保存と取得記録の書き出しまで済む）のを待ってから本体を止める。
+    待つ時間に上限は置かない。上限で切ると集めたものを失うため（理念3）。
+    待ちきれないときに強制終了するかどうかは stop_all.bat 側で利用者に聞く。"""
+    import sys as _sys
+    import time as _t
+    from core import consolelog, runfile
+    _t.sleep(0.5)                               # 受付の返事を先に届ける
+    announced = False
+    while jobmod.busy():
+        if not announced:
+            print("  [終了] 取得を止めています。保存が済んだら本体を終了します", flush=True)
+            announced = True
+        _t.sleep(0.5)
+    print("  [終了] 本体を終了します（stop_all）", flush=True)
+    runfile.remove(pid=os.getpid())
+    try:
+        _sys.stdout.flush()
+        _sys.stderr.flush()
+    except Exception:
+        pass
+    consolelog.close()
+    os._exit(0)
+
+
+@app.post("/api/shutdown")
+def api_shutdown():
+    """本体を安全に止める。取得が動いていれば、stop_jobs=true のときだけ止めてから終わる。"""
+    import hmac
+    if request.remote_addr not in ("127.0.0.1", "::1"):
+        return jsonify({"error": "この端末からの要求だけを受け付けます"}), 403
+    token = _RUN.get("token")
+    given = request.headers.get("X-EDN1-Token", "")
+    if not token or not hmac.compare_digest(given, token):
+        return jsonify({"error": "合言葉が違います（run/server.json の本体ではありません）"}), 403
+    body = request.get_json(silent=True) or {}
+    jobs = [{"id": j.id, "mode": j.mode, "label": MODES.get(j.mode, {}).get("label", j.mode),
+             "state": j.state}
+            for j in jobmod.active_jobs() if not j.is_child]
+    if jobmod.busy() and not body.get("stop_jobs"):
+        return jsonify({"ok": False, "jobs": jobs,
+                        "error": "取得が動いています。止めてから終了するなら stop_jobs を付けてください"}), 409
+    jobmod.CLOSING.set()                        # 以後、新しい取得は始めない
+    for j in jobmod.active_jobs():
+        if not j.stop_flag.is_set():
+            j.stop_flag.set()
+            if j.state == "running":
+                j.state = "stopping"
+            j.log("warn", "終了の要求を受けました。現在の処理を終えたら保存して止めます")
+    if not _SHUTDOWN_STARTED.is_set():
+        _SHUTDOWN_STARTED.set()
+        threading.Thread(target=_shutdown_worker, daemon=True).start()
+    return jsonify({"ok": True, "pid": os.getpid(), "stopping": jobs}), 202
+
+
+@app.before_request
+def _refuse_while_closing():
+    """終了処理に入ったら、取得の開始など書き込み系の要求は受けない（止める・状態を見るは可）。"""
+    if not jobmod.CLOSING.is_set() or request.method != "POST":
+        return None
+    path = request.path or ""
+    if path == "/api/shutdown" or path.startswith("/api/stop/"):
+        return None
+    return jsonify({"error": "終了処理中です。新しい操作は受け付けません"}), 503
 
 
 @app.get("/api/db/summary")
@@ -2862,6 +2953,9 @@ def _scheduler_loop():
 
     fired = set()
     while True:
+        if jobmod.CLOSING.is_set():                    # 終了処理中は新しい取得を始めない
+            _t.sleep(1)
+            continue
         try:
             cfg = load_settings()
             now = datetime.now()
@@ -2938,23 +3032,61 @@ def _scheduler_loop():
         _t.sleep(20)
 
 
+def _server_port():
+    """待ち受けポート。既定は5000。環境変数 EDN1_PORT で変えられる（試験用。普段は触らない）。"""
+    try:
+        port = int(os.environ.get("EDN1_PORT", "") or 5000)
+    except ValueError:
+        port = 5000
+    return port if 1 <= port <= 65535 else 5000
+
+
 if __name__ == "__main__":
+    import atexit
+
+    from core import consolelog, runfile
+
+    _PORT = _server_port()
+
+    # このフォルダの本体は1つだけ（start_all.bat を続けて押しても2つにならない）
+    _LOCK = runfile.acquire_lock()
+    if _LOCK is None:
+        print("=" * 62)
+        print("このフォルダの本体はすでに起動しています（または起動の途中です）。二重に起動はできません。")
+        print(f"  フォルダ: {BUILD['root']}")
+        print("=" * 62)
+        raise SystemExit(1)
+
     # 二重起動の確認。先に動いている方（古いフォルダかもしれない）をブラウザが
     # 開いてしまうと、画面が変わらないので「更新が反映されない」ように見える。
-    _found = running_instance(5000)
+    _found = running_instance(_PORT)
     if _found:
         print("=" * 62)
         print(already_running_message(_found, BUILD["root"]))
         print("=" * 62)
         raise SystemExit(1)
 
+    # 管理情報（stop_all.bat が本体を特定するのに使う）。終わるときに自分で消す
+    _RUN["port"] = _PORT
+    _RUN["token"] = runfile.new_token()
+    runfile.write(_PORT, _RUN["token"], launched_by=os.environ.get("EDN1_LAUNCHED_BY", ""))
+    atexit.register(runfile.remove, pid=os.getpid())
+    atexit.register(consolelog.close)
+    if os.name == "nt":                                 # ウィンドウの題名で見分けられるように
+        try:
+            import ctypes
+            ctypes.windll.kernel32.SetConsoleTitleW(
+                f"抽出ロイド君1号 本体（ポート{_PORT}）  止めるときは stop_all.bat")
+        except Exception:
+            pass
+
     print("=" * 62)
     for line in console_banner(BUILD):
         print(line)
-    print(" http://127.0.0.1:5000")
+    print(f" http://127.0.0.1:{_PORT}")
     print(f" アクセス間隔の下限: {SLEEP_FLOOR} 秒（変更不可）")
-    print(" 終了するには Ctrl+C を押してください")
+    print(" 終了するには stop_all.bat か、このウィンドウで Ctrl+C を押してください")
     print("=" * 62)
     _quiet_status_logs()
     threading.Thread(target=_scheduler_loop, daemon=True).start()   # 自動トリガー常駐
-    app.run(host="127.0.0.1", port=5000, debug=False, threaded=True)
+    app.run(host="127.0.0.1", port=_PORT, debug=False, threaded=True)
