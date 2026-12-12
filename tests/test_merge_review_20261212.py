@@ -98,6 +98,22 @@ class TestFrames:
         assert merge._canon_code("13010") == "1301"
         assert merge._canon_code("130A") == "130A"
 
+    def test_本物の5桁コードは切らない(self):
+        # 優先株・種類株。切ると普通株（2593・9434）とぶつかる
+        for c in ("25935", "94345", "94346", "92015", "50765", "75505"):
+            assert merge._canon_code(c) == c
+
+    def test_JPXマスターで優先株と普通株がぶつからない(self):
+        from core import bulk
+        df = pd.DataFrame([["コード", "終値"], ["2593", "4000"], ["25935", "1000"],
+                           ["9434", "200"], ["94345", "100"]])
+        class J:
+            def log(self, *a):
+                pass
+        out = bulk._merge_by_code(J(), {"日報_株式相場表": df, "別の表": df.copy()})[0]
+        assert out is not None
+        assert {"2593", "25935", "9434", "94345"} <= set(out["証券コード"])
+
     def test_1銘柄に何行もある表は入れない(self):
         rows = [["コード", "担保", "残高"]] + [[f"{1300 + i}0", k, "1"]
                                           for i in range(50) for k in ("有担保", "無担保")]
