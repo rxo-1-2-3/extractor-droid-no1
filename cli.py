@@ -344,6 +344,24 @@ def cmd_schedule(args):
         time.sleep(20)
 
 
+def cmd_tne_setup(args):
+    """セット：T_N_E と抽出ロイド君in・抽出ロイド君out/Raw を作る（あるものはそのまま）。"""
+    from core import tne
+    from core.settings import load_settings
+    cfg = load_settings()
+    if args.root:
+        cfg = dict(cfg, tne_root=args.root)
+    res = tne.setup(cfg)
+    print(f"T_N_E: {res['root']}（{'もともとあった' if res['root_existed'] else '新しく作った'}）")
+    for d in res["made"]:
+        print(f"  作った: {d}")
+    if not res["made"]:
+        print("  作るフォルダはありませんでした（全部そろっています）")
+    if not res["enabled"]:
+        print("  ※ 設定「T_N_E に保存する」がオフなので、まだ保存はしません")
+    return 0
+
+
 def main():
     from core.version import APP_VERSION, build_info
     p = argparse.ArgumentParser(prog="extractor-droid",
@@ -417,7 +435,13 @@ def main():
     s.add_argument("--modes", help="taisyaku,jpx")
     s.set_defaults(func=cmd_schedule)
 
+    tn = sub.add_parser("tne-setup", help="セット：デスクトップ（または設定 tne_root）に T_N_E と抽出ロイド君in/out を作る")
+    tn.add_argument("--root", help="T_N_E の場所（この回だけ。保存するなら設定 tne_root）")
+    tn.set_defaults(func=cmd_tne_setup, no_db=True)
+
     args = p.parse_args()          # --help のときはここで終わる（DBを作らない）
+    if getattr(args, "no_db", False):
+        sys.exit(args.func(args) or 0)
     store.init_db()
     store.seed_stocks_if_empty()
     sys.exit(args.func(args) or 0)

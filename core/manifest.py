@@ -52,6 +52,15 @@ def _enabled() -> bool:
         return True
 
 
+def _tne_on() -> bool:
+    """T_N_E に保存するか（core/tne.py）。取得記録を切っていても T_N_E への保存には記録が要る。"""
+    try:
+        from . import tne
+        return tne.active() is not None
+    except Exception:
+        return False
+
+
 def active():
     """いま記録中なら記録の辞書、そうでなければ None。"""
     return getattr(_local, "current", None)
@@ -61,7 +70,7 @@ def begin(job) -> dict | None:
     """一番外側のジョブで記録を始める。すでに記録中（一括の子ジョブ）なら何もしない。"""
     if active() is not None or getattr(job, "is_child", False):
         return None
-    if not _enabled():
+    if not _enabled() and not _tne_on():
         return None
     from .settings import MODES
     rec = {
@@ -131,6 +140,16 @@ def record(path, *, kind: str, source: str = "", sheet: str = "", rows=None,
         pass                                    # 記録は補助。取得そのものは止めない
 
 
+def note_reused(path) -> None:
+    """原本を再利用した（通信しなかった）ファイル。取得記録には載せず、T_N_E への写しにだけ使う。"""
+    rec = active()
+    if rec is not None and path:
+        try:
+            rec.setdefault("_reused", []).append(os.path.abspath(str(path)))
+        except Exception:
+            pass
+
+
 def warn(message: str) -> None:
     rec = active()
     if rec is not None and message:
@@ -194,7 +213,20 @@ def finish(job) -> str | None:
     rec["state"] = getattr(job, "state", "") or ""
     rec["note"] = getattr(job, "note", "") or ""
     rec["finished_at"] = _now()
-    return write(rec)
+    path = write(rec) if _enabled() else None
+    try:
+        from . import tne
+        res = tne.mirror(rec)
+        if res:
+            rec["_tne"] = res
+            log = getattr(job, "log", None)
+            if callable(log):
+                log("info", f"T_N_E に {res['placed']} 件を保存 → {res['original']} / {res['processed']}")
+                for e in res.get("errors") or []:
+                    log("warn", f"T_N_E に置けなかった: {e}")
+    except Exception:
+        pass                                    # 写しの失敗で抽出は止めない
+    return path
 
 
 def write(rec: dict) -> str | None:

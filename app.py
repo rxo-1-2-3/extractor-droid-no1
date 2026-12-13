@@ -735,6 +735,26 @@ def api_post_settings():
     return _settings_response(save_settings(patch))
 
 
+# ── T_N_E（3つのツールの受け渡しフォルダ）──────────────────────────────
+@app.get("/api/tne")
+def api_tne_status():
+    from core import tne
+    cfg = load_settings()
+    r = tne.root(cfg)
+    return jsonify({"root": r, "exists": os.path.isdir(r), "enabled": tne.enabled(cfg),
+                    "out": tne.out_root(cfg)})
+
+
+@app.post("/api/tne/setup")
+def api_tne_setup():
+    """「セット」。T_N_E と 抽出ロイド君in・抽出ロイド君out/Raw を作る。"""
+    from core import tne
+    try:
+        return jsonify(tne.setup(load_settings()))
+    except OSError as exc:
+        return jsonify({"error": f"フォルダを作れませんでした: {exc}"}), 400
+
+
 # ── 抽出する項目の選択（設定本体とは別の口。dict なので一般フォームには出さない）──
 @app.get("/api/fields")
 def api_get_fields():

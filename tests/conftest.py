@@ -27,4 +27,7 @@ def _isolate_output(tmp_path, monkeypatch):
     from core import lendstore, shortpos
     monkeypatch.setattr(lendstore, "DB_PATH", str(tmp_path / "jsda_lending.sqlite"), raising=False)
     monkeypatch.setattr(shortpos, "DB_PATH", str(tmp_path / "short_positions.sqlite"), raising=False)
+    # 本物のデスクトップの T_N_E に写しを置かせない（core/tne.py）
+    from core import tne
+    monkeypatch.setattr(tne, "_DESKTOPS", (str(tmp_path / "desktop"),), raising=False)
     yield
