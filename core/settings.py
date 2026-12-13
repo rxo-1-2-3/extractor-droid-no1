@@ -530,6 +530,10 @@ DEFAULT_SETTINGS = {
     # 取得記録（output/manifest/）。1回の実行で保存したファイルの一覧を JSON で残す。
     # 予想側（仲良し君の stoppred collect）はこれを読んで、予想日のフォルダに必要な分を集める
     "manifest_enabled": True,
+    # T_N_E（3つのツールの受け渡しフォルダ。core/tne.py）。T_N_E のフォルダがあるときだけ、
+    # 原本を T_N_E/抽出ロイド君out/Raw/<日付>原本、表を …/<日付>加工 にも置く
+    "tne_enabled": True,
+    "tne_root": "",            # 空＝デスクトップの T_N_E。別の場所にするときだけ書く
     # JPXクオート一括（jquote モード）
     "jquote_maxdisp": 25,      # 1ページの件数。25超を受け付けるかは未確認（既定は実績値25）
     "jquote_max_pages": 300,   # 取得ページ数の上限（暴走よけ。全銘柄で約179ページ）

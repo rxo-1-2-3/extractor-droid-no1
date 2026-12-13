@@ -73,6 +73,15 @@ def find(source, sheet, ext, opts=None, on=None):
     return None
 
 
+def _note_reused(path) -> None:
+    """再利用した原本を T_N_E への写しの対象にする（core/tne.py）。失敗しても何もしない。"""
+    try:
+        from . import manifest
+        manifest.note_reused(path)
+    except Exception:
+        pass
+
+
 def load(source, sheet, ext, opts=None, on=None):
     """原本の中身（bytes）を返す。無ければ None。"""
     path = find(source, sheet, ext, opts=opts, on=on)
@@ -81,6 +90,8 @@ def load(source, sheet, ext, opts=None, on=None):
     try:
         with open(path, "rb") as f:
             raw = f.read()
+        if raw:
+            _note_reused(path)
         return raw or None
     except Exception:
         return None

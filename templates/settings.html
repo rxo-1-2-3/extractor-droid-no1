@@ -116,6 +116,10 @@
       </details>
       {% endif %}
 
+      {% if heading.startswith("T_N_E") %}
+      <div class="actions"><button type="button" id="tne-setup">セット（T_N_E と抽出ロイド君in・out を作る）</button></div>
+      <p class="field-help" id="tne-status">「セット」を押すと、デスクトップ（または上の「T_N_E の場所」）に T_N_E/抽出ロイド君in と T_N_E/抽出ロイド君out/Raw を作ります。T_N_E がもうあれば、その中に足りないフォルダだけを作ります。場所を変えたときは先に「設定を保存」を押してください。</p>
+      {% endif %}
       {% if heading == "通知・見張り" %}
       <div class="actions"><button type="button" id="test-alert">保存済みWebhookへテスト送信</button></div>
       {% endif %}

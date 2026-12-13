@@ -121,6 +121,16 @@ document.querySelector("#test-alert").onclick = async () => {
     status.textContent = "テスト通知を送信しました。";
   } catch (error) { status.textContent = error.message; }
 };
+const tneButton = document.querySelector("#tne-setup");
+if (tneButton) tneButton.onclick = async () => {
+  const note = document.querySelector("#tne-status");
+  try {
+    const r = await settingsRequest("/api/tne/setup", {});
+    const made = r.made.length ? `作ったフォルダ: ${r.made.join("、")}` : "作るフォルダはありませんでした（全部そろっています）";
+    note.textContent = `T_N_E: ${r.root}（${r.root_existed ? "もともとあった" : "新しく作った"}）。${made}`
+      + (r.enabled ? "" : "　※「T_N_E に保存する」がオフなので、まだ保存はしません。");
+  } catch (error) { note.textContent = error.message; }
+};
 document.querySelectorAll("[data-mode-toggle]").forEach(button => {
   button.onclick = () => button.closest("details").querySelectorAll('input[type="checkbox"]').forEach(input => {
     input.checked = button.dataset.modeToggle === "on";

@@ -109,6 +109,7 @@ LABELS = {
     "jpts_wait_until": "Japannext 前営業日分を待つ締め切り（HH:MM）",
     "jpts_wait_every_min": "Japannext 前営業日分を取り直す間隔（分）",
     "manifest_enabled": "取得記録（output/manifest）を残す",
+    "tne_enabled": "T_N_E に保存する（原本と加工）", "tne_root": "T_N_E の場所（空＝デスクトップの T_N_E）",
     "alert_enabled": "条件に一致したらWebhookへ通知", "alert_webhook": "通知のWebhook URL",
     "alert_rules": "通知条件", "watch_enabled": "JPXの更新監視", "watch_interval_min": "監視間隔（分）",
     "watch_url": "監視するRSSまたは公開ページ", "watch_autorun": "更新時に再取得",
@@ -185,6 +186,11 @@ HELP = {
                        "前営業日分が出るまで待つ締め切りです。夜の分は翌日の未明以降に出るため、"
                        "早く取ると前々営業日の分になります。空にすると待ちません。",
     "jpts_wait_every_min": "前営業日分を待つ間、何分おきに取り直すかです（2分より短くはなりません）。",
+    "tne_enabled": "T_N_E のフォルダがあるとき、抽出したままの原本を T_N_E/抽出ロイド君out/Raw/<日付>原本 に、"
+                   "output に入る表（Excel など）を T_N_E/抽出ロイド君out/Raw/<日付>加工 に置きます。"
+                   "output の中身は今までどおり残ります。T_N_E が無ければ何もしません（「セット」で作れます）。",
+    "tne_root": "T_N_E を別の場所にしたいときだけ書きます（例 D:/T_N_E）。空ならデスクトップの T_N_E です。"
+                "3つのツール（抽出ロイド君・仲良し君・erume）で同じ場所にそろえてください。",
     "manifest_enabled": "実行ごとに、保存したファイルの一覧を output/manifest/ に JSON で残します。"
                         "予想側（仲良し君）はこれを読んで予想日のフォルダにファイルを集めます。",
     "kabutaiw_weeks": "日本証券業協会の株券等貸借取引状況（週間）を、直近何週分取るかです。"
@@ -393,6 +399,7 @@ GROUPS = {
                        "jlist_monthly_enabled", "jlist_monthly_day",
                        "holidays", "schedule", "schedule_modes",
                        "jpts_wait_until", "jpts_wait_every_min", "manifest_enabled"],
+    "T_N_E（3つのツールの受け渡しフォルダ）": ["tne_enabled", "tne_root"],
     "出力・PDF・保存先": ["output_prefix", "export_format", "pdf_autoconvert", "auto_download", "desktop_notify",
                       "gsave", "gmode", "job_ttl_hours", "max_upload_mb"],
     "通知・見張り": ["alert_enabled", "alert_webhook", "alert_rules",
