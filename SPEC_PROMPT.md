@@ -184,6 +184,7 @@ quant_sniper/
 │   ├── jpcal.py           東証の休場日カレンダー（土日・祝日〔振替・国民の休日・2019/2020/2021の特例込み〕・年末年始。外部ライブラリなし。2000〜2030年を祝日一覧と照合済み）
 │   ├── jpx_limit_news.py  JPXのお知らせから制限値幅の拡大を読む（値段は推測しない）
 │   ├── jpxdetail.py       JPX 上場会社詳細（JJK010030Action.do）自動取得モジュール。
+│   ├── jpxpairrows.py     1社が上下2行に分かれたJPXの表（新規上場銘柄一覧）を1社1行にそろえた版「IPO_1社1行」を作る。元のシート・整形CSVは変えない
 │   ├── jpxquote.py        JPX株価情報（quote.jpx.co.jp）の公式JSONから株価・日足・投資指標を取得する。
 │   ├── jpxreference.py    公開ページの一覧・資料リンクを取得し、既存のJPX一括とは別に保存する。
 │   ├── jpxregs.py         lexis-asone JPX 定款等諸規則 自動取得モジュール。
@@ -354,6 +355,7 @@ quant_sniper/
 │   ├── test_jax_recent_file.py JAXの日付入り配布ファイルのさかのぼり（bulk._jax_recent_file）。
 │   ├── test_jaxquote.py   JAXの株式相場表（銘柄別の四本値）。
 │   ├── test_jlist_search.py JPX上場銘柄一覧（jlist）の検索。
+│   ├── test_jpx_pair_rows.py JPX「新規上場銘柄一覧」の1社2行を1社1行にそろえた版（IPO_1社1行）。元のシートと jpx_新規上場銘柄一覧 の列が変わらないことも固定する。
 │   ├── test_jpxdetail.py  JPX 上場会社詳細モジュールのユニットテスト。
 │   ├── test_jpxquote.py   JPX株価情報（quote.jpx.co.jp の公式JSON）の取得・解析を固定する。
 │   ├── test_jpxregs.py    lexis-asone JPX 諸規則モジュールのユニットテスト。
@@ -400,6 +402,7 @@ quant_sniper/
 │       ├── jpx_arbitrage_261209.xls テスト用の実物：JPX裁定取引（日次）の .xls
 │       ├── jpx_detail_1301.html テスト用の実物：JPX銘柄詳細ページ（1301）
 │       ├── jpx_jlist_no_criteria_error.html テスト用の実物：上場銘柄検索の「条件なし」エラー
+│       ├── jpx_new_listing_20261213.html テスト用の実物：JPX新規上場銘柄一覧の表（2026-12-13 保存。先頭6社）
 │       ├── jpx_quote_1301.json テスト用の実物：JPX株価情報のJSON（1301）
 │       ├── jpx_result_list.html テスト用の実物：上場銘柄検索の結果一覧
 │       ├── jpx_search_form.html テスト用の実物：上場銘柄検索のフォーム
@@ -437,7 +440,7 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **179個**（`app.py`・`cli.py` ほか直下2個、`core/` の85個、`tools/` の25個、`tests/` の67個）。
+Pythonファイルは合計 **181個**（`app.py`・`cli.py` ほか直下2個、`core/` の86個、`tools/` の25個、`tests/` の68個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
@@ -813,7 +816,7 @@ HTML表（`JPX_HTML_TARGETS`、24件）
 | 制度信用貸借_選定銘柄 | `/listing/others/margin/index.html` | 制度信用選定119行＋貸借選定47行（各4列） |
 | 制度信用貸借_選定取消銘柄 | `/listing/others/margin/01.html` | 制度信用選定取消110行＋貸借選定取消51行（各4列・上場廃止日付き） |
 | 貸借猶予期間入り銘柄 | `/listing/others/margin/02.html` | 猶予期間入り＋解除（各2行4列）。貸借＝空売り可否が近々変わる銘柄 |
-| 新規上場銘柄一覧 | `/listing/stocks/new/index.html` | 102行8列（2段見出し）。上場日・公募売出価格・売買単位 |
+| 新規上場銘柄一覧 | `/listing/stocks/new/index.html` | 102行8列（2段見出し）。上場日・公募売出価格・売買単位。**1社が上下2行**（上：コード・仮条件・公募・売買単位、下：市場区分・公募売出価格・売出）なので、read_html では上下の見出しが1列に重なり（例「コード_市場区分」）列の意味が1行ごとに入れ替わる。元のシートと整形CSV `jpx_新規上場銘柄一覧`（仲良し君が読む）はそのまま残し、1社1行にそろえた版を別シート・別CSV **`IPO_1社1行`** として足す（`core/jpxpairrows.py`。市場区分・公募売出価格・売出とOA・上場承認日・各PDFのリンクも入る。形が想定と違えば作らずに理由をログに出す）【実物確認：2026-12-13 保存のページで59社】 |
 | TPM新規上場 | `/equities/products/tpm/issues/index.html` | 84行8列（2段見出し）。TOKYO PRO Market |
 | 市場区分の変更銘柄一覧 | `/listing/stocks/transfers/index.html` | 55行7列。変更日・市場区分・以前の市場区分 |
 | 上場廃止銘柄一覧 | `/listing/stocks/delisted/index.html` | 141行5列。上場廃止日・上場廃止理由 |
