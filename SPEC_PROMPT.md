@@ -225,6 +225,7 @@ quant_sniper/
 │   ├── tdnet.py           TDnet（適時開示情報閲覧サービス）自動取得モジュール。
 │   ├── techind.py         テクニカル指標の計算（DBの株価から・通信なし）。
 │   ├── ticksize.py        呼値の単位（ティックサイズ）と、ストップ値段の丸め。
+│   ├── tne.py             受け渡しフォルダ T_N_E（3つのツール共通）への保存。原本を T_N_E/抽出ロイド君out/Raw/<日付>原本、表を <日付>加工 に写す（output/ は残す。同じドライブならハードリンク）。セット（フォルダ作成）
 │   ├── tvscan.py          TradingViewスクリーナー（tvscan）。scanner.tradingview.com/<市場>/scan にJSON POSTし全銘柄×任意指標を取得。TSE:コードを分解し列を日本語化。SSRF検証・1.5秒ゲート・429/403停止。キー不要
 │   ├── twolevel.py        2段見出しの配布Excelを、1行の列名にほどく。
 │   ├── unified.py         統合マスター。全ソースを正準スキーマ(約74列・同義語統合)1枚に突き合わせ。固定信用度優先表で機械裁定しJPX由来は上書き保護・JPX印セル着色。Excel年別シート出力。DB読取のみ・既存DB不変
@@ -242,6 +243,36 @@ quant_sniper/
 │           ├── 2026Q3_j.xlsx JSCC統計の見本（テストで使う実物）
 │           └── irs_toukei_getuji_202611.xlsx JSCC統計の見本（テストで使う実物）
 ├── docs/
+│   ├── API_REFERENCE.md       API仕様書（第10章の写しと、ほかのツールとの約束）
+│   ├── ARCHITECTURE.md        全体構成（起動・終了・取得の流れ）
+│   ├── BACKUP_RESTORE.md      DB・原本・設定の控えと戻し方
+│   ├── CHANGELOG.md           変更履歴（Git の履歴から）
+│   ├── CHANGE_IMPACT.md       変更ごとの影響の記録
+│   ├── CONFIGURATION.md       設定の一覧（core/settings.py・core/preferences.py から）
+│   ├── DATABASE.md            DBの表と列（空のDBから数えたもの）
+│   ├── DECISIONS.md           設計判断の記録
+│   ├── DEPENDENCIES.md        依存ライブラリと外のサービス
+│   ├── DEVELOPMENT.md         開発者向けの手順
+│   ├── FAQ.md                 よくある質問
+│   ├── FEATURES.md            実装済み機能とモードの一覧
+│   ├── FILE_REFERENCE.md      全ファイルの役割と関係
+│   ├── KNOWN_ISSUES.md        見つけたが直していない問題
+│   ├── MIGRATIONS.md          DBの列の足し方と今までの追加
+│   ├── PROJECT_RULES.md       変更管理のルール（変えたら直す資料の表）
+│   ├── PROJECT_STATUS.md      現在の状況
+│   ├── README.md              管理資料の入口
+│   ├── RELEASE_CHECKLIST.md   main に入れる前の確認
+│   ├── RELEASE_NOTES.md       リリース情報
+│   ├── ROADMAP.md             今後の計画（確認できた構想と課題）
+│   ├── SCREEN_REFERENCE.md    画面の一覧とボタン
+│   ├── SECURITY.md            安全管理（秘密の値・合言葉・取得先への配慮）
+│   ├── SPECIFICATION.md       仕様の要約と索引（正はこの仕様書）
+│   ├── TECHNICAL_REFERENCE.md 技術資料（決まり・仕組み・環境変数）
+│   ├── TEST_REPORT.md         テスト結果（PASS／FAIL／NOT TESTED／BLOCKED）
+│   ├── TODO.md                未完了事項
+│   ├── TROUBLESHOOTING.md     トラブル対応
+│   ├── USER_MANUAL.md         利用者向けの要点（くわしくは README）
+│   ├── VERSION                版（core/version.py と同じ）
 │   ├── manual.html        HTML版の取扱説明書。README.md から tools/build_manual.py で生成（手では編集しない）
 │   ├── 抽出先台帳_2026-12-11.csv 抽出先台帳（どこから何を取っているか）のCSV版
 │   └── 抽出先台帳_2026-12-11.md 抽出先台帳の読み物版
@@ -393,6 +424,7 @@ quant_sniper/
 │   ├── test_taisyaku_crawl.py 日証金（taisyaku.jp）のクロール結果で分かったこと。
 │   ├── test_tdnet.py      TDnet モジュールのユニットテスト。
 │   ├── test_ticksize.py   呼値の単位と、ストップ値段の丸め。
+│   ├── test_tne.py        受け渡しフォルダ T_N_E（場所・セット・原本と加工への写し）。
 │   ├── test_twolevel.py   2段見出しをほどく。
 │   ├── test_version.py    版の表示（core/version.py）。
 │   ├── test_watch_rules.py RSS見張り（core/watch.py）の回帰防止。
@@ -440,7 +472,7 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **181個**（`app.py`・`cli.py` ほか直下2個、`core/` の86個、`tools/` の25個、`tests/` の68個）。
+Pythonファイルは合計 **183個**（`app.py`・`cli.py` ほか直下2個、`core/` の87個、`tools/` の25個、`tests/` の69個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
@@ -1007,7 +1039,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 
 ---
 
-## 第10章 API一覧（`app.py`、全142本）
+## 第10章 API一覧（`app.py`、全144本）
 
 | パス | 方法 | 送るもの | 返るもの |
 |---|---|---|---|
@@ -1123,6 +1155,8 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 | `/api/screener/fields` | GET | なし | 条件に使える項目と演算子の一覧。 |
 | `/api/screener/run` | POST | JSON（本文） | 条件をすべて満たす銘柄を返す（AND）。 |
 | `/api/settings/backup` | GET | なし | 設定（settings.json）をファイルで持ち出す |
+| `/api/tne` | GET | なし | 受け渡しフォルダ T_N_E の場所（`root`）・あるか（`exists`）・保存するか（`enabled`）・抽出ロイド君out の場所（`out`） |
+| `/api/tne/setup` | POST | なし | 「セット」。T_N_E と 抽出ロイド君in・抽出ロイド君out/Raw を作る（あるものは触らない）。作れなければ 400 |
 | `/api/settings/migrate` | POST | JSON（本文） | 古い設定を今の形に移す |
 | `/api/settings/reset` | POST | JSON（本文） | 設定を初期値に戻す |
 | `/api/settings/restore` | POST | JSON（本文） | 持ち出した設定を戻す |
@@ -1165,7 +1199,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 `batch_include`：一括モード（`batch`/`batch_jpx`/`batch_pts`/`batch_stop`/`batch_stop_pre`/`batch_custom`）で**実行する子モードを選ぶ**。`batch_custom` は必須で、渡した順に実行する（画面では選んだ順に番号が付く）。実行したいモードキーのリスト（例 `["jpx","taisyaku"]`）を渡すと、そのバッチの構成のうち選ばれたものだけを元の順序で実行する（`core/runner.run_batch`）。未指定または全選択なら従来どおり全項目。画面では実行ログ付近の「一括で取得する項目を選ぶ」のチェックで指定（全チェック時は送らない）。
 
 ---
-## 第11章 コマンド（`cli.py`、サブコマンド9つ）
+## 第11章 コマンド（`cli.py`、サブコマンド10つ）
 
 | サブコマンド | 主なオプション |
 |---|---|
@@ -1178,6 +1212,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 | `bysite` | `--rebuild`（追記ではなく今の姿を作り直す）、`--sources`（`--rebuild`時のみ。カンマ区切り） |
 | `schedule` | `--at`、`--modes` |
 | `backup` | `--list`、`--restore`（控えからDBを戻す。戻す前に今のDBも控える）、`--keep`（残す世代数。既定10） |
+| `tne-setup` | `--root`（T_N_E の場所。この回だけ。保存するなら設定 `tne_root`） |
 
 `refill`：株価が止まっている銘柄（最新日が「今あるはずの最新日」より`--days`日以上古い銘柄。銘柄マスター基準）を探し、Yahoo日足(ychart)で取り直す。取得期間は抜けている日数から1銘柄1リクエストで済む最小の期間（1mo/3mo/6mo/1y）を自動で選ぶ。`--dry-run`で対象・止まっている日・見込み時間だけ表示。ychartの設定がオフでも、このコマンドではオンにして実行する。
 
@@ -1301,6 +1336,8 @@ python cli.py schedule --at 15:20,16:50 --modes taisyaku,jpx
 | jpts_wait_until | 06:15 | Japannext詳細で前営業日のFSA四本値が出るまで待つ最終時刻 |
 | jpts_wait_every_min | 5 | Japannext 前営業日分を取り直す間隔（分）（待つ間に取り直す間隔（分）。2分より短くはならない） |
 | manifest_enabled | true | 取得記録（output/manifest/）を出す |
+| tne_enabled | true | T_N_E のフォルダがあるとき、原本を T_N_E/抽出ロイド君out/Raw/<日付>原本 に、表を <日付>加工 に写す（output/ は残す） |
+| tne_root |  | T_N_E の場所。空ならデスクトップの T_N_E |
 | jpxref_enabled | false | 「参照資料 JSCC 定量開示」モードを使う（オンで画面に出て、実行できる） |
 | kabutan_warn_modes | [] | 株価注意報で取る種類（空＝株探のメニューにある全部） |
 | kabutan_warn_pages | 1 | 株価注意報の1種類あたりのページ数 |

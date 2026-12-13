@@ -1,0 +1,48 @@
+# 全体構成（ARCHITECTURE）
+
+> 基準: main `e2a0b50`（2026-12-13 調査）。調べたこと・確かめたことだけを書く。確かめられないことは「未確認」。
+
+```
+ブラウザ（127.0.0.1:5000）
+   │  画面（templates/・static/）
+   ▼
+app.py（Flask。画面とAPIの入口。業務処理は書かない）  ←→  cli.py（コマンド・予約実行）
+   │
+   ├─ core/runner.py ・ core/jobs.py   取得の実行（1度に1つ。止める・続きから）
+   │      ├─ core/bulk.py              公式配布・HTML表の一括（40モード）
+   │      ├─ core/batch系・browser系    Yahoo などのページ（Playwright）
+   │      ├─ core/jpxquote.py ほか      取得先ごとのモジュール（SPEC 第9章）
+   │      └─ core/cache.py             原本の再利用（理念4）
+   ├─ core/store.py ・ lendstore.py ・ shortpos.py   SQLite（理念3）
+   ├─ core/exporter.py                表の書き出し（Excel・CSV・JSON・Parquet）
+   ├─ core/manifest.py                取得記録 extractor-manifest/1
+   └─ core/tne.py                     T_N_E への写し（原本・加工）
+```
+
+## 起動と終了（PR #135）
+```
+start_all.bat → tools/launcher.py start
+   ├ 準備が足りなければ setup/launch.ps1 -SetupOnly（.venv・ライブラリ・Chromium）
+   ├ app.py を起動（EDN1_LOG_DIR で画面出力を logs/server_日付.log にも残す）
+   │     app.py は run/server.lock（OSのロック）で二重起動を防ぎ、run/server.json に pid・合言葉を書く
+   └ /api/version が返るまで待ってからブラウザを開く
+stop_all.bat → tools/launcher.py stop
+   └ /api/shutdown（合言葉）→ 取得中なら区切りまで待つ → 終了。止まらなければ pid で止める
+health_check.bat → tools/launcher.py health（何も変えない・取得先には出ない）
+```
+
+## 取得の流れ（1回分）
+1. 画面かコマンドからモードと銘柄を受ける（`/api/start`）。別の取得が動いていれば断る（409）。
+2. 1件ごとに：最低1.5秒待つ（ホストごと）→ 取る → 原本を `output/raw/<日付>/` に保存 → 解析 → DB に保存。
+3. 403/429 や WAF の検知で止まる（理念1）。連続失敗でも打ち切る。
+4. 終わったら表を書き出し、取得記録を出し、T_N_E が有効なら写す。
+
+## ほかのツールとの関係
+| ツール | 関係 |
+|---|---|
+| 仲良し君（予想） | 抽出ロイド君の `output/`（または `T_N_E/抽出ロイド君out/`）を名前と列名で読む |
+| erume（配信） | 仲良し君の `T_N_E/仲良し君out/提供画像/` を読む。抽出ロイド君とは直接つながらない |
+
+## 外とのつながり
+- 取得先（JPX・日証金・日証協・PTS・Yahoo など。一覧は `抽出先台帳_2026-12-11.md`）
+- 任意：J-Quants・Alpha Vantage・Massive（APIキー）、アラートの Webhook、Google の受け皿（`apps_script_gsink.gs`）。初期値はすべてオフ。
