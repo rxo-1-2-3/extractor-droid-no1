@@ -239,6 +239,19 @@
   </template>
 </section>
 
+<section class="box" id="tne">
+  <h2>受け渡しフォルダ（T_N_E）</h2>
+  <p>ツールどうしのファイルの受け渡しに使うフォルダです。渡すときは <b>相手の名前in</b> に置き、受け取るときは <b>相手の名前out</b> を探します。
+     抽出ロイド君は、取得が終わるたびに <code>抽出ロイド君out/Raw/日付原本</code>（取ったままのデータ）と
+     <code>日付加工</code>（Excel などの表）にコピーします。<code>output/</code> にも今までどおり残ります。
+     場所と「置く／置かない」は上の「出力・PDF・保存先」で変えられます。</p>
+  <p id="tne-status" role="status">読み込み中…</p>
+  <ul id="tne-folders"></ul>
+  <div class="actions">
+    <button type="button" id="tne-setup">フォルダを作る</button>
+  </div>
+</section>
+
 <section class="box" id="backups">
   <h2>DBのバックアップと復元</h2>
   <p>蓄積DB（<code>data/quantsniper.db</code>）の控えを <code>data/backups</code> に取ります。
@@ -277,6 +290,7 @@
 <script src="{{ url_for('static', filename='preferences.js') }}" defer></script>
 <script src="{{ url_for('static', filename='feeds-editor.js') }}" defer></script>
 <script src="{{ url_for('static', filename='backups.js') }}" defer></script>
+<script src="{{ url_for('static', filename='tne.js') }}" defer></script>
 <script src="{{ url_for('static', filename='change-alerts.js') }}" defer></script>
 <script src="{{ url_for('static', filename='fields-editor.js') }}" defer></script>
 {% endblock %}

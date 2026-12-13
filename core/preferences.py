@@ -109,6 +109,8 @@ LABELS = {
     "jpts_wait_until": "Japannext 前営業日分を待つ締め切り（HH:MM）",
     "jpts_wait_every_min": "Japannext 前営業日分を取り直す間隔（分）",
     "manifest_enabled": "取得記録（output/manifest）を残す",
+    "tne_enabled": "受け渡しフォルダ T_N_E にも置く",
+    "tne_root": "T_N_E の場所（空ならデスクトップの T_N_E）",
     "alert_enabled": "条件に一致したらWebhookへ通知", "alert_webhook": "通知のWebhook URL",
     "alert_rules": "通知条件", "watch_enabled": "JPXの更新監視", "watch_interval_min": "監視間隔（分）",
     "watch_url": "監視するRSSまたは公開ページ", "watch_autorun": "更新時に再取得",
@@ -187,6 +189,11 @@ HELP = {
     "jpts_wait_every_min": "前営業日分を待つ間、何分おきに取り直すかです（2分より短くはなりません）。",
     "manifest_enabled": "実行ごとに、保存したファイルの一覧を output/manifest/ に JSON で残します。"
                         "予想側（仲良し君）はこれを読んで予想日のフォルダにファイルを集めます。",
+    "tne_enabled": "取得が終わるたびに、保存したファイルを T_N_E/抽出ロイド君out/Raw/ の日付フォルダにコピーします。"
+                   "「日付原本」に取ったままのデータ、「日付加工」に Excel などの表と証券コード付きCSVが入ります。"
+                   "output/ にも今までどおり残ります（移しません）。",
+    "tne_root": "T_N_E の場所を変えたいときだけ入れます。例 D:\\T_N_E。"
+                "「desktop/T_N_E」のように書くとデスクトップの中を指します。空ならデスクトップの T_N_E です。",
     "kabutaiw_weeks": "日本証券業協会の株券等貸借取引状況（週間）を、直近何週分取るかです。"
                       "1週あたり3ファイル（集計表・銘柄別の新規成約高・銘柄別の週末残高）で、"
                       "銘柄別は約8,600行あります。過去をまとめて取るときだけ増やしてください。",
@@ -393,7 +400,8 @@ GROUPS = {
                        "jlist_monthly_enabled", "jlist_monthly_day",
                        "holidays", "schedule", "schedule_modes",
                        "jpts_wait_until", "jpts_wait_every_min", "manifest_enabled"],
-    "出力・PDF・保存先": ["output_prefix", "export_format", "pdf_autoconvert", "auto_download", "desktop_notify",
+    "出力・PDF・保存先": ["tne_enabled", "tne_root",
+                      "output_prefix", "export_format", "pdf_autoconvert", "auto_download", "desktop_notify",
                       "gsave", "gmode", "job_ttl_hours", "max_upload_mb"],
     "通知・見張り": ["alert_enabled", "alert_webhook", "alert_rules",
                   "change_alert_rules", "change_alert_after_job",

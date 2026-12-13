@@ -804,6 +804,24 @@ def api_migrate_settings():
     return _settings_response(save_settings({**patch, "ui_migrated": True}, only_missing=True))
 
 
+@app.get("/api/tne/status")
+def api_tne_status():
+    """受け渡しフォルダ T_N_E の場所と、フォルダがあるか。"""
+    from core import tne
+    return jsonify(tne.status())
+
+
+@app.post("/api/tne/setup")
+def api_tne_setup():
+    """T_N_E と 抽出ロイド君in・抽出ロイド君out を作る（設定画面の「フォルダを作る」）。"""
+    from core import tne
+    try:
+        res = tne.setup()
+    except OSError as e:
+        return jsonify({"ok": False, "error": f"フォルダを作れませんでした（{e}）"}), 400
+    return jsonify({"ok": True, **res})
+
+
 @app.get("/api/settings/backup")
 def api_backup_settings():
     data = {k: v for k, v in load_settings().items() if k in DEFAULT_SETTINGS and k not in (SECRETS | INTERNAL)}

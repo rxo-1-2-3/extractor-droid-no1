@@ -478,6 +478,11 @@ def _run_job_tracked(job):
                 job.log("info", f"取得記録 → {path}")
             except Exception:
                 pass
+            try:
+                from . import tne
+                tne.after_job(job, path)        # 受け渡しフォルダ T_N_E にもコピー（output/ は残す）
+            except Exception:
+                pass
         jobmod.set_current(prev)
 
 

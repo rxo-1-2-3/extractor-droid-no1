@@ -225,6 +225,7 @@ quant_sniper/
 │   ├── tdnet.py           TDnet（適時開示情報閲覧サービス）自動取得モジュール。
 │   ├── techind.py         テクニカル指標の計算（DBの株価から・通信なし）。
 │   ├── ticksize.py        呼値の単位（ティックサイズ）と、ストップ値段の丸め。
+│   ├── tne.py             受け渡しフォルダ T_N_E。取得記録に載ったファイルを T_N_E/抽出ロイド君out/Raw/<日付>原本・<日付>加工 にコピーする（output/ は残す）。フォルダ作成
 │   ├── tvscan.py          TradingViewスクリーナー（tvscan）。scanner.tradingview.com/<市場>/scan にJSON POSTし全銘柄×任意指標を取得。TSE:コードを分解し列を日本語化。SSRF検証・1.5秒ゲート・429/403停止。キー不要
 │   ├── twolevel.py        2段見出しの配布Excelを、1行の列名にほどく。
 │   ├── unified.py         統合マスター。全ソースを正準スキーマ(約74列・同義語統合)1枚に突き合わせ。固定信用度優先表で機械裁定しJPX由来は上書き保護・JPX印セル着色。Excel年別シート出力。DB読取のみ・既存DB不変
@@ -282,6 +283,7 @@ quant_sniper/
 │   ├── screener.js        スクリーナー画面の動き
 │   ├── settings-legacy.js 旧設定画面の動き（後方互換）
 │   ├── site-header.css    全ページ共通のヘッダーの見た目
+│   ├── tne.js             設定画面「受け渡しフォルダ（T_N_E）」の動き（場所の表示・フォルダを作る）
 │   ├── watch-log.js       RSS見張りの記録画面の動き
 │   ├── watchlist.js       ウォッチリスト画面の動き
 │   ├── workspace-page.css 作業ページの見た目
@@ -393,6 +395,7 @@ quant_sniper/
 │   ├── test_taisyaku_crawl.py 日証金（taisyaku.jp）のクロール結果で分かったこと。
 │   ├── test_tdnet.py      TDnet モジュールのユニットテスト。
 │   ├── test_ticksize.py   呼値の単位と、ストップ値段の丸め。
+│   ├── test_tne.py        受け渡しフォルダ T_N_E（場所・フォルダ作成・原本と加工へのコピー・ジョブの終わりに置かれること）。
 │   ├── test_twolevel.py   2段見出しをほどく。
 │   ├── test_version.py    版の表示（core/version.py）。
 │   ├── test_watch_rules.py RSS見張り（core/watch.py）の回帰防止。
@@ -440,7 +443,7 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **181個**（`app.py`・`cli.py` ほか直下2個、`core/` の86個、`tools/` の25個、`tests/` の68個）。
+Pythonファイルは合計 **183個**（`app.py`・`cli.py` ほか直下2個、`core/` の87個、`tools/` の25個、`tests/` の69個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
@@ -1007,7 +1010,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 
 ---
 
-## 第10章 API一覧（`app.py`、全142本）
+## 第10章 API一覧（`app.py`、全144本）
 
 | パス | 方法 | 送るもの | 返るもの |
 |---|---|---|---|
@@ -1123,6 +1126,8 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 | `/api/screener/fields` | GET | なし | 条件に使える項目と演算子の一覧。 |
 | `/api/screener/run` | POST | JSON（本文） | 条件をすべて満たす銘柄を返す（AND）。 |
 | `/api/settings/backup` | GET | なし | 設定（settings.json）をファイルで持ち出す |
+| `/api/tne/status` | GET | なし | 受け渡しフォルダ T_N_E の場所・あるか・抽出ロイド君in/out があるか・最近の日付フォルダ |
+| `/api/tne/setup` | POST | なし | T_N_E と 抽出ロイド君in・抽出ロイド君out（と Raw）を作る。既にあるものは触らない |
 | `/api/settings/migrate` | POST | JSON（本文） | 古い設定を今の形に移す |
 | `/api/settings/reset` | POST | JSON（本文） | 設定を初期値に戻す |
 | `/api/settings/restore` | POST | JSON（本文） | 持ち出した設定を戻す |
@@ -1301,6 +1306,8 @@ python cli.py schedule --at 15:20,16:50 --modes taisyaku,jpx
 | jpts_wait_until | 06:15 | Japannext詳細で前営業日のFSA四本値が出るまで待つ最終時刻 |
 | jpts_wait_every_min | 5 | Japannext 前営業日分を取り直す間隔（分）（待つ間に取り直す間隔（分）。2分より短くはならない） |
 | manifest_enabled | true | 取得記録（output/manifest/）を出す |
+| tne_enabled | true | 取得が終わるたびに、取得記録に載ったファイルを T_N_E/抽出ロイド君out/Raw/<日付>原本（原本）・<日付>加工（表と整形CSV）にコピーする。output/ には残す |
+| tne_root |  | T_N_E の場所。空ならデスクトップの T_N_E。「desktop/…」と書くとデスクトップの中。環境変数 EDN1_TNE_ROOT が優先 |
 | jpxref_enabled | false | 「参照資料 JSCC 定量開示」モードを使う（オンで画面に出て、実行できる） |
 | kabutan_warn_modes | [] | 株価注意報で取る種類（空＝株探のメニューにある全部） |
 | kabutan_warn_pages | 1 | 株価注意報の1種類あたりのページ数 |

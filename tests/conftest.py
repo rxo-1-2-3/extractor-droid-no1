@@ -27,4 +27,6 @@ def _isolate_output(tmp_path, monkeypatch):
     from core import lendstore, shortpos
     monkeypatch.setattr(lendstore, "DB_PATH", str(tmp_path / "jsda_lending.sqlite"), raising=False)
     monkeypatch.setattr(shortpos, "DB_PATH", str(tmp_path / "short_positions.sqlite"), raising=False)
+    # 受け渡しフォルダ T_N_E も本物（デスクトップ）に作らせない
+    monkeypatch.setenv("EDN1_TNE_ROOT", str(tmp_path / "T_N_E"))
     yield
