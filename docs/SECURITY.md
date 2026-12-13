@@ -1,0 +1,32 @@
+# 安全管理（SECURITY）
+
+> 基準: main `e2a0b50`（2026-12-13 調査）。調べたこと・確かめたことだけを書く。確かめられないことは「未確認」。
+
+## 前提
+**この端末だけで使う道具**。`127.0.0.1` でしか受けない（理念5）。ログインは無い。同じ PC のほかのソフトからは API を呼べる。
+
+## 秘密の値
+| 項目 | 置き場所 |
+|---|---|
+| `alert_webhook`・`alphavantage_api_key`・`dow_cookie`・`jquants_mailaddress`・`jquants_password`・`jquants_refresh_token`・`massive_api_key`（7個） | `settings.json`（Git に入れない）か環境変数 |
+
+- 画面には値を出さない。設定の書き出し（`/api/settings/backup`）にも入らない。
+- 記録（`logs/server_日付.log`）では `***` に置き換える（`core/consolelog.py`）。
+- `settings.json` を人に渡さない・GitHub に上げない（`.gitignore` 済み）。
+
+## 終了の合言葉
+`/api/shutdown` は `run/server.json` の合言葉が要る（ほかのソフトから勝手に止められないように）。`run/` は Git に入らない。
+
+## 取得先への配慮（理念1・2）
+- ホストごとに最低1.5秒待つ。並列にしない。
+- 403・405・429 を受けたら止まる。ヘッダー・IP・Cookie を変えて回り込まない。
+- robots.txt が 403/429/5xx なら取りに行かない。
+- 公式の配布があればそれを使う。
+- 例外の記録：KNOWN_ISSUES KI-02（quote.jpx の Referer）。
+
+## 外へ出るもの
+初期値では無い。自分で設定した時だけ：アラートの Webhook・Google の受け皿・APIキーのサービス。画面の紙吹雪・字体（KI-07）。
+
+## 気をつけること
+- `host="0.0.0.0"` にしない（外から入れるようになる）。
+- 取得したデータの扱いは取得先の利用条件に従う（例：quote.jpx.co.jp は蓄積・加工を禁じている）。

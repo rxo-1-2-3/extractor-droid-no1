@@ -1,0 +1,29 @@
+# テスト結果（TEST_REPORT）
+
+> 基準: main `e2a0b50`（2026-12-13 調査）。調べたこと・確かめたことだけを書く。確かめられないことは「未確認」。
+
+**結果の書き方**：PASS（実行して合格）／FAIL（実行して不合格）／NOT TESTED（実行していない）／BLOCKED（この環境では実行できない）。コードを読んだだけで PASS にしない。
+
+## 2026-12-13（main `e2a0b50` ＋ SPEC_PROMPT.md の資料修正のみ）・Linux（調査用の環境）
+
+| # | 内容 | 方法 | 結果 |
+|---|---|---|---|
+| 1 | 全テスト | `python -m pytest -q` | **FAIL→再実行で PASS**：1,789 合格・2 不合格・2 飛ばし。不合格は `tests/test_launcher_e2e.py` の「一巡」「同時2回」で、同じ機械で別の本体（`app.py`）を動かしていたため。それを止めて `tests/test_launcher_e2e.py` だけ再実行し 9 合格 |
+| 1b | 全テスト（資料を足したあと・別の本体なし） | `python -m pytest -q` | PASS（1,791 合格・2 飛ばし） |
+| 2 | 自己点検 | `python tools/selfcheck.py` | PASS（NG なし・注意 0件） |
+| 3 | 仕様書とコードの照合 | `python tools/factcheck.py` | **FAIL**（ツールが `IndexError` で止まる。KNOWN_ISSUES KI-01）。正規表現だけ直した一時的な写しでは 220/220 一致（写しは消した） |
+| 4 | 画面41個 | 隔離した写し（ポート5797・取得系の設定オフ）を Playwright で開く | PASS（すべて 200・JSエラー無し）。外への読み込み2件を記録（KI-07） |
+| 5 | 起動 | `python tools/launcher.py start`（隔離した写し） | PASS（OK 25・注意 1：.venv の外で動かしたため） |
+| 6 | 点検 | `python tools/launcher.py health --quick` | PASS（OK 29・注意 1・NG 0） |
+| 7 | 終了 | `python tools/launcher.py stop` | PASS（OK 6・NG 0・ポートが空いた） |
+| 8 | BAT・PowerShell | Windows 実機 | **BLOCKED**（調査環境は Linux。PowerShell を入れるのも止められた） |
+| 9 | 取得先からの実取得（全モード） | — | **NOT TESTED**（この調査では取得先に出ていない） |
+| 10 | T_N_E への写し（Windows・デスクトップ） | — | **NOT TESTED**（テストでは一時フォルダで確認） |
+| 11 | JPX上場会社詳細（3498）の解析 | 利用者が送った保存ページで | PASS（各区分の件数がページと一致） |
+| 12 | JPXクオート詳細（3498）の解析 | 利用者が送った保存ページで | **FAIL**（値がすべて「-」・時系列0行。ページ自体が空の枠。KI-03） |
+
+## 利用者の報告（この調査では確かめていない）
+- 2026-12-13：「JPX株価情報・JPXクオート一括・JPXクオート詳細が動いた」（Windows）。
+
+## 次に確かめること
+[TODO](TODO.md) T-02（Windows 実機）・SPEC 第16章。
