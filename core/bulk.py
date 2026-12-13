@@ -1000,6 +1000,7 @@ def fetch_taisyaku(job):
 # ── JPX ──────────────────────────────────────────────────────────────────
 # 取得先は core/jpxsources.py のレジストリで管理する。
 SHORT_POS_SHEET = "空売り残高"
+from .jpxpairrows import PAIR_TARGETS                    # noqa: E402  1社2行の表を1社1行に
 from .jpxsources import (JPX_FILE_TARGETS, JPX_HTML_TARGETS, JPX_JS_TARGETS,
                          JPX_JSON_FILE_TARGETS, JPX_PDF_TARGETS, JSDA_FILE_TARGETS)
 
@@ -1604,10 +1605,32 @@ def _fetch_jpx_html(job, payload, page_cache, targets=None):
                 raise RuntimeError("静的HTMLに表がありません"
                                    "（JavaScriptで描画するページ。この方式では取得不可）")
             _store_html_tables(job, payload, sheet, tables)
+            if sheet in PAIR_TARGETS:
+                _add_pair_rows(job, payload, sheet, html)
         except Exception as e:
             job.log("error", f"{sheet}: {e}")
         if job.stop_flag.is_set():
             return
+
+
+def _add_pair_rows(job, payload, sheet, html):
+    """1社が上下2行の表を、1社1行にそろえた版を別のシート・別の整形CSVとして足す。
+    元のシートと整形CSV（仲良し君が読む）には触らない。作れなければ理由をログに出すだけ。"""
+    spec = PAIR_TARGETS[sheet]
+    try:
+        df, why = spec["parse"](html)
+    except Exception as e:                                   # 足す版の失敗で元の取得は止めない
+        df, why = None, _short_err(e)
+    if df is None:
+        job.log("warn", f"{sheet}: 1社1行の版は作りませんでした（{why}）。元のシートはそのまま")
+        return
+    payload[spec["out"]] = df
+    try:
+        _save_parsed_csv("jpx", spec["out"], df)
+    except Exception as e:
+        job.log("warn", f"{spec['out']}: CSV保存に失敗（取り込みは次回）: {e}")
+    job.log("success", f"{spec['out']} — {sheet} を1社1行にそろえた版（{why}・{df.shape[1]}列）。"
+                       "元のシートはそのまま")
 
 
 def _fetch_jpx_js(job, payload, targets=None):
