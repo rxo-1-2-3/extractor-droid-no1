@@ -30,6 +30,7 @@
 | 2 | 自己点検 | `python tools/selfcheck.py` | PASS（NGなし・注意 0件） |
 | 3 | 仕様書とコードの照合 | `python tools/factcheck.py` | **FAIL**（KI-01 のまま止まる）。正規表現だけ直した一時的な写しでは 220/220 一致（写しは消した） |
 | 4 | 資料の中のリンク | docs/*.md の相対リンクが実在するファイルを指すか、一時的なスクリプトで確認 | PASS（70本・壊れ 0） |
+| 6 | 遠隔トリガーとフロント（member_front v2）の取り決め | フロントの Code.gs と同じ式（`ts.action.dataset.email.nonce` の HMAC-SHA256）で依頼を作り、写しの `core/remote.py` と Flask（一時的な DB）に通した。外には出ていない | **FAIL**：`/api/trigger` は 403 `bad signature`、`/api/data` は 404。action を抜いた v1 の署名なら 200（KNOWN_ISSUES KI-14） |
 | 5 | 取得一覧の列 | 実際の出力ファイル（2026-12-07・2026-12-08）と抽出先台帳（2026-12-11）にあるものはそれと一致させた。それ以外はコードから。取得先で動かしてはいない | NOT TESTED（取得先での確認） |
 
 ## 利用者の報告（この調査では確かめていない）
