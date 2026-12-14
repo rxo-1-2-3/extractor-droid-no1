@@ -273,6 +273,7 @@ quant_sniper/
 │   ├── TROUBLESHOOTING.md     トラブル対応
 │   ├── USER_MANUAL.md         利用者向けの要点（くわしくは README）
 │   ├── VERSION                版（core/version.py と同じ）
+│   ├── 取得一覧.md            モードごとの出力ファイル名・シート名・列と、日付の見分け方（抽出先台帳・コード・実際の出力から作成）
 │   ├── manual.html        HTML版の取扱説明書。README.md から tools/build_manual.py で生成（手では編集しない）
 │   ├── 抽出先台帳_2026-12-11.csv 抽出先台帳（どこから何を取っているか）のCSV版
 │   └── 抽出先台帳_2026-12-11.md 抽出先台帳の読み物版

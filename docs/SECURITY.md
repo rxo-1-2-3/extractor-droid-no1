@@ -24,6 +24,9 @@
 - 公式の配布があればそれを使う。
 - 例外の記録：KNOWN_ISSUES KI-02（quote.jpx の Referer）。
 
+## 自動で外を読むもの
+画面を開いている間、ニュースのティッカーが JPX の RSS を読む（既定オン・5分に1回まで。[TECHNICAL_REFERENCE](TECHNICAL_REFERENCE.md)「自動で動くもの」）。データを送るものではない。止めるには設定 `ticker_enabled` をオフ。
+
 ## 外へ出るもの
 初期値では無い。自分で設定した時だけ：アラートの Webhook・Google の受け皿・APIキーのサービス。画面の紙吹雪・字体（KI-07）。
 
