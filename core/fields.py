@@ -82,7 +82,9 @@ def catalog() -> dict[str, dict[str, list[str]]]:
 
     try:
         from .jquote import JQUOTE_COLS
-        out["jquote"] = {"JPXクオート一括": list(JQUOTE_COLS)}
+        # 表の名前は出力のシート名に合わせる（core/jquote.py は「JPXクオート」で出す）。
+        # 以前は「JPXクオート一括」と書いていて、選んだ項目が効かなかった（_OLD_NAMES で読み替える）。
+        out["jquote"] = {"JPXクオート": list(JQUOTE_COLS)}
     except Exception:
         pass
 
@@ -100,6 +102,13 @@ def catalog() -> dict[str, dict[str, list[str]]]:
     return out
 
 
+# 以前の表の名前で保存された選択を、今のシート名で読むための対応（新しい名前が無いときだけ使う）。
+# 設定ファイルは書き換えない（利用者の settings.json はそのまま読めるようにする）。
+_OLD_NAMES = {
+    ("jquote", "JPXクオート"): ("JPXクオート一括",),
+}
+
+
 def _wanted(opts, mode, sheet) -> list[str]:
     """設定から、この表で選ばれている項目を取り出す。未設定なら空リスト（＝全部）。"""
     conf = (opts or {}).get("fields")
@@ -109,6 +118,11 @@ def _wanted(opts, mode, sheet) -> list[str]:
     if not isinstance(per_mode, dict):
         return []
     want = per_mode.get(sheet)
+    if want is None:
+        for old in _OLD_NAMES.get((mode, sheet), ()):
+            if per_mode.get(old) is not None:
+                want = per_mode.get(old)
+                break
     if not isinstance(want, (list, tuple)):
         return []
     return [str(x) for x in want if str(x).strip()]
