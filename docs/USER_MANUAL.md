@@ -4,6 +4,24 @@
 
 くわしい取説は README（画面の「📖取説」、`docs/manual.html`）。ここは要点。
 
+## 0. 起動と終了の一覧
+
+| 項目 | 内容 |
+|---|---|
+| 必要な環境 | Windows（PowerShell 5.1）。Python 3.10〜3.14（無ければ setup.bat が winget で入れようとする）。ブラウザが要るモード用に Chromium（setup.bat が入れる）。Linux・macOS は Python があれば `python app.py` で動く |
+| 使用ポート | 5000（この端末だけで受ける。試験用に環境変数 `EDN1_PORT` で変えられる） |
+| アクセスURL | http://127.0.0.1:5000 |
+| 起動の順番 | 初回だけ `setup.bat` → `start_all.bat`（ブラウザが自動で開く）。2回目からは `start_all.bat` だけ |
+| 一括起動 | `start_all.bat`（中身は `tools/launcher.py start`）。準備が足りなければ先に setup を走らせ、応答を確かめてからブラウザを開く。二重には起動しない |
+| 個別起動 | `起動.bat`（`setup/launch.ps1` を通して本体を起こす。前からある起動方法）。または `.venv` の Python で `python app.py`。画面なしで1モードだけ動かすなら `python cli.py run --mode <モード>` |
+| 一括終了 | `stop_all.bat`（中身は `tools/launcher.py stop`）。取得中なら区切りまで待ってから止める |
+| 個別終了 | 本体の黒い画面で Ctrl+C。または `python tools/launcher.py stop` |
+| 点検 | `health_check.bat`（中身は `tools/launcher.py health`）。何も変えない・取得先には出ない |
+| エラーのとき | まず `health_check.bat`。記録は `logs/launcher.log`・`logs/server_日付.log`・`logs/setup_日時.log`。症状ごとの対応は [TROUBLESHOOTING](TROUBLESHOOTING.md) |
+
+ほかのツール（仲良し君・erume）を起動する順番の決まりは無い。受け渡しは T_N_E のファイルだけで、同時に動かしてもよい（同時に動かした確かめは未確認）。
+`python cli.py run` を画面の本体と同時に動かしたときの振る舞いは確かめていない（未確認）。
+
 ## 1. 入れる（最初の1回）
 1. GitHub の ZIP を展開する。
 2. `setup.bat` をダブルクリック。Python・`.venv`・ライブラリ・Chromium を用意する。終わると点検の結果が出る。

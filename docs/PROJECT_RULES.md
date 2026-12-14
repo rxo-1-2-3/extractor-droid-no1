@@ -12,21 +12,26 @@
 
 | 変えたもの | 直す資料 |
 |---|---|
-| 機能を足した・消した | FEATURES・CHANGELOG・RELEASE_NOTES・PROJECT_STATUS・USER_MANUAL |
+| 機能を足した・消した | FEATURES・取得一覧（出力が変わるとき）・CHANGELOG・RELEASE_NOTES・PROJECT_STATUS・USER_MANUAL |
+| 仕様を変えた | SPECIFICATION・SPEC_PROMPT.md の該当章 |
+| 操作を変えた | USER_MANUAL（README も） |
 | 画面 | SCREEN_REFERENCE・USER_MANUAL（README も） |
 | API・コマンド | API_REFERENCE・SPEC 第10章／第11章 |
 | 設定 | CONFIGURATION・SPEC 第12章 |
 | DB | DATABASE・MIGRATIONS・BACKUP_RESTORE・SPEC 第8章 |
-| ファイルを足した・消した | FILE_REFERENCE・SPEC 4-1 |
+| ファイル構成を変えた | FILE_REFERENCE・ARCHITECTURE・SPEC 4-1 |
 | 依存 | DEPENDENCIES・SPEC 第3章 |
 | 起動・終了・BAT | USER_MANUAL・TROUBLESHOOTING・TECHNICAL_REFERENCE |
 | 取得先 | FEATURES・SPEC 第9章・抽出先台帳 |
 | 安全に関わる | SECURITY |
 | 不具合を見つけた | KNOWN_ISSUES・TODO |
-| 不具合を直した | KNOWN_ISSUES（消さずに「解決：日付・PR」）・CHANGELOG |
+| 不具合を直した | CHANGELOG・TEST_REPORT・KNOWN_ISSUES（消さずに「解決：日付・PR」） |
 | 設計を決めた | DECISIONS |
 | テストした | TEST_REPORT |
-| 版を上げた | VERSION・`core/version.py`・CHANGELOG・RELEASE_NOTES |
+| 版を上げた | VERSION・`core/version.py`・CHANGELOG |
+| リリースした（main に入れた） | RELEASE_NOTES |
+| やり残しがある | TODO |
+| 出力のファイル名・シート名・列が変わった | 取得一覧（作り直す）・仲良し君への影響を CHANGE_IMPACT に |
 
 **直さなくてよかった資料は、なぜ要らないかを PR に1行書く**（例：「画面は変えていないので SCREEN_REFERENCE はそのまま」）。
 

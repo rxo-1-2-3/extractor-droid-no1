@@ -4,7 +4,17 @@
 
 変更のたびに1件書く。書き方は [PROJECT_RULES](PROJECT_RULES.md)。
 
-## 2026-12-13 管理資料の整備（この変更）
+## 2026-12-14 資料の点検と取得一覧の追加
+| 項目 | 内容 |
+|---|---|
+| 変えたもの | docs/ の資料（取得一覧.md を追加。USER_MANUAL・TECHNICAL_REFERENCE・SECURITY・FEATURES・README・PROJECT_RULES・KNOWN_ISSUES・FILE_REFERENCE ほか）。SPEC_PROMPT.md のツリーに1行 |
+| プログラム | 変えていない |
+| 画面・API・DB・設定・BAT | 変わらない |
+| 仲良し君・erume | 影響なし |
+| 確かめたこと | TEST_REPORT（2026-12-14） |
+| 戻し方 | この PR を戻す |
+
+## 2026-12-13 管理資料の整備
 | 項目 | 内容 |
 |---|---|
 | 変えたもの | `docs/` に資料を追加。`SPEC_PROMPT.md` を PR #137 に合わせて直した（ツリー・数・API・コマンド・設定の行） |

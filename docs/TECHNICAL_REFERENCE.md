@@ -29,5 +29,20 @@
 | `EDN1_LOG_DIR` | 画面出力を残すフォルダ（start_all.bat が渡す） |
 | `EDN1_LAUNCHED_BY` | 誰が起動したか（start_all.bat が渡す） |
 
+## 自動で動くもの（本体が動いている間だけ）
+
+予約の見張りは `app.py` の `_scheduler_loop`（20秒ごとに時刻を見る）。本体を止めると何も動かない。別のソフト（Windows のタスクなど）は使っていない。
+
+| 処理 | 既定 | 設定 | 中身 |
+|---|---|---|---|
+| 予約実行 | オフ | `trigger_enabled`・`trigger_times`（既定 08:45）・`trigger_mode`（既定 batch）・`trigger_plan` | 営業日の決めた時刻に、証券コードの要らないモードを1本動かす。1分に1回まで |
+| 週ごとの予約 | オフ | `weekly_enabled`・`weekly_rules`・`weekly_holiday` | 曜日を決めて動かす |
+| 上場銘柄一覧の月1回 | オフ | `jlist_monthly_enabled`・`jlist_monthly_day`（既定1日） | その月にまだなら JPX 上場銘柄一覧を取る |
+| 見張り | オフ | `watch_enabled`・`watch_interval_min`（既定20分） | JPX の新しい公表を見つけて取りに行く |
+| ニュースのティッカー | **オン** | `ticker_enabled` | 画面を開いている間、JPX の RSS 7本（`core/watch.py` の `NEWS_FEEDS`）を読む。本体側で5分ためておくので、5分に1回まで |
+| 取得後のアラート | オフ | `alert_enabled`・`alert_webhook`・`alert_rules` | 決めたシートに行があれば Webhook に送る |
+| 変化のアラート | オフ | `change_alert_after_job`・`change_alert_rules` | 取得のあと、出来高急増などを判定する |
+| Google 送信 | オフ | `gsave` | 取った表を Google の受け皿（`apps_script_gsink.gs`）へ送る |
+
 ## 裏で動くもの
 - 取得のスレッド（1つ）、終了の見張り（`_shutdown_worker`）、予約実行（`_scheduler_loop`。二重起動の時は動かさない）。
