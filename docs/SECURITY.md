@@ -24,6 +24,9 @@
 - 公式の配布があればそれを使う。
 - 例外の記録：KNOWN_ISSUES KI-02（quote.jpx の Referer）。
 
+## 遠隔トリガー（外から依頼を受ける口）
+`POST /api/trigger`（`core/remote.py`）は、フロント「抽出ルーム」（Google Apps Script）からの署名付きの依頼を受ける。署名（`TRIGGER_SECRET`）・時刻（±5分）・nonce・許可リスト（`REMOTE_ALLOW_EMAILS`）を確かめる。いまの main では許可リストが空だと**全員を通す**（KI-14）。本体は 127.0.0.1 でだけ受けるので、外から届くのはトンネル（Cloudflare Tunnel）を作ったときだけ（設定したかは未確認）。
+
 ## 自動で外を読むもの
 画面を開いている間、ニュースのティッカーが JPX の RSS を読む（既定オン・5分に1回まで。[TECHNICAL_REFERENCE](TECHNICAL_REFERENCE.md)「自動で動くもの」）。データを送るものではない。止めるには設定 `ticker_enabled` をオフ。
 
