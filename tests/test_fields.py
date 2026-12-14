@@ -126,7 +126,42 @@ class TestCatalog:
 
     def test_jquoteの選べる項目(self):
         cat = fields.catalog()
-        assert "現在値" in cat["jquote"]["JPXクオート一括"]
+        assert "現在値" in cat["jquote"]["JPXクオート"]
+
+    def test_jquoteの表の名前は出力のシート名と同じ(self, tmp_path, monkeypatch):
+        # 画面に出す表の名前と、core/jquote.py が出すシート名がずれると、選んだ項目が効かない
+        monkeypatch.setattr(fields, "SEEN_PATH", str(tmp_path / "c.json"))
+        from core.utils import safe_sheet_name
+        assert list(fields.catalog()["jquote"]) == [safe_sheet_name("JPXクオート")]
+
+
+class TestJquoteSelection:
+    """JPXクオート一括（jquote）の項目選択が出力に効くこと。"""
+
+    def _frame(self):
+        from core.jquote import JQUOTE_COLS
+        return {"JPXクオート": pd.DataFrame([[None] * len(JQUOTE_COLS)], columns=list(JQUOTE_COLS))}
+
+    def test_今の名前で選んだ項目が効く(self):
+        # キー列（証券コード・銘柄名・日付）は選ばなくても先頭に残る
+        opts = {"fields": {"jquote": {"JPXクオート": ["現在値"]}}}
+        out = fields.apply_frames(opts, "jquote", self._frame())
+        assert list(out["JPXクオート"].columns) == ["証券コード", "銘柄名", "日付", "現在値"]
+
+    def test_以前の名前で保存した選択も効く(self):
+        opts = {"fields": {"jquote": {"JPXクオート一括": ["現在値"]}}}
+        out = fields.apply_frames(opts, "jquote", self._frame())
+        assert list(out["JPXクオート"].columns) == ["証券コード", "銘柄名", "日付", "現在値"]
+
+    def test_両方あれば今の名前を使う(self):
+        opts = {"fields": {"jquote": {"JPXクオート": ["現在値"], "JPXクオート一括": ["前日比"]}}}
+        out = fields.apply_frames(opts, "jquote", self._frame())
+        assert list(out["JPXクオート"].columns) == ["証券コード", "銘柄名", "日付", "現在値"]
+
+    def test_選んでいなければ全部(self):
+        from core.jquote import JQUOTE_COLS
+        out = fields.apply_frames({}, "jquote", self._frame())
+        assert list(out["JPXクオート"].columns) == list(JQUOTE_COLS)
 
     def test_覚えた列が足される(self, tmp_path, monkeypatch):
         monkeypatch.setattr(fields, "SEEN_PATH", str(tmp_path / "c.json"))
