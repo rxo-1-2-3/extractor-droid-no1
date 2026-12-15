@@ -24,11 +24,21 @@ _UNIT = {"千株", "百万円", "円", "％", "%", "倍", "千口", "百万口",
 _TITLE = re.compile(r"^(\d{1,2}(-\d{1,2})?(\(\d\))?)\s*(.+)$")
 
 
+_FW_LATIN = str.maketrans({chr(c): chr(c - 0xFEE0) for c in list(range(0xFF21, 0xFF3B)) + list(range(0xFF41, 0xFF5B))})
+
+
 def _words(page):
     try:
-        return page.extract_words(keep_blank_chars=False, use_text_flow=False, x_tolerance=1.5, y_tolerance=2)
+        ws = page.extract_words(keep_blank_chars=False, use_text_flow=False, x_tolerance=1.5, y_tolerance=2)
     except Exception:
         return []
+    if _NEW:
+        # 全角の英字（Ｔｒａｄｉｎｇ・ＢＡ）は半角に。英訳として落とせるようにする（名証の月報。2026-12-16）
+        for w in ws:
+            w["text"] = w["text"].translate(_FW_LATIN)
+    return ws
+
+
 
 
 def _lines(words):
@@ -57,6 +67,39 @@ def _merge_spaced(ws):
         else:
             out.append(dict(w))
     return out
+
+
+_NOT_WIDE = set("年月日計") | _UNIT
+
+
+def _merge_wide(ws):
+    """「委　　　託」「売　　買　　高」のように、まとめの見出しの字が大きく離して置かれた行をつなぐ。
+    1字の日本語が2字以上、ほぼ同じ間隔で並び、あいだに他の語が無いとき（名証の月報。2026-12-16）。"""
+    if not _NEW:
+        return ws
+    def one(w):
+        return len(w["text"]) == 1 and _JP.search(w["text"]) and w["text"] not in _NOT_WIDE
+
+    out, i = [], 0
+    while i < len(ws):
+        j = i
+        if one(ws[i]) and i + 1 < len(ws) and one(ws[i + 1]):
+            g0 = ws[i + 1]["x0"] - ws[i]["x1"]
+            j = i + 1
+            # 同じ間隔で続くあいだだけ（「委　託」と「自　己」が同じ行に並ぶ：あいだの広い間隔で切る）
+            while j + 1 < len(ws) and one(ws[j + 1]) and \
+                    0.55 * g0 <= ws[j + 1]["x0"] - ws[j]["x1"] <= 1.8 * g0:
+                j += 1
+            if g0 > 14:
+                text = "".join(w["text"] for w in ws[i:j + 1])
+                out.append(dict(ws[i], text=text, x1=ws[j]["x1"]))
+                i = j + 1
+                continue
+        out.append(ws[i])
+        i += 1
+    return out
+
+
 
 
 def _fix_dates(ws):
@@ -224,10 +267,18 @@ def _header_names(lines, anchors, bounds):
     per_line = []
     for li, (_, ws) in enumerate(lines):
         items = []
-        for w in _merge_spaced(ws):
+        # 近い字（上 場）を先につなぎ、残った1字どうしだけを大きく離した見出しとしてつなぐ
+        # （逆にすると「上 場 … 上 場」の2つめの字と次の字がつながって「場上」になる）
+        for w in _merge_wide(_merge_spaced(ws)):
             text = w["text"].strip()
             if not text:
                 continue
+            if _NEW and w["x1"] < bounds[0][0] - 4 and not _JP.search(text):
+                continue                         # 区分の列の英語の見出し（Year, Month or Day）
+            if _NEW and re.fullmatch(r"(Year|or|Month|Day|Year/Month[:：].*)", text):
+                continue                         # 区分の列の英語の見出しと年月の注記が列の上にかかったもの
+            if _NEW:
+                text = re.sub(r"^Year/Month[:：][\d/]+(?=[぀-ヿ一-鿿])", "", text)   # 「Year/Month：2026/10銘柄数」
             if (text.startswith(("単位", "[", "［", "（千", "(千")) or "]" in text or "］" in text
                     or "mil." in text or "thous" in text or _LABEL_HEAD.match(text)):
                 continue                         # 「単位:千株」の注記と、区分の列の見出し（年月・日）
@@ -260,6 +311,17 @@ def _header_names(lines, anchors, bounds):
     names = []
     for k in range(n):
         leaf = "".join(single[k]) or " ".join(ascii_[k]) or f"列{k + 1}"
+        if _NEW:
+            # 「B / A」の分数（上下2段）＝比率の列。英訳（Loan・Stocks）が付いていても B/A にする
+            m = re.fullmatch(r"(?:[A-Za-z']{3,}\s+)*([A-Ea-e])\s*([A-Ea-e])", leaf)
+            if m:
+                leaf = f"{m.group(1)}/{m.group(2)}"
+            # 日本語の前に付いた英訳（Trading最高・Volume最低）を落とす
+            leaf = re.sub(r"(?<![A-Za-z])[A-Z][a-z]+(?=[぀-ヿ一-鿿])", "", leaf) or leaf
+            # 区分の列の英語の見出し（Year or Month）の切れ端が付いた列（銘柄数_or Month）
+            if group[k] and re.fullmatch(r"(Year|or|Month|Day|Date|[,/ ])+", leaf):
+                names.append("_".join(group[k]))
+                continue
         if leaf == "月日" and k and names:
             leaf = re.sub(r"\(.*\)$", "", names[-1]) + "_月日"
             names.append(leaf)
@@ -320,6 +382,7 @@ def read_page(page):
     # 1ページに、同じ年月の行を持つ表が上下に2つ並ぶことがある（月報03 の 3-6：上が水産・農林業〜電気機器、
     # 下が輸送用機器〜サービス業）。間に見出しの行があるところで分けて、それぞれの見出しで名前を付ける。
     # 分けずに読むと、下の表の値に上の表の列名が付いてしまう（2026-12-16 に見つけて直した）
+    frame_top = _frame_top(page, first_top, lines) if _NEW else None
     cuts = [0] + [i for i in range(1, len(data)) if _header_between(lines, data[i - 1][0], data[i][0], anchors, bounds)]
     cuts.append(len(data))
     frames, prev_end = [], None
@@ -330,6 +393,14 @@ def read_page(page):
                 if top < top0 and (prev_end is None or top > prev_end)
                 and " ".join(w["text"] for w in ws) != title]
         names = _header_names(head, anchors, bounds)
+        if prev_end is None and frame_top is not None:
+            # 表の枠より上（題・年月）を見出しに入れない版と比べ、列名の良いほうを使う
+            from .headers import score
+            cut = [(top, ws) for top, ws in head if top >= frame_top - 1]
+            if cut and len(cut) < len(head):
+                alt = _header_names(cut, anchors, bounds)
+                if score(alt) < score(names) or score(alt) == score(names):
+                    names = alt
         frames.append(_frame(part, anchors, names))
         prev_end = part[-1][0]
     df = frames[0]
@@ -345,6 +416,29 @@ def read_page(page):
             df = pd.concat(frames, ignore_index=True)
     df.insert(0, "表題", re.sub(r"\s+", " ", title).strip())
     return title, df
+
+
+def _frame_top(page, first_top, lines):
+    """罫線で囲まれた表の上の辺（ページ幅の4割以上の横の線）。題・年月の行は表の外にあるので、
+    見出しはこの線より下だけから作る（名証の月報：1字ずつ空けた題「売 買 高 ・ 売 買 代 金 表」が
+    列の上に散らばり、「売月日プレミア市場」のような列名になっていた。2026-12-16）。
+    線と中身のあいだに日本語の見出しの行が無ければ None（見出しの下だけに線がある表）。"""
+    if first_top is None:
+        return None
+    # 横の線は、セルごとの短い線に分かれていることがある（JPXの月報03）。同じ高さの線の幅を足す
+    width = {}
+    for r in list(page.lines) + list(page.rects):
+        h = abs(r["bottom"] - r["top"])
+        if h < 3 and r["top"] < first_top - 4:
+            y = round(r["top"])
+            width[y] = width.get(y, 0) + abs(r["x1"] - r["x0"])
+    ys = [y for y, w in width.items() if w >= page.width * 0.4]
+    if not ys:
+        return None
+    top = min(ys)
+    inside = [ws for t, ws in lines if top - 1 <= t < first_top - 1
+              and _JP.search(" ".join(w["text"] for w in ws))]
+    return top if inside else None
 
 
 def _header_between(lines, a, b, anchors, bounds):
@@ -383,6 +477,44 @@ def _frame(data, anchors, names):
     return pd.DataFrame(rows, columns=front + names)
 
 
+_NEW = True          # 2026-12-16 に足した見出しの読み方（下の _best_page で前の読み方と比べて選ぶ）
+
+
+def _best_page(pg):
+    """前の読み方と、2026-12-16 に足した読み方（表の枠より上を見出しに入れない・大きく離した字をつなぐ・
+    全角の英字を半角に・B/A の分数）の両方で読み、列名の良いほうを返す。
+    良し悪しは headers.score（名前なし・切れ端の数）。同じなら列名の短いほう（題が混ざっていない）。"""
+    global _NEW
+    from .headers import score
+    got = {}
+    for flag in (False, True):
+        _NEW = flag
+        try:
+            got[flag] = read_page(pg)
+        except Exception:
+            got[flag] = None
+    _NEW = True
+    old, new = got[False], got[True]
+    if old is None or new is None:
+        return new or old
+    a, b = list(old[1].columns), list(new[1].columns)
+    from .headers import noname
+    ka = (_page_score(a), noname(a), sum(map(len, map(str, a))))
+    kb = (_page_score(b), noname(b), sum(map(len, map(str, b))))
+    # 同じ点なら名前の無い列の少ないほう、それも同じなら列名の短いほう（題・年月の注記が混ざっていない）
+    return new if kb < ka else old
+
+
+def _page_score(cols):
+    """列名の悪さ（headers.score）に、同じ名前の重なり（株数_2）と、日本語にくっついた全角の英字
+    （株式総括表Ｔｒａｄｉｎｇ最高）を足す。小さいほど良い。"""
+    from .headers import score
+    names = [str(c) for c in cols]
+    dup = sum(1 for c in names if re.search(r"_\d+$", c) and re.sub(r"_\d+$", "", c) in names)
+    fw = sum(1 for c in names if re.search(r"[Ａ-Ｚａ-ｚ]{2,}", c) and _JP.search(c))
+    return score(names) + 3 * dup + 3 * fw
+
+
 def read_pdf(raw, min_rows=2):
     """PDF全体を読み、ページごとの（題名, 表）の並びを返す。"""
     try:
@@ -393,10 +525,7 @@ def read_pdf(raw, min_rows=2):
     out = []
     with pdf:
         for pg in pdf.pages:
-            try:
-                got = read_page(pg)
-            except Exception:
-                got = None
+            got = _best_page(pg)
             if got and len(got[1]) >= min_rows:
                 out.append((got[0], fix_sections(drop_label_copies(got[1]))))
     return out
@@ -471,6 +600,30 @@ def drop_label_copies(df):
         if ok:
             drop.append(c)
     return df.drop(columns=drop) if drop else df
+
+
+# 見出しが込み入っていて位置からでは名前が付けきれない表は、JPXの表の見出しどおりの名前を付ける。
+# 列の数が合うときだけ（合わなければ読んだままの名前）。【実物確認：月報02 2026年10月分の 2-7】
+KNOWN_NAMES = {
+    "2-7": ["プログラム売買_売(A)(千株)", "プログラム売買_買(B)(千株)",
+            "裁定取引に係る売買_売(千株)", "裁定取引に係る売買_買(千株)",
+            "裁定取引以外の売買_売(千株)", "裁定取引以外の売買_買(千株)",
+            "裁定取引に係る現物ポジション_売(C)(千株)", "裁定取引に係る現物ポジション_買(D)(千株)",
+            "プライム売買高_年月計(E)(千株)", "プライム売買高_1日平均(F)(千株)",
+            "プログラム売買の比率_(A+B)/(E×2)(%)", "ポジション倍率_(D-C)/F(倍)"],
+}
+
+
+def known_names(key, df):
+    """KNOWN_NAMES にある表なら、表題・区分のあとの列名を付け直した表を返す（列の数が合うときだけ）。"""
+    names = KNOWN_NAMES.get(key)
+    lead = [c for c in df.columns if c in ("表題", "区分", "項目")]
+    rest = [c for c in df.columns if c not in lead]
+    if not names or len(rest) != len(names):
+        return df
+    out = df.copy()
+    out.columns = lead + names
+    return out
 
 
 def table_key(title, i):
@@ -642,3 +795,94 @@ def named_share(df):
             continue                    # 文の途中で切れた名前
         good += 1
     return good / len(cols)
+
+
+def read_char_header(raw):
+    """見出しの字が詰まって1語になっている表（JPXの「指数先物取引等に係る最終清算数値等」）を読む。
+    中身の数の位置で列の境を決め、見出しは1字ずつ、その字の真ん中が入る列へ配る。
+    ページごとに列が増えている（新しい指数が後から足された）ので、全ページを列名でそろえて縦に積む。
+    2026-12-16。読めなければ空の表。"""
+    import pandas as pd
+    import pdfplumber
+    label = re.compile(r"^((19|20)\d\d年)?\d{1,2}月(第\d週)?$")
+    frames = []
+    with pdfplumber.open(io.BytesIO(raw)) as pdf:
+        for page in pdf.pages:
+            words = page.extract_words()
+            lines = _lines(words)
+            data = [ws for _, ws in lines if ws and label.match(ws[0]["text"])
+                    and all(_NUM.match(w["text"]) for w in ws[1:])]
+            if len(data) < 2:
+                continue
+            ncol = max(len(ws) - 1 for ws in data)
+            full = [ws[1:] for ws in data if len(ws) - 1 == ncol]
+            if not full or ncol < 1:
+                continue
+            data_top = min(ws[0]["top"] for ws in data)
+            # 列の境：見出しのセルの罫線（縦の辺）。無ければ数の位置の真ん中
+            edges = []
+            for r in list(page.rects) + list(page.lines):
+                if r["bottom"] < data_top - 20 or r["top"] > data_top + 2:
+                    continue
+                for x in (r["x0"], r["x1"]):
+                    if not any(abs(x - e) < 2.5 for e in edges):
+                        edges.append(x)
+            edges.sort()
+            if len(edges) == ncol + 2:
+                bounds = edges[1:]
+                bounds[-1] = page.width
+            else:
+                centers = [sum((ws[k]["x0"] + ws[k]["x1"]) / 2 for ws in full) / len(full) for k in range(ncol)]
+                first_x = min(w["x0"] for ws in full for w in ws)
+                bounds = [first_x - 4] + [(centers[k] + centers[k + 1]) / 2 for k in range(ncol - 1)] + [page.width]
+            # 見出し：中身の1行目のすぐ上の帯（題の行は外す：左端から長く1語で書かれた行）
+            head_lines = [(t, ws) for t, ws in lines if t < data_top - 1]
+            head_lines = [(t, ws) for t, ws in head_lines
+                          if not (len(ws) == 1 and ws[0]["x0"] < bounds[0] and len(ws[0]["text"]) >= 10)]
+            if not head_lines:
+                continue
+            top_lo = min(t for t, _ in head_lines) - 1
+            chars = [c for c in page.chars if top_lo <= c["top"] < data_top - 1 and c["text"].strip()]
+            names = [""] * ncol
+            last = [None] * ncol
+            lab = ""
+            for c in sorted(chars, key=lambda c: (round(c["top"]), c["x0"])):
+                mid = (c["x0"] + c["x1"]) / 2
+                if mid < bounds[0]:
+                    lab += c["text"]
+                    continue
+                k = next((i for i in range(ncol) if bounds[i] <= mid < bounds[i + 1]), None)
+                if k is not None:
+                    p = last[k]
+                    if p is not None and abs(p["top"] - c["top"]) < 2 \
+                            and c["x0"] - p["x1"] > 0.25 * (c.get("size") or 4):
+                        names[k] += " "          # 語のあいだの空き（S&P/JPX ESG・TOPIX Core30）
+                    names[k] += c["text"]
+                    last[k] = c
+            lab = lab.strip() or "限月"
+            rows, year = [], ""
+            for ws in data:
+                t = ws[0]["text"]
+                m = re.match(r"^((19|20)\d\d)年", t)
+                if m:
+                    year = m.group(1)
+                elif year:
+                    t = f"{year}年{t}"
+                vals = [None] * ncol
+                for w in ws[1:]:
+                    mid = (w["x0"] + w["x1"]) / 2
+                    k = next((i for i in range(ncol) if bounds[i] <= mid < bounds[i + 1]), None)
+                    if k is not None:
+                        vals[k] = w["text"]
+                rows.append([t] + vals)
+            used, cols = {}, [lab]
+            for k, n in enumerate(names):
+                n = n.strip() or f"列{k + 1}"
+                c = used.get(n, 0)
+                used[n] = c + 1
+                cols.append(n if c == 0 else f"{n}_{c + 1}")
+            frames.append(pd.DataFrame(rows, columns=cols))
+    if not frames:
+        return pd.DataFrame()
+    out = pd.concat(frames, ignore_index=True, sort=False)
+    return out.astype(object).where(out.notna(), "")

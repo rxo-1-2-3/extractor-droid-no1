@@ -313,8 +313,10 @@ JPX_PDF_TARGETS = [
     #  sq_his.pdf と sq_com_his.pdf を取り違えないよう ^ で先頭から固定する。
     #  ファイル名に ( ) , が入るのでエスケープする。
     #  【実物確認：2026/10/30 のHTMLに4本】【未確認：PDFの中身が tables で読めるか】
+    #  指数国債金利は見出しの字が小さく詰まり、罫線から読むと列名が切れる。
+    #  文字の位置から読んだ版を「SQ履歴_指数国債金利_表」で足す（char_header。2026-12-16）
     {"sheet": "SQ履歴_指数国債金利", "url": f"{DRV}/special-quotation/index.html",
-     "pattern": r"^sq_his\.pdf$", "parser": "tables"},
+     "pattern": r"^sq_his\.pdf$", "parser": "tables", "char_header": True},
     {"sheet": "SQ履歴_ミニWeeklyOP", "url": f"{DRV}/special-quotation/index.html",
      "pattern": r"^sq_his\(mini,weekly\)\.pdf$", "parser": "tables"},
     {"sheet": "SQ履歴_商品先物OP", "url": f"{DRV}/special-quotation/index.html",

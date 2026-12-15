@@ -279,7 +279,9 @@ def to_number(v):
         return None
     if len(t) <= 2 and all(c in _DASHES for c in t):
         return None
+    t = re.sub(r"^(株|円|口|日|件|千円|万円|％|%)(\s+(株|円|口|日|件|千円|万円|％|%))*\s*\n", "", t)   # 「日\n162」
     t = t.replace("\u3000", "").replace(" ", "")
+    t = re.sub(r"(?<=\d)(口|円|株|千円|万円|件)$", "", t)   # 「0 口」「1,200 株」（福証の月次。単位は列名の側）
     if t.startswith("(") and t.endswith(")"):      # (1,234) は負の数
         t = "-" + t[1:-1]
     if not _NUM_OK.fullmatch(t):
@@ -321,6 +323,10 @@ def _drop_english(t):
     m = re.match(r"^(.*[぀-ヿ一-鿿].*?)\s*/\s*[A-Za-z][A-Za-z0-9 ._()/-]*$", t)
     if m and "\n" not in t:
         return m.group(1)
+    # 「指数値（配当なし）Index Level(Price Return)」「日付 Date」：日本語のあとに続く英訳（2語以上か、空白のあと）
+    m = re.match(r"^(.*[぀-ヿ一-鿿々）)\]])(\s+[A-Za-z][\w .,()/&'-]*|[A-Za-z][\w.,()/&'-]*\s[\w .,()/&'-]*)$", t)
+    if m and "\n" not in t:
+        return m.group(1)
     lines = [x.strip() for x in t.replace("\r", "").split("\n") if x.strip()]
     if len(lines) < 2:
         return t
@@ -357,7 +363,7 @@ def tidy_columns(names):
 _BAD_NAME = re.compile(r"^(Unnamed:|\d+$|nan$|col_\d+$)")
 # 名前の無い列（1つでもあれば整形版で「列<番号>」にする）。pandas が振る番号（0・1・2…）も
 # 名前が無いのと同じ。4桁の数（2024・2025）は年の見出しなので名前として残す。
-_NONAME = re.compile(r"^(Unnamed:\s*\d+.*|nan([._]\d+)?|None|col_\d+|\d{1,2})$")
+_NONAME = re.compile(r"^(Unnamed:\s*\d+.*|nan([._]\d+)?|None|col_\d+|\d{1,2}|列\d+)$")
 _EMPTY = {"", "nan", "none", "nat"}
 
 
@@ -478,10 +484,66 @@ def tidy_frame(df):
 SHEET_COL = "_シート"     # 複数シートのExcelを縦に積んだ表の「どのシートか」の列
 
 
+SOURCE_COL = "出所"       # PDFの表を縦に積んだ表の「どのページのどの表か」の列
+
+
+def _by_source(df):
+    """PDFの表を縦に積んだ表（出所 列つき）で、出所ごとに見出しの行が入っているもの
+    （福証の月次取引状況「転換社債・ETF・REIT」の3つの小さな表）は、出所ごとに組み直して積む。
+    そうでなければ None。2026-12-16。"""
+    import pandas as pd
+    from . import headers
+    if SOURCE_COL not in df.columns or df[SOURCE_COL].nunique() < 2:
+        return None
+    rest = [c for c in df.columns if c != SOURCE_COL]
+    blocks = list(df.groupby(SOURCE_COL, sort=False))
+    heads = 0
+    for _, part in blocks:
+        first = [headers.cell(v) for v in part[rest].iloc[0]]
+        if headers.row_kind(first, len(rest)) == "H":
+            heads += 1
+    if heads < 2 or heads < len(blocks) * 0.6:
+        return None
+    parts = []
+    unit = re.compile(r"^(千|万|百万|億)?(円|株|口|件|社|人|％|%)$")
+    for name, part in blocks:
+        part = part[rest].reset_index(drop=True).copy()
+        for i in range(len(part)):
+            vals = [headers.cell(v) for v in part.iloc[i, 1:]]
+            if vals and any(vals) and all(not v or unit.match(v) for v in vals) and headers.cell(part.iloc[i, 0]):
+                part.iloc[i, 1:] = None   # 「２０２６年１１月 | 万円 | 円」＝単位だけで値の無い行
+        g = headers.grid_from_frame(part)
+        try:
+            got = headers.rebuild(g)
+        except Exception:
+            got = None
+        if (got is None or got.empty) and len(part) >= 2:
+            # 値が1つも無い小さな表（上場0社の転換社債）。見出しの行だけで名前を作り、行は残す
+            rows = [[headers.head_cell(v) for v in g.iloc[i]] for i in (0, 1)]
+            names = headers.build(rows, [0, 1], len(rest))
+            names = [n or ("区分" if k == 0 else f"列{k + 1}") for k, n in enumerate(names)]
+            got = part.iloc[1:].copy()
+            got.columns = names
+            got = got.reset_index(drop=True)
+        if got is None or got.empty:
+            continue
+        got.insert(0, SOURCE_COL, name)
+        parts.append(got)
+    if len(parts) < 2:
+        return None
+    return pd.concat(parts, ignore_index=True)
+
+
 def rebuilt(df, grid=False):
     """core/headers.py で見出しを組み直した表（数の列は数にする）。できなければ None。
     grid=True なら df は header=None で読んだ格子。"""
     from . import headers
+    if not grid:
+        got = _by_source(df.reset_index(drop=True))
+        if got is not None:
+            for c in numeric_columns(got, skip=is_code_column):
+                got[c] = [to_number(v) for v in got[c]]
+            return got
     try:
         g = df if grid else headers.grid_from_frame(df.reset_index(drop=True))
         out = headers.rebuild(g)
@@ -534,8 +596,28 @@ def _unfold_by_sheet(df):
     シートごとにほどいてから積み直す。1つもほどけなければ None。"""
     import pandas as pd
     parts = []
+    from . import headers
     for name, part in df.groupby(SHEET_COL, sort=False):
+        if re.fullmatch(r"\s*(目次|凡例|表紙)\s*", str(name)):
+            continue                      # 目次・凡例のシートは文書（表ではない）。元のシートには残る
         body = part.drop(columns=[SHEET_COL]).reset_index(drop=True)
+        # このシートで使っていない列（ほかのシートの方が列が多い）は落としてから読む
+        body = body.loc[:, [c for c in body.columns if any(headers.cell(v) for v in body[c])]]
+        if body.shape[1] < 2:
+            continue
+        try:
+            blocks = headers.split_blocks(body)
+        except Exception:
+            blocks = None
+        if blocks:
+            # 1枚に表が横・縦に並ぶシート（資料集）は表ごとに組み直し、「表」の列に題を入れる
+            for title, got in blocks:
+                for c in numeric_columns(got, skip=is_code_column):
+                    got[c] = [to_number(v) for v in got[c]]
+                got.insert(0, "表", title)
+                got.insert(0, SHEET_COL, name)
+                parts.append(got)
+            continue
         got = unfold(body, look=30)
         if got is None or got.empty or header_lost(got.columns):
             got = None
@@ -546,9 +628,39 @@ def _unfold_by_sheet(df):
         parts.append(got)
     if not parts:
         return None
+    parts = _same_names(parts)
     out = pd.concat(parts, ignore_index=True)
     for c in numeric_columns(out, skip=is_code_column):      # シートごとでは行が少なく数にならないことがある
         out[c] = [to_number(v) if not isinstance(v, (int, float)) else v for v in out[c]]
+    return out
+
+
+def _same_names(parts):
+    """同じ形のシート（株式分布状況調査の「全社」「プライム」「プライム以外」）で、1枚だけ列名が
+    欠けたり（％の列が整数で 列6 になる）、題の語が前に付いたり（全社_業種）したとき、
+    列名のいちばん良いシートの名前にそろえる。列の数が同じで、名前の7割以上が同じときだけ。2026-12-16。"""
+    from . import headers
+    if len(parts) < 2 or len({len(p.columns) for p in parts}) != 1:
+        return parts
+
+    def norm(cols):
+        cols = [str(c) for c in cols]
+        heads = {c.split("_", 1)[0] for c in cols[1:] if "_" in c}
+        if len(heads) == 1 and all("_" in c for c in cols[1:]):
+            h = heads.pop() + "_"
+            cols = [cols[0]] + [c[len(h):] for c in cols[1:]]   # 全シートの列に付いた題の語
+        return cols
+
+    names = [norm(p.columns) for p in parts]
+    best = min(range(len(parts)), key=lambda i: headers.score(names[i]))
+    ref = names[best]
+    out = []
+    for p, nm in zip(parts, names):
+        same = sum(1 for a, b in zip(nm, ref) if a == b) / len(ref)
+        q = p.copy()
+        if same >= 0.7:
+            q.columns = ref
+        out.append(q)
     return out
 
 
@@ -578,14 +690,20 @@ def tidy_payload(job, payload, limit=400):
         why = needs_tidy(df.columns, df)
         if not why:
             continue
+        from . import headers
         out = tidy_frame(df)
+        if out is not None and not out.empty:
+            nn = headers.noname(out.columns)
+            frag = headers.score(out.columns) - 3 * nn
+            if frag >= 3 * max(2, int(len(out.columns) * 0.3)) or (nn >= len(out.columns) * 0.5 and frag):
+                out = None                # 列名が切れ端ばかり・半分以上が名前なし＝表の形ではない
+        if out is None or out.empty or headers.noname(out.columns):
+            # 表ではなく文書（お知らせ・調査要綱・住所の欄）なら、1行1文の「本文」の版にする
+            doc = headers.document_text(df)
+            if doc is not None:
+                out = doc
         if out is None or out.empty:
             continue
-        from . import headers
-        nn = headers.noname(out.columns)
-        frag = headers.score(out.columns) - 3 * nn
-        if frag >= 3 * max(2, int(len(out.columns) * 0.3)) or (nn >= len(out.columns) * 0.5 and frag):
-            continue                      # 列名が切れ端ばかり・半分以上が名前なし＝表の形ではない（文書・行列の表）。作らない
         key = tidy_name(name, set(payload))
         payload[key] = out
         added += 1
