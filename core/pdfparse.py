@@ -794,7 +794,7 @@ def _es_label(rows, toks, nums):
     return kubun or None, (" ".join(s for _, s in rest) or None)
 
 
-def parse_estset(raw, bond_units=False):
+def parse_estset(raw, bond_units=False, page_filter=None):
     """概算精算表（est-set_YYYYMMDD.pdf）を列見出し付きの表にする。
     bond_units=True のときは、債券のページを単位の行で列に分けて名前を付ける
     （整形版「日報_概算精算表_整形」用。元のシートは C1… のまま変えない）。
@@ -806,9 +806,17 @@ def parse_estset(raw, bond_units=False):
     recs = []
     with pdfplumber.open(io.BytesIO(raw)) as pdf:
         for page in pdf.pages:
+            if page_filter is not None:
+                # 福証・札証の日報：概算・精算のページだけ読む（core/exdaily.py）
+                ptext = page.extract_text() or ""
+                m = page_filter(ptext)
+                if not m:
+                    continue
             rows = _es_rows(page)
             title = ""
-            for toks in rows[:14]:
+            if page_filter is not None and hasattr(m, "group"):
+                title = "株券等売買高・売買代金" + m.group(1)
+            for toks in ([] if title else rows[:14]):
                 s = "".join(t["text"] for t in toks).replace(" ", "")
                 if _ES_TITLE.match(" ".join(t["text"] for t in toks)) and len(s) >= 4:
                     title = s

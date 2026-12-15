@@ -160,3 +160,12 @@ def test_右端にくり返した年月の列は落とす():
     df = pd.DataFrame({"区分": ["2025", "2025-10", "2026-01"], "値": ["1", "2", "3"],
                        "or Month": ["2025", "", ""], "列13": ["", "10", "1"]})
     assert list(L.drop_label_copies(df).columns) == ["区分", "値"]
+
+
+def test_見出しが込み入った表は決まった名前を付ける():
+    df = pd.DataFrame([["2-7 プログラム売買の状況", "2023"] + [str(i) for i in range(12)]],
+                      columns=["表題", "区分"] + [f"c{i}" for i in range(12)])
+    out = L.known_names("2-7", df)
+    assert list(out.columns)[2] == "プログラム売買_売(A)(千株)" and list(out.columns)[-1] == "ポジション倍率_(D-C)/F(倍)"
+    assert L.known_names("2-7", df.iloc[:, :5]) is not None           # 列の数が合わなければそのまま
+    assert list(L.known_names("2-7", df.iloc[:, :5]).columns) == list(df.columns[:5])

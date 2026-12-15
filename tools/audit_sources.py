@@ -1165,6 +1165,10 @@ KNOWN_BROKEN = {
 }
 
 
+# 株式分布状況調査のPDF（報告・要綱・凡例）の1行1文の版「<名前>_本文」のシート名。report() で埋める
+_PDF_DOCS = set()
+
+
 def _replaced_by(name):
     """罫線から読んだPDFの元の表で、文字の位置から読み直した版があるもの（2026-12-16）。代わりの版の名前。"""
     if name in KNOWN_BROKEN:
@@ -1176,6 +1180,21 @@ def _replaced_by(name):
         from core.jpxsources import JPX_PDF_TARGETS
         if name.startswith("月報") and name in {t["sheet"] for t in JPX_PDF_TARGETS}:
             return f"{name}_<表番号>（月報16・17 は {name}_一覧）"
+        if name in {t["sheet"] for t in JPX_PDF_TARGETS if t.get("char_header")}:
+            return f"{name}_表"
+    except Exception:
+        pass
+    m = re.fullmatch(r"(福証_日報|札証_日報)_表\d+", name)
+    if m:
+        return f"{m.group(1)}_売買高売買代金・{m.group(1)}_相場表"
+    if name == "札証_月間出来高":
+        return "札証_月間出来高_相場表"
+    if name.startswith("分布_") and _PDF_DOCS:
+        from core.bulk import text_sheet_name
+        if text_sheet_name(name) in _PDF_DOCS:
+            return text_sheet_name(name)
+    try:
+        pass
     except Exception:
         pass
     return ""
@@ -1193,6 +1212,10 @@ def issue_kind(r):
     if not notes:
         return ""
     real = [n for n in notes if not _INFO_NOTE.match(n)]
+    if re.search(r"_(相場表|売買高売買代金)$", base):
+        # 日報・月間相場表を文字の位置から読んだ版は、列を毎日そろえて残す。
+        # その日に取引の無い列（当日決済取引・最終約定年月日など）は空のまま（2026-12-16）
+        real = [n for n in real if not n.startswith("全行が空の列")]
     if not real:
         return "異常ではない"
     if (r.get("整形版") or "") in ("あり", "これが整形版"):
@@ -1211,6 +1234,9 @@ def report():
     if not recs:
         print("記録がありません。先に --group を走らせてください。")
         return 1
+    _PDF_DOCS.clear()
+    _PDF_DOCS.update(str(r.get("取得内容")) for r in recs
+                     if str(r.get("取得内容", "")).startswith("分布_") and str(r.get("取得内容")).endswith("_本文"))
     df = pd.DataFrame(recs)
     for c in COLUMNS:
         if c not in df.columns:

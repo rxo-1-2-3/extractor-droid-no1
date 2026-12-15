@@ -168,6 +168,7 @@ quant_sniper/
 │   ├── elliott.py         エリオット波動の日足候補。終値の反転率でピボットを確定する。
 │   ├── ewave.py           エリオット波動＋マーケットストラクチャの判定エンジン（Pine版 EW-MSS v2 の移植）。
 │   ├── explore.py         データ目録と銘柄別ステータス（読み取りのみ。bulk_filesの原本＋DB4表を「ファイル×シート」に並べ、見出しは原本の先頭25行から判定。選択（AND）と期間で抽出しoutputへxlsx。見出し・本文はoutput/.explore_cacheにキャッシュ）
+│   ├── exdaily.py         福証・札証の日報PDF（概算精算・相場表）と札証の月間相場表PDFを文字の位置から読む
 │   ├── exporter.py        Excel / CSV / Parquet(zstd)・型最適化への書き出し
 │   ├── extract.py         表の読み取り。表→JSON→画面 の自動切替と、列の取り違え検出
 │   ├── features.py        特徴量生成（調整後終値・多期間リターン・ボラ・フラグ・Sharpe評価）
@@ -383,6 +384,7 @@ quant_sniper/
 │   ├── test_custom_batch.py カスタム一括と、一括の見直し（2026-12-12）。
 │   ├── test_ewave.py      エリオット波動＋マーケットストラクチャの判定（core/ewave.py）。
 │   ├── test_ewave_vs_pine.py Pine版との突き合わせ道具。
+│   ├── test_exdaily.py    福証・札証の日報・札証の月間相場表・SQ履歴の見出しを文字の位置から読む。
 │   ├── test_exporter_limits.py Excelの行上限を超えたときに行を落とさないこと。
 │   ├── test_exstats_pdf.py 表が無いページは、中身をPDFで配っている。
 │   ├── test_feedfinder.py RSSの自動探索（core/feedfinder.py）。通信はすべて差し替える。
@@ -489,7 +491,7 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **192個**（`app.py`・`cli.py` ほか直下2個、`core/` の89個、`tools/` の25個、`tests/` の76個）。
+Pythonファイルは合計 **194個**（`app.py`・`cli.py` ほか直下2個、`core/` の90個、`tools/` の25個、`tests/` の77個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```

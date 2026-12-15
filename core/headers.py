@@ -84,11 +84,12 @@ def numeric_like(t):
     """数・コード・日付、または欠損の印（- ― *）。中身の行の見分けに使う。"""
     if re.fullmatch(r"[-－―—–‐−*＊]+", t):
         return True
-    return bool(_NUM.match(t.replace(" ", ""))) or bool(_CODE.match(t)) or bool(_DATE.match(t))
+    t2 = re.sub(r"\s*(口|円|株|千円|万円|百万円|件|社|人)$", "", t)    # 「0 口」「1,200 株」（福証の月次）
+    return bool(_NUM.match(t2.replace(" ", ""))) or bool(_CODE.match(t)) or bool(_DATE.match(t))
 
 
-_META = re.compile(r"(単位|Unit|株式会社|Co\.,? ?Ltd|現在$|As of|基準日|証券取引所$|会員制法人|"
-                   r"^[\(（]?[人株円%％千百万口件,、・\s]+[\)）]?$|^[34]\d{4}$)")   # 末尾はExcelの日付の通し番号
+_META = re.compile(r"(単位|Unit\s*[:：]|株式会社|Co\.,? ?Ltd|現在$|As of|基準日|証券取引所$|会員制法人|"
+                   r"^[\(（]?(ポイント|単元|[人株円%％千百万億口件社倍,、・\s])+[\)）]?(\s+[A-Za-z ,.%]+)?$|^[34]\d{4}$)")   # 「人 persons」。末尾はExcelの日付の通し番号
 
 
 def row_kind(cells, ncol):
@@ -98,11 +99,20 @@ def row_kind(cells, ncol):
         return "E"
     if (len(filled) == 1 and ncol >= 3) or (len(filled) <= 2 and ncol >= 6):
         return "T"
+    import unicodedata
+    filled = [unicodedata.normalize("NFKC", c) if re.search(r"[ｦ-ﾟ]", c) else c for c in filled]   # ﾎﾟｲﾝﾄ
     if ncol >= 4 and len(filled) <= max(3, ncol // 3) \
             and any(_META.search(c) or _DATE.match(c) for c in filled):
         return "M"
+    if ncol >= 4 and all(_META.search(c) or english_only(c) for c in filled) \
+            and any(_META.search(c) for c in filled):
+        return "M"                         # 英語の題と単位だけの行
     if _year_head(filled):
         return "H"
+    numc = [c for c in filled if numeric_like(c)]
+    if len(numc) >= 2 and all(re.fullmatch(r"(19|20)\d\d", c) for c in numc) \
+            and sum(1 for c in filled if _JA.search(c)) >= 2:
+        return "H"                         # 「コード 会社名 2024 2025 増減」：数は年だけ
     nums = sum(1 for c in filled if numeric_like(c))
     if nums / len(filled) > 0.34:
         return "D"
@@ -113,7 +123,7 @@ def _year_head(filled):
     """「年度 / 2022 / 2023 / 2024」の行（年が横に並ぶ表の見出し）。"""
     lab = [c for c in filled if not re.fullmatch(r"(19|20)\d\d", c)]
     years = len(filled) - len(lab)
-    return years >= 2 and len(lab) <= 2 and any(re.search(r"(年度|年|Year)", c) for c in lab)
+    return years >= 2 and len(lab) <= 3 and any(re.search(r"(年度|年|Year)", c) for c in lab)
 
 
 def _parent_row(top, lower):
@@ -123,7 +133,7 @@ def _parent_row(top, lower):
     if not cells:
         return False
     for j, c in cells:
-        if len(c) > 15 or _META.search(c) or _DATE.match(c):
+        if len(ja_part(c)) > 20 or _META.search(c) or _DATE.match(c):
             return False
         if not any(j < len(r) and r[j] for r in lower):
             return False                     # 真下に下の段の名前が無い＝題名
@@ -151,11 +161,27 @@ def find_block(grid, look=30):
                 head.insert(0, i)
             elif kinds[i] == "T" and not head and i >= d - 2:
                 start = i                 # 見出しと中身のあいだの区分の行（「貸借銘柄 1686」）は中身に入れる
+            elif kinds[i] == "M" and not head and i == d - 1 \
+                    and sum(1 for c in rows[i] if c) >= 3 and all(not c or _UNIT_ONLY.match(c) for c in rows[i]):
+                head.insert(0, i)         # 中身のすぐ上の単位だけの行（人 ％ 人 ％）。上の見出しは下で探す
+                i -= 1
+                break
             elif kinds[i] != "E":
                 break
             i -= 1
         if not head:
-            return None
+            continue                      # 上の題・日付の行（「…日報 | 2026/12/15」）が中身に見えただけ。下を探す
+        if all(not c or _UNIT_ONLY.match(c) for c in rows[head[0]]) and len(head) == 1:
+            # 見出しが単位の行（人 ％ 人 ％）だけ：その上の1〜2行の中身（会社数 4022 3975）を越えて、
+            # 年の見出し（年度 2024 2025 増減）を探す。越えた行は中身に入れる（株式分布状況調査の表1）
+            k = head[0] - 1
+            skipped = []
+            while k >= 0 and kinds[k] in ("D", "E") and len(skipped) < 2:
+                if kinds[k] == "D":
+                    skipped.insert(0, k)
+                k -= 1
+            if k >= 0 and kinds[k] == "H" and skipped:
+                return [k, head[0]], skipped[0], rows
         return head, start, rows
     return None
 
@@ -215,7 +241,7 @@ _CHANGE = {"前日比", "前週比", "前月比", "前年比", "前年同月比"
 _MARKS = [
     ({"規", "日"}, "東証の規制・日々公表"),
     ({"株", "喚"}, "日証金の貸株制限・注意喚起"),
-    ({"A", "J", "K", "B", "M", "C", "T", "F"}, "売買単位の記号"),
+    ({"A", "J", "K", "B", "M", "C", "D", "T", "F"}, "売買単位の記号"),   # 札証は「Cは100株、Dは500株」
 ]
 
 
@@ -223,7 +249,8 @@ def _numbering(vals, raw):
     """「(1)・(2)・a・b」や「1・2・3…」と順に振った番号の列か。"""
     if len(vals) < 3 or any("." in v and not v.endswith(".0") for v in raw[:50]):
         return False
-    marked = sum(1 for v in vals if re.fullmatch(r"[\(（]([0-9]{1,3}|[a-zａ-ｚ])[\)）]|[a-zａ-ｚ][.．]?", v))
+    marked = sum(1 for v in vals if re.fullmatch(
+        r"[\(（]([0-9]{1,3}|[a-zａ-ｚ])[\)）](\s*[+＋]\s*[\(（]([0-9]{1,3}|[a-zａ-ｚ])[\)）])*|[a-zａ-ｚ][.．]?|[①-⑳]", v))
     if marked / len(vals) >= 0.8:
         return True
     ints = [int(v) for v in vals if re.fullmatch(r"\d{1,4}", v)]
@@ -241,7 +268,8 @@ def infer(body, names):
     for j, n in enumerate(names):
         if n:
             continue
-        raw = [str(v).strip() for v in body.iloc[:, j] if cell(v)][:300]
+        raw = [str(v).strip() for v in body.iloc[:, j] if cell(v)
+               and not re.fullmatch(r"[-－―—–‐−*＊]+", str(v).strip())][:300]   # 欠損の印は数えない
         vals = [cell(v) for v in body.iloc[:, j]]
         vals = [v for v in vals if v][:300]
         if len(vals) < 2:
@@ -256,7 +284,9 @@ def infer(body, names):
         distinct = len(set(vals)) / len(vals)
         name_like = sum(1 for v in vals if not numeric_like(v) and len(v) >= 2
                         and not re.search(r"[。:：]", v)) / len(vals)
-        mark = next((nm for keys, nm in _MARKS if set(vals) <= keys), "")
+        import unicodedata
+        mark = next((nm for keys, nm in _MARKS
+                     if set(unicodedata.normalize("NFKC", v) for v in vals) <= keys), "")   # 札証は全角の「Ｃ」
         pct = [v for v in raw if re.fullmatch(r"-?\d{1,3}(\.\d+)?", v)]
         kind = set(_kind(v) for v in vals)
         if mark:
@@ -265,15 +295,18 @@ def infer(body, names):
             out[j] = out[j - 1] + "_～"          # 「2026-02-27 ～ 2026-04-30」の間の記号
         elif j > 1 and out[j - 1].endswith("_～") and date >= 0.9:
             out[j] = out[j - 1][:-2] + "_まで"
+        elif j > 0 and out[j - 1] and all(re.fullmatch(r"\d{1,2}日", v) for v in vals):
+            out[j] = out[j - 1] + "_日"          # 「最高 1,758.98 | 11日」の、その値を付けた日
         elif sum(1 for v in vals if re.fullmatch(r"(18|19|20)\d\d", v)) / len(vals) >= 0.95 \
                 and len(set(vals)) / len(vals) >= 0.9:
             out[j] = "西暦"                      # 和暦の年の隣の西暦の年
         elif kind and kind <= {"株数", "金額"}:
             out[j] = "株数・金額"
-        elif j > 0 and out[j - 1] and len(pct) / len(vals) >= 0.95 \
-                and all(0 <= float(v) <= 100 for v in pct) \
-                and sum("." in v for v in pct) / max(1, len(pct)) >= 0.6 \
-                and not re.search(r"(比|率|%|％)$", out[j - 1]):
+        elif j > 0 and out[j - 1] and raw and len(pct) / len(raw) >= 0.95 \
+                and all(-100 <= float(v) <= 100 for v in pct) \
+                and not re.search(r"(比|率|%|％)$", out[j - 1]) \
+                and (sum("." in v for v in pct) / max(1, len(pct)) >= 0.6
+                     or (any("." in v for v in pct) and _bigger_left(body, j))):
             out[j] = out[j - 1] + "_%"
         elif _numbering(vals, raw):
             out[j] = "番号"
@@ -290,14 +323,51 @@ def infer(body, names):
         elif any(h == "日付" for h in have | set(out)) and jtext >= 0.8 \
                 and sum(len(v) for v in vals) / len(vals) >= 12:
             out[j] = "件名"                     # お知らせの一覧（日付と件名）
-        elif j > 0 and "銘柄名" in out[j - 1] and sum(1 for v in vals if english_only(v)) / len(vals) >= 0.9:
-            out[j] = "銘柄名_英語"
+        elif jtext >= 0.6 and distinct >= 0.9 and j + 1 < len(names) and not names[j + 1] \
+                and _english_column(body, j + 1) and not any(h in ("名称", "銘柄名") for h in have):
+            out[j] = "名称"                     # 「東証プライム市場指数 | Tokyo Stock Exchange Prime Market Index」
+        elif sum(1 for v in vals if english_only(v)) / len(vals) >= 0.9 and _name_left(out, j):
+            out[j] = _name_left(out, j) + "_英語"   # 会社名・銘柄名の英語（見出しは英訳の行にしか無い）
         elif j < first_num and (jtext >= 0.8 or (
                 [v for v in vals if not english_only(v)]
                 and sum(1 for v in vals if _JA.search(v)) / max(1, len([v for v in vals if not english_only(v)])) >= 0.8)):
             out[j] = "区分"                     # 左端の行の見出し（制度信用取引残高・自己・委託 …。英訳の行はまじってよい）
         have.add(out[j])
     return out
+
+
+def _english_column(body, j):
+    """その列の9割以上が英語だけ（英語の名前の列）か。"""
+    vals = [cell(v) for v in body.iloc[:, j]]
+    vals = [v for v in vals if v][:300]
+    return len(vals) >= 2 and sum(1 for v in vals if english_only(v)) / len(vals) >= 0.9
+
+
+def _bigger_left(body, j):
+    """左の列の値が、この列の10倍以上の大きさか（「値 | ％」の組）。"""
+    import statistics
+    def nums(k):
+        out = []
+        for v in body.iloc[:, k]:
+            t = cell(v).replace(",", "")
+            try:
+                out.append(abs(float(t)))
+            except ValueError:
+                pass
+        return out
+    a, b = nums(j - 1), nums(j)
+    if len(a) < 3 or len(b) < 3:
+        return False
+    return statistics.median(a) >= 10 * max(statistics.median(b), 0.1)
+
+
+def _name_left(names, j):
+    """左にある「会社名」「銘柄名」「名称」「業種」の列名（近いもの）。無ければ空。"""
+    for k in range(j - 1, -1, -1):
+        n = names[k] or ""
+        if re.search(r"(会社名|銘柄名|名称|業種)$", n) and not n.endswith("_英語"):
+            return n
+    return ""
 
 
 def _first_numeric(body):
@@ -327,12 +397,98 @@ def trim_notes(body):
     return body.iloc[:end]
 
 
+_UNIT_LINE = re.compile(r"^([株円％%日口千万億]|ポイント)(\s+([株円％%日口千万億]|ポイント))*$")
+
+
+def split_pairs(grid):
+    """1つのセルに2つの値が入っている列（「売買高 前年度比」の見出しの下に「9,696,800 23.5」）を2列に分ける。
+    セルの中の単位だけの行（「株 ％」）は落とす。福証の月次取引状況（2026-12-16）。"""
+    import pandas as pd
+    cols, changed = [], False
+    for j in range(grid.shape[1]):
+        vals = []
+        for v in grid.iloc[:, j]:
+            t = cell(v)
+            lines = [x.strip() for x in t.split("\n") if x.strip() and not _UNIT_LINE.match(x.strip())]
+            vals.append(" ".join(lines))
+        filled = [v for v in vals if v]
+        pairs = [v for v in filled if len(v.split()) == 2]
+        nums = [v for v in pairs if all(numeric_like(x) for x in v.split())]
+        heads = [v for v in pairs if all(_JA.search(x) for x in v.split())]
+        if len(filled) >= 3 and len(pairs) / len(filled) >= 0.7 and nums and heads:
+            a, b = [], []
+            for v in vals:
+                ps = v.split()
+                if len(ps) == 2 and (all(numeric_like(x) for x in ps) or all(len(x) >= 2 for x in ps)):
+                    a.append(ps[0])
+                    b.append(ps[1])
+                elif v and not any(numeric_like(x) for x in ps):
+                    a.append(v.replace(" ", ""))        # 上の段の見出し（「累 計」）は両方の列にかける
+                    b.append(v.replace(" ", ""))
+                else:
+                    a.append(v)
+                    b.append("")
+            cols += [a, b]
+            changed = True
+        else:
+            cols.append(list(grid.iloc[:, j]))
+    if not changed:
+        return grid
+    return pd.DataFrame({i: c for i, c in enumerate(cols)})
+
+
+_UNIT_ONLY = re.compile(r"^(人|％|%|株|円|社|単元|ﾎﾟｲﾝﾄ|ポイント|千株|百万円|億円|単元数)$")
+_MAIN = re.compile(r"^(参考[－-])?表\s*[０-９0-9]+")
+_SUB = re.compile(r"^[＜<][０-９0-9]+[－-][０-９0-9]+[＞>]$")
+
+
+def split_blocks(grid):
+    """1枚のシートに表が横・縦に並ぶもの（株式分布状況調査の資料集「表5～8」：左に表5、右に表6、
+    表5の中に＜5-1＞＜5-2＞）を、表ごとに組み直す。[(題, 表), …]。表の題が2つ未満なら None。2026-12-16。"""
+    grid = grid.reset_index(drop=True)
+    grid.columns = range(grid.shape[1])
+    cells = [[cell(v) for v in grid.iloc[i]] for i in range(len(grid))]
+    mains = [(i, j, t) for i, r in enumerate(cells) for j, t in enumerate(r) if _MAIN.match(t)]
+    subs = [(i, j, t) for i, r in enumerate(cells) for j, t in enumerate(r) if _SUB.match(t)]
+    if len(mains) + len(subs) < 2:
+        return None
+    ncol = grid.shape[1]
+    out = []
+    for k, (i, j, t) in enumerate(mains):
+        right = min([jj for ii, jj, _ in mains if ii == i and jj > j] + [ncol])
+        below = [ii for ii, jj, _ in mains if ii > i and j <= jj < right]
+        end = min(below + [len(grid)])
+        inner = [(ii, tt) for ii, jj, tt in subs if i < ii < end and j <= jj < right]
+        spans = []
+        if inner:
+            for m, (ii, tt) in enumerate(inner):
+                stop = inner[m + 1][0] if m + 1 < len(inner) else end
+                spans.append((ii + 1, stop, f"{t}_{tt}"))
+        else:
+            spans.append((i + 1, end, t))
+        for a, b, title in spans:
+            part = grid.iloc[a:b, j:right]
+            part = part.loc[:, [c for c in part.columns if any(cell(v) for v in part[c])]]
+            if part.shape[1] < 2 or len(part) < 2:
+                continue
+            g = pd.concat([pd.DataFrame([[None] * part.shape[1]], columns=part.columns), part], ignore_index=True)
+            try:
+                got = rebuild(g)
+            except Exception:
+                got = None
+            if got is None or got.empty:
+                continue
+            out.append((re.sub(r"\s+", "", title), got))
+    return out or None
+
+
 def rebuild(grid, look=30):
     """見出しが崩れた表（header=None で読んだ格子）を組み直す。ほどけなければ None。"""
     if grid is None or grid.empty or grid.shape[1] < 2:
         return None
     grid = grid.reset_index(drop=True)
     grid.columns = range(grid.shape[1])
+    grid = split_pairs(grid)
     got = find_block(grid, look)
     ncol = grid.shape[1]
     if got:
@@ -358,6 +514,8 @@ def rebuild(grid, look=30):
         else:
             d, names = 1, [""] * ncol
     body = grid.iloc[d:].copy()
+    if got:
+        body = body.drop(index=[i for i in got[0] if i >= d])   # 中身のあいだの単位の行（見出しに使った）
     body.columns = range(ncol)
     keep = [j for j in range(ncol)
             if any(cell(v) for v in body.iloc[:, j]) or names[j]]
@@ -395,7 +553,9 @@ def noname(cols):
     return sum(1 for c in cols if _BLANK.match(str(c).strip()))
 
 
-_OK_EN = re.compile(r"^(Date|Code|ISIN.*|Open|High|Low|Close|Volume|[A-Z]{2,6}|(19|20)\d\d(_%)?|.*_%)$")
+_OK_EN = re.compile(r"^(Date|Code|ISIN.*|Open|High|Low|Close|Volume|[A-Z]{2,6}|[A-Z]{2,6}\d{2,4}|(19|20)\d\d(_%)?|.*_%|"
+                    r"\(?[A-Ea-e]\)?/\(?[A-Ea-e]\)?(\(%\))?|\([a-z]\)|\d{1,2}(-\d{1,2}|\+)?Y)$")
+# ↑ 比率 b/a(%)・(b)/(a)(%)、項目の記号 (h)、金利スワップの残存期間 0-2Y・30+Y
 
 
 def score(cols):
@@ -406,6 +566,8 @@ def score(cols):
         if _BLANK.match(c.strip()):
             bad += 3
             continue
+        import unicodedata
+        c = unicodedata.normalize("NFKC", c)        # （ｈ）・(％) も同じに見る
         parts = [p for p in c.split("_") if p and not re.fullmatch(r"\d{1,2}|%", p)]
         frag = False
         for p in parts:
@@ -414,7 +576,7 @@ def score(cols):
             elif not _JA.search(p) and not _OK_EN.match(p) and len(p) < 12:
                 frag = True                # 英語の切れ端（or Month・No.of・R）
             elif _JA.search(p) and len(p) == 1 and len(parts) == 1 \
-                    and not re.search(r"[率額数高値日月年金銀銅円株量売買計]", p):
+                    and not re.search(r"[率額数高値日月年金銀銅円株量売買計表]", p):
                 frag = True                # 名前が1文字だけの日本語（件・都・ン）。委託_売 の「売」は切れ端ではない
             elif re.search(r"[。，]", p) or (_JA.search(p) and len(p) > 40) \
                     or re.search(r"[ぁ-ん][、]", p) \
@@ -464,3 +626,28 @@ def pair_rows(body):
         i += 1
     cols = id_cols + [f"{c}_{k}" for c in num_cols for k in ("株数", "金額")]
     return pd.DataFrame(rows, columns=cols)
+
+
+def document_text(df):
+    """表ではなく文書（お知らせ・調査要綱・凡例・住所の欄）を、1行1文の「本文」の表にする。
+    数のセルが2割未満で、文（。・40字を超えるセル）が多いときだけ。そうでなければ None。"""
+    if df is None or df.empty:
+        return None
+    cells = [cell(v) for v in df.astype(object).values.ravel()]
+    filled = [c for c in cells if c]
+    if len(filled) < 3:
+        return None
+    nums = sum(1 for c in filled if numeric_like(c.replace(" ", "")))
+    texts = sum(1 for c in filled if "。" in c or len(c) > 30 or re.search(r"(ます|ません|です|ください)", c))
+    if nums / len(filled) >= 0.2 or texts / len(filled) < 0.15:
+        return None
+    lines = []
+    head = " ".join(dict.fromkeys(c for c in (head_cell(x) for x in df.columns) if c and not c.startswith("_")))
+    if head and not re.fullmatch(r"(出所)?", head):
+        lines.append(head.replace("出所", "").strip())
+    for r in df.astype(object).itertuples(index=False):
+        t = " ".join(dict.fromkeys(c for c in (cell(v) for v in r) if c and not re.fullmatch(r"p\d+(_t\d+)?", c)))
+        t = re.sub(r"\s+", " ", t).strip()
+        if t and (not lines or lines[-1] != t):
+            lines.append(t)
+    return pd.DataFrame({"本文": [x for x in lines if x]}) if lines else None

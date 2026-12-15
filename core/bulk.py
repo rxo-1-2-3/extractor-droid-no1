@@ -1833,7 +1833,8 @@ def _add_layout_tables(job, payload, sheet, raw):
         elif sheet.startswith("月報17"):
             got = [("一覧", L.read_rights_list(raw))]
         else:
-            got = [(L.table_key(title, i), df) for i, (title, df) in enumerate(L.read_pdf(raw))]
+            got = [(L.table_key(title, i), L.known_names(L.table_key(title, i), df))
+                   for i, (title, df) in enumerate(L.read_pdf(raw))]
     except Exception as e:
         job.log("warn", f"{sheet}: 文字の位置から読み直せませんでした（{_short_err(e)}）")
         return 0
@@ -1853,6 +1854,24 @@ def _add_layout_tables(job, payload, sheet, raw):
     if n:
         job.log("info", f"{sheet}: 文字の位置から読み直した表を {n} 枚足しました（列名は見出しから付けた）")
     return n
+
+
+def _add_char_header_table(job, payload, sheet, raw):
+    """見出しの字が詰まった表（SQ履歴_指数国債金利）を、見出しのセルの罫線と字の位置から読んだ版
+    「<名前>_表」を足す（core/pdflayout.read_char_header）。元のシートは残す。足せたら 1。"""
+    from . import pdflayout as L
+    try:
+        df = L.read_char_header(raw)
+    except Exception as e:
+        job.log("warn", f"{sheet}: 見出しを字の位置から読めませんでした（{_short_err(e)}）")
+        return 0
+    if df is None or df.empty:
+        return 0
+    df.attrs["no_merge"] = True
+    df.attrs["no_tidy"] = True
+    payload[safe_sheet_name(f"{sheet}_表")] = df
+    job.log("info", f"{sheet}: 見出しを字の位置から読んだ版を足しました（{len(df)} 行・{len(df.columns)} 列）")
+    return 1
 
 
 def _fetch_jpx_pdf(job, payload, page_cache):
@@ -1897,6 +1916,8 @@ def _fetch_jpx_pdf(job, payload, page_cache):
             payload[sheet] = df
             if t.get("names") or t["parser"] == "estset":
                 _add_named_pdf_version(job, payload, sheet, t, raw)
+            if t.get("char_header") and _add_char_header_table(job, payload, sheet, raw):
+                df.attrs["no_tidy"] = True
             if sheet.startswith("月報") and _add_layout_tables(job, payload, sheet, raw):
                 # 罫線から読んだ元の表は列名が細切れ。読み直した版があるので整形版は作らない
                 df.attrs["no_tidy"] = True
@@ -3718,6 +3739,31 @@ REGIONAL_SSE_STATIC = [
 ]
 SSE_INDEX = f"{_SSE}/files/web/daily_report.json"
 
+
+def _sse_latest(idx):
+    """札証の日報の索引（年→月→日）から、いちばん新しい日のPDFのパスを返す。
+
+    索引は新しい順に並んでいる（2026年が先頭、2005年が最後）。前は最後に見つけたものを
+    採っていたため、2005-10-03 の日報を取り続けていた（2026-12-16 に見つけて直した）。
+    並び順に頼らず、年・月・日の数で比べていちばん新しいものを選ぶ。"""
+    best = None
+    for yr in idx if isinstance(idx, list) else []:
+        for mo in (yr or {}).get("monthly", []) or []:
+            for day in (mo or {}).get("date", []) or []:
+                fp = (day or {}).get("filepass")
+                if not fp:
+                    continue
+                try:
+                    key = (int(yr.get("year")), int(mo.get("month")), int(day.get("day")))
+                except (TypeError, ValueError):
+                    m = re.search(r"(\d{8})_daily_report", fp)
+                    if not m:
+                        continue
+                    key = (int(m.group(1)[:4]), int(m.group(1)[4:6]), int(m.group(1)[6:]))
+                if best is None or key > best[0]:
+                    best = (key, fp)
+    return best[1] if best else None
+
 # 札証 週末信用残高（金曜日付のPDF。ファイル名は shinyou-m/z{YYMMDD}。
 # 置き場所 /wp-content/uploads/{YYYY}/{MM}/ の月は「公開月」で約定週とズレることがあるため、
 # その週の月＋翌月の両フォルダを試す）。
@@ -3795,6 +3841,8 @@ def _regional_add_pdf(job, payload, label, raw):
         except Exception:
             pass
     _nse_row_tables(job, payload, label, raw)
+    if label in ("福証_日報", "札証_日報"):
+        _exdaily_tables(job, payload, label, raw)
     if sheets:
         groups = _consolidate_tables(sheets)              # 同一列構成を縦結合（出所列つき）
         for name, df in groups.items():
@@ -3819,10 +3867,68 @@ def _regional_add_pdf(job, payload, label, raw):
     job.log("success", f"{label} — PDF取得（生保存）")
 
 
+def _exdaily_tables(job, payload, label, raw):
+    """福証・札証の日報PDFを文字の位置から読んだ版を足す（core/exdaily.py）。元の <名前>_表N は残す。
+    ・<名前>_売買高売買代金：概算・精算（JPXの概算精算表と同じ13列）
+    ・<名前>_相場表：1銘柄1行（午前・午後の四本値、最終気配、前日比、VWAP、売買高、売買代金）"""
+    from . import exdaily
+    added = 0
+    for key, fn in (("売買高売買代金", exdaily.read_volume), ("相場表", exdaily.read_quotes)):
+        try:
+            df = fn(raw)
+        except Exception as e:
+            job.log("warn", f"{label}: {key} を文字の位置から読めませんでした（{_short_err(e)}）")
+            continue
+        if df is None or df.empty:
+            continue
+        df.attrs["no_merge"] = True
+        df.attrs["no_tidy"] = True                 # 列名は付けてある（整形版は要らない）
+        payload[f"{label}_{key}"] = df
+        added += 1
+        job.log("info", f"{label}: {key} を {len(df)} 行で足しました（文字の位置から読んだ版）")
+    if added:
+        # 罫線から読んだ元の「<名前>_表N」は列名が崩れる。読み直した版があるので整形版は作らない
+        job.no_tidy_prefix = getattr(job, "no_tidy_prefix", set())
+        job.no_tidy_prefix.add(f"{label}_表")
+    return added
+
+
 # 名証の月報で、罫線から読むと見出しが細切れになる表（KI-17）を、文字の行から読んだ版。
 # 元の「<名前>_表N」はそのまま残し、別のシートとして足す。
 _NSE_ROW_SHEETS = {"名証_月報株式投信": ["株式投信_売買高売買代金"],
                    "名証_月報参考統計": ["参考統計_発行済株式数増減"]}
+
+
+def text_sheet_name(key):
+    """1行1文の版のシート名。31文字に詰めても末尾の番号（_3）と「_本文」は残す。"""
+    key = safe_sheet_name(key)
+    if len(key) + 3 <= 31:
+        return key + "_本文"
+    m = re.match(r"^(.*?)(_\d+)?$", key)
+    base, suf = m.group(1), m.group(2) or ""
+    return base[:31 - 3 - len(suf)] + suf + "_本文"
+
+
+def _pdf_text_lines(raw):
+    """PDFの文字を1行1文の表（ページ・本文）にする。文字の無いPDFは None。"""
+    import io as _io
+    import pdfplumber
+    rows = []
+    try:
+        with pdfplumber.open(_io.BytesIO(raw)) as pdf:
+            for i, page in enumerate(pdf.pages, 1):
+                for line in (page.extract_text() or "").splitlines():
+                    line = re.sub(r"\s+", " ", line).strip()
+                    if line:
+                        rows.append({"ページ": i, "本文": line})
+    except Exception:
+        return None
+    if not rows:
+        return None
+    df = pd.DataFrame(rows)
+    df.attrs["no_merge"] = True
+    df.attrs["no_tidy"] = True
+    return df
 
 
 def _nse_row_tables(job, payload, label, raw):
@@ -3954,6 +4060,13 @@ def _fetch_fse_distribution(job, payload, wait):
                     df = parse_raw(raw)
                 if df is not None and not df.empty:
                     payload[key] = df.astype(str); n += 1
+                # 調査の報告・要綱・凡例は文書。罫線から読んだ表は字が1つずつ列に散らばる（KI-21）。
+                # 1行1文の「<名前>_本文」を足し、散らばった表からは整形版を作らない。元は残す（2026-12-16）
+                text = _pdf_text_lines(raw)
+                if text is not None and not text.empty:
+                    payload[text_sheet_name(key)] = text
+                    if key in payload:
+                        payload[key].attrs["no_tidy"] = True
             elif ext == "zip":
                 payload[key] = pd.DataFrame([{"ファイル": fn, "保存": "rawのみ（zip）", "URL": url}])
                 n += 1
@@ -4035,12 +4148,7 @@ def fetch_regional(job):
                     raise RuntimeError("配布ファイルが見つかりません（サイトの通常ページが返却）")
             else:                                       # sse: 索引JSON→最新PDF
                 idx = json.loads(_decode_csv(_get(ref, timeout=60)))
-                fp = None
-                for yr in idx if isinstance(idx, list) else []:
-                    for mo in yr.get("monthly", []):
-                        for day in mo.get("date", []):
-                            if day.get("filepass"):
-                                fp = day["filepass"]
+                fp = _sse_latest(idx)
                 if not fp:
                     raise RuntimeError("日報索引に有効なPDFリンクがありません")
                 url = _SSE + fp
@@ -4470,6 +4578,20 @@ def _exstats_pdf(job, payload, sheet, url, html, src, rendered=None):
     payload[sheet] = df.astype(str)
     job.log("success", f"{sheet} — {len(df)}行（ページの表ではなくPDF: "
                        f"{target.rsplit('/', 1)[-1]}）")
+    if sheet == "札証_月間出来高":
+        # 罫線から読むと列名が英語の切れ端になる（KI-21）。文字の位置から読んだ版を足す。元は残す
+        from . import exdaily
+        try:
+            q = exdaily.read_monthly_quotes(raw)
+        except Exception as e:
+            q = None
+            job.log("warn", f"{sheet}: 相場表を文字の位置から読めませんでした（{_short_err(e)}）")
+        if q is not None and not q.empty:
+            q.attrs["no_merge"] = True
+            q.attrs["no_tidy"] = True
+            payload[f"{sheet}_相場表"] = q
+            payload[sheet].attrs["no_tidy"] = True
+            job.log("info", f"{sheet}: 相場表を {len(q)} 行で足しました（文字の位置から読んだ版）")
     return True
     assert PARSERS
 
