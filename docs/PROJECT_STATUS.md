@@ -13,7 +13,7 @@
 | 取得モード | 56個（[FEATURES](FEATURES.md)） |
 | 画面の口・API | 画面41・API 144本（[SCREEN_REFERENCE](SCREEN_REFERENCE.md)・[API_REFERENCE](API_REFERENCE.md)） |
 | 設定 | 173項目（[CONFIGURATION](CONFIGURATION.md)） |
-| ファイル | 配布331個（Python 183個。docs/ の資料31個を含む）（[FILE_REFERENCE](FILE_REFERENCE.md)） |
+| ファイル | 配布333個（Python 183個。docs/ の資料33個を含む）（[FILE_REFERENCE](FILE_REFERENCE.md)） |
 | テスト | 1,791件のうち 1,789 合格・2 は同時に別の本体を動かしていたため不合格、単独で再実行して合格（[TEST_REPORT](TEST_REPORT.md)） |
 | 照合（factcheck） | **ツールが止まる**（`tne-setup` を読めない。[KNOWN_ISSUES](KNOWN_ISSUES.md) KI-01）。直した写しでは 220/220 |
 | Windows 実機 | この調査では確かめられない（BLOCKED）。利用者の報告では、2026-12-13 に「JPX株価情報・JPXクオート一括・JPXクオート詳細が動いた」 |

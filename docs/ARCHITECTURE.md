@@ -44,5 +44,5 @@ health_check.bat → tools/launcher.py health（何も変えない・取得先�
 | erume（配信） | 仲良し君の `T_N_E/仲良し君out/提供画像/` を読む。抽出ロイド君とは直接つながらない |
 
 ## 外とのつながり
-- 取得先（JPX・日証金・日証協・PTS・Yahoo など。一覧は `抽出先台帳_2026-12-11.md`）
+- 取得先（JPX・日証金・日証協・PTS・Yahoo など。一覧は `抽出先台帳_2026-12-15.md`）
 - 任意：J-Quants・Alpha Vantage・Massive（APIキー）、アラートの Webhook、Google の受け皿（`apps_script_gsink.gs`）。初期値はすべてオフ。
