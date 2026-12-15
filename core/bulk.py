@@ -403,6 +403,29 @@ def _save_raw(source, sheet, ext, raw, rows, source_url=None, job=None):
     return path
 
 
+def _save_unparsed_page(source, sheet, raw, job=None):
+    """ページは取れたのに表が読めなかったとき、そのページを残す（原因を後から確かめるため）。
+    output/raw/<日付>/<取得先>_<シート名>_読めなかったページ.html。台帳・横結合には登録しない。"""
+    try:
+        d = os.path.join(RAW_DIR, date.today().isoformat())
+        os.makedirs(d, exist_ok=True)
+        path = os.path.join(d, f"{source}_{safe_sheet_name(sheet)}_読めなかったページ.html")
+        if os.path.exists(path):
+            base, e = os.path.splitext(path)
+            path = f"{base}__{time.strftime('%H%M%S')}{e}"
+        tmp = path + ".tmp"
+        with open(tmp, "wb") as f:
+            f.write(raw)
+        os.replace(tmp, path)
+        if job is not None:
+            job.log("info", f"{sheet}: 表が読めなかったページを残しました（{os.path.basename(path)}）")
+        return path
+    except Exception as e:
+        if job is not None:
+            job.log("warn", f"{sheet}: 読めなかったページを残せませんでした（{e}）")
+        return None
+
+
 def _date_from_name(name):
     """ファイル名の YYYYMMDD（例 20261001_mtdaily.xlsx）を 2026-10-01 にする。無ければ None。"""
     m = re.search(r"(20\d{2})(\d{2})(\d{2})", str(name))
@@ -1508,6 +1531,13 @@ def _store_html_tables(job, payload, sheet, tables, via="", source="jpx"):
             df = _clean.clean_table(df)                    # 公表資料の空疎行・結合・指数表記を整形
         except Exception:
             pass
+        if df.shape[1] < 2 and re.fullmatch(r"\d{1,2}|Unnamed:.*", str(df.columns[0]) if len(df.columns) else "0"):
+            # 空の列を除くと1列だけで、見出しも無い＝ページのメニューの並び（「月間 / 年間 / 年度」
+            # 「2026年 / 2025年」「検索」など）。表ではないので出さない（2026-12-15 の台帳で
+            # 「見出しが取れていない列」と出ていた）。見出しのある1列（年月・日付の一覧）は今までどおり出す。
+            # 番号（_1・_2）は他の表と変わらない
+            job.log("info", f"{name}: 見出しの無い1列だけの並び（ページのメニュー）なので表にしません")
+            continue
         payload[name] = df
         ccol = _html_code_col(df)                          # コード列があれば横結合マスターへ
         if ccol is not None:
@@ -1599,7 +1629,7 @@ def _fetch_jpx_html(job, payload, page_cache, targets=None):
                 tables = pd.read_html(io.StringIO(html), flavor="lxml")
             except Exception:
                 tables = []
-            tables = [d for d in tables if len(d) > 1 and d.shape[1] > 1]
+            tables = _usable_tables(tables)
             if not tables:
                 # ページは取れたが表が無い＝JavaScript描画の可能性が高い
                 raise RuntimeError("静的HTMLに表がありません"
@@ -1631,6 +1661,20 @@ def _add_pair_rows(job, payload, sheet, html):
         job.log("warn", f"{spec['out']}: CSV保存に失敗（取り込みは次回）: {e}")
     job.log("success", f"{spec['out']} — {sheet} を1社1行にそろえた版（{why}・{df.shape[1]}列）。"
                        "元のシートはそのまま")
+
+
+def _usable_tables(tables):
+    """読んだ表のうち使うもの。2行以上・2列以上の表を使う。
+    それが1つも無いときだけ、見出しのある1行の表も使う（その日の該当が1件の日。
+    分割比率調整銘柄・価格調整銘柄が2026-12-15 にこれで落ちていた）。
+    2行以上の表がある日は今までと同じなので、シート名の番号（_1・_2）は変わらない。"""
+    many = [d for d in tables if len(d) > 1 and d.shape[1] > 1]
+    if many:
+        return many
+
+    def _has_header(d):
+        return any(not str(c).strip().isdigit() and not str(c).startswith("Unnamed") for c in d.columns)
+    return [d for d in tables if len(d) == 1 and d.shape[1] > 1 and _has_header(d)]
 
 
 def _fetch_jpx_js(job, payload, targets=None):
@@ -1679,7 +1723,7 @@ def _fetch_jpx_js(job, payload, targets=None):
                         tables = pd.read_html(io.StringIO(html), flavor="lxml")
                     except Exception:
                         tables = []
-                    tables = [d for d in tables if len(d) > 1 and d.shape[1] > 1]
+                    tables = _usable_tables(tables)
                     if not tables:
                         raise RuntimeError("描画後も表が見つかりません（取得先の仕様変更の可能性）")
                     _store_html_tables(job, payload, sheet, tables, via="（ブラウザ描画）")
@@ -1781,7 +1825,7 @@ XL_MAX_COLS = 16384                                   # Excel(.xlsx)の列上限
 def _merge_by_code(job, payload):
     """証券コードを持つ表を1枚に横結合する。出力のシート数を抑えるのが目的。"""
     from .utils import bare_code
-    master, used = None, []
+    master, used, tags = None, [], set()
     for sheet, df in list(payload.items()):
         if not isinstance(df, pd.DataFrame) or df.empty:
             continue
@@ -1819,17 +1863,28 @@ def _merge_by_code(job, payload):
         if len(body_cols) > 80:                       # 1表が極端に広い＝解析崩れ。横結合に載せず個別シートへ
             job.log("warn", f"{sheet}: 列が{len(body_cols)}と多すぎるため横結合に含めません（個別シートで保存）")
             continue
-        tag = re.sub(r"[^\wぁ-んァ-ヶ一-龠]", "", sheet)[:12]
+        # 列名の頭は表の名前（記号を除いて12文字まで）。頭12文字が同じ表（制度信用貸借_選定銘柄_1 と _2 など）は
+        # 列名がぶつかり、後の表の値が捨てられていた（KI-16）。ぶつかるときだけ、切らない名前（それでも同じなら番号）を使う。
+        # 最初の表の列名は今までと同じ。
+        full = re.sub(r"[^\wぁ-んァ-ヶ一-龠]", "", sheet)
+        tag = full[:12]
+        if tag in tags:
+            tag = full if full not in tags else next(f"{full}{n}" for n in range(2, 1000) if f"{full}{n}" not in tags)
         d = d.rename(columns={c: f"{tag}_{c}" for c in body_cols})
         if master is None:
             master = d
         else:
             add = [c for c in d.columns if c == "証券コード" or c not in master.columns]
+            if len(add) == 1:
+                # 列が全部もうある＝結合しても値が入らない。消さずに個別シートで残す（理念3）
+                job.log("warn", f"{sheet}: 列名がすべて既存の表とぶつかるため横結合に入れず、個別シートで残します")
+                continue
             master = master.merge(d[add], on="証券コード", how="outer")
             if master.shape[1] > XL_MAX_COLS:          # 念のための上限ガード（Excel列上限）
                 job.log("warn", f"横結合の列数が上限({XL_MAX_COLS})に達したため以降の表は個別シートに残します")
                 break
         used.append(sheet)
+        tags.add(tag)
     if master is None:
         return None, []
     master = master.sort_values("証券コード").reset_index(drop=True)
@@ -2440,7 +2495,33 @@ def _fetch_jindex_aux(job):
             _save_raw("jindex", f"指数_{label}", ".csv",
                       df.to_csv(index=False).encode("utf-8-sig"), len(df), job=job)
             job.log("success", f"指数補助({label}) {len(df)}行を取得")
+            if label == "関連指数の値":
+                _index_values_latest(job, df, out)
     return asof, out
+
+
+def _index_values_latest(job, files, out):
+    """「関連指数の値」は月ごとの配布CSVの目録（Date / file）。中身は最新月のCSVにある。
+    いちばん新しい月の1本だけ取って「指数_関連指数の値_最新月」に入れる（月の列を足す）。"""
+    if "Date" not in files.columns or "file" not in files.columns:
+        return
+    try:
+        latest = files.sort_values("Date", ascending=False).iloc[0]
+        url = urllib.parse.urljoin("https://www.jpx.co.jp/", str(latest["file"]))
+        if not url.startswith("https://www.jpx.co.jp/"):
+            return                                   # 公式の配布だけ
+        from .settings import SLEEP_FLOOR
+        time.sleep(SLEEP_FLOOR)                       # 理念1：公式に負荷をかけない間隔
+        raw = _get(url, timeout=30)
+        df = _df_from_csv_text(_decode_csv(raw))
+        if df is None or df.empty:
+            return
+        df.insert(0, "月", str(latest["Date"]))
+        out["指数_関連指数の値_最新月"] = df.astype(str)
+        _save_raw("jindex", "指数_関連指数の値_最新月", ".csv", raw, len(df), source_url=url, job=job)
+        job.log("success", f"関連指数の値 {latest['Date']} 月分 {len(df)}行を取得")
+    except Exception as e:
+        job.log("warn", f"関連指数の値（最新月のCSV）を取れませんでした: {_short_err(e)}")
 
 
 def _collect_index_entries(node, section, out):
@@ -2944,6 +3025,9 @@ JPTS_DATED_XLSX = [
     ("信用残高_全体", f"{_PB}/margin_reports/JNX_BALANCE_REPORT_ALL_{{ymd}}.xlsx"),
     ("信用残高_合計", f"{_PB}/margin_reports/TOTAL_CREDIT_BALANCE_{{ymd}}.xlsx"),
 ]
+# 遡る日数（既定10日）。信用残高_合計は週1回（金曜日付）で、出るのが翌週の後半なので
+# 10日では前の週のファイルに届かない日がある（2026-12-15 は 12/04 分が最新で、11日前）。
+JPTS_BACK_DAYS = {"信用残高_合計": 21}
 
 
 _DATE_IN_DATA = re.compile(r"^(date|日付|取引日|basedate|trade.?date)$", re.I)
@@ -3416,9 +3500,10 @@ def fetch_jpts(job):
                         info_ref["raw"] = b""
                 df = _jpts_info_df(raw, info_ref["raw"])
             else:                                      # dcsv / dxlsx（日付入り・遡って取得）
-                url, raw = _jpts_recent(ref)
+                back = JPTS_BACK_DAYS.get(sheet, 10)
+                url, raw = _jpts_recent(ref, back=back)
                 if not url:
-                    raise RuntimeError("直近約2週間に該当日付のファイルが無い")
+                    raise RuntimeError(f"直近{back}日に該当日付のファイルが無い")
                 datestr = _jpts_url_date(url) or datestr
                 df = _jpts_csv_df(raw) if kind == "dcsv" else _read_excel_bytes(raw, ".xlsx")
             got_dates[sheet] = datestr
@@ -3573,6 +3658,7 @@ def _regional_add_pdf(job, payload, label, raw):
                 sheets = {"p1": d}
         except Exception:
             pass
+    _nse_row_tables(job, payload, label, raw)
     if sheets:
         groups = _consolidate_tables(sheets)              # 同一列構成を縦結合（出所列つき）
         for name, df in groups.items():
@@ -3592,6 +3678,25 @@ def _regional_add_pdf(job, payload, label, raw):
         pass
     payload[label] = pd.DataFrame([{"結果": "PDF取得・生保存（表化なし）"}])
     job.log("success", f"{label} — PDF取得（生保存）")
+
+
+# 名証の月報で、罫線から読むと見出しが細切れになる表（KI-17）を、文字の行から読んだ版。
+# 元の「<名前>_表N」はそのまま残し、別のシートとして足す。
+_NSE_ROW_SHEETS = {"名証_月報株式投信": ["株式投信_売買高売買代金"],
+                   "名証_月報参考統計": ["参考統計_発行済株式数増減"]}
+
+
+def _nse_row_tables(job, payload, label, raw):
+    for key in _NSE_ROW_SHEETS.get(label, []):
+        try:
+            from .pdfparse import parse_nse_rows
+            df = parse_nse_rows(raw, key)
+        except Exception as e:
+            job.log("warn", f"{label}: {key} を読めませんでした（{_short_err(e)}）")
+            continue
+        if df is not None and not df.empty:
+            payload[f"{label}_{key.split('_', 1)[1]}"] = df.astype(str)
+            job.log("info", f"{label}: {key.split('_', 1)[1]} を {len(df)} 行で足しました（文字の行から読んだ版）")
 
 
 def _regional_add_table(job, payload, label, df):
@@ -4129,7 +4234,7 @@ def _tables_from_html(html):
         tables = pd.read_html(io.StringIO(html), flavor="lxml")
     except Exception:
         tables = []
-    return [d for d in tables if len(d) > 1 and d.shape[1] > 1]
+    return _usable_tables(tables)
 
 
 # ── 表が無いページ：中身はPDFで配っている ──────────────────────────
@@ -4873,6 +4978,27 @@ def _news_frame(obj):
         return pd.DataFrame(rows).astype(str)
 
 
+def _news_index_rows(obj):
+    """JPXお知らせの検索索引（{区分: {分類: {名前: {日付: 件数}}}}）を1件1行の表にする。
+    形が違えば None（元の表だけ残る）。"""
+    rows = []
+    if not isinstance(obj, dict):
+        return None
+    for area, axes in obj.items():
+        if not isinstance(axes, dict):
+            return None
+        for axis, names in axes.items():
+            if not isinstance(names, dict):
+                return None
+            for label, days in names.items():
+                if not isinstance(days, dict):
+                    return None
+                for day, n in days.items():
+                    rows.append({"区分": area, "分類": axis, "名前": label, "日付": str(day).replace("/", "-"),
+                                 "件数": n if isinstance(n, int) else to_num(n)})
+    return pd.DataFrame(rows) if rows else None
+
+
 def fetch_jpxnews(job):
     """JPX公式のお知らせ(JSON)を月別に取得して1枚にまとめる。既定オフ。"""
     from .settings import SLEEP_FLOOR
@@ -4906,7 +5032,13 @@ def fetch_jpxnews(job):
     for name, fn in (("検索索引", "news_search_info.json"),
                      ("検索索引static", "news_search_info_static.json")):
         try:
-            payload[name] = _news_frame(json.loads(_decode_csv(_get(JPXNEWS_BASE + fn, timeout=30))))
+            obj = json.loads(_decode_csv(_get(JPXNEWS_BASE + fn, timeout=30)))
+            payload[name] = _news_frame(obj)
+            # 索引は「区分→分類→名前→日付→件数」の入れ子で、上の表は1行に数千列が並ぶ
+            # （台帳で「縦横が逆」と出ていた）。1件1行にした版を別に足す。上の表はそのまま
+            idx = _news_index_rows(obj)
+            if idx is not None and len(idx):
+                payload[f"{name}_一覧"] = idx
         except Exception as e:
             job.log("warn", f"{name}: {_short_err(e)}")
     job.rows = sum(len(v) for v in payload.values())
@@ -6011,6 +6143,8 @@ def fetch_kabutan_info(job):
             payload[sheet] = pd.DataFrame(
                 [{"Message": "データなし（時間外か構成変更の可能性）"}])
             _manifest.none_today(sheet, reason="中身が無い", url=url, source="kabutan")
+            if raw:
+                _save_unparsed_page("kabutan", sheet, raw, job)
     job.rows = total
     if total:
         job.log("success", "株探 情報系（適時開示/決算速報/大株主）を %d 件取得（公開値のみ）" % total)

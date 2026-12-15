@@ -72,6 +72,33 @@ GROUPS = {
     "kabutan_warn":  {"mode": "kabutan_warn",  "desc": "株探 株価注意報（約40種）"},
     "tvscan":     {"mode": "tvscan",     "desc": "TradingView スクリーナー"},
 }
+# all には入れない追加のグループ（--group extra でまとめて走る）。
+# 台帳を作るときに取らなかったもの（ブラウザで描くページ・銘柄の指定や鍵が要るもの）を、
+# 少ない銘柄で1回ずつ確かめる。鍵は settings.json のものを使う（ここでは書かない・表に出さない）。
+def _jpx_js_sheets():
+    from core.jpxsources import JPX_JS_TARGETS
+    return [t["sheet"] for t in JPX_JS_TARGETS]
+
+
+_JPX_JS_SHEETS = _jpx_js_sheets()
+EXTRA_GROUPS = {
+    "jpx_browser":   {"mode": "jpx", "desc": "JPX ブラウザで描くページ（Playwright と Chromium が要る）",
+                      "opts": {"jpx_browser_pages": True, "jpx_optional": False, "include": _JPX_JS_SHEETS}},
+    "jpxquote":      {"mode": "jpxquote", "desc": "JPX株価情報（2銘柄だけ）", "tickers": ["7203", "1301"]},
+    "jquote_detail": {"mode": "jquote_detail", "desc": "JPXクオート詳細（1銘柄だけ）", "tickers": ["7203"]},
+    "ychart":        {"mode": "ychart", "desc": "Yahoo日足（1銘柄だけ）", "tickers": ["7203"]},
+    "daily":         {"mode": "daily", "desc": "Yahoo 最新データ（1銘柄だけ・ブラウザ）", "tickers": ["7203"]},
+    "price_history": {"mode": "price_history", "desc": "Yahoo 株価時系列（1銘柄だけ・ブラウザ）", "tickers": ["7203"]},
+    "margin_history": {"mode": "margin_history", "desc": "Yahoo 信用残高履歴（1銘柄だけ・ブラウザ）", "tickers": ["7203"]},
+    "jquants":       {"mode": "jquants", "desc": "J-Quants 日足（1銘柄だけ・settings.json の鍵）", "tickers": ["7203"]},
+    "alphav":        {"mode": "alphav", "desc": "Alpha Vantage（settings.json の鍵と alphav_requests。無ければ公式の見本の鍵 demo で IBM 日足）",
+                      "opts_if_empty": {"alphavantage_api_key": "demo",
+                                        "alphav_requests": "IBM日足=function=TIME_SERIES_DAILY&symbol=IBM"}},
+    "massive":       {"mode": "massive", "desc": "Massive（settings.json の鍵と massive_requests）"},
+    "kabutan_chart": {"mode": "kabutan_chart", "desc": "株探チャートAPI（未検証・1銘柄だけ）",
+                      "opts": {"chart_codes": "7203"}},
+}
+
 # 鍵が要るもの・1銘柄1リクエストで何時間もかかるものは既定で走らせない。
 HEAVY = {"jpxquote": "内国株全銘柄を1銘柄1リクエスト（約100〜130分）",
          "jquote_detail": "クオート詳細（銘柄数ぶんのリクエスト）",
@@ -247,7 +274,10 @@ def check_notation(sheet, df):
     _meta = sum(1 for c in cols if c in ("Market", "セッション", "Date", "TIME")
                 or c.startswith("Update Time")
                 or re.fullmatch(r"20\d\d-\d\d-\d\d.*", c))
-    if cols and len(cols) <= 5 and _meta >= max(1, len(cols) - 1):
+    # 「Date / file」（関連指数の値＝月別ファイルの目録）のように、Date だけが当たる
+    # 2列の本物の見出しを誤って拾っていた（2026-12-15）。決め手（Update Time・TIME・
+    # 日付そのもの）が無いものは本物とみなす（meta_header と同じ考え方）。
+    if cols and len(cols) <= 5 and _meta >= max(1, len(cols) - 1) and meta_header(" / ".join(cols)):
         notes.append("先頭の覚え書き行を見出しに採っている（本当の列名が下の行に落ちている）")
 
     # 15) 列が異常に多い（行より多い）＝縦横が逆に読めている疑い。
@@ -591,6 +621,21 @@ class Recorder:
         return next(iter(hosts)) if len(hosts) == 1 else ""
 
 
+def _user_settings(g):
+    """settings.json の値（鍵・リクエストの書き方）を読む。書かない。
+    opts_if_empty は、その項目が空のときだけ使う（Alpha Vantage の見本の鍵など）。"""
+    out = {}
+    try:
+        from core.settings import load_settings
+        out.update({k: v for k, v in (load_settings() or {}).items() if v not in (None, "")})
+    except Exception:
+        pass
+    for k, v in (g.get("opts_if_empty") or {}).items():
+        if not str(out.get(k, "") or "").strip():
+            out[k] = v
+    return out
+
+
 def audit_group(key, opts_extra=None):
     """1グループを本番の fetcher で取得して、記録のリストを返す。"""
     import pandas as pd
@@ -598,7 +643,7 @@ def audit_group(key, opts_extra=None):
     from core.jobs import Job
     from core.settings import MODES
 
-    g = GROUPS[key]
+    g = GROUPS.get(key) or EXTRA_GROUPS[key]
     mode = g["mode"]
     fetcher = bulk.BULK.get(mode)
     if fetcher is None:
@@ -610,9 +655,12 @@ def audit_group(key, opts_extra=None):
         if m.get("gate"):
             opts[m["gate"]] = True
     opts.update({"sleep_min": 1.5, "jpx_browser_pages": False, "jpx_optional": True})
+    if key in EXTRA_GROUPS:
+        opts.update(_user_settings(g))
+    opts.update(g.get("opts") or {})
     opts.update(opts_extra or {})
 
-    job = Job(mode, [], opts)
+    job = Job(mode, list(g.get("tickers") or []), opts)
     t0 = time.time()
     err = ""
     with Recorder(bulk) as rec:       # 取得中に実URLを捕まえる
@@ -645,7 +693,11 @@ def audit_group(key, opts_extra=None):
     if not isinstance(payload, dict):
         payload = {}
     from core.twolevel import TIDY_SUFFIX
-    tidied = {k[:-len(TIDY_SUFFIX)] for k in payload if k.endswith(TIDY_SUFFIX)}
+    # 整形版の名前は31文字に収めるため元の名前を短くして付く（tidy_name）。
+    # 「元の名前＋_整形」だけで探すと、長い名前の整形版を見落とす（JSCC_IRS月次_… 2026-12-15）
+    from core.twolevel import tidy_name
+    tidied = {k for k in payload if not str(k).endswith(TIDY_SUFFIX)
+              and (str(k) + TIDY_SUFFIX in payload or tidy_name(str(k)) in payload)}
     _save_sheets(key, payload)      # あとで取り直さずに検査だけやり直せるように残す
     for sheet, df in payload.items():
         if not isinstance(df, pd.DataFrame):
@@ -999,6 +1051,12 @@ def refine(r):
             why = f"（ログ: {m.group(1)}）"
         notes.insert(0, f"取得できていない{why}")
         r["確認済み"] = "いいえ"
+    elif rows == 1 and len(header) >= 2 and all(re.fullmatch(r"\d{1,2}", h) for h in header):
+        # <th> の無い表で、見出しの行だけが残ったもの（データの行は「-」で落ちた）。
+        # 特別周知銘柄・信用規制銘柄_2 がこれだった（2026-12-15。ページは 銘柄名/コード/周知開始日 と「-」の行）
+        notes = [n for n in notes if "見出しが取れていない" not in n]
+        notes.insert(0, "見出しの行だけ（その日は該当なし）")
+        r["確認済み"] = "該当なし"
     elif rows == 1:
         notes.insert(0, "1行だが列は揃っている（その日の該当が1件という読み方でよい）")
         r["確認済み"] = "はい"
@@ -1073,6 +1131,11 @@ def mark_tidied(r):
     整形版が隣にあるのに「見出しが取れていない」とだけ出ていると、
     直し残しと見分けがつかない。
     """
+    if str(r.get("取得内容") or "") in KNOWN_BROKEN:
+        notes = [n for n in (r.get("概要") or "").split("；") if n.strip() and not n.startswith("※")]
+        notes.append(f"※罫線から読むと見出しが細切れになる表。文字の行から読んだ「{KNOWN_BROKEN[r['取得内容']]}」を使う")
+        r["概要"] = "；".join(notes)
+        return r
     if (r.get("整形版") or "") != "あり":
         return r
     notes = [n for n in (r.get("概要") or "").split("；") if n.strip()]
@@ -1081,6 +1144,46 @@ def mark_tidied(r):
                      "（原本の列名は仲良し君のために残している）")
         r["概要"] = "；".join(notes)
     return r
+
+
+# 「気になる点」の分け方（2026-12-15）。前は「ずれは見つからなかった」以外を全部数えていて、
+# 1件だけの日・該当なし・取得先のデータそのものの書き方・整形版で直っているものまで
+# 「気になる点 282」に入っていた。直すべきものだけを数える。
+_INFO_NOTE = re.compile(r"^(1行だが列は揃っている|該当なし|データなし|見出しの行だけ|その日に対象となる銘柄がありませんでした|※この指摘は隣の)")
+_SHAPE_NOTE = re.compile(r"(日付の書き方が混在|全角英字と半角英字が混在|コードが5桁|コード列が複数|"
+                         r"カンマ付き文字列|全角括弧|半角カタカナ|全角数字|列名に改行|見出しの無いCSV)")
+_TIDY_NOTE = re.compile(r"(見出し|列名|覚え書き|同名の列|縦横|2段|全行が空|カンマ付き|col_)")
+ISSUE_KINDS = ("直すもの", "整形版で解決", "取得先のデータの形", "異常ではない")
+# 整形版でも列名が直らないと分かっているもの（検査では崩れを見抜けない）と、その代わりの版。
+# 名証の月報PDFの表7は、日本語と英語の見出しが2段・縦書きで、罫線から読むと文字が細切れになる
+# （「出所 / /Mon / th: / 20 / 26/10 …」2026-12-15）。文字の行から読んだ版を別のシートで足した。
+KNOWN_BROKEN = {
+    "名証_月報参考統計_表7": "名証_月報参考統計_発行済株式数増減",
+    "名証_月報株式投信_表7": "名証_月報株式投信_売買高売買代金",
+}
+
+
+def issue_kind(r):
+    """1行（1シート）の指摘を分ける。指摘が無ければ空。"""
+    base = str(r.get("取得内容") or "")
+    if base.endswith("_整形"):
+        base = base[:-3]
+    if base in KNOWN_BROKEN:
+        return "整形版で解決"
+    notes = [n.strip() for n in str(r.get("概要") or "").split("；") if n.strip()]
+    notes = [n for n in notes if n != "ずれは見つからなかった"]
+    if not notes:
+        return ""
+    real = [n for n in notes if not _INFO_NOTE.match(n)]
+    if not real:
+        return "異常ではない"
+    if (r.get("整形版") or "") in ("あり", "これが整形版"):
+        real = [n for n in real if not _TIDY_NOTE.search(n)]
+        if not real:
+            return "整形版で解決"
+    if all(_SHAPE_NOTE.search(n) for n in real):
+        return "取得先のデータの形"
+    return "直すもの"
 
 
 def report():
@@ -1105,22 +1208,32 @@ def report():
     md = os.path.join(d, "抽出先台帳.md")
     ok = (df["確認済み"] == "はい").sum()
     none_n = (df["確認済み"] == "該当なし").sum()
-    issues = df[(df["概要"] != "ずれは見つからなかった") & (df["概要"] != "")]
+    kinds = df.apply(lambda r: issue_kind(r.to_dict()), axis=1)
+    issues = df[kinds == "直すもの"]
     with open(md, "w", encoding="utf-8") as f:
         f.write("# 抽出先の台帳\n\n")
         f.write(f"- 行数（確認したシート）: {len(df)}\n")
         f.write(f"- 取得できた: {ok} / 該当なし（異常ではない）: {none_n} / "
                 f"取れなかった: {len(df) - ok - none_n}\n")
-        f.write(f"- 気になる点があった: {len(issues)}\n\n")
-        f.write("## グループごと\n\n| グループ | シート数 | 取得できた | 気になる点 |\n|---|---|---|---|\n")
+        f.write(f"- 気になる点（直すもの）: {len(issues)}\n")
+        f.write("- 指摘の内訳: " + " / ".join(f"{k} {int((kinds == k).sum())}" for k in ISSUE_KINDS) + "\n")
+        f.write("  - 整形版で解決：隣の「<名前>_整形」で列名・数・空の列が直っている（元は仲良し君のために残す）\n")
+        f.write("  - 取得先のデータの形：日付の書き方・全角半角・5桁コードなど、配布元の書き方そのもの（変えずに残す）\n")
+        f.write("  - 異常ではない：その日の該当が1件・該当なし\n\n")
+        f.write("## グループごと\n\n| グループ | シート数 | 取得できた | 直すもの | 整形版で解決 | 取得先のデータの形 |\n|---|---|---|---|---|---|\n")
         for g, sub in df.groupby("グループ", sort=True):
-            si = sub[(sub["概要"] != "ずれは見つからなかった") & (sub["概要"] != "")]
-            f.write(f"| {g} | {len(sub)} | {(sub['確認済み'] == 'はい').sum()} | {len(si)} |\n")
-        f.write("\n## 気になる点\n\n")
+            sk = kinds.loc[sub.index]
+            f.write(f"| {g} | {len(sub)} | {(sub['確認済み'] == 'はい').sum()} | {int((sk == '直すもの').sum())} | "
+                    f"{int((sk == '整形版で解決').sum())} | {int((sk == '取得先のデータの形').sum())} |\n")
+        f.write("\n## 直すもの\n\n")
         for _, r in issues.iterrows():
             f.write(f"- **{r['取得内容']}**（{r['モード']}）: {r['概要']}\n")
+        for k in ISSUE_KINDS[1:3]:
+            f.write(f"\n## {k}\n\n")
+            for _, r in df[kinds == k].iterrows():
+                f.write(f"- **{r['取得内容']}**（{r['モード']}）: {r['概要']}\n")
     print(f"{csv}\n{md}\n{len(df)} 行 / 取得できた {ok} / 該当なし {none_n} / "
-          f"取れなかった {len(df) - ok - none_n} / 気になる点 {len(issues)}")
+          f"取れなかった {len(df) - ok - none_n} / 直すもの {len(issues)}")
     return 0
 
 
@@ -1136,6 +1249,9 @@ def main(argv=None):
     if a.list:
         for k, g in GROUPS.items():
             print(f"{k:16s} {g['desc']}")
+        print("\n--group extra で走るもの（all には入らない）:")
+        for k, g in EXTRA_GROUPS.items():
+            print(f"  {k:16s} {g['desc']}")
         print("\n既定で走らせないもの（重い）:")
         for k, why in HEAVY.items():
             print(f"  {k:16s} {why}")
@@ -1150,12 +1266,17 @@ def main(argv=None):
     if not a.group:
         ap.print_help()
         return 2
-    keys = list(GROUPS) if a.group == "all" else [k.strip() for k in a.group.split(",")]
+    if a.group == "all":
+        keys = list(GROUPS)
+    elif a.group == "extra":
+        keys = list(EXTRA_GROUPS)
+    else:
+        keys = [k.strip() for k in a.group.split(",")]
     for k in keys:
-        if k not in GROUPS:
+        if k not in GROUPS and k not in EXTRA_GROUPS:
             print(f"知らないグループ: {k}")
             return 2
-        print(f"=== {k} ({GROUPS[k]['desc']}) ===", flush=True)
+        print(f"=== {k} ({(GROUPS.get(k) or EXTRA_GROUPS[k])['desc']}) ===", flush=True)
         recs = audit_group(k)
         append(recs)
         okc = sum(1 for r in recs if r.get("確認済み") == "はい")

@@ -3,7 +3,7 @@
 > 基準: main `f9b8a62`（2026-12-13 時点）。この資料は、コードと SPEC_PROMPT.md から機械的に作った一覧です。
 
 
-配布される（Git で管理している）ファイルは **333個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
+配布される（Git で管理している）ファイルは **340個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
 
 
 - 役割は SPEC_PROMPT.md 4-1 の説明を写したもの。主な処理は、そのファイルのトップレベルの関数・クラス名（`_` で始まる内部用は除く）。関係は import・テンプレート・`url_for` から数えたもの（動的な import は数えていない）。
@@ -289,6 +289,8 @@
 | `docs/抽出先台帳_2026-12-11.md` | 抽出先台帳の読み物版。前の版 | — | — |  | 前の版 |
 | `docs/抽出先台帳_2026-12-15.csv` | 抽出先台帳のCSV版（2026-12-15 に利用者のパソコンで取った結果・622シート） | — | — | 画面の「抽出先台帳」（`core/srcledger.py`）が読む | 使用中 |
 | `docs/抽出先台帳_2026-12-15.md` | 抽出先台帳の読み物版（2026-12-15） | — | — |  | 使用中 |
+| `docs/抽出先台帳_追加確認_2026-12-15.csv` | 2026-12-15 に直したあとのコードで、7グループ（JPXのブラウザで描くページ・関連指数CSV・JPX指数値・JPXニュース・JSCC・取引所統計・地方取引所）を取り直した記録（252シート） | — | — | 画面の「抽出先台帳」は読まない（名前の形が違う） | 使用中 |
+| `docs/抽出先台帳_追加確認_2026-12-15.md` | 上の読み物版（直すもの 0・整形版で解決・取得先のデータの形・異常ではない の内訳） | — | — |  | 使用中 |
 
 ## tests/（69個）
 
@@ -296,6 +298,7 @@
 |---|---|---|---|---|---|
 | `tests/conftest.py` | テスト全体の下敷き。 | — | 使う: `core/cache.py`、`core/chunk.py`、`core/fields.py`、`core/lendstore.py`、`core/settings.py`、`core/shortpos.py`、`core/tne.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_audit_fixes.py` | 監査で挙がった事故を、実際の処理に通して起きないようにする。 | `FakeJob`、`TestMergeSuffix`、`TestPriceLimitAudit`、`TestTidyMaster`、`TestJptsSession`、`TestRenamedSheets`、`TestSameContent`、`TestInternalDate` ほか1 | 使う: `core/bulk.py`、`core/cache.py`、`core/merge.py` | テストを変えたら TEST_REPORT | テスト |
+| `tests/test_audit_kinds.py` | 抽出先台帳の「気になる点」の分け方（直すもの・整形版で解決・取得先のデータの形・異常ではない）。 | `test_取れなかったものは直すもの` ほか6 | 使う: `tools/audit_sources.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_audit_sources.py` | 全抽出先の棚卸しツール。 | `TestCheckNotation`、`TestCodeColumn`、`TestRefine`、`TestMeta`、`TestGroups`、`TestFillBlanks`、`TestRecorder`、`TestSiteAndFormat` ほか3 | 使う: `core/bulk.py`、`core/settings.py`、`tools/audit_sources.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_batch_clock.py` | 一括抽出の合計経過時間（サイトが切り替わってもリセットしない）。 | `job`、`TestHhmmss`、`TestAddStep`、`TestBatchProgress`、`TestSnapshotAfterFinish`、`TestRunnerRecordsSteps` | 使う: `core/jobs.py`、`core/runner.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_batch_stop.py` | ストップ高・ストップ安予想専用の一括（batch_stop / batch_stop_pre）。 | `FakeJob`、`run_batch_capture`、`TestComposition`、`TestChildTickers`、`TestRun` | 使う: `core/bulk.py`、`core/runner.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
@@ -320,11 +323,14 @@
 | `tests/test_jaxquote.py` | JAXの株式相場表（銘柄別の四本値）。 | `TestUrl`、`TestParseLine`、`TestUndouble`、`TestFrame`、`TestWiring`、`TestRealPdf` | 使う: `core/bulk.py`、`core/formats.py`、`core/jaxquote.py`、`core/settings.py`、`core/utils.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_jlist_search.py` | JPX上場銘柄一覧（jlist）の検索。 | `TestErrorMessage`、`TestMarketValues`、`TestPayload` | 使う: `core/bulk.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_jpx_pair_rows.py` | JPX「新規上場銘柄一覧」の1社2行を1社1行にそろえた版（IPO_1社1行）。元のシートと jpx_新規上場銘柄一覧 の列が変わらないことも固定する。 | `html`、`TestParse`、`run_jpx`、`TestFetch` | 使う: `core/bulk.py`、`core/jpxpairrows.py`、`core/jpxsources.py`、`core/twolevel.py` | テストを変えたら TEST_REPORT | テスト |
+| `tests/test_jpx_merge_tags.py` | JPXマスターの列名の頭がぶつかって値が消える件（KI-16）。 | `test_頭12文字が同じ表も値が消えない` ほか3 | 使う: `core/bulk.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_jpxdetail.py` | JPX 上場会社詳細モジュールのユニットテスト。 | `TestDetailPageParser`、`TestSearchResultParser`、`TestCanonCode`、`TestClean`、`TestFetchJpxdetail`、`TestRegistration`、`TestSaveRawSignature`、`TestRealDetailPage` ほか1 | 使う: `core/bulk.py`、`core/jpxdetail.py`、`core/settings.py`、`core/utils.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_jpxquote.py` | JPX株価情報（quote.jpx.co.jp の公式JSON）の取得・解析を固定する。 | `make_job`、`run`、`TestNotice`、`TestThrottle`、`TestRequest`、`TestQuoteSheet`、`TestHistorySheet`、`TestIndexSheet` ほか4 | 使う: `core/bulk.py`、`core/jpxquote.py` | テストを変えたら TEST_REPORT | テスト |
+| `tests/test_jquote_detail.py` | JPXクオート詳細を公式JSONから取る（KI-03）。 | `test_公式JSONから値が入る` ほか2 | 使う: `core/bulk.py`、`core/jquote.py`、`core/store.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_jpxregs.py` | lexis-asone JPX 諸規則モジュールのユニットテスト。 | `TestRuleLinkExtractor`、`TestSubpageLinkExtractor`、`TestClassifyRule`、`TestFetchJpxRegs`、`TestBulkRegistration` | 使う: `core/bulk.py`、`core/jpxregs.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_jpxrules.py` | JPX 規則改正モジュールのユニットテスト。 | `TestPdfLinkExtractor`、`TestClassifyPdf`、`TestTabPages`、`TestFetchJpxRules`、`TestBulkRegistration` | 使う: `core/bulk.py`、`core/jpxrules.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_jscc.py` | JSCC モジュールのユニットテスト。 | `TestLinkExtractor`、`TestSortLinks`、`TestPages`、`TestWatchJscc`、`TestFetchJscc`、`TestBulkRegistration` | 使う: `core/bulk.py`、`core/jscc.py`、`core/settings.py`、`core/watch.py` | テストを変えたら TEST_REPORT | テスト |
+| `tests/test_jscc_sections.py` | JSCCの統計Excel（区分ごとの2段見出し）をほどく・表紙の文書を表にしない。 | `test_区分ごとの2段見出しを1枚にする` ほか2 | 使う: `core/jscc.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_kabutaiw.py` | 株券等貸借取引状況（週間）の取得（core/kabutaiw.py）。通信は差し替える。 | `make_xlsx`、`TestParseIndex`、`TestSheetName`、`TestTidy`、`TestWeeks`、`FakeJob`、`net`、`TestFetch` ほか5 | 使う: `core/bulk.py`、`core/cache.py`、`core/formats.py`、`core/jpxsources.py`、`core/kabutaiw.py`、`core/preferences.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_kabutan_layout.py` | 株探の表で列がずれないこと（2026-12-12 利用者のPCでの実行結果から）。 | `TestPts`、`TestDynamic`、`TestTidyName` | 使う: `core/bulk.py`、`core/twolevel.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_kabutan_warn.py` | 株探の株価注意報（/warning/?mode=X・kabutan_warn モード）。 | `page`、`test_トップのリンクから名前を取る`、`test_題とシート名`、`test_トップにある種類を全部取る`、`test_設定で種類を絞る`、`test_断られたらそこで止める`、`test_モードとして登録されている` | 使う: `core/bulk.py`、`core/jobs.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
@@ -359,6 +365,7 @@
 | `tests/test_ticksize.py` | 呼値の単位と、ストップ値段の丸め。 | `TestTable`、`TestRounding`、`TestSegments`、`TestAgainstOfficialNotices`、`TestJudgeWiring` | 使う: `core/limitexpand.py`、`core/pricerange.py`、`core/ticksize.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_tne.py` | 受け渡しフォルダ T_N_E（場所・セット・原本と加工への写し）。 | `test_setup_makes_folders_and_keeps_existing`、`test_default_root_is_desktop`、`test_no_tne_folder_means_no_copy`、`test_mirror_raw_to_original_and_export_to_processed`、`test_same_name_different_content_is_kept_side_by_side` | 使う: `core/manifest.py`、`core/tne.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_twolevel.py` | 2段見出しをほどく。 | `TestCleanLabel`、`TestFindHeaderRows`、`TestBuildNames`、`TestUnfold`、`TestTidyName`、`TestAddTidySheet`、`TestToNumber`、`TestIsCodeColumn` ほか6 | 使う: `core/bulk.py`、`core/twolevel.py` | テストを変えたら TEST_REPORT | テスト |
+| `tests/test_usable_tables.py` | HTMLの表の選び方（1行の日・メニューの並び）、JPXお知らせの索引、名証月報の年月の行。 | `test_1行だけの日は見出しのある1行の表を使う` ほか7 | 使う: `core/bulk.py`、`core/pdfparse.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_version.py` | 版の表示（core/version.py）。 | `TestBuildInfo`、`TestStaleHint`、`TestBanner`、`TestRunningInstance`、`TestAlreadyRunningMessage`、`TestApi` | 使う: `app.py`、`core/version.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_watch_rules.py` | RSS見張り（core/watch.py）の回帰防止。 | `feed`、`TestFeedList`、`TestParse`、`TestRules`、`TestFeedRules`、`TestCheckFeeds`、`TestStop`、`TestEntryKey` ほか1 | 使う: `core/watch.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_weekly_trigger.py` | 週次トリガー（曜日を決めて週1回）の判定。 | `biz`、`ok`、`TestParse`、`TestFire`、`TestHoliday`、`TestSkipReasons`、`TestNextRun`、`TestSettings` ほか1 | 使う: `core/preferences.py`、`core/scheduler.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |

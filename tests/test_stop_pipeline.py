@@ -359,3 +359,39 @@ class TestTdnetSpan(unittest.TestCase):
             out = tdnet.fetch_tdnet(job)
         self.assertEqual(b._save_raw.call_count, 2)
         self.assertEqual(len(out["TDnet_概要"]), 2)
+
+
+def test_jpts_weekly_total_looks_back_far_enough(out_dir, monkeypatch):
+    """信用残高_合計は週1回（金曜日付）で翌週の後半に出る。10日では届かない日があった（2026-12-15）。"""
+    import io
+    import openpyxl
+    seen = {}
+    wb = openpyxl.Workbook()
+    wb.active.append(["区分", "売残高"])
+    wb.active.append(["合計", "100"])
+    buf = io.BytesIO()
+    wb.save(buf)
+
+    def fake_recent(tmpl, back=10):
+        seen[tmpl] = back
+        return tmpl.format(ymd="20261204"), buf.getvalue()
+
+    monkeypatch.setattr(bulk, "_jpts_recent", fake_recent)
+    with mock.patch("core.utils.sleep_interruptible", lambda *a, **k: True):
+        bulk.fetch_jpts(_jpts_job(include=["信用残高_合計", "信用残高_日次"]))
+    by_name = {t.rsplit("/", 1)[-1].split("_{")[0]: b for t, b in seen.items()}
+    assert by_name["TOTAL_CREDIT_BALANCE"] >= 14
+    assert by_name["JNX_BALANCE_REPORT_DAILY"] == 10
+
+
+def test_kabutan_info_keeps_page_it_could_not_read(out_dir, monkeypatch):
+    """株探 情報系：ページは取れたのに表が読めなかったら、そのページを残す（2026-12-15 の台帳で2枚がそうだった）。"""
+    page = "<html><body><p>表の無いページ</p></body></html>".encode("utf-8")
+    monkeypatch.setattr(bulk, "fetch_page_recorded", lambda url, job=None, sheet="", **k: (page, ""))
+    payload = bulk.fetch_kabutan_info(FakeJob("kabutan_info"))
+    assert payload["適時開示"].iloc[0]["Message"].startswith("データなし")
+    saved = sorted(p.name for p in (out_dir / "raw").rglob("*_読めなかったページ.html"))
+    assert saved == ["kabutan_大株主ディレクトリ_読めなかったページ.html",
+                     "kabutan_決算速報_読めなかったページ.html",
+                     "kabutan_適時開示_読めなかったページ.html"]
+    assert (out_dir / "raw").rglob("kabutan_適時開示_読めなかったページ.html").__next__().read_bytes() == page

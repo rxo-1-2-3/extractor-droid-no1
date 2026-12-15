@@ -321,8 +321,9 @@ def _hist_rows(df):
 
 
 def fetch_jquote_detail(job):
-    """指定銘柄のJPX公式詳細（投資指標・決算・財務・CF・時系列）を取得する。既定オフ。
-    銘柄は job.tickers（コード）で指定。時系列OHLCは prices(JPX印)へ格納し、他表はシート保存。"""
+    """指定銘柄のJPX公式詳細（現在値・時系列・投資指標）を取得する。既定オフ。
+    銘柄は job.tickers（コード）で指定。値は詳細ページが使う公式JSONから取る（KI-03）。
+    時系列OHLCは prices(JPX印)へ格納する。JSONが取れない銘柄だけ前のやり方（HTMLの表）。"""
     opts = getattr(job, "opts", {}) or {}
     codes = [str(t).split(".")[0].strip() for t in (getattr(job, "tickers", None) or [])
              if str(t).strip() and str(t).strip().upper() != "BULK"]
@@ -340,29 +341,22 @@ def fetch_jquote_detail(job):
             job.log("warn", "停止要求を受けました。ここまでを保存します")
             break
         job.current = code
-        # (1) 時系列（OHLC）→ prices(JPX印)
+        # 詳細ページ（index.aspx?f=stock_detail）は見出しだけの器で、値は stock_detail.js が
+        # 公式のJSONを取って入れている。HTMLの表を読むと値がすべて「-」になった（KI-03）。
+        # そのJSON（JPX株価情報と同じもの）を1回取れば、現在値・日足・投資指標がそろう。
+        # JSONが取れないときだけ、前のやり方（HTMLの表）で取る。
         try:
-            htabs = _read_tables(_detail_html(code, "historical"))
-            hist = next((t for t in htabs if _is_hist(t)), None)
-            rows = _hist_rows(hist) if hist is not None else []
-            if rows:
-                price_n += store.upsert_prices(code, rows, source="J")   # JPX優先で格納
-                payload[f"{code}_時系列"] = pd.DataFrame(rows).rename(columns={
-                    "date": "日付", "open": "始値", "high": "高値", "low": "安値",
-                    "close": "終値", "volume": "売買高"}).drop(columns=["adj_close"])
-                job.log("success", f"{code}: 時系列 {len(rows)} 日をJPX印で保存")
+            done, n = _detail_from_json(job, code, opts, payload)
+        except RuntimeError as e:                              # 429/403 等：止める（回り道しない）
+            job.log("error", f"{code}: アクセス制限のため止めます（{str(e)[:80]}）")
+            break
         except Exception as e:
-            job.log("warn", f"{code}: 時系列取得に失敗（{str(e)[:60]}）")
-        time.sleep(sleep)                                   # 理念1：必ず待つ
-        # (2) 詳細（現在値・投資指標・決算・財務・各種指標・CF）→ 各表をシートで保全
-        try:
-            for ti, t in enumerate(_read_tables(_detail_html(code)), 1):
-                if t is None or t.empty or _is_hist(t):
-                    continue
-                payload[f"{code}_詳細{ti}"] = t.astype(str)
-            job.log("success", f"{code}: 詳細ページの表を保存")
-        except Exception as e:
-            job.log("warn", f"{code}: 詳細取得に失敗（{str(e)[:60]}）")
+            done, n = False, 0
+            job.log("warn", f"{code}: 公式JSONを読めませんでした（{str(e)[:60]}）。詳細ページの表で取ります")
+        price_n += n
+        if not done:
+            time.sleep(sleep)
+            price_n += _detail_from_html(job, code, sleep, payload)
         job.done = ci + 1
         job.rows = sum(len(v) for v in payload.values())
         if ci < len(codes) - 1 and not job.stop_flag.is_set():
@@ -371,3 +365,74 @@ def fetch_jquote_detail(job):
         return {"JPXクオート詳細": pd.DataFrame([{"結果": "取得なし"}])}
     job.log("info", f"JPXクオート詳細：{len(codes)}銘柄 / prices へ {price_n} 行（JPX印）")
     return payload
+
+
+def _detail_from_json(job, code, opts, payload):
+    """公式JSONから <code>_現在値・<code>_時系列・<code>_投資指標 を作る。
+    返り値は（取れたか, prices に入れた日数）。"""
+    from . import jpxquote as jq
+    code4 = jq._canon_code(code)
+    rec, raw = jq._fetch_one(code4, opts=opts)
+    if rec is None:
+        job.log("warn", f"{code}: 公式JSONに該当データがありません")
+        return False, 0
+    jq._b()._save_raw("JPX株価", safe_sheet_name(code4), ".json", raw, 1,
+                      source_url=jq.QUOTE_JSON_URL % code4)
+    row = {"証券コード": code4}
+    for name, key in jq._QUOTE_FIELDS:
+        row[name] = str(rec.get(key, "") or "")
+    jq._fill_market(row, rec)
+    payload[f"{code}_現在値"] = pd.DataFrame([row])
+    hist = jq._history_rows(code4, rec.get("A_HISTDAYL", ""))
+    n = 0
+    if hist:
+        h = pd.DataFrame(hist)
+        payload[f"{code}_時系列"] = h.drop(columns=["証券コード"])
+        rows = []
+        for r in hist:
+            ds = _iso(str(r.get("日付", "")).replace("-", "/"))
+            if not ds:
+                continue
+            rows.append({"date": ds, "open": to_num(r.get("始値")), "high": to_num(r.get("高値")),
+                         "low": to_num(r.get("安値")), "close": to_num(r.get("終値")),
+                         "volume": to_num(r.get("売買高")), "adj_close": None})
+        if rows:
+            n = store.upsert_prices(code, rows, source="J")       # JPX優先で格納
+    idx = []
+    for item in (rec.get("INDEX_INFOMATION") or []):
+        if isinstance(item, dict):
+            r = {"証券コード": code4}
+            for name, key in jq._INDEX_FIELDS:
+                r[name] = str(item.get(key, "") or "")
+            idx.append(r)
+    if idx:
+        payload[f"{code}_投資指標"] = pd.DataFrame(idx)
+    job.log("success", f"{code}: 公式JSONから 現在値・時系列 {len(hist)} 日・投資指標 {len(idx)} 行")
+    return True, n
+
+
+def _detail_from_html(job, code, sleep, payload):
+    """前のやり方：詳細ページのHTMLの表を読む（値が「-」になることがある。KI-03）。prices に入れた日数を返す。"""
+    n = 0
+    try:
+        htabs = _read_tables(_detail_html(code, "historical"))
+        hist = next((t for t in htabs if _is_hist(t)), None)
+        rows = _hist_rows(hist) if hist is not None else []
+        if rows:
+            n = store.upsert_prices(code, rows, source="J")
+            payload[f"{code}_時系列"] = pd.DataFrame(rows).rename(columns={
+                "date": "日付", "open": "始値", "high": "高値", "low": "安値",
+                "close": "終値", "volume": "売買高"}).drop(columns=["adj_close"])
+            job.log("success", f"{code}: 時系列 {len(rows)} 日をJPX印で保存")
+    except Exception as e:
+        job.log("warn", f"{code}: 時系列取得に失敗（{str(e)[:60]}）")
+    time.sleep(sleep)                                       # 理念1：必ず待つ
+    try:
+        for ti, t in enumerate(_read_tables(_detail_html(code)), 1):
+            if t is None or t.empty or _is_hist(t):
+                continue
+            payload[f"{code}_詳細{ti}"] = t.astype(str)
+        job.log("success", f"{code}: 詳細ページの表を保存")
+    except Exception as e:
+        job.log("warn", f"{code}: 詳細取得に失敗（{str(e)[:60]}）")
+    return n

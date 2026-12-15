@@ -896,3 +896,86 @@ def parse_short_selling(raw, progress=None):
 PARSERS = {"quotes": parse_quotes, "raw": parse_raw, "tables": parse_tables,
            "nse_daily": parse_nse_daily, "nse_monthly": parse_nse_monthly,
            "boq": parse_boq, "estset": parse_estset, "short_selling": parse_short_selling}
+
+
+# ── 名証 月報の「年・月ごとの行」の表（文字の行から読む）──────────────────────
+# 罫線ベースの月報パーサでは、見出しが日英2段・縦書きのページで列名が細切れになる
+# （「出所 / /Mon / th: / 20 / 26/10 …」2026-12-15 の台帳）。数字の行は1行1件で
+# きれいに並んでいるので、ページの文字を行ごとに読み、決まった列名を当てる。
+_NSE_ROW_TABLES = {
+    # 月報株式投信 p7：貸借・名古屋周辺・単独上場銘柄の売買高・売買代金
+    "株式投信_売買高売買代金": {
+        "title": "貸借・名古屋周辺・単独上場銘柄売買高・売買代金",
+        "cols": ["総売買高_千株", "総売買代金_千円"] + [
+            f"{g}_{c}" for g in ("貸借銘柄", "名古屋周辺銘柄", "単独上場銘柄")
+            for c in ("銘柄数", "売買高_千株", "売買高_比率%", "売買代金_千円", "売買代金_比率%")],
+    },
+    # 月報参考統計 p9：上場会社 発行済株式数増減状況
+    "参考統計_発行済株式数増減": {
+        "title": "発 行 済 株 式 数 増 減 状 況",
+        "cols": [f"{g}_{c}" for g in ("有償", "株主割当", "公募", "第三者割当等", "新株予約権付社債の権利行使",
+                                      "転換社債型新株予約権付社債の権利行使", "優先株式の株式転換", "株式分割",
+                                      "その他", "合計")
+                 for c in ("件数", "千株")],
+    },
+}
+
+
+def _row_tokens(line):
+    toks = line.split()
+    out, i = [], 0
+    while i < len(toks):
+        t = toks[i]
+        if t == "▲" and i + 1 < len(toks):         # ▲ 1,016,154 は負の数
+            out.append("-" + toks[i + 1])
+            i += 2
+            continue
+        out.append(t)
+        i += 1
+    return out
+
+
+def parse_nse_rows(raw, key):
+    """名証の月報PDFから、決まった表を「区分 / 年 / 月 / 列…」で読む。見つからなければ None。"""
+    import io
+    spec = _NSE_ROW_TABLES[key]
+    n = len(spec["cols"])
+    try:
+        import pdfplumber
+        pdf = pdfplumber.open(io.BytesIO(raw))
+    except Exception:
+        return None
+    rows = []
+    with pdf:
+        for pg in pdf.pages:
+            text = pg.extract_text() or ""
+            if spec["title"] not in text:
+                continue
+            section, year = "", ""
+            for line in text.splitlines():
+                m = re.match(r"^【(.+?)】", line.strip())
+                if m:
+                    section, year = m.group(1).split(" ")[0], ""
+                    continue
+                t = _row_tokens(line.strip())
+                if not t or not re.fullmatch(r"\d{1,4}", t[0]):
+                    continue
+                if len(t) == n + 2 and re.fullmatch(r"\d{4}", t[0]) and re.fullmatch(r"\d{1,2}", t[1]):
+                    year, month, vals = t[0], t[1], t[2:]
+                elif len(t) == n + 1 and re.fullmatch(r"\d{4}", t[0]):
+                    year, month, vals = t[0], "", t[1:]
+                elif len(t) == n + 1 and re.fullmatch(r"\d{1,2}", t[0]) and year:
+                    month, vals = t[0], t[1:]
+                else:
+                    continue
+                if not all(re.fullmatch(r"-?[\d,.]+|-", v) for v in vals):
+                    continue
+                rec = {"区分": section, "年": year, "月": month}
+                rec.update(dict(zip(spec["cols"], vals)))
+                rows.append(rec)
+    if not rows:
+        return None
+    df = pd.DataFrame(rows)
+    if not df["区分"].astype(bool).any():
+        df = df.drop(columns=["区分"])
+    return df
