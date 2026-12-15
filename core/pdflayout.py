@@ -140,6 +140,15 @@ def _cluster(xs, tol=7.0):
     return [sum(g) / len(g) for g in groups if len(g) >= 2] or [sum(g) / len(g) for g in groups]
 
 
+def _roll_year(ctx, month):
+    """12月のあとに年の書かれていない1〜3月が来たら、年を1つ進める。
+    名証の月報債券で「2025 10・11・12・1・2…」の1月以降が2025年のままになっていた（2026-12-16）。
+    10月以降から1〜3月に戻るときだけ進める（同じ年の中で項目ごとに月をくり返す表は、5月などに戻る）。"""
+    prev = ctx.get("m")
+    if prev and prev >= 10 and month <= 3 and ctx.get("y"):
+        ctx["y"] = str(int(ctx["y"]) + 1)
+
+
 def _label_parts(text, ctx):
     """区分の文字から 年・月・日 を補う。ctx は前の行の年月（日別の行は年月が省かれる）。"""
     if re.fullmatch(r"(\S\s)+\S", text.strip()) or (_JP.search(text) and not re.search(r"\d", text)):
@@ -175,18 +184,20 @@ def _label_parts(text, ctx):
         return m.group(1)
     m = re.fullmatch(r"(\d{1,2})\.(\d{1,2})", t)                      # 10.1
     if m and ctx.get("y"):
+        _roll_year(ctx, int(m.group(1)))
         ctx["m"] = int(m.group(1))
         return f"{ctx['y']}-{int(m.group(1)):02d}-{int(m.group(2)):02d}"
     m = re.fullmatch(r"(\d{1,2})", t)                                 # 2（日）または 11（月）
     if m and ctx.get("y"):
         if ctx.get("daily") and ctx.get("m"):
             return f"{ctx['y']}-{ctx['m']:02d}-{int(m.group(1)):02d}"
+        _roll_year(ctx, int(m.group(1)))
         ctx["m"] = int(m.group(1))
         return f"{ctx['y']}-{int(m.group(1)):02d}"
     return t
 
 
-_LABEL_HEAD = re.compile(r"^(年月日?|年月末?|年\s?月|年|日|業種|区分|Date|Year)$")
+_LABEL_HEAD = re.compile(r"^(年月日?|年月末?|年月中|年\s?月|年|日|業種|区分|Date|Year)$")
 
 
 _ASCII_UNIT = re.compile(r"^(thous\.?|shs\.?|thous\.shs\.|\\?mil\.?|\\|yen|%|times|units?)$", re.I)
@@ -234,7 +245,9 @@ def _header_names(lines, anchors, bounds):
             # まとめの見出しは、下に分かれた列のほぼ真ん中に置かれている
             centered = below and abs(k - (below[0] + below[-1]) / 2) <= max(1.0, 0.25 * len(below))
             # 「石油・」「証券、」のように行の途中で折り返した語は、まとめの見出しではない
-            if len(below) >= 3 and centered and not t.endswith(("・", "、", "･")):
+            # 「証券、商品」「その他」は、業種名（証券、商品先物取引業・その他金融業）が2行に折り返したもの
+            if len(below) >= 3 and centered and not t.endswith(("・", "、", "･")) \
+                    and "、" not in t and t != "その他":
                 lo, hi = below[0], below[-1]
                 if hi - lo + 1 < n:
                     for kk in range(lo, hi + 1):
@@ -304,8 +317,55 @@ def read_page(page):
     if not title:                                  # 番号の無い題名（名証の月報）は最初の日本語の行
         title = next((" ".join(w["text"] for w in ws) for _, ws in lines[:3]
                       if _JP.search(" ".join(w["text"] for w in ws))), "")
-    head = [(top, ws) for top, ws in lines if top < first_top and " ".join(w["text"] for w in ws) != title]
-    names = _header_names(head, anchors, bounds)
+    # 1ページに、同じ年月の行を持つ表が上下に2つ並ぶことがある（月報03 の 3-6：上が水産・農林業〜電気機器、
+    # 下が輸送用機器〜サービス業）。間に見出しの行があるところで分けて、それぞれの見出しで名前を付ける。
+    # 分けずに読むと、下の表の値に上の表の列名が付いてしまう（2026-12-16 に見つけて直した）
+    cuts = [0] + [i for i in range(1, len(data)) if _header_between(lines, data[i - 1][0], data[i][0], anchors, bounds)]
+    cuts.append(len(data))
+    frames, prev_end = [], None
+    for b in range(len(cuts) - 1):
+        part = data[cuts[b]:cuts[b + 1]]
+        top0 = part[0][0]
+        head = [(top, ws) for top, ws in lines
+                if top < top0 and (prev_end is None or top > prev_end)
+                and " ".join(w["text"] for w in ws) != title]
+        names = _header_names(head, anchors, bounds)
+        frames.append(_frame(part, anchors, names))
+        prev_end = part[-1][0]
+    df = frames[0]
+    if len(frames) > 1:
+        same = all(list(f["区分"]) == list(frames[0]["区分"]) for f in frames[1:])
+        if same:
+            # 同じ年月の行が並ぶ表は横につなぐ（1つの表に全部の列）
+            parts = [frames[0]] + [f.drop(columns=[c for c in ("区分", "項目") if c in f.columns]) for f in frames[1:]]
+            df = pd.concat(parts, axis=1)
+            df = df.loc[:, [c for c in df.columns if not df[c].isna().all() or c in ("区分",)]]
+            df = df.loc[:, ~df.columns.duplicated()]
+        else:
+            df = pd.concat(frames, ignore_index=True)
+    df.insert(0, "表題", re.sub(r"\s+", " ", title).strip())
+    return title, df
+
+
+def _header_between(lines, a, b, anchors, bounds):
+    """データの行 a と b のあいだに、見出しの行（日本語の語が3列以上に並ぶ行）があるか。"""
+    cols = set()
+    for top, ws in lines:
+        if not (a < top < b):
+            continue
+        for w in ws:
+            t = w["text"].strip()
+            if not _JP.search(t) or t in _UNIT or _LABEL_HEAD.match(t):
+                continue
+            c = (w["x0"] + w["x1"]) / 2
+            for k, (lo, hi) in enumerate(bounds):
+                if lo - 1 <= c <= hi + 1:
+                    cols.add(k)
+                    break
+    return len(cols) >= 3
+
+
+def _frame(data, anchors, names):
     ctx, rows = {}, []
     for top, label, nums in data:
         ltxt = " ".join(w["text"] for w in label)
@@ -320,9 +380,7 @@ def read_page(page):
             rec[names[k]] = "" if re.fullmatch(r"[-‐―]", v) else v
         rows.append(rec)
     front = ["区分"] + (["項目"] if any("項目" in r for r in rows) else [])
-    df = pd.DataFrame(rows, columns=front + names)
-    df.insert(0, "表題", re.sub(r"\s+", " ", title).strip())
-    return title, df
+    return pd.DataFrame(rows, columns=front + names)
 
 
 def read_pdf(raw, min_rows=2):
@@ -340,8 +398,79 @@ def read_pdf(raw, min_rows=2):
             except Exception:
                 got = None
             if got and len(got[1]) >= min_rows:
-                out.append(got)
+                out.append((got[0], fix_sections(drop_label_copies(got[1]))))
     return out
+
+
+def _label_key(v):
+    m = re.match(r"(\d{4})(?:-(\d\d))?(?:-(\d\d))?", str(v))
+    if not m:
+        return None
+    return (int(m.group(1)), int(m.group(2) or 0), int(m.group(3) or 0))
+
+
+def fix_sections(df):
+    """「項目」（売買高・売買代金…）を、その項目の行のまとまり全体に付け直す。
+
+    項目の名前は、まとまりの縦の真ん中に書かれていることが多い。上から引き継ぐと、
+    まとまりの前半の行に1つ前の項目が付いてしまう（名証の月報参考統計 2026-12-16）。
+    区分（年月・週）が前の行より前に戻ったところを、まとまりの切れ目とみなし、
+    まとまりの中で新しく出てきた項目の名前をまとまり全体に付ける。"""
+    if "項目" not in df.columns or "区分" not in df.columns:
+        return df
+    keys = [_label_key(v) for v in df["区分"]]
+    blocks, b, prev = [], 0, None
+    for k in keys:
+        if k and prev and k < prev:
+            b += 1
+        blocks.append(b)
+        if k:
+            prev = k
+    if b == 0:
+        return df
+    items = [str(v) if str(v) not in ("nan", "None") else "" for v in df["項目"]]
+    out = list(items)
+    for bid in range(b + 1):
+        idx = [i for i, x in enumerate(blocks) if x == bid]
+        start_val = items[idx[0]] if idx else ""
+        new = [items[i] for i in idx if items[i] and items[i] != start_val]
+        names = list(dict.fromkeys(new))
+        if len(names) == 1:
+            for i in idx:
+                out[i] = names[0]
+    df = df.copy()
+    df["項目"] = out
+    return df
+
+
+def drop_label_copies(df):
+    """ページの右端にもう一度書かれた「年／月」の列を落とす。
+
+    統計の表は左右の両端に年月を書くものがある（名証の月報債券）。右端の分は
+    区分の年か月をくり返しているだけで、列名も「or Month」のような切れ端になる。
+    中身が全部、その行の区分の年か月と同じ（か空）の列だけを落とす。"""
+    if "区分" not in df.columns:
+        return df
+    lab = [str(v) for v in df["区分"]]
+    drop = []
+    for c in df.columns:
+        if c in ("表題", "区分", "項目"):
+            continue
+        vals = ["" if str(v).strip() in ("nan", "None") else str(v).strip() for v in df[c]]
+        if not any(vals):
+            drop.append(c)
+            continue
+        ok = True
+        for v, l in zip(vals, lab):
+            if not v:
+                continue
+            parts = re.findall(r"\d+", l)
+            if v not in parts and v.lstrip("0") not in [p.lstrip("0") for p in parts]:
+                ok = False
+                break
+        if ok:
+            drop.append(c)
+    return df.drop(columns=drop) if drop else df
 
 
 def table_key(title, i):
@@ -497,8 +626,19 @@ def fix_old_new_columns(df):
 
 
 def named_share(df):
-    """列名が見出しから付いた割合（表題・区分・項目は数えない）。"""
+    """列名がちゃんと付いた割合（表題・区分・項目は数えない）。
+    「列3」と、文の切れ端（「、」「指数は」のような名前。core/headers.score）は数えない。
+    ファクトシートの文章を表と取り違えたものは、ここが低くなる（2026-12-16）。"""
+    from .headers import score
     cols = [c for c in df.columns if c not in ("表題", "区分", "項目")]
     if not cols:
         return 0.0
-    return sum(1 for c in cols if not re.fullmatch(r"列\d+(\(.+\))?", str(c))) / len(cols)
+    good = 0
+    for c in cols:
+        name = re.sub(r"\(.+\)$", "", str(c))
+        if re.fullmatch(r"列\d+", name) or score([name]):
+            continue
+        if re.search(r"(は|を|が|です|ます|として|ほか|ため)$", name.split("_")[-1]):
+            continue                    # 文の途中で切れた名前
+        good += 1
+    return good / len(cols)

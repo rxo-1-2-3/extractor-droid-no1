@@ -177,6 +177,7 @@ quant_sniper/
 │   ├── fields.py          抽出する項目（列）を選ぶ。
 │   ├── formats.py         原本の形式（PDF・xlsx・xls・CSV・JSON・HTML）で取得対象を絞る。
 │   ├── gsink.py           Google送信シンク（S1）。抽出結果をApps Script経由で抽出_<グループ>の同名タブへHMAC署名POST
+│   ├── headers.py         崩れた見出しを組み直す（整形版 _整形 用。英訳・題・注記の行を除き段をつなぐ。名前の無い列は中身から推す）
 │   ├── health.py          データの健康診断（DBを読むだけ・通信なし）。
 │   ├── importer.py        手持ちデータの取り込み
 │   ├── jaxquote.py        JAX（Japan Alternative Market）の株式相場表。銘柄別の四本値。
@@ -389,6 +390,7 @@ quant_sniper/
 │   ├── test_fields_api.py 抽出する項目と途中から再開のAPI（/api/fields・/api/resume）。
 │   ├── test_formats.py    原本の形式（PDF・xlsx・xls・CSV・JSON・HTML）での絞り込み。
 │   ├── test_git_scripts.py ダブルクリック用のGitスクリプトが壊れていないか。
+│   ├── test_headers.py    崩れた見出しの組み直し。
 │   ├── test_jax_api.py    JAXのサイトの裏で使われているAPI（銘柄一覧 デイ・ナイト／相場表一覧）。
 │   ├── test_jax_recent_file.py JAXの日付入り配布ファイルのさかのぼり（bulk._jax_recent_file）。
 │   ├── test_jaxquote.py   JAXの株式相場表（銘柄別の四本値）。
@@ -485,7 +487,7 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **190個**（`app.py`・`cli.py` ほか直下2個、`core/` の88個、`tools/` の25個、`tests/` の75個）。
+Pythonファイルは合計 **192個**（`app.py`・`cli.py` ほか直下2個、`core/` の89個、`tools/` の25個、`tests/` の76個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```

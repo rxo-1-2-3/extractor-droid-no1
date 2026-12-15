@@ -3,7 +3,7 @@
 > 基準: main `f9b8a62`（2026-12-13 時点）。この資料は、コードと SPEC_PROMPT.md から機械的に作った一覧です。
 
 
-配布される（Git で管理している）ファイルは **343個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
+配布される（Git で管理している）ファイルは **347個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
 
 
 - 役割は SPEC_PROMPT.md 4-1 の説明を写したもの。主な処理は、そのファイルのトップレベルの関数・クラス名（`_` で始まる内部用は除く）。関係は import・テンプレート・`url_for` から数えたもの（動的な import は数えていない）。
@@ -37,7 +37,7 @@
 | `stop_all.bat` | ダブルクリックで終了（tools/launcher.py stop）。このフォルダの本体だけを、取得中なら保存を待ってから止める | — | — | 起動・終了の手順が変わる。USER_MANUAL と TROUBLESHOOTING も直す。BAT は英数字だけ・CRLF | 使用中 |
 | `起動.bat` | ダブルクリックで起動（Python探し→.venv用意→ライブラリ導入→ブラウザ起動まで一括。setup/launch.ps1 を呼ぶだけ） | — | — | 起動・終了の手順が変わる。USER_MANUAL と TROUBLESHOOTING も直す。BAT は英数字だけ・CRLF | 使用中 |
 
-## core/（89個）
+## core/（90個）
 
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
@@ -73,6 +73,7 @@
 | `core/fields.py` | 抽出する項目（列）を選ぶ。 | `remember`、`catalog`、`pick`、`apply_frames`、`dropped`、`collect_keys`、`keys_frame` | 使う: `core/jpxquote.py`、`core/jquote.py`、`core/settings.py`<br>使われる: `app.py`、`core/jpxdetail.py`、`core/jpxquote.py`、`core/jquote.py`、`tests/conftest.py`、`tests/test_fields.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/formats.py` | 原本の形式（PDF・xlsx・xls・CSV・JSON・HTML）で取得対象を絞る。 | `from_text`、`catalog`、`formats_of`、`available`、`counts`、`chosen`、`allows`、`describe` ほか1 | 使う: `core/bulk.py`、`core/jpxsources.py`、`core/settings.py`<br>使われる: `app.py`、`core/bulk.py`、`core/preferences.py`、`core/runner.py`、`tests/test_formats.py`、`tests/test_jaxquote.py`、`tests/test_kabutaiw.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/gsink.py` | Google送信シンク（S1）。抽出結果をApps Script経由で抽出_<グループ>の同名タブへHMAC署名POST | `group_of`、`ai_tab_name`、`configured`、`push_payload` | 使われる: `core/runner.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
+| `core/headers.py` | 崩れた見出しを組み直す（整形版 `_整形` 用）。英訳の行・題・日付・単位の行を除き、2〜4段の見出しをつなぐ。名前の無い列は中身から推す（コード・銘柄名・日付・番号・値の右の％・株数/金額・左端の区分・配布ファイルの注記に意味が書いてある記号）。表の下の注記を落とし、1銘柄2行（株数・金額）を1行にする。前の作り方より列名が良いときだけ使う | `rebuild`、`build`、`infer`、`find_block`、`score`、`better`、`pair_rows`、`grid_from_frame` | 使われる: `core/twolevel.py`、`core/kabutaiw.py`、`core/bulk.py`、`core/pdflayout.py`、`tests/test_headers.py` | 元のシートには使わない（仲良し君が読む名前と列は変えない）。変えたら TEST_REPORT | 使用中 |
 | `core/health.py` | データの健康診断（DBを読むだけ・通信なし）。 | `overview`、`gaps`、`stale_codes` | 使う: `core/settings.py`、`core/store.py`、`core/utils.py`<br>使われる: `app.py`、`tests/test_launcher.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/importer.py` | 手持ちデータの取り込み | `import_bytes`、`import_file` | 使う: `core/bulk.py`、`core/store.py`、`core/utils.py`<br>使われる: `app.py`、`cli.py`、`core/operations.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/jaxquote.py` | JAX（Japan Alternative Market）の株式相場表。銘柄別の四本値。 | `parse_report_list`、`latest_from_list`、`url_for`、`headers`、`parse_line`、`parse_pdf`、`report_date`、`to_frame` ほか1 | 使う: `core/bulk.py`、`core/cache.py`、`core/manifest.py`、`core/utils.py`<br>使われる: `core/bulk.py`、`tests/test_jax_api.py`、`tests/test_jaxquote.py`、`tests/test_manifest_results.py`、`tests/test_nakayoshi_contract.py`、`tests/test_pdf_progress.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
@@ -250,7 +251,7 @@
 | `setup/msg_no_python.txt` | Python が見つからないときに stop_all.bat・health_check.bat が出す案内（BATに日本語を書かないため別ファイル） | — | — | 起動・終了の手順が変わる。USER_MANUAL と TROUBLESHOOTING も直す。BAT は英数字だけ・CRLF | 使用中 |
 | `setup/zip_update.ps1` | GitHubのZIPで最新版に更新する（Gitを使わない人向け。output・DB・settings.json は上書きしない） | — | — | 起動・終了の手順が変わる。USER_MANUAL と TROUBLESHOOTING も直す。BAT は英数字だけ・CRLF | 使用中 |
 
-## docs/（34個）
+## docs/（36個）
 
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
@@ -292,8 +293,10 @@
 | `docs/抽出先台帳_2026-12-15.md` | 抽出先台帳の読み物版（2026-12-15） | — | — |  | 使用中 |
 | `docs/抽出先台帳_追加確認_2026-12-15.csv` | 2026-12-15 に直したあとのコードで、7グループ（JPXのブラウザで描くページ・関連指数CSV・JPX指数値・JPXニュース・JSCC・取引所統計・地方取引所）を取り直した記録（252シート） | — | — | 画面の「抽出先台帳」は読まない（名前の形が違う） | 使用中 |
 | `docs/抽出先台帳_追加確認_2026-12-15.md` | 上の読み物版（直すもの 0・整形版で解決・取得先のデータの形・異常ではない の内訳） | — | — |  | 使用中 |
+| `docs/抽出先台帳_追加確認_2026-12-16.csv` | 2026-12-16 に列名を直したあとのコードで、こちら（開発の環境）から取れる24グループを取り直した記録（729シート）。株探・JPX銘柄詳細・TradingView は入っていない（取得一覧では 2026-12-15・2026-12-11 の台帳を使う） | — | `docs/取得一覧.md` を作るときに読む | 作り直したら取得一覧も作り直す | 使用中 |
+| `docs/抽出先台帳_追加確認_2026-12-16.md` | 上の読み物版（直すもの・整形版で解決・取得先のデータの形・異常ではない の内訳） | — | — |  | 使用中 |
 
-## tests/（70個）
+## tests/（71個）
 
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
@@ -319,6 +322,7 @@
 | `tests/test_fields_api.py` | 抽出する項目と途中から再開のAPI（/api/fields・/api/resume）。 | `client`、`TestCleanFields`、`TestFieldsApi`、`TestResumeApi`、`TestIsolation` | 使う: `app.py`、`core/chunk.py`、`core/preferences.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_formats.py` | 原本の形式（PDF・xlsx・xls・CSV・JSON・HTML）での絞り込み。 | `job`、`TestFromText`、`TestCatalog`、`TestChosen`、`TestAllows`、`TestIncluded`、`TestDescribe`、`TestValidate` ほか14 | 使う: `app.py`、`core/bulk.py`、`core/formats.py`、`core/limitexpand.py`、`core/preferences.py`、`core/pricerange.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_git_scripts.py` | ダブルクリック用のGitスクリプトが壊れていないか。 | `TestFilesExist`、`TestSafety`、`TestExclusions`、`TestDocumented`、`TestUpdate`、`TestBootstrap`、`TestZipUpdate` | — | テストを変えたら TEST_REPORT | テスト |
+| `tests/test_headers.py` | 崩れた見出しの組み直し（英訳の行・題の行・注記、4段の見出し、年が横に並ぶ表、1銘柄2行、切れ端の名前の数え方、整形版で前より悪くしないこと）。 | `test_英訳の行と題の行と注記を除いて2段の見出しをつなぐ` ほか6 | 使う: `core/headers.py`、`core/twolevel.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_jax_api.py` | JAXのサイトの裏で使われているAPI（銘柄一覧 デイ・ナイト／相場表一覧）。 | `TestListFrame`、`TestFetchLists`、`TestReportList` | 使う: `core/bulk.py`、`core/cache.py`、`core/jaxquote.py`、`core/jobs.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_jax_recent_file.py` | JAXの日付入り配布ファイルのさかのぼり（bulk._jax_recent_file）。 | `test_無い日付は前の日へ進み_getを通す`、`test_403ならそこで止める`、`test_見つからなければNone` | 使う: `core/bulk.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_jaxquote.py` | JAXの株式相場表（銘柄別の四本値）。 | `TestUrl`、`TestParseLine`、`TestUndouble`、`TestFrame`、`TestWiring`、`TestRealPdf` | 使う: `core/bulk.py`、`core/formats.py`、`core/jaxquote.py`、`core/settings.py`、`core/utils.py` | テストを変えたら TEST_REPORT | テスト |

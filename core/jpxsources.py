@@ -134,7 +134,9 @@ JPX_FILE_TARGETS = [
     {"sheet": "先物OP清算値段", "url": f"{DRV}/settlement-price/index.html",
      "pattern": r"^rb\d{8}\.csv$"},
     # 呼値の制限値幅（指数オプション）。四半期ごと見直しの参照表。日付無しの固定名xlsx。
-    {"sheet": "呼値制限値幅OP", "url": f"{DRV}/price-limits/index.html",
+    # 行列の形の表（商品×基準値段の帯）。列名を整えた版は意味のない名前になるので作らない（no_tidy）。
+    # 整った形は「呼値制限値幅OP表」
+    {"sheet": "呼値制限値幅OP", "no_tidy": True, "url": f"{DRV}/price-limits/index.html",
      "pattern": r"PriceLimits.*\.xlsx?$"},
     # 当日取引高等ページのデリバティブ建玉残高表（日次xlsx）。20:00掲載。
     #  同ページの「デリバティブ取引市況」はJSON描画なので別（下の automation JSON 側で扱う候補）。
@@ -160,8 +162,16 @@ JPX_JSON_FILE_TARGETS = [
     # オプション理論価格等情報（日次CSV。毎営業日16:45頃に掲載）。
     #  ページ(option-price/index.html)は静的HTMLに見出し行しか無く、JSが下のJSONを読んで
     #  日付とCSVリンクの表を組み立てる【実物確認：ページ内のJSに URL とキー名が書かれている】。
-    #  【未確認】CSVの中身の列。祝日取引実施日のデータは掲載されない。
+    #  CSVには見出しの行が無い（列は col_1…col_17）。JPXが見出しの行を別に配っている
+    #  （option-price/tvdivq00000014eu-att/head.csv。2026-12-16 に取って写した）。
+    #  それを使って列名を付けた版を「オプション理論価格_整形」として足す。元のシートは変えない。
+    #  祝日取引実施日のデータは掲載されない。
     {"sheet": "オプション理論価格", "parser": "csv",
+     "head": [["商品コード", "商品タイプ", "限月", "権利行使価格", "予備", "プットオプション", "", "", "", "",
+               "コールオプション", "", "", "", "", "原資産終値", "基準ボラティリティ"],
+              ["", "", "", "", "", "銘柄コード", "終値", "予備", "理論価格", "ボラティリティ",
+               "銘柄コード", "終値", "予備", "理論価格", "ボラティリティ", "", ""]],
+     "head_url": "https://www.jpx.co.jp/markets/derivatives/option-price/tvdivq00000014eu-att/head.csv",
      "json": "https://www.jpx.co.jp/automation/markets/derivatives/option-price/json/"
              "option_theoretical_price.json",
      "referer": f"{DRV}/option-price/index.html",
@@ -267,7 +277,15 @@ JPX_PDF_TARGETS = [
     {"sheet": "月間_株式相場表", "url": f"{ST}/price/index.html",
      "pattern": r"st_\d{6}-2\.pdf$", "parser": "tables"},
     {"sheet": "月間_株式相場表詳細版", "url": f"{ST}/price/index.html",
-     "pattern": r"st_\d{6}\.pdf$", "parser": "tables"},
+     "pattern": r"st_\d{6}\.pdf$", "parser": "tables",
+     # 罫線で読むと、表の上の注記（(注) 1.外：外国株式 …）が29列すべての列名になる。
+     # 列の並びは崩れていないので、PDFの見出しの行（2026-12-16 に st_202611.pdf で確かめた）から
+     # 名前を付けた版を「月間_株式相場表詳細版_整形」として足す。元のシートは変えない。
+     "names": ["年月", "銘柄コード", "銘柄名称", "銘柄名称_英語", "業種名", "業種名_英語",
+               "銘柄属性", "銘柄属性_英語", "銘柄属性_日付", "市場区分", "区分", "信用・貸借", "売買単位",
+               "始値", "始値_日付", "高値", "高値_日付", "安値", "安値_日付", "終値", "終値_日付",
+               "終値平均", "売買高", "売買高_売買立会", "売買高_ToSTNeT",
+               "売買代金", "売買代金_売買立会", "売買代金_ToSTNeT", "値付日数"]},
     # 銘柄別信用取引週末残高（mtall）。margin/index.html にリンクが出ない（JS）ため、
     #  配布先の固定フォルダに日付を当てて直取り（直近営業日からさかのぼる）。
     {"sheet": "銘柄別信用取引週末残高",

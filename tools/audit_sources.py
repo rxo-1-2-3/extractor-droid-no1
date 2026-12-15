@@ -1131,9 +1131,9 @@ def mark_tidied(r):
     整形版が隣にあるのに「見出しが取れていない」とだけ出ていると、
     直し残しと見分けがつかない。
     """
-    if str(r.get("取得内容") or "") in KNOWN_BROKEN:
+    if _replaced_by(str(r.get("取得内容") or "")):
         notes = [n for n in (r.get("概要") or "").split("；") if n.strip() and not n.startswith("※")]
-        notes.append(f"※罫線から読むと見出しが細切れになる表。文字の行から読んだ「{KNOWN_BROKEN[r['取得内容']]}」を使う")
+        notes.append(f"※元の表は列名が崩れる。読むなら「{_replaced_by(r['取得内容'])}」を使う（元は残している）")
         r["概要"] = "；".join(notes)
         return r
     if (r.get("整形版") or "") != "あり":
@@ -1160,7 +1160,25 @@ ISSUE_KINDS = ("直すもの", "整形版で解決", "取得先のデータの�
 KNOWN_BROKEN = {
     "名証_月報参考統計_表7": "名証_月報参考統計_発行済株式数増減",
     "名証_月報株式投信_表7": "名証_月報株式投信_売買高売買代金",
+    # 行列の形の表。整った形は別のシート（2026-12-16）
+    "呼値制限値幅OP": "呼値制限値幅OP表",
 }
+
+
+def _replaced_by(name):
+    """罫線から読んだPDFの元の表で、文字の位置から読み直した版があるもの（2026-12-16）。代わりの版の名前。"""
+    if name in KNOWN_BROKEN:
+        return KNOWN_BROKEN[name]
+    m = re.fullmatch(r"(名証_月報.+)_表\d+", name)
+    if m:
+        return f"{m.group(1)}_p<ページ>"
+    try:
+        from core.jpxsources import JPX_PDF_TARGETS
+        if name.startswith("月報") and name in {t["sheet"] for t in JPX_PDF_TARGETS}:
+            return f"{name}_<表番号>（月報16・17 は {name}_一覧）"
+    except Exception:
+        pass
+    return ""
 
 
 def issue_kind(r):
@@ -1168,7 +1186,7 @@ def issue_kind(r):
     base = str(r.get("取得内容") or "")
     if base.endswith("_整形"):
         base = base[:-3]
-    if base in KNOWN_BROKEN:
+    if _replaced_by(base):
         return "整形版で解決"
     notes = [n.strip() for n in str(r.get("概要") or "").split("；") if n.strip()]
     notes = [n for n in notes if n != "ずれは見つからなかった"]
@@ -1198,6 +1216,9 @@ def report():
         if c not in df.columns:
             df[c] = ""
     df = df[[c for c in COLUMNS if c in df.columns]]
+    # ブラウザで描くページだけを取る jpx_browser でも小さな JPXマスター ができる。名前が同じなので、
+    # 後から走らせると jpx の本物の JPXマスター を上書きしてしまう（2026-12-16）。台帳には載せない
+    df = df[~((df["グループ"] == "jpx_browser") & df["取得内容"].astype(str).str.startswith("JPXマスター"))]
     df = df.drop_duplicates(subset=["モード", "取得内容"], keep="last")
     df = df.sort_values(["グループ", "取得内容"], kind="stable")
 

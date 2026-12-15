@@ -720,6 +720,12 @@ def parse_boq(raw):
 ESTSET_COLS = ["普通取引", "当日決済取引", "発行日決済取引", "立会外分売", "立会市場計",
                "ToSTNeT市場", "合計", "当月累計", "当月一日平均", "当月立会日数",
                "今期累計", "今期一日平均", "今期立会日数"]
+# 債券のページ（債券等売買高概算・精算）は発行日決済取引と立会外分売の列が無い（11列）。
+# 【実物確認：est-set の 5・10ページ目（2026-12-15 配信分）】見出しの下の単位の行
+# 「万円[\10thous.]」「日[Days]」が列ごとに1つずつ、数と右端をそろえて並んでいる。
+ESTSET_BOND_COLS = ["普通取引", "当日決済取引", "立会市場計", "ToSTNeT市場", "合計",
+                    "当月累計", "当月一日平均", "当月立会日数", "今期累計", "今期一日平均", "今期立会日数"]
+_ES_UNIT = re.compile(r"^(万円|千円|円|千株|株|日)\[")
 _ES_NUM = re.compile(r"^[-+]?[\d][\d,]*(?:\.\d+)?$|^[－―—ー-]$")
 _ES_TITLE = re.compile(r"^[ぁ-んァ-ヶ一-龠\s]{4,30}$")
 
@@ -788,8 +794,10 @@ def _es_label(rows, toks, nums):
     return kubun or None, (" ".join(s for _, s in rest) or None)
 
 
-def parse_estset(raw):
+def parse_estset(raw, bond_units=False):
     """概算精算表（est-set_YYYYMMDD.pdf）を列見出し付きの表にする。
+    bond_units=True のときは、債券のページを単位の行で列に分けて名前を付ける
+    （整形版「日報_概算精算表_整形」用。元のシートは C1… のまま変えない）。
     ページごとに表題（株券等売買高概算など）を拾い、「表」列に入れて全ページを縦に積む。
     列数が想定（13）と違うページは C1…Cn の仮名にして、落とさずに残す（理念3）。"""
     import pandas as pd
@@ -807,6 +815,26 @@ def parse_estset(raw):
                     break
             centers = _es_columns(rows, len(ESTSET_COLS))
             names = list(ESTSET_COLS)
+            rights = None
+            if not centers and bond_units:       # 債券のページ：単位の行の右端で列を決める
+                for toks in rows:
+                    units = [t for t in toks if _ES_UNIT.match(t["text"])]
+                    if len(units) == len(ESTSET_BOND_COLS):
+                        rights = [t["x1"] for t in units]
+                        names = list(ESTSET_BOND_COLS)
+                        break
+            if rights:
+                for toks in rows:
+                    nums = [t for t in toks if _ES_NUM.match(t["text"])]
+                    if not nums or not any(abs(t["x1"] - r) < 6 for t in nums for r in rights):
+                        continue
+                    rec = {"表": title or None, "市場": None, "区分": None}
+                    for t in nums:
+                        i = min(range(len(rights)), key=lambda j: abs(rights[j] - t["x1"]))
+                        rec[names[i]] = _boq_dash(t["text"])
+                    rec["区分"], rec["市場"] = _es_label(rows, toks, nums)
+                    recs.append(rec)
+                continue
             if not centers:                      # 13列で揃う行が無いページ
                 widths = [len([t for t in r if _ES_NUM.match(t["text"])]) for r in rows]
                 n = max(widths) if widths else 0

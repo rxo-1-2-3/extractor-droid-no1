@@ -156,7 +156,33 @@ def read_timeseries(raw):
         body.columns = [f"列{j}" for j in range(body.shape[1])]
         body = body.rename(columns={"列0": "報告週"})
         out[name] = body.reset_index(drop=True)
+        # 元のシートは列名が「列1…列20」のまま（下流が読む名前を変えない）。
+        # 見出しの4段（取引所上場銘柄/その他/合計 → 有担保/無担保 → 貸付残高/借入残高 → 数量/金額）を
+        # つないだ列名の版を `_整形` として足す（2026-12-16）
+        tidy = _timeseries_tidy(df.iloc[:start + len(body) + 5])
+        if tidy is not None:
+            out[name + "_整形"] = tidy
     return out
+
+
+def _timeseries_tidy(grid):
+    """時系列のシートの見出しをつないだ版。できなければ None。"""
+    import pandas as pd
+    try:
+        from . import headers
+        got = headers.rebuild(grid)
+    except Exception:
+        return None
+    if got is None or got.empty:
+        return None
+    first = got.columns[0]
+    got = got[got[first].astype(str).str.contains("報告分", na=False)]
+    got = got.rename(columns={first: "報告週"}).reset_index(drop=True)
+    if headers.noname(got.columns):
+        return None
+    for c in got.columns[1:]:
+        got[c] = pd.to_numeric(got[c], errors="coerce")
+    return got
 
 
 def weeks_back(opts) -> int:

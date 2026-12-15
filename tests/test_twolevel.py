@@ -208,8 +208,12 @@ class TestIsCodeColumn:
 
 
 class TestTidyColumns:
-    def test_改行は下線にする(self):
-        assert T.tidy_columns(["日付\nDate"]) == ["日付_Date"]
+    def test_改行のあとの英訳は落とす(self):
+        # 2026-12-16 から：日本語の見出しの下の英訳は落とす。日本語どうしの折り返しはつなぐ。
+        # 日本語が無ければ今までどおり改行を下線にする
+        assert T.tidy_columns(["日付\nDate"]) == ["日付"]
+        assert T.tidy_columns(["当日\n建玉残高", "公表日/Publication Date"]) == ["当日建玉残高", "公表日"]
+        assert T.tidy_columns(["Open\nPrice"]) == ["Open_Price"]
 
     def test_全角は半角にそろえる(self):
         assert T.tidy_columns(["始値（円）", "ＮＴＴ"]) == ["始値(円)", "NTT"]
@@ -290,7 +294,7 @@ class TestTidyFrame:
     def test_列名をそろえる(self):
         df = pd.DataFrame({"日付\nDate": ["2026-12-11"], "始値（円）": ["4,599"]})
         out = T.tidy_frame(df)
-        assert list(out.columns) == ["日付_Date", "始値(円)"]
+        assert list(out.columns) == ["日付", "始値(円)"]
 
     def test_見出しが番号なら中から見つける(self):
         """PDFから読んだ表は見出し行が中身に紛れている。"""
@@ -384,7 +388,9 @@ def test_名前の無い列が1つでも整形版を足して列番号の名前�
     p = {"売買代金ランキング_1": df}
     assert _T.tidy_payload(None, p) == 1
     out = p["売買代金ランキング_1_整形"]
-    assert list(out.columns)[0] == "列1"
+    # 2026-12-16 から、名前の無い列は中身から推す（1・2・3 と並ぶ列は「番号」）。
+    # 推せないときは今までどおり「列1」
+    assert list(out.columns)[0] == "番号"
     assert list(p["売買代金ランキング_1"].columns)[0] == "Unnamed: 0"      # 元はそのまま
 
 
@@ -442,7 +448,8 @@ def test_年の見出しと複数シートを積んだ表をほどく():
     df = _pd.DataFrame(rows, columns=["_シート", "0", "1", "2", "3", "4"])
     out = _T.tidy_frame(df)
     assert out is not None
-    assert list(out.columns)[:4] == ["_シート", "年度", "2022", "列3"]
+    # 値の右の名前の無い列は、中身が 0〜100 の小数なら「<左の列>_%」（2026-12-16）
+    assert list(out.columns)[:4] == ["_シート", "年度", "2022", "2022_%"]
     assert out["_シート"].tolist() == ["全社 All", "全社 All", "プライム", "プライム"]
     assert out.iloc[0]["2022"] == 71401186
 
