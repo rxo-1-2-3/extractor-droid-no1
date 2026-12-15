@@ -151,6 +151,16 @@ def _save_file(data: bytes, url: str, job: Any) -> Path | None:
 def _read_xlsx(path: Path, job: Any) -> pd.DataFrame | None:
     """xlsx を DataFrame として読み込む。"""
     try:
+        # 1枚目が表紙（Cover）のExcelは文書（定量開示など）で、表ではない。
+        # 表紙を表として出すと「見出しが無い・全部空の列」だけの表になる（2026-12-15 の台帳）。
+        # 原本はそのまま保存してあるので、表にはしない
+        import openpyxl
+        wb = openpyxl.load_workbook(path, read_only=True)
+        first = wb.sheetnames[0] if wb.sheetnames else ""
+        wb.close()
+        if first.strip().lower() in ("cover", "表紙"):
+            job.log("info", f"  {path.name}: 文書（1枚目が表紙）なので表にはしません。原本は保存済み")
+            return None
         df = pd.read_excel(path, engine="openpyxl")
         if df.empty:
             return None
@@ -158,6 +168,64 @@ def _read_xlsx(path: Path, job: Any) -> pd.DataFrame | None:
     except Exception as e:
         job.log("warn", f"  Excel 読み込み失敗 ({path.name}): {e}")
         return None
+
+
+def parse_sectioned_stats(path) -> pd.DataFrame | None:
+    """JSCC の統計Excel（IRS日次・月次など）を1枚の表にする。
+
+    1枚目のシートは「＜合計＞」などの区分ごとに、上の行に期間（合計・0-2Y …）、
+    下の行に項目（債務負担件数・債務負担金額）、その下に日付ごとの行が並ぶ。
+    先頭の行を見出しにすると「日次統計データ（金利スワップ）/ Unnamed: 1 …」になっていた
+    （2026-12-15 の台帳）。左の列が「年/月/日」「年/月」の行を見出しの下の段として探す。
+    返す表：区分 / 日付 / <期間>_<項目> …。読めなければ None（元の表だけ残る）。
+    """
+    try:
+        raw = pd.read_excel(path, header=None, sheet_name=0, engine="openpyxl")
+    except Exception:
+        return None
+    first = raw.iloc[:, 0].astype(str).str.strip()
+    heads = [i for i, v in enumerate(first) if v in ("年/月/日", "年/月", "年月日", "年月")]
+    if not heads:
+        return None
+    frames = []
+    for h in heads:
+        if h == 0:
+            continue
+        top, sub = raw.iloc[h - 1], raw.iloc[h]
+        names, group = [], ""
+        for j in range(1, raw.shape[1]):
+            g = str(top.iloc[j]).strip()
+            if g and g.lower() != "nan":
+                group = g
+            item = str(sub.iloc[j]).strip()
+            if not item or item.lower() == "nan":
+                names.append(None)
+                continue
+            names.append(f"{group}_{item}" if group else item)
+        label = ""
+        for k in range(h - 1, max(-1, h - 4), -1):           # 区分（＜合計＞など）は見出しの少し上
+            v = str(raw.iloc[k, 0]).strip()
+            if v and v.lower() != "nan":
+                label = v.strip("＜＞<>")
+                break
+        rows = []
+        for r in range(h + 1, len(raw)):
+            d = raw.iloc[r, 0]
+            if pd.isna(d) or not str(d).strip():
+                break
+            rec = {"区分": label, "日付": str(d)[:10] if hasattr(d, "year") else str(d).strip()}
+            for j, n in enumerate(names, start=1):
+                if n:
+                    rec[n] = raw.iloc[r, j]
+            rows.append(rec)
+        if rows:
+            frames.append(pd.DataFrame(rows))
+    if not frames:
+        return None
+    from .twolevel import tidy_columns
+    out = pd.concat(frames, ignore_index=True)
+    out.columns = tidy_columns(out.columns)          # 列名の改行・全角半角をそろえる
+    return out
 
 
 # ── メインフェッチ ───────────────────────────────────────────────────────
@@ -244,6 +312,13 @@ def fetch_jscc(job: Any) -> dict[str, pd.DataFrame]:
                     payload[sheet] = df
                     total_excel += 1
                     job.rows = getattr(job, "rows", 0) + len(df)
+                    # 区分ごとに2段見出しが並ぶ統計（IRS日次・月次）は、読める形にした版を足す。
+                    # 元の表はそのまま（整形版の名前は他と同じ「<名前>_整形」）
+                    tidy = parse_sectioned_stats(path)
+                    if tidy is not None and not tidy.empty:
+                        from .twolevel import tidy_name
+                        payload[tidy_name(sheet, set(payload))] = tidy
+                        job.log("info", f"  {sheet}: 区分ごとの見出しをほどいた版を足しました（{len(tidy)}行）")
 
             # raw 保存（bulk._save_raw 形式: source, sheet, ext, raw, rows）
             try:

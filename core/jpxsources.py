@@ -140,6 +140,15 @@ JPX_FILE_TARGETS = [
     #  同ページの「デリバティブ取引市況」はJSON描画なので別（下の automation JSON 側で扱う候補）。
     {"sheet": "デリバ建玉残高表", "url": f"{DRV}/trading-volume/index.html",
      "pattern": r"\d{8}open_interest\.xlsx?$"},
+    # 関連指数。ページはブラウザで描くが、配布CSVへのリンクは静的HTMLにある（2026-12-15 に確かめた）。
+    # 配布ファイルがあるものはそれを取る（理念2）。前はブラウザで描いた表を読んで、
+    # 期間投資収益率は「表が見つかりません」、レポートは題名だけの表になっていた。
+    {"sheet": "関連指数_期間投資収益率", "url": f"{MARKETS}/indices/related/ratio/index.html",
+     "pattern": r"JP_ReturnOfTotalReturnIndicies\.csv$", "catalog": False},
+    {"sheet": "関連指数_週次レポート", "url": f"{MARKETS}/indices/related/report/index.html",
+     "pattern": r"weeklyindexreport_j\.csv$", "catalog": False},
+    {"sheet": "関連指数_月次レポート", "url": f"{MARKETS}/indices/related/report/index.html",
+     "pattern": r"monthlyindexreport_j\.csv$", "catalog": False},
 ]
 
 # ── automation JSON がファイル一覧を配信するページ ─────────────────────────────
@@ -220,8 +229,8 @@ JPX_JS_TARGETS = [
     # 関連指数ページ（HAR確認：automation JSON もデータファイルも無し＝表は完全にJS描画。
     #  生HTML約22KB→描画後DOM約162KB。静的抽出ではタイトル1行しか取れないためJS描画で取る）。
     #  指数の「値」は jindex の related/value JSON が本命。これらは期間収益率/レポート一覧。
-    {"sheet": "関連指数_期間投資収益率", "url": f"{MARKETS}/indices/related/ratio/index.html"},
-    {"sheet": "関連指数_レポート", "url": f"{MARKETS}/indices/related/report/index.html"},
+    # 関連指数_レポートは外した（2026-12-15）。ブラウザで描いても題名2行だけで、中身は配布CSV
+    # （関連指数_週次レポート・関連指数_月次レポート。JPX_FILE_TARGETS）。
     # 市況2ページ（2026-12-11 に移した）。
     #  <table> の見出し（市場名/出来高/売買代金/時価総額）はHTMLに入っているが、
     #  **行が1つも無い**。中身はJavaScriptで描いている。HTML対象のままでは

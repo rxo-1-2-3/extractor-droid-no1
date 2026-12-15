@@ -369,3 +369,86 @@ class TestTidyPayload:
         j = self.job()
         T.tidy_payload(j, {"x": pd.DataFrame({"日付\nDate": ["a"], "終値": ["1"]})})
         assert "改行" in j.logs[0]
+
+
+# ── 2026-12-15 の台帳の「気になる点」から ────────────────────────────────
+import pandas as _pd
+from core import twolevel as _T
+
+
+def test_名前の無い列が1つでも整形版を足して列番号の名前にする():
+    # 売買代金ランキング（JPX）：Unnamed: 0 / 銘柄 / 売買代金(百万円) / 現在値 / 前日比
+    df = _pd.DataFrame([["1", "トヨタ", "1,234", "3,000", "+10"], ["2", "ソニー", "987", "2,500", "-5"],
+                        ["3", "任天堂", "800", "9,000", "0"]],
+                       columns=["Unnamed: 0", "銘柄", "売買代金(百万円)", "現在値", "前日比"])
+    p = {"売買代金ランキング_1": df}
+    assert _T.tidy_payload(None, p) == 1
+    out = p["売買代金ランキング_1_整形"]
+    assert list(out.columns)[0] == "列1"
+    assert list(p["売買代金ランキング_1"].columns)[0] == "Unnamed: 0"      # 元はそのまま
+
+
+def test_カンマ付きの数は整形版で数にする():
+    # 札証_時価総額：数がカンマ付きの文字のまま
+    df = _pd.DataFrame({"銘柄名": ["a", "b", "c"], "コード": ["1301", "1332", "1333"],
+                        "時価総額": ["1,234,567", "2,000", "30,000"]})
+    p = {"札証_時価総額": df}
+    assert _T.tidy_payload(None, p) == 1
+    out = p["札証_時価総額_整形"]
+    assert list(out["時価総額"]) == [1234567, 2000, 30000]
+    assert list(out["コード"]) == ["1301", "1332", "1333"]                 # コードは数にしない
+    assert list(df["時価総額"]) == ["1,234,567", "2,000", "30,000"]        # 元はそのまま
+
+
+def test_全行が空の列は整形版からだけ外す():
+    df = _pd.DataFrame({"銘柄名": ["a", "b"], "事象": ["", ""], "区分": ["x", "y"]})
+    p = {"月報16": df}
+    assert _T.tidy_payload(None, p) == 1
+    assert list(p["月報16_整形"].columns) == ["銘柄名", "区分"]
+    assert list(df.columns) == ["銘柄名", "事象", "区分"]
+
+
+def test_きれいな表には整形版を足さない():
+    df = _pd.DataFrame({"銘柄名": ["a", "b", "c"], "終値": [1, 2, 3]})
+    p = {"きれい": df}
+    assert _T.tidy_payload(None, p) == 0
+
+
+def test_整形版は60枚を超えても足す():
+    p = {f"表{i}": _pd.DataFrame({"Unnamed: 0": ["1", "2"], "銘柄": ["a", "b"]}) for i in range(100)}
+    assert _T.tidy_payload(None, p) == 100
+
+
+def test_番号だけの列名も名前の無い列として整形版で名前を付ける():
+    df = _pd.DataFrame([["TOPIX", "1,234"], ["JPX150", "2,345"], ["N400", "3,456"]], columns=[0, "指数値"])
+    p = {"指数_TOPIX_2": df}
+    assert _T.tidy_payload(None, p) == 1
+    assert list(p["指数_TOPIX_2_整形"].columns) == ["列1", "指数値"]
+
+
+def test_年の見出しは名前として残す():
+    assert _T.tidy_columns(["区分", "2024", "2025"]) == ["区分", "2024", "2025"]
+
+
+def test_年の見出しと複数シートを積んだ表をほどく():
+    # 福証の株式分布状況（2026-12-15）：シートごとに「年度 / 2022 / / 2023 /」の見出しがある
+    rows = []
+    for sheet in ("全社 All", "プライム"):
+        rows += [[sheet, "1-5 地方別単元株主数", None, None, None, None],
+                 [sheet, None, None, None, None, "人, %"],
+                 [sheet, "年度 Survey Year", "2022.0", None, "2023.0", None],
+                 [sheet, "合 計", "71,401,186", "100.0", "76,092,201", "100.0"],
+                 [sheet, "北海道", "1,303,428", "1.8", "1,416,187", "1.9"]]
+    df = _pd.DataFrame(rows, columns=["_シート", "0", "1", "2", "3", "4"])
+    out = _T.tidy_frame(df)
+    assert out is not None
+    assert list(out.columns)[:4] == ["_シート", "年度", "2022", "列3"]
+    assert out["_シート"].tolist() == ["全社 All", "全社 All", "プライム", "プライム"]
+    assert out.iloc[0]["2022"] == 71401186
+
+
+def test_欠損の記号が多い列も数にする():
+    df = _pd.DataFrame({"区分": list("abcdef"), "件数": ["1,234", "-", "－", "56", "7", "-"],
+                        "千株": ["-", "-", "7,000", "8", "9", "1,000"]})
+    cols = _T.numeric_columns(df)
+    assert "件数" in cols and "千株" in cols

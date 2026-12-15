@@ -90,8 +90,22 @@ def _looks_like_header(row):
     filled = [c for c in cells if c]
     if not filled or len(filled) / max(1, len(cells)) < 0.4:
         return False
+    if _year_row(filled):
+        return True
     nums = sum(1 for c in filled if _NUMERIC.fullmatch(c))
     return nums / len(filled) <= 0.3
+
+
+_YEAR = re.compile(r"^(19|20)\d\d(\.0)?$")
+
+
+def _year_row(filled):
+    """「年度 / 2022 / 2023 / 2024」のように、先頭が年の見出しで残りが年の行。
+    数字だらけでも見出し（福証の株式分布状況。2026-12-15 の台帳で見出しが取れていなかった）。"""
+    if len(filled) < 3 or not re.search(r"(年|Year|year)", filled[0]):
+        return False
+    rest = filled[1:]
+    return sum(1 for c in rest if _YEAR.match(c)) >= max(2, int(len(rest) * 0.8))
 
 
 def _merged_above(top, sub):
@@ -166,6 +180,8 @@ def build_names(df, rows):
         a = top[i] if i < len(top) else ""
         b = sub[i] if i < len(sub) else ""
         name = f"{a}_{b}" if a and b and a != b else (b or a or f"列{i + 1}")
+        if re.fullmatch(r"(19|20)\d\d\.0", name):          # 年の見出し 2022.0 → 2022
+            name = name[:-2]
         n = used.get(name, 0)
         used[name] = n + 1
         names.append(name if n == 0 else f"{name}_{n + 1}")
@@ -282,7 +298,11 @@ def numeric_columns(df, min_ratio=0.7, skip=None):
         if skip and skip(c):
             continue
         try:
-            vals = [v for v in df[c].head(200) if str(v).strip()]
+            # 空と欠損の記号（-・－・nan）は数えない。「1,234 / - / - / 56」のように
+            # 欠損が多い列が数にならず、整形版にもカンマ付きの文字が残っていた（2026-12-15）
+            vals = [v for v in df[c].head(200)
+                    if str(v).strip() and str(v).strip().lower() not in ("nan", "none")
+                    and not (len(str(v).strip()) <= 2 and all(ch in _DASHES for ch in str(v).strip()))]
         except Exception:
             continue
         if len(vals) < 3:
@@ -300,8 +320,10 @@ def tidy_columns(names):
     """
     import unicodedata
     out, used = [], {}
-    for n in names:
-        t = str(n or "")
+    for i, n in enumerate(names):
+        t = "" if n is None else str(n)              # 列名 0 を空にしない（0 or "" は "" になる）
+        if t.strip() and _NONAME.match(t.strip()):              # Unnamed: 3・col_4・nan は「列<番号>」に
+            t = f"列{i + 1}"
         t = t.replace("\n", "_").replace("\r", "")
         t = unicodedata.normalize("NFKC", t)       # （）→() ＡＢ→AB １→1
         t = _SPACES.sub("", t).strip("_ :：-")
@@ -317,6 +339,34 @@ def tidy_columns(names):
 # 元の列名は**変えない**（仲良し君が名前で読んでいる）。整えた版を
 # `<元の名前>_整形` として別に足す。
 _BAD_NAME = re.compile(r"^(Unnamed:|\d+$|nan$|col_\d+$)")
+# 名前の無い列（1つでもあれば整形版で「列<番号>」にする）。pandas が振る番号（0・1・2…）も
+# 名前が無いのと同じ。4桁の数（2024・2025）は年の見出しなので名前として残す。
+_NONAME = re.compile(r"^(Unnamed:\s*\d+.*|nan|None|col_\d+|\d{1,2})$")
+_EMPTY = {"", "nan", "none", "nat"}
+
+
+def _empty_columns(df):
+    """全行が空の列。"""
+    out = []
+    for c in df.columns:
+        try:
+            if all(str(v).strip().lower() in _EMPTY for v in df[c]):
+                out.append(c)
+        except Exception:
+            continue
+    return out
+
+
+def _comma_number_columns(df):
+    """カンマ付きの文字で入っている数の列（コードらしい列は外す）。"""
+    out = []
+    for c in numeric_columns(df, skip=is_code_column):
+        try:
+            if any(isinstance(v, str) and "," in v for v in df[c].head(200)):
+                out.append(c)
+        except Exception:
+            continue
+    return out
 
 
 def header_lost(columns):
@@ -334,14 +384,17 @@ def header_lost(columns):
     return bad >= 2 and bad / len(cols) >= 0.6
 
 
-def needs_tidy(columns):
-    """列名を整える価値があるか。あるなら理由を返す。無ければ空。"""
+def needs_tidy(columns, df=None):
+    """列名を整える価値があるか。あるなら理由を返す。無ければ空。
+    df を渡すと中身も見る（カンマ付きの数・全行が空の列）。"""
     cols = [str(c) for c in columns]
     if not cols:
         return ""
     if header_lost(cols):
         return "見出しが取れていない"
     why = []
+    if any(_NONAME.match(c.strip()) for c in cols):
+        why.append("名前の無い列")
     if any("\n" in c or "\r" in c for c in cols):
         why.append("列名に改行")
     if any(c != c.strip() or "\u3000" in c for c in cols):
@@ -352,6 +405,14 @@ def needs_tidy(columns):
         why.append("全角と半角の混在")
     if len(set(cols)) < len(cols):
         why.append("同じ名前の列")
+    if df is not None and len(cols) >= 2:
+        try:
+            if _comma_number_columns(df):
+                why.append("カンマ付きの数")
+            if _empty_columns(df) and len(_empty_columns(df)) < len(cols):
+                why.append("全行が空の列")
+        except Exception:
+            pass
     return "・".join(why)
 
 
@@ -362,11 +423,13 @@ def tidy_frame(df):
     """
     if df is None or getattr(df, "empty", True) or len(df.columns) < 2:
         return None
-    if not needs_tidy(df.columns):
+    if not needs_tidy(df.columns, df):
         return None
     if header_lost(df.columns):
         # 列名が番号＝見出し行が中身に紛れている。中から見つけてほどく。
-        got = unfold(df.reset_index(drop=True))
+        if SHEET_COL in df.columns:
+            return _unfold_by_sheet(df)
+        got = unfold(df.reset_index(drop=True), look=30)
         if got is None or got.empty or header_lost(got.columns):
             return None
         return got
@@ -374,10 +437,37 @@ def tidy_frame(df):
     out.columns = tidy_columns(out.columns)
     for c in numeric_columns(out, skip=is_code_column):
         out[c] = [to_number(v) for v in out[c]]
+    # 全行が空の列は整形版からだけ外す（元のシートには残っている）
+    empty = _empty_columns(out)
+    if empty and len(empty) < len(out.columns):
+        out = out.drop(columns=empty)
     return out
 
 
-def tidy_payload(job, payload, limit=60):
+SHEET_COL = "_シート"     # 複数シートのExcelを縦に積んだ表の「どのシートか」の列
+
+
+def _unfold_by_sheet(df):
+    """複数シートを縦に積んだ表（_シート 列つき）は、シートごとに見出しが入っている。
+    シートごとにほどいてから積み直す。1つもほどけなければ None。"""
+    import pandas as pd
+    parts = []
+    for name, part in df.groupby(SHEET_COL, sort=False):
+        body = part.drop(columns=[SHEET_COL]).reset_index(drop=True)
+        got = unfold(body, look=30)
+        if got is None or got.empty or header_lost(got.columns):
+            continue
+        got.insert(0, SHEET_COL, name)
+        parts.append(got)
+    if not parts:
+        return None
+    out = pd.concat(parts, ignore_index=True)
+    for c in numeric_columns(out, skip=is_code_column):      # シートごとでは行が少なく数にならないことがある
+        out[c] = [to_number(v) if not isinstance(v, (int, float)) else v for v in out[c]]
+    return out
+
+
+def tidy_payload(job, payload, limit=400):
     """払い出し全体に整形版を足す。足した数を返す。
 
     **元のシートは触らない。** 名前も列も変えない。
@@ -398,7 +488,7 @@ def tidy_payload(job, payload, limit=60):
             continue
         if "エラー" in list(df.columns) or "結果" in list(df.columns):
             continue                      # 取れなかったお知らせの表は整えない
-        why = needs_tidy(df.columns)
+        why = needs_tidy(df.columns, df)
         if not why:
             continue
         out = tidy_frame(df)

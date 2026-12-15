@@ -278,7 +278,9 @@ quant_sniper/
 │   ├── 抽出先台帳_2026-12-11.csv 抽出先台帳（どこから何を取っているか）のCSV版
 │   ├── 抽出先台帳_2026-12-11.md 抽出先台帳の読み物版
 │   ├── 抽出先台帳_2026-12-15.csv 抽出先台帳のCSV版（2026-12-15 に利用者のパソコンで取った結果）
-│   └── 抽出先台帳_2026-12-15.md 抽出先台帳の読み物版（2026-12-15）
+│   ├── 抽出先台帳_2026-12-15.md 抽出先台帳の読み物版（2026-12-15）
+│   ├── 抽出先台帳_追加確認_2026-12-15.csv 直したあとのコードで7グループを取り直した記録（画面の台帳は読まない）
+│   └── 抽出先台帳_追加確認_2026-12-15.md 上の読み物版
 ├── logs/
 │   └── .gitkeep           start_all.bat などの記録の置き場（中身は Git に載らない。4-2）
 ├── output/
@@ -366,6 +368,7 @@ quant_sniper/
 ├── tests/
 │   ├── conftest.py        テスト全体の下敷き。
 │   ├── test_audit_fixes.py 監査で挙がった事故を、実際の処理に通して起きないようにする。
+│   ├── test_audit_kinds.py 抽出先台帳の「気になる点」の分け方（直すもの・整形版で解決・取得先のデータの形・異常ではない）。
 │   ├── test_audit_sources.py 全抽出先の棚卸しツール。
 │   ├── test_batch_clock.py 一括抽出の合計経過時間（サイトが切り替わってもリセットしない）。
 │   ├── test_batch_stop.py ストップ高・ストップ安予想専用の一括（batch_stop / batch_stop_pre）。
@@ -390,11 +393,14 @@ quant_sniper/
 │   ├── test_jaxquote.py   JAXの株式相場表（銘柄別の四本値）。
 │   ├── test_jlist_search.py JPX上場銘柄一覧（jlist）の検索。
 │   ├── test_jpx_pair_rows.py JPX「新規上場銘柄一覧」の1社2行を1社1行にそろえた版（IPO_1社1行）。元のシートと jpx_新規上場銘柄一覧 の列が変わらないことも固定する。
+│   ├── test_jpx_merge_tags.py JPXマスターの列名の頭がぶつかって値が消える件（KI-16）。
 │   ├── test_jpxdetail.py  JPX 上場会社詳細モジュールのユニットテスト。
 │   ├── test_jpxquote.py   JPX株価情報（quote.jpx.co.jp の公式JSON）の取得・解析を固定する。
+│   ├── test_jquote_detail.py JPXクオート詳細を公式JSONから取る（KI-03）。
 │   ├── test_jpxregs.py    lexis-asone JPX 諸規則モジュールのユニットテスト。
 │   ├── test_jpxrules.py   JPX 規則改正モジュールのユニットテスト。
 │   ├── test_jscc.py       JSCC モジュールのユニットテスト。
+│   ├── test_jscc_sections.py JSCCの統計Excelの区分ごとの2段見出しをほどく・表紙の文書を表にしない。
 │   ├── test_kabutaiw.py   株券等貸借取引状況（週間）の取得（core/kabutaiw.py）。通信は差し替える。
 │   ├── test_kabutan_layout.py 株探の表で列がずれないこと（2026-12-12 利用者のPCでの実行結果から）。
 │   ├── test_kabutan_warn.py 株探の株価注意報（/warning/?mode=X・kabutan_warn モード）。
@@ -429,6 +435,7 @@ quant_sniper/
 │   ├── test_ticksize.py   呼値の単位と、ストップ値段の丸め。
 │   ├── test_tne.py        受け渡しフォルダ T_N_E（場所・セット・原本と加工への写し）。
 │   ├── test_twolevel.py   2段見出しをほどく。
+│   ├── test_usable_tables.py HTMLの表の選び方・JPXお知らせの索引・名証月報の年月の行。
 │   ├── test_version.py    版の表示（core/version.py）。
 │   ├── test_watch_rules.py RSS見張り（core/watch.py）の回帰防止。
 │   ├── test_weekly_trigger.py 週次トリガー（曜日を決めて週1回）の判定。
@@ -475,7 +482,7 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **183個**（`app.py`・`cli.py` ほか直下2個、`core/` の87個、`tools/` の25個、`tests/` の69個）。
+Pythonファイルは合計 **188個**（`app.py`・`cli.py` ほか直下2個、`core/` の87個、`tools/` の25個、`tests/` の74個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
@@ -538,7 +545,7 @@ quant_sniper/
 | `jquote` | JPX クオート一括 | bulk | 不要 | なし | JPXクオートAPIから全上場銘柄の当日スナップ（現値・前日比・PER/PBR/ROE） |
 | `dow` | ダウ平均(S&P Global) | bulk | 不要 | なし | S&P Global(spglobal.com)の get-performance-data...dot(indexId+language_id=1)からダウ平均等の指数データを取得し、ホルダー別（指数基本情報・構成銘柄・日次指数・パフォーマンス・セクター・国別・リスク指標・QuickFacts等）にシート分割。657項目の全項目スキャンも添付。既存テーブルには書かず出力のみ。AkamaiのためCookie要＝既定は保存JSON取込(opts `dow_json_path`)推奨、`dow_cookie`でライブも可、`dow_index`で指数切替(dow/dow_tr/dow_ntr/sp500)。これらopts は `DEFAULT_SETTINGS` 非登録でjob.optsから直読み |
 | `fibo` | フィボナッチ抽出 | bulk | 不要 | なし | Investing.comの保存JSONから銘柄quote(symbol/last/high/low/changeOneMonth/changeOneYear)を再帰で拾い、各銘柄のスイング高値・安値からフィボナッチ水準(既定 23.6/38.2/50/61.8/78.6%、`fibo_ratios`で任意比率に差し替え可)を計算。現在値が水準±許容幅(`fibo_tolerance`、既定0.5%)に乗ったら「効いている」判定。スイング範囲は `fibo_timeframe` = intraday(既定・当日high/low) / month(現+1M推定の3点) / year(現+1M+1Y推定の3点)。レンジ幅が `fibo_min_range`(既定0.5%)未満の銘柄はノイズとして除外。**複数市場を一括取り込み**: `fibo_sources` に `ラベル=パス` を改行区切りで並べる（JP株/米株/FX/先物/ETF/仮想通貨 等）。単一ソースは従来通り `fibo_json_path`。シート4枚＝効いている銘柄／全銘柄一覧／市場別サマリ／水準の意味。外部通信なし。これらopts は `DEFAULT_SETTINGS` 非登録でjob.optsから直読み |
-| `jquote_detail` | JPX クオート詳細 | bulk | 必要 | なし | 指定銘柄のJPX公式詳細ページ（投資指標・決算・財務・CF・時系列OHLC）。時系列は prices へ JPX印(source=J)で格納し同日はJPX優先 |
+| `jquote_detail` | JPX クオート詳細 | bulk | 必要 | なし | 指定銘柄のJPX公式詳細（現在値・時系列OHLC・投資指標）。詳細ページが値を入れるのに使う公式JSON（JPX株価情報と同じ）から取り、シートは `<コード>_現在値`・`<コード>_時系列`・`<コード>_投資指標`。JSONが無い銘柄だけ詳細ページのHTMLの表（`<コード>_詳細N`）。時系列は prices へ JPX印(source=J)で格納し同日はJPX優先 |
 | `jlist` | JPX 上場銘柄一覧 | bulk | 不要 | なし | 公式検索(JJK010020)から全上場銘柄一覧（コード・銘柄名・市場区分・業種）を取得し銘柄マスター(stocks)を更新。標準UA・ホスト別1.5秒・429/403停止・ログイン無し（匿名セッションのみ）・生HTMLを全ページ保存 |
 | `ychart` | Yahoo日足(軽量) | bulk | 必要 | なし | Yahooチャート直JSON(query1.finance.yahoo.com/v8)で日足OHLCを取得（Playwright不要・自宅IP向け）。prices(Y印)。標準UA・1.5秒・429停止・生JSON保存。既定オフ（設定 `ychart_enabled`） |
 | `jquants` | J-Quants 日足 | bulk | 必要 | なし | JPX公式 J-Quants API(api.jquants.com)で日足OHLC。認証(リフレッシュトークン or メール+パスワード)が必要でUIから入力。prices(J印＝公式優先)。1.5秒・429停止・生JSON保存。既定オフ（設定 `jquants_enabled`） |
@@ -791,7 +798,7 @@ CSV/Excel  ─┼→ 整形 → ジョブ作成 → 別スレッドで実行 →
 ### 9-3 JPX（`bulk.fetch_jpx`、取得先は `jpxsources.py`）
 **超重要：JPXのダウンロードリンクは、文字がなくアイコン画像だけ。リンクの文字では探せない。リンク先のファイル名を正規表現で探す。**
 
-配布ファイル（`JPX_FILE_TARGETS`、24件）【実物確認：ファイル名の形】
+配布ファイル（`JPX_FILE_TARGETS`、27件）【実物確認：ファイル名の形】
 | シート名 | ページ | ファイル名の形 |
 |---|---|---|
 | 個別銘柄信用取引残高表 | `/markets/statistics-equities/margin/index.html` | `20260917_mtdaily.xlsx` |
@@ -816,6 +823,11 @@ CSV/Excel  ─┼→ 整形 → ジョブ作成 → 別スレッドで実行 →
 | 先物OP清算値段 | `/markets/derivatives/settlement-price/index.html` | `rb20261030.csv`（清算価格・理論価格・IV・日次） |
 | 呼値制限値幅OP | `/markets/derivatives/price-limits/index.html` | `PriceLimits_J_H.xlsx`（日付無し） |
 | デリバ建玉残高表 | `/markets/derivatives/trading-volume/index.html` | `20261030open_interest.xlsx`（日次） |
+| 関連指数_期間投資収益率 | `/markets/indices/related/ratio/index.html` | `JP_ReturnOfTotalReturnIndicies.csv`（日付無し。配当込み指数の期間収益率） |
+| 関連指数_週次レポート | `/markets/indices/related/report/index.html` | `weeklyindexreport_j.csv`（日付無し） |
+| 関連指数_月次レポート | 同上 | `monthlyindexreport_j.csv`（日付無し） |
+
+※ 関連指数の3本はページがJS描画だが、配布CSVへのリンクは静的HTMLにある（2026-12-15 に確かめた）。前は期間投資収益率をブラウザ描画で取ろうとして「表が見つかりません」になっていた（`JPX_JS_TARGETS` から外した）。関連指数_レポートのブラウザ描画は題名2行だけの表で、中身はこの週次・月次のCSVなので、ブラウザ描画の対象からも外した。
 
 ※ 清算値段・呼値制限値幅・建玉残高表はいずれも `/markets/derivatives/…/-att/` の静的リンク（既存19件と同じ扱い・Referer不要）【実物確認：2026/10/30 のHTMLでファイル名を確認】。先物のSQ・清算値は原資産（株価指数）に効くため取得（作者の指定）。
 

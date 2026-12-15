@@ -140,7 +140,7 @@ for sub, flags in cli_doc.items():
     real = set(re.findall(r"(--[a-z0-9-]+)", out)) - {"--help"}
     ck("CLI", f"{sub} のオプション", flags == real, f"仕様のみ{flags-real} コードのみ{real-flags}")
 out = subprocess.run([sys.executable, "cli.py", "--help"], capture_output=True, text=True).stdout
-subs = set(re.findall(r"\{([a-z,]+)\}", out)[0].split(","))
+subs = set(re.findall(r"\{([a-z,-]+)\}", out)[0].split(","))
 ck("CLI", "サブコマンドが一致", subs == set(cli_doc), f"仕様のみ{set(cli_doc)-subs} コードのみ{subs-set(cli_doc)}")
 _m = re.search(r"## 第11章 コマンド（`cli\.py`、サブコマンド(\d+)つ）", DOC)
 ck("CLI", "見出しの数が実数と一致", bool(_m) and int(_m.group(1)) == len(subs), f"見出し {_m and _m.group(1)} / 実際 {len(subs)}")

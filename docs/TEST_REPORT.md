@@ -49,6 +49,19 @@
 | 2 | コードの項目と台帳の照合 | `MODE_ITEMS` と台帳・JPXマスター の結合元（ログ）を比べた | 個別のシートとして無いもの24個。すべて理由が分かった（KI-15） |
 | 3 | JPXマスター の列名の衝突 | 頭12文字が同じ名前の2表で `core/bulk.py` `_merge_by_code` を動かした | **FAIL**：後の表の値が入らない（KI-16） |
 
+## 2026-12-15（分かっていないことの片付け）・Linux
+
+| # | 内容 | 方法 | 結果 |
+|---|---|---|---|
+| 1 | JPXマスターの列名の衝突（KI-16） | `tests/test_jpx_merge_tags.py` | PASS（直す前のコードでは3件 FAIL） |
+| 2 | JPXクオート詳細（KI-03） | 保存した公式JSONの見本で `tests/test_jquote_detail.py` | PASS。実物の取得は NOT TESTED（こちらから quote.jpx.co.jp は試さない） |
+| 3 | Japannext 信用残高_合計 | 実物の配布を確かめた：TOTAL_CREDIT_BALANCE_20261211 は 404、20261204 は 200（11日前）。21日さかのぼるようにして `tests/test_stop_pipeline.py` | PASS |
+| 4 | 直したあとのコードで7グループを取り直し | `tools/audit_sources.py`（JPXブラウザ描画・関連指数CSV・jindex・jpxnews・jscc・exstats・regional）→ `docs/抽出先台帳_追加確認_2026-12-15.csv` | 252シート・取得できた244・該当なし8・取れなかった0・**直すもの0** |
+| 5 | 株探 情報系・Yahoo・J-Quants・Massive・株探チャート | — | BLOCKED（株探はこの環境に HTTP 405。鍵・銘柄の指定が要る）。`--group extra` を利用者のパソコンで |
+| 6 | Alpha Vantage | 公式の見本の鍵 demo で IBM 日足 | 応答は Information 1列（見本の鍵の制限）。列の決まりはコード |
+| 7 | 全テスト | `python -m pytest -q` | 1,831 合格・2 飛ばし（前からの `tests/test_tne.py` の日付決め打ち1件は外して実行。KI-13） |
+| 8 | 仕様書とコードの照合 | `python tools/factcheck.py` | 223/223 合格 |
+
 ## 利用者の報告（この調査では確かめていない）
 - 2026-12-13：「JPX株価情報・JPXクオート一括・JPXクオート詳細が動いた」（Windows）。
 

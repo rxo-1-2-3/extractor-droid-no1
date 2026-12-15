@@ -216,7 +216,7 @@ MODES = {
     },
     "jquote_detail": {
         "label": "JPX クオート詳細",
-        "desc": "指定銘柄の公式詳細(投資指標・決算・財務・CF・時系列OHLC)。時系列はJPX印でDB格納",
+        "desc": "指定銘柄の公式詳細(現在値・時系列OHLC・投資指標)。詳細ページが使う公式JSONから取る。時系列はJPX印でDB格納",
         "tickers": True, "engine": "bulk", "period": False, "sec_per_item": 3.0,
     },
     # JPX/TSE 上場銘柄一覧（銘柄マスター）。公式検索JJK010020から取得。標準UA・1.5s/頁・認証なし・生HTML保存
