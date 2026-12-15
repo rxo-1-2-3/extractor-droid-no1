@@ -1399,6 +1399,14 @@ def _fetch_jpx_files(job, payload, page_cache, targets=None, source="jpx"):
             else:
                 _save_raw(source, sheet, ext, raw, len(df), job=job)
                 payload[sheet] = _promote_header(df)       # タイトル・注記行で見出しがずれるのを補正
+                # 見出しが3段以上・空行をはさむ配布Excel（日証協の外国株式信用取引など）は、
+                # 読んだ表からでは上の段が分からない。原本から組み直した版を足す（2026-12-16）
+                if t.get("no_tidy"):
+                    payload[sheet].attrs["no_tidy"] = True     # 行列の形の表。整形版は作らない
+                elif ext in (".xlsx", ".xls", ".xlsm"):
+                    from . import twolevel
+                    if twolevel.needs_tidy(payload[sheet].columns, payload[sheet]):
+                        add_tidy_sheet(job, payload, sheet, raw, ext)
                 job.log("success", f"{sheet} — {len(payload[sheet])} 行 ({fname})")
         except Exception as e:
             job.log("error", f"{sheet}: {e}")
@@ -1557,6 +1565,24 @@ def _store_html_tables(job, payload, sheet, tables, via="", source="jpx"):
                        f"{sum(len(d) for d in tables)} 行{via}{tail}")
 
 
+def _add_official_head(job, payload, sheet, head):
+    """見出しの無いCSVに、取得先が配っている見出しの行で列名を付けた版を足す（元はそのまま）。
+    列の数が合わないとき（形が変わったとき）は何もしない。"""
+    from . import headers, twolevel
+    df = payload.get(sheet)
+    if df is None or len(head[0]) != len(df.columns):
+        if job and df is not None:
+            job.log("warn", f"{sheet}: 列の数が配布の見出し（{len(head[0])}列）と合わないので、列名を付けた版は作りません")
+        return False
+    names = headers.build([list(r) for r in head], list(range(len(head))), len(head[0]))
+    out = df.copy()
+    out.columns = names
+    for c in twolevel.numeric_columns(out, skip=lambda n: "コード" in str(n)):
+        out[c] = [twolevel.to_number(v) for v in out[c]]
+    payload[twolevel.tidy_name(sheet, set(payload))] = out
+    return True
+
+
 def _fetch_jpx_json_files(job, payload, targets=None, source="jpx"):
     """automation JSON が「日付＋ファイルパス」の一覧を配信するページから、最新の1本を取る。
     JSONを1回＋ファイルを1回＝2リクエスト。ブラウザは使わない（理念2：配布物が先）。
@@ -1607,6 +1633,8 @@ def _fetch_jpx_json_files(job, payload, targets=None, source="jpx"):
                   else _read_excel_bytes(fraw, ext))
             _save_raw(source, sheet, ext, fraw, len(df), job=job)
             payload[sheet] = _promote_header(df)
+            if t.get("head"):
+                _add_official_head(job, payload, sheet, t["head"])
             job.log("success", f"{sheet} — {len(payload[sheet])} 行 ({fname}／"
                                f"{d[:4]}-{d[4:6]}-{d[6:]} 分・全{len(cands)}日掲載)")
         except Exception as e:
@@ -1635,6 +1663,10 @@ def _fetch_jpx_html(job, payload, page_cache, targets=None):
                 raise RuntimeError("静的HTMLに表がありません"
                                    "（JavaScriptで描画するページ。この方式では取得不可）")
             _store_html_tables(job, payload, sheet, tables)
+            if t.get("no_tidy"):
+                for k in list(payload):
+                    if k == sheet or str(k).startswith(sheet + "_"):
+                        payload[k].attrs["no_tidy"] = True
             if sheet in PAIR_TARGETS:
                 _add_pair_rows(job, payload, sheet, html)
         except Exception as e:
@@ -1755,6 +1787,41 @@ def _recent_pdf_by_date(template, back=12):
     return None, None, None
 
 
+def _add_named_pdf_version(job, payload, sheet, t, raw):
+    """列の並びは正しいのに名前が崩れるPDFの表に、名前を付けた版（_整形）を足す。元はそのまま。
+    ・月間_株式相場表詳細版：PDFの見出しの行から写した名前（jpxsources の names）
+    ・日報_概算精算表：債券のページを単位の行で列に分けた版（元は C1… の仮の名前）"""
+    from . import twolevel
+    df = payload.get(sheet)
+    try:
+        if t.get("names"):
+            names = t["names"]
+            if df is None or len(df.columns) != len(names):
+                job.log("warn", f"{sheet}: 列の数がPDFの見出し（{len(names)}列）と合わないので、名前を付けた版は作りません")
+                return False
+            out = df.copy()
+            out.columns = names
+            # 英語の業種名が長いと、続き（「stry」）が隣の「銘柄属性」に入る。業種名_英語につなぐ
+            if "銘柄属性" in out.columns and "業種名_英語" in out.columns:
+                spill = out["銘柄属性"].astype(str).str.match(r"^[a-z]")
+                out.loc[spill, "業種名_英語"] = out.loc[spill, "業種名_英語"].astype(str) + out.loc[spill, "銘柄属性"].astype(str)
+                out.loc[spill, "銘柄属性"] = ""
+        else:
+            from .pdfparse import parse_estset
+            out = parse_estset(raw, bond_units=True)
+            if out is None or out.empty or not any(str(c).startswith("C") for c in df.columns):
+                return False                  # 債券のページが無い日・元に仮の名前が無い日は足さない
+        for c in twolevel.numeric_columns(out, skip=twolevel.is_code_column):
+            out[c] = [twolevel.to_number(v) for v in out[c]]
+        payload[twolevel.tidy_name(sheet, set(payload))] = out
+        df.attrs["no_tidy"] = True
+        job.log("info", f"{sheet}: 列に名前を付けた版を足しました（{len(out)}行）。元のシートはそのまま")
+        return True
+    except Exception as e:
+        job.log("warn", f"{sheet}: 名前を付けた版を作れませんでした（{_short_err(e)}）")
+        return False
+
+
 def _add_layout_tables(job, payload, sheet, raw):
     """統計PDF（JPX・名証の月報）を文字の位置から読み直した版を、表ごとに別のシートで足す。
     罫線から読んだ元のシートは列名が細切れになる（2026-12-15）。元はそのまま残す。
@@ -1828,8 +1895,11 @@ def _fetch_jpx_pdf(job, payload, page_cache):
             if used != t["parser"]:
                 job.log("warn", f"{sheet}: {t['parser']} では読めず {used} で抽出しました")
             payload[sheet] = df
-            if sheet.startswith("月報"):
-                _add_layout_tables(job, payload, sheet, raw)
+            if t.get("names") or t["parser"] == "estset":
+                _add_named_pdf_version(job, payload, sheet, t, raw)
+            if sheet.startswith("月報") and _add_layout_tables(job, payload, sheet, raw):
+                # 罫線から読んだ元の表は列名が細切れ。読み直した版があるので整形版は作らない
+                df.attrs["no_tidy"] = True
             # 証券コードを持つ相場表（quotes：前場/後場四本値・VWAP）は
             # 横結合マスターに載せられるよう、CSVとしても保存・登録する
             if used == "quotes" and "証券コード" in df.columns:
@@ -2328,6 +2398,10 @@ def add_tidy_sheet(job, payload, sheet, raw, ext=".xlsx"):
         grid = read_excel_bytes(raw, ext if str(ext).startswith(".") else ".xlsx",
                                 header=None)
         out = twolevel.unfold(grid)
+        if out is not None and out.empty:
+            out = None
+        # 見出しが3〜4段・英訳の行・注記の行がある表は core/headers.py の組み直しのほうが良い
+        out = twolevel.pick_better(out, twolevel.rebuilt(grid, grid=True))
         if out is None or out.empty:
             return False
         name = twolevel.tidy_name(sheet)
@@ -2335,7 +2409,7 @@ def add_tidy_sheet(job, payload, sheet, raw, ext=".xlsx"):
             return False
         payload[name] = out
         if job:
-            job.log("info", f"{name} — 2段見出しをほどいた版を足しました"
+            job.log("info", f"{name} — 見出しを組み直した版を足しました"
                             f"（{len(out)}行 × {len(out.columns)}列）")
         return True
     except Exception as e:
@@ -3724,7 +3798,10 @@ def _regional_add_pdf(job, payload, label, raw):
     if sheets:
         groups = _consolidate_tables(sheets)              # 同一列構成を縦結合（出所列つき）
         for name, df in groups.items():
-            payload[f"{label}_{name}" if name else label] = df.astype(str)
+            key = f"{label}_{name}" if name else label
+            payload[key] = df.astype(str)
+            if any(key.startswith(p) for p in getattr(job, "no_tidy_prefix", ())):
+                payload[key].attrs["no_tidy"] = True
         job.log("success", f"{label} — {sum(len(d) for d in groups.values())} 行"
                            f"（{len(groups)}表／{len(sheets)}断片を統合）")
         return
@@ -3752,11 +3829,17 @@ def _nse_row_tables(job, payload, label, raw):
     if label.startswith("名証_月報"):
         from . import pdflayout as L
         try:
+            added = 0
             for i, (title, df) in enumerate(L.read_pdf(raw)):
                 name = safe_sheet_name(f"{label}_p{i + 1}")
                 df = df.astype(str).replace({"nan": ""})
                 df.attrs["no_merge"] = True
                 payload[name] = df
+                added += 1
+            job.no_tidy_prefix = getattr(job, "no_tidy_prefix", set())
+            if added:
+                # 罫線から読んだ元の「<名前>_表N」は列名が細切れ。読み直した版があるので整形版は作らない
+                job.no_tidy_prefix.add(f"{label}_表")
         except Exception as e:
             job.log("warn", f"{label}: 文字の位置から読み直せませんでした（{_short_err(e)}）")
     for key in _NSE_ROW_SHEETS.get(label, []):

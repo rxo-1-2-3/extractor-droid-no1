@@ -313,6 +313,21 @@ def numeric_columns(df, min_ratio=0.7, skip=None):
     return out
 
 
+def _drop_english(t):
+    """「売残高・\n貸株残高\nSales」「公表日/Publication Date」の英訳を落とす（日本語があるときだけ）。
+    折り返した日本語（当日\n建玉残高）はそのままつなぐ。2026-12-16"""
+    if not _JA.search(t):
+        return t
+    m = re.match(r"^(.*[぀-ヿ一-鿿].*?)\s*/\s*[A-Za-z][A-Za-z0-9 ._()/-]*$", t)
+    if m and "\n" not in t:
+        return m.group(1)
+    lines = [x.strip() for x in t.replace("\r", "").split("\n") if x.strip()]
+    if len(lines) < 2:
+        return t
+    ja = [x for x in lines if _JA.search(x) or not re.search(r"[A-Za-z]", x)]
+    return "".join(ja) if ja else t
+
+
 def tidy_columns(names):
     """列名の改行・全角半角の混在・前後の空白をそろえる。
 
@@ -324,6 +339,7 @@ def tidy_columns(names):
         t = "" if n is None else str(n)              # 列名 0 を空にしない（0 or "" は "" になる）
         if t.strip() and _NONAME.match(t.strip()):              # Unnamed: 3・col_4・nan は「列<番号>」に
             t = f"列{i + 1}"
+        t = _drop_english(t)
         t = t.replace("\n", "_").replace("\r", "")
         t = unicodedata.normalize("NFKC", t)       # （）→() ＡＢ→AB １→1
         t = _SPACES.sub("", t).strip("_ :：-")
@@ -341,7 +357,7 @@ def tidy_columns(names):
 _BAD_NAME = re.compile(r"^(Unnamed:|\d+$|nan$|col_\d+$)")
 # 名前の無い列（1つでもあれば整形版で「列<番号>」にする）。pandas が振る番号（0・1・2…）も
 # 名前が無いのと同じ。4桁の数（2024・2025）は年の見出しなので名前として残す。
-_NONAME = re.compile(r"^(Unnamed:\s*\d+.*|nan|None|col_\d+|\d{1,2})$")
+_NONAME = re.compile(r"^(Unnamed:\s*\d+.*|nan([._]\d+)?|None|col_\d+|\d{1,2})$")
 _EMPTY = {"", "nan", "none", "nat"}
 
 
@@ -431,20 +447,86 @@ def tidy_frame(df):
             return _unfold_by_sheet(df)
         got = unfold(df.reset_index(drop=True), look=30)
         if got is None or got.empty or header_lost(got.columns):
-            return None
-        return got
+            got = None
+        return pick_better(got, rebuilt(df))
     out = df.copy()
     out.columns = tidy_columns(out.columns)
+    # 名前の無い列（列3）は、中身から名前を推す（コード・銘柄名・番号・％・左端の区分 …）
+    from . import headers
+    blank = ["" if re.fullmatch(r"列\d+", str(c)) else str(c) for c in out.columns]
+    if any(not b for b in blank):
+        try:
+            got = headers.infer(out, blank)
+            used, names = {}, []
+            for i, n in enumerate(got):
+                n = n or str(out.columns[i])
+                k = used.get(n, 0)
+                used[n] = k + 1
+                names.append(n if k == 0 else f"{n}_{k + 1}")
+            out.columns = names
+        except Exception:
+            pass
     for c in numeric_columns(out, skip=is_code_column):
         out[c] = [to_number(v) for v in out[c]]
     # 全行が空の列は整形版からだけ外す（元のシートには残っている）
     empty = _empty_columns(out)
     if empty and len(empty) < len(out.columns):
         out = out.drop(columns=empty)
-    return out
+    return pick_better(out, rebuilt(df))
 
 
 SHEET_COL = "_シート"     # 複数シートのExcelを縦に積んだ表の「どのシートか」の列
+
+
+def rebuilt(df, grid=False):
+    """core/headers.py で見出しを組み直した表（数の列は数にする）。できなければ None。
+    grid=True なら df は header=None で読んだ格子。"""
+    from . import headers
+    try:
+        g = df if grid else headers.grid_from_frame(df.reset_index(drop=True))
+        out = headers.rebuild(g)
+    except Exception:
+        return None
+    if out is None or out.empty or len(out.columns) < 2:
+        return None
+    out = out.loc[:, [c for c in out.columns if not all(
+        str(v).strip().lower() in _EMPTY for v in out[c])]]
+    for c in out.columns:
+        if re.search(r"(年月|日付|年月日)$", str(c)):
+            out[c] = _excel_dates(out[c], month=str(c).endswith("年月"))
+    for c in numeric_columns(out, skip=is_code_column):
+        out[c] = [to_number(v) for v in out[c]]
+    return out.reset_index(drop=True)
+
+
+def _excel_dates(col, month=False):
+    """Excelの日付の通し番号（46023 = 2026-01-01）で入っている「年月」「日付」の列を日付の文字にする。
+    9割以上が 20000〜60000 の整数のときだけ変える（それ以外はそのまま）。"""
+    import datetime as _dt
+    vals = [str(v).strip() for v in col]
+    nums = [v for v in vals if re.fullmatch(r"\d{5}(\.0)?", v)]
+    filled = [v for v in vals if v and v.lower() not in _EMPTY]
+    if not filled or len(nums) / len(filled) < 0.9 or not all(20000 <= float(v) <= 60000 for v in nums):
+        return col
+    base = _dt.date(1899, 12, 30)
+    out = []
+    for v in vals:
+        if re.fullmatch(r"\d{5}(\.0)?", v):
+            d = base + _dt.timedelta(days=int(float(v)))
+            out.append(d.strftime("%Y-%m") if month else d.isoformat())
+        else:
+            out.append(v)
+    return out
+
+
+def pick_better(old, new):
+    """列名の良いほうを返す（core/headers.better）。どちらも無ければ None。"""
+    from . import headers
+    if new is None:
+        return old
+    if old is None:
+        return new if headers.noname(new.columns) < len(new.columns) else None
+    return new if headers.better(list(old.columns), list(new.columns)) else old
 
 
 def _unfold_by_sheet(df):
@@ -456,6 +538,9 @@ def _unfold_by_sheet(df):
         body = part.drop(columns=[SHEET_COL]).reset_index(drop=True)
         got = unfold(body, look=30)
         if got is None or got.empty or header_lost(got.columns):
+            got = None
+        got = pick_better(got, rebuilt(body))
+        if got is None:
             continue
         got.insert(0, SHEET_COL, name)
         parts.append(got)
@@ -486,6 +571,8 @@ def tidy_payload(job, payload, limit=400):
         df = payload[sheet]
         if getattr(df, "columns", None) is None:
             continue
+        if getattr(df, "attrs", {}).get("no_tidy"):
+            continue                      # 読み直した版が別にある（罫線から読んだPDFの表）
         if "エラー" in list(df.columns) or "結果" in list(df.columns):
             continue                      # 取れなかったお知らせの表は整えない
         why = needs_tidy(df.columns, df)
@@ -494,6 +581,11 @@ def tidy_payload(job, payload, limit=400):
         out = tidy_frame(df)
         if out is None or out.empty:
             continue
+        from . import headers
+        nn = headers.noname(out.columns)
+        frag = headers.score(out.columns) - 3 * nn
+        if frag >= 3 * max(2, int(len(out.columns) * 0.3)) or (nn >= len(out.columns) * 0.5 and frag):
+            continue                      # 列名が切れ端ばかり・半分以上が名前なし＝表の形ではない（文書・行列の表）。作らない
         key = tidy_name(name, set(payload))
         payload[key] = out
         added += 1

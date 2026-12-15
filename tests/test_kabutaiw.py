@@ -319,10 +319,15 @@ class TestTimeseries:
                     ["2026年11月27日報告分", "300", "400"],
                 ]).to_excel(w, sheet_name=name[:31], index=False, header=False)
         got = K.read_timeseries(buf.getvalue())
-        assert len(got) == 4
+        assert len([k for k in got if not k.endswith("_整形")]) == 4
         for name in K.TIMESERIES_SHEETS.values():
             df = got[name]
             assert list(df["報告週"]) == ["平成23年1月7日報告分", "2026年11月27日報告分"]
+            assert list(df.columns)[1] == "列1"            # 元のシートの列名は今までどおり
+            # 見出しをつないだ版も足す（2026-12-16）
+            tidy = got[name + "_整形"]
+            assert list(tidy.columns) == ["報告週", "取引所上場銘柄", "その他"]
+            assert tidy.iloc[0]["取引所上場銘柄"] == 100
 
     def test_見出しだけで中身が無ければ出さない(self):
         import io
