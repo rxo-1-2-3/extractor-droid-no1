@@ -207,6 +207,7 @@ quant_sniper/
 │   ├── operations_history.py DBに記録された原本・失敗の来歴と、日次運用レポート。
 │   ├── pageguide.py       各ページの使い方説明。共通ヘッダーが page キーで引いて画面上部に出す。
 │   ├── pdfconvert.py      PDFを自動解析してスプレッドシート(xlsx)に変換する
+│   ├── pdflayout.py       PDFの統計表を文字の位置から読む（月報の表に列名を付ける・文書のPDFの見分け）
 │   ├── pdfparse.py        JPXの相場表PDFを表にする。相場表はコードの後ろの注記記号（D/#/N/C/V/T。意味は未確認）も「注記」列に残す
 │   ├── preferences.py     設定画面の項目・検証・画面に渡してよい値
 │   ├── pricerange.py      値幅制限（東証公式ルール表・制限値幅/ストップ高安の純計算。低位株のストップ安は0.1円が下限）
@@ -419,6 +420,7 @@ quant_sniper/
 │   ├── test_operations_browser.py 運用ページをブラウザで動かすテスト
 │   ├── test_operations_tools.py 取得プリセット・履歴・台帳・Excel出力のテスト
 │   ├── test_pdf_progress.py PDF解析中の進捗表示。
+│   ├── test_pdflayout.py  PDFの統計表を文字の位置から読む。
 │   ├── test_preferences.py 設定画面（単独・ポータル・旧データ・フィボナッチ）のテスト
 │   ├── test_progress_display.py PowerShell と画面の「進み具合」がずれないこと（2026-12-12 の実行ログ）。
 │   ├── test_reuse_resume.py 原本の再利用・分割保存・続きからを、実際の抽出ループの中で確かめる。
@@ -453,6 +455,7 @@ quant_sniper/
 │       ├── jpx_simple_search_form.html テスト用の実物：上場銘柄の簡易検索フォーム
 │       ├── jscc_fmi_pdf2.html テスト用の実物：JSCC定量開示のページ
 │       ├── jsda_kabutaiw_index.html テスト用の実物：日証協 株券等貸借（週間）の一覧ページ
+│       ├── stat_table_sample.pdf テスト用の見本：月報に似た統計表のPDF（こちらで作ったもの）
 │       ├── tdnet_list_001_20261208.html テスト用の実物：TDnetの一覧ページ
 │       └── tdnet_main_00.html テスト用の実物：TDnetの入口ページ
 └── tools/
@@ -482,7 +485,7 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **188個**（`app.py`・`cli.py` ほか直下2個、`core/` の87個、`tools/` の25個、`tests/` の74個）。
+Pythonファイルは合計 **190個**（`app.py`・`cli.py` ほか直下2個、`core/` の88個、`tools/` の25個、`tests/` の75個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
