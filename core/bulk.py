@@ -1755,6 +1755,39 @@ def _recent_pdf_by_date(template, back=12):
     return None, None, None
 
 
+def _add_layout_tables(job, payload, sheet, raw):
+    """統計PDF（JPX・名証の月報）を文字の位置から読み直した版を、表ごとに別のシートで足す。
+    罫線から読んだ元のシートは列名が細切れになる（2026-12-15）。元はそのまま残す。
+    月報16・17 は一覧の形なので、行ごとに読む「<名前>_一覧」。横結合（JPXマスター）には入れない。"""
+    from . import pdflayout as L
+    try:
+        if sheet.startswith("月報16"):
+            got = [("一覧", L.read_event_list(raw))]
+        elif sheet.startswith("月報17"):
+            got = [("一覧", L.read_rights_list(raw))]
+        else:
+            got = [(L.table_key(title, i), df) for i, (title, df) in enumerate(L.read_pdf(raw))]
+    except Exception as e:
+        job.log("warn", f"{sheet}: 文字の位置から読み直せませんでした（{_short_err(e)}）")
+        return 0
+    n = 0
+    for key, df in got:
+        if df is None or df.empty:
+            continue
+        name = base = safe_sheet_name(f"{sheet}_{key}")
+        k = 2
+        while name in payload:
+            name = safe_sheet_name(f"{base}_{k}")
+            k += 1
+        df = df.astype(str).replace({"nan": ""})
+        df.attrs["no_merge"] = True
+        payload[name] = df
+        n += 1
+    if n:
+        job.log("info", f"{sheet}: 文字の位置から読み直した表を {n} 枚足しました（列名は見出しから付けた）")
+    return n
+
+
 def _fetch_jpx_pdf(job, payload, page_cache):
     from .pdfparse import PARSERS
     for t in JPX_PDF_TARGETS:
@@ -1795,6 +1828,8 @@ def _fetch_jpx_pdf(job, payload, page_cache):
             if used != t["parser"]:
                 job.log("warn", f"{sheet}: {t['parser']} では読めず {used} で抽出しました")
             payload[sheet] = df
+            if sheet.startswith("月報"):
+                _add_layout_tables(job, payload, sheet, raw)
             # 証券コードを持つ相場表（quotes：前場/後場四本値・VWAP）は
             # 横結合マスターに載せられるよう、CSVとしても保存・登録する
             if used == "quotes" and "証券コード" in df.columns:
@@ -1829,6 +1864,8 @@ def _merge_by_code(job, payload):
     for sheet, df in list(payload.items()):
         if not isinstance(df, pd.DataFrame) or df.empty:
             continue
+        if df.attrs.get("no_merge"):
+            continue                       # 読み直した版（元の表と同じ中身）は横結合に入れない
         col = _code_column(df)
         if col is None:
             # 配布Excelは見出しなしで読んでいるため、上から20行を走査して見出し行を探す
@@ -1947,10 +1984,35 @@ def _fetch_jpx_index_files(job, payload, page_cache, cap=40):
             elif ext.startswith("xls"):
                 df = _read_excel_bytes(raw, "." + ext)
             else:
+                # 指数のPDFは、構成銘柄の一覧・数字の表・文書（算出要領・ロゴの手引き）が混ざる。
+                # 文書を罫線から読むと列名が「指 数 で す 。」のように細切れになっていた（2026-12-15）。
+                #  1) 証券コードの一覧 → そのまま（横に組が並ぶ一覧は縦に並べ直す）
+                #  2) 数字の表 → 文字の位置から読んだ表（指数F_<名前>_<番号>）
+                #  3) どちらでもない → 文書なので表にしない（原本のPDFは保存済み）
                 from .pdfparse import parse_tables, parse_raw
+                from . import pdflayout as L
                 df = parse_tables(raw)
                 if df is None or df.empty:
                     df = parse_raw(raw)
+                stacked = None
+                if df is not None and not df.empty:
+                    stacked = L.unstack_code_groups(df)
+                    if stacked is None:
+                        stacked = L.fix_old_new_columns(df)
+                if stacked is not None:
+                    df = stacked
+                elif df is None or df.empty or _code_column(df) is None or L.looks_like_document(df):
+                    # 見出しが付かない列ばかりの表（ファクトシートの図の数字など）は表にしない
+                    tables = [(t, d) for t, d in L.read_pdf(raw, min_rows=3) if L.named_share(d) >= 0.6]
+                    for ti, (title, tdf) in enumerate(tables):
+                        name = safe_sheet_name(f"指数F_{label[:14]}_{L.table_key(title, ti)}")
+                        while name in payload:
+                            name = safe_sheet_name(name[:28] + f"_{ti + 2}")
+                        payload[name] = tdf.astype(str).replace({"nan": ""})
+                        job.rows += len(tdf)
+                    if not tables:
+                        job.log("info", f"{label}: 文書のPDFなので表にしません（原本は output/raw に保存）")
+                    df = None
             if df is not None and not df.empty:
                 name = safe_sheet_name(f"指数F_{label[:18]}")
                 base, k = name, 2
@@ -3687,6 +3749,16 @@ _NSE_ROW_SHEETS = {"名証_月報株式投信": ["株式投信_売買高売買�
 
 
 def _nse_row_tables(job, payload, label, raw):
+    if label.startswith("名証_月報"):
+        from . import pdflayout as L
+        try:
+            for i, (title, df) in enumerate(L.read_pdf(raw)):
+                name = safe_sheet_name(f"{label}_p{i + 1}")
+                df = df.astype(str).replace({"nan": ""})
+                df.attrs["no_merge"] = True
+                payload[name] = df
+        except Exception as e:
+            job.log("warn", f"{label}: 文字の位置から読み直せませんでした（{_short_err(e)}）")
     for key in _NSE_ROW_SHEETS.get(label, []):
         try:
             from .pdfparse import parse_nse_rows

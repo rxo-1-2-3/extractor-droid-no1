@@ -3,7 +3,7 @@
 > 基準: main `f9b8a62`（2026-12-13 時点）。この資料は、コードと SPEC_PROMPT.md から機械的に作った一覧です。
 
 
-配布される（Git で管理している）ファイルは **340個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
+配布される（Git で管理している）ファイルは **343個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
 
 
 - 役割は SPEC_PROMPT.md 4-1 の説明を写したもの。主な処理は、そのファイルのトップレベルの関数・クラス名（`_` で始まる内部用は除く）。関係は import・テンプレート・`url_for` から数えたもの（動的な import は数えていない）。
@@ -37,7 +37,7 @@
 | `stop_all.bat` | ダブルクリックで終了（tools/launcher.py stop）。このフォルダの本体だけを、取得中なら保存を待ってから止める | — | — | 起動・終了の手順が変わる。USER_MANUAL と TROUBLESHOOTING も直す。BAT は英数字だけ・CRLF | 使用中 |
 | `起動.bat` | ダブルクリックで起動（Python探し→.venv用意→ライブラリ導入→ブラウザ起動まで一括。setup/launch.ps1 を呼ぶだけ） | — | — | 起動・終了の手順が変わる。USER_MANUAL と TROUBLESHOOTING も直す。BAT は英数字だけ・CRLF | 使用中 |
 
-## core/（88個）
+## core/（89個）
 
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
@@ -103,6 +103,7 @@
 | `core/operations_history.py` | DBに記録された原本・失敗の来歴と、日次運用レポート。 | `public_url`、`public_note`、`market_history`、`market_original`、`bulk_history`、`job_history`、`daily_workbook` | 使う: `core/operations.py`、`core/utils.py`<br>使われる: `app.py`、`tests/test_operations_tools.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/pageguide.py` | 各ページの使い方説明。共通ヘッダーが page キーで引いて画面上部に出す。 | `guide_for`、`pages_with_guide` | 使われる: `app.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/pdfconvert.py` | PDFを自動解析してスプレッドシート(xlsx)に変換する | `write_sheets_xlsx`、`convert_pdf_file`、`convert_pdf_bytes` | 使う: `core/pdfparse.py`、`core/utils.py`<br>使われる: `app.py`、`core/bulk.py`、`core/runner.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
+| `core/pdflayout.py` | PDFの統計表を文字の位置から読む（罫線で読むと列名が細切れになる月報の表用）。数字の右端で列をそろえ、最初の行の上の見出しから列名を付ける。文書のPDFかどうかの見分けも | `read_pdf`、`read_page`、`read_event_list`、`read_rights_list`、`looks_like_document`、`unstack_code_groups`、`fix_old_new_columns`、`named_share` | 使われる: `core/bulk.py`、`tests/test_pdflayout.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES。元のシート（罫線で読んだ表）は残す | 使用中 |
 | `core/pdfparse.py` | JPXの相場表PDFを表にする。相場表はコードの後ろの注記記号（D/#/N/C/V/T。意味は未確認）も「注記」列に残す | `extract_text_lines`、`parse_quotes`、`parse_tables`、`parse_raw`、`parse_nse_daily`、`parse_nse_monthly`、`parse_boq`、`parse_estset` ほか1 | 使われる: `core/bulk.py`、`core/pdfconvert.py`、`core/stqbar.py`、`tests/test_pdf_progress.py`、`tests/test_short_selling_pdf.py`、`tools/factcheck.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/preferences.py` | 設定画面の項目・検証・画面に渡してよい値 | `public_settings`、`settings_fields`、`validate_preferences`、`appearance_settings`、`feeds_for`、`portal_tabs`、`nav_groups` | 使う: `core/change_alerts.py`、`core/formats.py`、`core/scheduler.py`、`core/settings.py`<br>使われる: `app.py`、`core/consolelog.py`、`core/jobs.py`、`tests/test_feedfinder.py`、`tests/test_feeds_recommended.py`、`tests/test_fields_api.py`、`tests/test_formats.py`、`tests/test_kabutaiw.py` ほか6 | 設定を変えたら CONFIGURATION と SPEC 第12章 | 使用中 |
 | `core/pricerange.py` | 値幅制限（東証公式ルール表・制限値幅/ストップ高安の純計算。低位株のストップ安は0.1円が下限） | `limit_width`、`price_range`、`table_rows` | 使われる: `core/bulk.py`、`core/candidates.py`、`core/ledger.py`、`core/limitexpand.py`、`core/normalize.py`、`tests/test_formats.py`、`tests/test_limitexpand.py`、`tests/test_ticksize.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
@@ -292,7 +293,7 @@
 | `docs/抽出先台帳_追加確認_2026-12-15.csv` | 2026-12-15 に直したあとのコードで、7グループ（JPXのブラウザで描くページ・関連指数CSV・JPX指数値・JPXニュース・JSCC・取引所統計・地方取引所）を取り直した記録（252シート） | — | — | 画面の「抽出先台帳」は読まない（名前の形が違う） | 使用中 |
 | `docs/抽出先台帳_追加確認_2026-12-15.md` | 上の読み物版（直すもの 0・整形版で解決・取得先のデータの形・異常ではない の内訳） | — | — |  | 使用中 |
 
-## tests/（69個）
+## tests/（70個）
 
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
@@ -349,6 +350,7 @@
 | `tests/test_operations_browser.py` | 運用ページをブラウザで動かすテスト | `OperationsBrowserTest` | 使う: `app.py`、`core/market225.py`、`core/settings.py`、`core/store.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_operations_tools.py` | 取得プリセット・履歴・台帳・Excel出力のテスト | `OperationsToolsTest` | 使う: `app.py`、`core/acquisition_presets.py`、`core/market225.py`、`core/operations_history.py`、`core/settings.py`、`core/store.py`、`core/utils.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_pdf_progress.py` | PDF解析中の進捗表示。 | `fake_job`、`info`、`TestPdfProgress`、`TestExtractTextLines`、`TestParsePdfBest`、`test_実物` | 使う: `core/bulk.py`、`core/jaxquote.py`、`core/pdfparse.py` | テストを変えたら TEST_REPORT | テスト |
+| `tests/test_pdflayout.py` | PDFの統計表を文字の位置から読む（見出し・まとめ見出し・単位・▲・日付の範囲・文書の見分け・構成銘柄の並べ直し・旧/新の列）。 | `test_見出しから列名を付ける` ほか8 | 使う: `core/pdflayout.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_preferences.py` | 設定画面（単独・ポータル・旧データ・フィボナッチ）のテスト | `PreferencesTest` | 使う: `app.py`、`core/jobs.py`、`core/jpxreference.py`、`core/preferences.py`、`core/settings.py`、`core/store.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_progress_display.py` | PowerShell と画面の「進み具合」がずれないこと（2026-12-12 の実行ログ）。 | `TestProgress`、`TestActivity`、`TestSettle`、`TestJpxStops` | 使う: `core/bulk.py`、`core/jobs.py`、`core/runner.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_reuse_resume.py` | 原本の再利用・分割保存・続きからを、実際の抽出ループの中で確かめる。 | `make_job`、`run`、`text`、`rawdir`、`TestReuseRaw`、`TestResume`、`TestChunkInLoop`、`TestFieldsInLoop` | 使う: `core/bulk.py`、`core/cache.py`、`core/chunk.py`、`core/exporter.py`、`core/jpxquote.py` | テストを変えたら TEST_REPORT | テスト |
@@ -371,7 +373,7 @@
 | `tests/test_weekly_trigger.py` | 週次トリガー（曜日を決めて週1回）の判定。 | `biz`、`ok`、`TestParse`、`TestFire`、`TestHoliday`、`TestSkipReasons`、`TestNextRun`、`TestSettings` ほか1 | 使う: `core/preferences.py`、`core/scheduler.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_xls_and_lending.py` | 旧Excel（.xls）の読み込みと、日証協の貸借アーカイブの積み方。 | `no_pandas_xls`、`TestReadExcel`、`TestLendStore`、`TestArchives`、`test_pdのread_excelを直接使うのは新形式だけの所に限る` | 使う: `core/bulk.py`、`core/cache.py`、`core/kabutaiw.py`、`core/lendstore.py`、`core/utils.py` | テストを変えたら TEST_REPORT | テスト |
 
-## tests/fixtures/（14個）
+## tests/fixtures/（15個）
 
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
@@ -387,6 +389,7 @@
 | `tests/fixtures/jpx_simple_search_form.html` | テスト用の実物：上場銘柄の簡易検索フォーム | — | — | テストを変えたら TEST_REPORT | テスト用の実物 |
 | `tests/fixtures/jscc_fmi_pdf2.html` | テスト用の実物：JSCC定量開示のページ | — | — | テストを変えたら TEST_REPORT | テスト用の実物 |
 | `tests/fixtures/jsda_kabutaiw_index.html` | テスト用の実物：日証協 株券等貸借（週間）の一覧ページ | — | — | テストを変えたら TEST_REPORT | テスト用の実物 |
+| `tests/fixtures/stat_table_sample.pdf` | テスト用の見本：月報に似た統計表のPDF（こちらで作ったもの。実物ではない） | — | — | テストを変えたら TEST_REPORT | テスト用の見本 |
 | `tests/fixtures/tdnet_list_001_20261208.html` | テスト用の実物：TDnetの一覧ページ | — | — | テストを変えたら TEST_REPORT | テスト用の実物 |
 | `tests/fixtures/tdnet_main_00.html` | テスト用の実物：TDnetの入口ページ | — | — | テストを変えたら TEST_REPORT | テスト用の実物 |
 
