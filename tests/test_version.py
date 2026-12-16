@@ -181,3 +181,59 @@ class TestApi(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMixedCode(unittest.TestCase):
+    """起動したあとでファイルを入れ替えたら、取得を始めない。
+
+    2026-12-16 の実機：動かしたまま ZIP を上書きし、読み込み済みの古い chunk.py と、
+    あとから読み込んだ新しい jpxdetail.py が混ざって JPX銘柄詳細が TypeError で落ちた。
+    """
+
+    def test_nothing_changed(self):
+        self.assertEqual(version.changed_since_boot(version.source_snapshot()), [])
+
+    def test_changed_added_and_removed_files_are_listed(self):
+        boot = dict(version.source_snapshot())
+        boot["core/chunk.py"] = (1, 1)                 # 中身が違う
+        boot["core/old_module.py"] = (10, 10)          # 今は無い
+        del boot["core/jpxdetail.py"]                  # 起動のあとで増えた
+        self.assertEqual(version.changed_since_boot(boot),
+                         ["core/chunk.py", "core/jpxdetail.py", "core/old_module.py"])
+
+    def test_zip_time_older_than_start_is_still_caught(self):
+        """解凍したファイルの時刻が起動より古くても、変わったことは分かる。"""
+        boot = dict(version.source_snapshot())
+        size, mtime = boot["core/chunk.py"]
+        boot["core/chunk.py"] = (size, mtime + 3600)    # 起動時はもっと新しい時刻だった
+        self.assertEqual(version.changed_since_boot(boot), ["core/chunk.py"])
+
+    def test_banner_hint(self):
+        with mock.patch.object(version, "changed_since_boot", lambda: ["core/chunk.py"]):
+            hint = version.stale_hint(version.build_info())
+        self.assertIn("core/chunk.py", hint)
+        self.assertIn("再起動", hint)
+
+    def test_message(self):
+        msg = version.mixed_code_message(["a.py", "b.py", "c.py", "d.py", "e.py"])
+        self.assertIn("a.py・b.py・c.py ほか2個", msg)
+        self.assertIn("起動し直して", msg)
+
+    def test_job_does_not_start(self):
+        import threading
+        from core import bulk, runner
+        from core import jobs as jobmod
+        called = []
+        job = jobmod.Job("jpxdetail", ["5938"], {})
+        job.stop_flag = threading.Event()
+        with mock.patch.object(version, "changed_since_boot", lambda: ["core/chunk.py"]), \
+             mock.patch.dict(bulk.BULK, {"jpxdetail": lambda j: called.append(1) or {}}), \
+             mock.patch.object(jobmod.store, "record_job", lambda *a, **k: None), \
+             mock.patch.object(jobmod.store, "record_failures", lambda *a, **k: None), \
+             mock.patch.object(jobmod.store, "save_job_log", lambda *a, **k: None, create=True), \
+             mock.patch.object(runner, "_write_lineage", lambda j: None):
+            runner._run_job_impl(job)
+        self.assertEqual(called, [])
+        self.assertEqual(job.state, "error")
+        self.assertIn("起動し直してください", job.note)
+        self.assertTrue(any("core/chunk.py" in x["msg"] for x in job.logs))

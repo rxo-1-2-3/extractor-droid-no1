@@ -51,4 +51,5 @@
 - `health_check.bat`。何も変えない・取得先には出ない。NG が出たら [TROUBLESHOOTING](TROUBLESHOOTING.md)。
 
 ## 7. 更新する
-- 新しい ZIP を展開して上書きする。`settings.json`・`data/`・`output/` は残す。そのあと `setup.bat` を1回。
+- **先にツールを閉じる**（黒い画面を閉じるか `stop_all.bat`）。動かしたまま上書きすると、古いコードと新しいコードが混ざる。2026-12-16 からは、起動したあとでファイルが入れ替わっていると取得を始めずに「起動し直してください」と出る。
+- 新しい ZIP を展開して上書きする。`settings.json`・`data/`・`output/` は残す。そのあと `setup.bat` を1回。起動し直す。

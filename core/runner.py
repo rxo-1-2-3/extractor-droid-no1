@@ -498,6 +498,18 @@ def _run_job_impl(job):
             pass
     job.log("info", f"モード「{meta['label']}」開始 / 対象 {job.total} 件")
 
+    # 起動したあとでファイルを入れ替えていたら取得しない（古いコードと新しいコードが混ざる）
+    try:
+        from . import version as _version
+        changed = _version.changed_since_boot()
+    except Exception:
+        changed = []
+    if changed:
+        msg = _version.mixed_code_message(changed)
+        job.log("error", msg)
+        job.finish("error", "ツールを起動し直してください（起動後にファイルが入れ替わっています）")
+        return
+
     try:
         if meta["engine"] == "batch":
             run_batch(job, fmt)
