@@ -879,6 +879,8 @@ def fetch_jpxdetail(job) -> dict[str, pd.DataFrame]:
     fail_count = 0
     miss_count = 0                      # 検索に当たらなかった件数
     fail_streak = int(opts.get("fail_streak", 10) or 10)
+    failed: dict[str, Exception] = {}   # 取れなかった銘柄 → 最後のエラー（取り直しのあとで記録する）
+    halted = False                      # アクセス制限・連続失敗で止めた（取り直さない）
     sp.add({safe_sheet_name("JPX詳細_基本情報"): all_basic,
             safe_sheet_name("JPX詳細_適時開示"): all_disc,
             safe_sheet_name("JPX詳細_縦覧書類"): all_filings,
@@ -934,26 +936,32 @@ def fetch_jpxdetail(job) -> dict[str, pd.DataFrame]:
             # 429/403 等のアクセス制限 → 即停止
             ok = False
             job.log("error", f"JPX詳細：{code4} で停止（{e}）")
+            failed[code4] = e
+            halted = True
             break
 
         except SearchFormReturned as e:
             # 検索自体が通っていない。全銘柄で同じことが起きるので早めに止める。
             ok = False
             fail_count += 1
+            failed[code4] = e
             job.log("warn", f"  {code4}：{e}")
             if fail_count >= 3:
                 job.log("error",
                         "JPX詳細：検索が成立していません（検索条件入力フォームが返ってきます）。"
                         f"保存した JPX詳細_検索フォーム戻り_{code4}.html を確認してください。"
                         "取得を停止します")
+                halted = True
                 break
 
         except Exception as e:
             ok = False
             fail_count += 1
+            failed[code4] = e
             job.log("warn", f"  {code4}：取得失敗（{e}）")
             if fail_streak > 0 and fail_count >= fail_streak:
                 job.log("error", f"JPX詳細：連続{fail_count}件失敗。取得を停止します")
+                halted = True
                 break
 
         job.done = idx
@@ -966,6 +974,61 @@ def fetch_jpxdetail(job) -> dict[str, pd.DataFrame]:
             sp.done(code4)             # 上限行数に達したら一旦ファイルに保存して続ける
         if idx < len(tickers) and not job.stop_flag.is_set():
             time.sleep(sleep_sec)
+
+    # 一時的なエラー（502・503・接続切れ）で取れなかった銘柄を、最後に1回だけ取り直す。
+    # アクセス制限（403・429）や連続失敗で止めたとき・停止ボタンのときは取り直さない。
+    again = [c for c, e in failed.items() if chunk.is_transient(e)]
+    if again and not halted and not job.stop_flag.is_set():
+        wait = chunk.retry_wait_seconds(opts)
+        job.log("info", f"JPX詳細：一時的なエラーで取れなかった {len(again)} 銘柄を、"
+                        f"{wait}秒待ってからもう1回だけ取り直します")
+        if chunk.wait_before_retry(job, wait):
+            got_back = streak = 0
+            for code4 in again:
+                if job.stop_flag.is_set():
+                    break
+                job.current = f"{code4}（取り直し）"
+                opener = urllib.request.build_opener(
+                    urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+                try:
+                    result = _fetch_detail_for_ticker(opener, code4, sleep_sec,
+                                                      opts=opts, counter=hits)
+                except RuntimeError as e:
+                    failed[code4] = e
+                    job.log("error", f"JPX詳細：取り直し中に {code4} で停止（{e}）")
+                    break
+                except Exception as e:
+                    failed[code4] = e
+                    streak += 1
+                    job.log("warn", f"  {code4}：取り直しても取れませんでした（{e}）")
+                    if streak >= 5:
+                        job.log("warn", "JPX詳細：取り直しも5件続けて失敗したので、ここでやめます")
+                        break
+                else:
+                    streak = 0
+                    got_back += 1
+                    failed.pop(code4, None)
+                    if result is not None:
+                        all_basic.append(result["basic_info"])
+                        all_disc.extend(result["disclosures"])
+                        all_filings.extend(result["filings"])
+                        all_stat.extend(result["statutory"])
+                        all_gov.extend(result["governance"])
+                        all_files.extend(result["disc_files"])
+                    sp.done(code4)
+                    job.rows = (len(all_basic) + len(all_disc) + len(all_filings)
+                                + len(all_stat) + len(all_gov) + len(all_files))
+                time.sleep(sleep_sec)
+            job.log("success" if got_back == len(again) else "info",
+                    f"JPX詳細：取り直し {len(again)} 銘柄のうち {got_back} 銘柄を取れました")
+
+    # 最後まで取れなかった銘柄は「失敗」として残す（画面の失敗の数・取得記録・再実行ボタン）
+    for code4, e in failed.items():
+        chunk.record_failure(job, code4, e, source="JPX詳細")
+    if failed:
+        job.log("warn", f"JPX詳細：取れなかった銘柄 {len(failed)} 件"
+                        f"（{'・'.join(list(failed)[:10])}{' ほか' if len(failed) > 10 else ''}）。"
+                        "「失敗した銘柄だけ再実行」で取り直せます")
 
     sp.finish(complete=not (job.stop_flag.is_set() or job.done < len(tickers)))
 

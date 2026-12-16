@@ -580,7 +580,9 @@ def _run_job_impl(job):
                 job.log("warn", f"Google送信に失敗（ローカル保存は完了）: {str(e)[:140]}")
 
         if meta["engine"] != "browser":
-            state, note = "done", ""
+            # 一括の取得でも、銘柄ごとの失敗があれば数を出す（黙って抜けない）
+            state = "done"
+            note = f"失敗 {len(job.failures)} 件" if job.failures else ""
         elif aborted:
             state = "error"
             note = f"{len(job.failures)} 銘柄が連続失敗したため打ち切りました"

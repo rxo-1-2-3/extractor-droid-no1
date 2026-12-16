@@ -268,3 +268,67 @@ class Splitter:
         more = "…" if len(self.parts) > 3 else ""
         return (f"{self.label}：大きいので {len(self.parts)}本に分けて保存しました"
                 f"（{self.flushed_rows:,}行／{names}{more}）")
+
+
+# 一時的なエラー（相手のサーバーが一時的に返事できない・接続が切れた）。
+# 2026-12-13〜14 の JPX銘柄詳細では、502 Bad Gateway・503・接続の強制切断などで
+# 44 銘柄が取れなかった。数分だけまとめて落ちる時間があり、時間をおけば取れる。
+# 403・429（アクセス制限）は含めない。これは今までどおり即停止する（理念1）。
+TRANSIENT_HTTP = (500, 502, 503, 504)
+
+
+def is_transient(e) -> bool:
+    """取り直してよい一時的なエラーか。"""
+    import http.client
+    import socket
+    import ssl
+    import urllib.error
+    if isinstance(e, urllib.error.HTTPError):
+        return e.code in TRANSIENT_HTTP
+    if isinstance(e, urllib.error.URLError):          # 接続できない・切られた（WinError 10054 など）
+        return True
+    return isinstance(e, (ConnectionError, TimeoutError, socket.timeout,
+                          http.client.IncompleteRead, http.client.RemoteDisconnected,
+                          ssl.SSLError))
+
+
+def wait_before_retry(job, seconds) -> bool:
+    """取り直しの前に待つ。停止ボタンが押されたら False。"""
+    import time
+    for _ in range(max(0, int(seconds))):
+        if job.stop_flag.is_set():
+            return False
+        time.sleep(1)
+    return not job.stop_flag.is_set()
+
+
+def retry_wait_seconds(opts) -> int:
+    try:
+        return max(0, int((opts or {}).get("retry_wait_sec", 30)))
+    except (TypeError, ValueError):
+        return 30
+
+
+def record_failure(job, code4, reason, *, source, url=""):
+    """取れなかった銘柄を、ジョブの失敗一覧と取得記録（manifest）に残す。
+
+    ログに1行出すだけだと、あとで「どの銘柄が・なぜ」抜けたのか分からない
+    （2026-12-13〜14 の JPX銘柄詳細で 42 銘柄が黙って抜け、出力からは理由が追えなかった）。
+    ・job.fail → 画面の「失敗」の数・「失敗した銘柄だけ再実行」・DB の failures 表
+    ・manifest.failed → output/manifest/ の取得記録（シート名＝銘柄コード）
+    出力の Excel にはシートを足さない（仲良し君が読む冊のシート構成を変えない）。
+    """
+    reason = str(reason)
+    fail = getattr(job, "fail", None)
+    try:
+        if callable(fail):
+            fail(code4, reason)
+        else:
+            job.log("warn", f"  {code4}：取得失敗（{reason}）")
+    except Exception:
+        job.log("warn", f"  {code4}：取得失敗（{reason}）")
+    try:
+        from . import manifest
+        manifest.failed(str(code4), reason=reason, source=source, url=url)
+    except Exception:
+        pass

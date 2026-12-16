@@ -3,7 +3,7 @@
 > 基準: main `f9b8a62`（2026-12-13 時点）。この資料は、コードと SPEC_PROMPT.md から機械的に作った一覧です。
 
 
-配布される（Git で管理している）ファイルは **350個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
+配布される（Git で管理している）ファイルは **351個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
 
 
 - 役割は SPEC_PROMPT.md 4-1 の説明を写したもの。主な処理は、そのファイルのトップレベルの関数・クラス名（`_` で始まる内部用は除く）。関係は import・テンプレート・`url_for` から数えたもの（動的な import は数えていない）。
@@ -56,7 +56,7 @@
 | `core/candidates.py` | 翌営業日のS高/S安候補（pick_up / pick_down）。v3ルールの①②④のみ機械判定（③材料・配分・手動追加は人の判断）。しきい値は台帳306件から逆算（①:sr≥0.90、②④:逆行の許容0.05）。JAX夜間の銘柄リストがあれば基準値段・ストップ値段を公式値で判定（権利落ち・値幅拡大に対応）。別日のリストは一致率で検出して使わない | `next_business_day`、`load_night`、`load_sources`、`pick_up`、`pick_down`、`to_frame` | 使う: `core/pricerange.py`<br>使われる: `app.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/catalog.py` | JPX配布ファイル目録を索引にした日付指定ダウンロード | `load_catalog`、`list_categories`、`search_catalog`、`construct_plan` | 使う: `core/settings.py`、`core/utils.py`<br>使われる: `app.py`、`core/bulk.py`、`core/runner.py`、`tests/test_catalog_merge.py`、`tools/catalog_merge.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/change_alerts.py` | 値の変化で知らせる（出来高急増・信用残の急増など）。 | `evaluate`、`format_message`、`run`、`rules_for_ui` | 使う: `core/alerts.py`、`core/screener.py`、`core/settings.py`、`core/store.py`<br>使われる: `app.py`、`core/preferences.py`、`core/runner.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
-| `core/chunk.py` | 大量抽出の分割保存と「続きから」。 | `chunk_rows`、`resume_enabled`、`fingerprint`、`load`、`save`、`clear`、`remaining`、`Splitter` | 使う: `core/exporter.py`、`core/settings.py`<br>使われる: `app.py`、`core/jpxdetail.py`、`core/jpxquote.py`、`tests/conftest.py`、`tests/test_chunk.py`、`tests/test_fields_api.py`、`tests/test_reuse_resume.py`、`tools/check_fields_ui.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
+| `core/chunk.py` | 大量抽出の分割保存と「続きから」。 | `chunk_rows`、`resume_enabled`、`fingerprint`、`load`、`save`、`clear`、`remaining`、`Splitter`、`is_transient`、`record_failure` ほか2 | 使う: `core/exporter.py`、`core/manifest.py`、`core/settings.py`<br>使われる: `app.py`、`core/jpxdetail.py`、`core/jpxquote.py`、`tests/conftest.py`、`tests/test_chunk.py`、`tests/test_code_failures.py`、`tests/test_fields_api.py`、`tests/test_reuse_resume.py`、`tools/check_fields_ui.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/clean.py` | HTML統計表の整形（空疎行・セル結合・指数表記の正規化） | `best_html_table`、`clean_table` | 使われる: `core/bulk.py`、`core/merge.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/consolelog.py` | start_all.bat で起動した本体の画面出力を logs/server_日付.log にも残す（時刻付き・秘密の値は***・14日分） | `secret_patterns`、`prune`、`DailyFile`、`Tee`、`install`、`close` | 使う: `core/preferences.py`、`core/settings.py`<br>使われる: `app.py`、`tests/test_launcher.py`、`tools/launcher.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/data/jpx_catalog.csv` | JPX配布ファイルの目録（日付指定DLの索引。公式URL・更新日時・内容説明） | — | — | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
@@ -297,7 +297,7 @@
 | `docs/抽出先台帳_追加確認_2026-12-16.csv` | 2026-12-16 に列名を直したあとのコードで、こちら（開発の環境）から取れる24グループを取り直した記録（729シート）。株探・JPX銘柄詳細・TradingView は入っていない（取得一覧では 2026-12-15・2026-12-11 の台帳を使う） | — | `docs/取得一覧.md` を作るときに読む | 作り直したら取得一覧も作り直す | 使用中 |
 | `docs/抽出先台帳_追加確認_2026-12-16.md` | 上の読み物版（直すもの・整形版で解決・取得先のデータの形・異常ではない の内訳） | — | — |  | 使用中 |
 
-## tests/（73個）
+## tests/（74個）
 
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
@@ -310,6 +310,7 @@
 | `tests/test_cache.py` | 原本キャッシュ（core/cache.py）。理念4を1.5秒ルールを触らずに効かせる部分。 | `raw`、`TestEnabled`、`TestMaxAge`、`TestFind`、`TestLoad`、`TestCounter` | 使う: `core/cache.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_catalog_merge.py` | クロール結果からJPX配布目録に足す道具（tools/catalog_merge.py）。 | `test_乱数フォルダと日付を同一視する`、`test_同じ種類だけ足し既存の説明を使う`、`test_既に目録にあるURLは足さない`、`test_説明にファイル名が入っている種類は新しい名前に置き換える`、`test_6桁の年月日を証券コードと取り違えない`、`test_目録に先の年の日付が無い` | 使う: `core/catalog.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_chunk.py` | 大量抽出の分割保存と「続きから」（core/chunk.py）。 | `FakeJob`、`place`、`TestSettings`、`TestFingerprint`、`TestResumeFile`、`TestSplitterResume`、`TestSplitterFlush` | 使う: `core/chunk.py`、`core/exporter.py` | テストを変えたら TEST_REPORT | テスト |
+| `tests/test_code_failures.py` | 銘柄ごとの取得失敗を失敗一覧と取得記録に残す・一時的なエラーを最後に1回だけ取り直す（KI-24）。 | `test_失敗はジョブと取得記録の両方に残る`、`test_JPX詳細は502の銘柄を最後に取り直す`、`test_アクセス制限で止めたら取り直さない` ほか11 | 使う: `core/bulk.py`、`core/chunk.py`、`core/jobs.py`、`core/jpxdetail.py`、`core/jpxquote.py`、`core/manifest.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_crawl_additions.py` | サイトのクロール結果（2026-12-11）で見つけた配布を取り込む。 | `TestFilesOnPageQuotes`、`TestJptsNotices`、`TestRegionalAdditions`、`TestNotAdded`、`TestCrawlDiff`、`test_ハイフン区切りの日付もかたちにまとめる` | 使う: `core/bulk.py`、`core/kabutaiw.py`、`core/manifest.py`、`tools/crawl_diff.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_custom_batch.py` | カスタム一括と、一括の見直し（2026-12-12）。 | `env`、`TestDefinition`、`TestRun`、`TestReview`、`test_チェックした順番の番号を出す`、`test_カスタム一括は画面の証券コードを子モードに渡す` | 使う: `app.py`、`core/acquisition_presets.py`、`core/jobs.py`、`core/runner.py`、`core/settings.py`、`core/store.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_ewave.py` | エリオット波動＋マーケットストラクチャの判定（core/ewave.py）。 | `bars`、`textbook_impulse`、`TestZigzag`、`TestDow`、`TestRatios`、`TestImpulseRules`、`TestTruncation`、`TestCorrective` ほか10 | 使う: `core/elliott.py`、`core/ewave.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
