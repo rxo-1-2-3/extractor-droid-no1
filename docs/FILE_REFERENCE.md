@@ -3,7 +3,7 @@
 > 基準: main `f9b8a62`（2026-12-13 時点）。この資料は、コードと SPEC_PROMPT.md から機械的に作った一覧です。
 
 
-配布される（Git で管理している）ファイルは **349個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
+配布される（Git で管理している）ファイルは **350個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
 
 
 - 役割は SPEC_PROMPT.md 4-1 の説明を写したもの。主な処理は、そのファイルのトップレベルの関数・クラス名（`_` で始まる内部用は除く）。関係は import・テンプレート・`url_for` から数えたもの（動的な import は数えていない）。
@@ -81,7 +81,7 @@
 | `core/jobs.py` | 実行中の仕事（ジョブ）の管理 | `set_current`、`get_current`、`BlockedError`、`Job`、`create`、`get`、`running_job`、`run_begin` ほか4 | 使う: `core/preferences.py`、`core/settings.py`、`core/store.py`<br>使われる: `app.py`、`cli.py`、`core/browser.py`、`core/bulk.py`、`core/operations.py`、`core/runner.py`、`tests/test_batch_clock.py`、`tests/test_custom_batch.py` ほか7 | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/jpcal.py` | 東証の休場日カレンダー（土日・祝日〔振替・国民の休日・2019/2020/2021の特例込み〕・年末年始。外部ライブラリなし。2000〜2030年を祝日一覧と照合済み） | `holidays`、`closed_reason`、`is_trading_day` | 使われる: `core/ychart.py`、`tools/db_quarantine.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/jpx_limit_news.py` | JPXのお知らせから制限値幅の拡大を読む（値段は推測しない） | `parse_notice`、`fetch_limits` | 使う: `core/utils.py`、`core/watch.py`<br>使われる: `core/bulk.py`、`tests/test_market_regressions.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
-| `core/jpxdetail.py` | JPX 上場会社詳細（JJK010030Action.do）自動取得モジュール。 | `SearchFormReturned`、`todays_targets`、`fetch_jpxdetail` | 使う: `core/bulk.py`、`core/cache.py`、`core/chunk.py`、`core/fields.py`、`core/manifest.py`、`core/utils.py`<br>使われる: `core/bulk.py`、`tests/test_jpxdetail.py`、`tools/simulate_jpx.py` | 出力のファイル名・シート名・列名は仲良し君が読む。変えない（足すときは別名で） | 使用中 |
+| `core/jpxdetail.py` | JPX 上場会社詳細（JJK010030Action.do）自動取得モジュール。 | `BASIC_COLUMNS`、`to_frame`、`SearchFormReturned`、`todays_targets`、`fetch_jpxdetail` | 使う: `core/bulk.py`、`core/cache.py`、`core/chunk.py`、`core/fields.py`、`core/manifest.py`、`core/utils.py`<br>使われる: `core/bulk.py`、`tests/test_jpxdetail.py`、`tools/simulate_jpx.py` | 出力のファイル名・シート名・列名は仲良し君が読む。変えない（足すときは別名で） | 使用中 |
 | `core/jpxpairrows.py` | 1社が上下2行に分かれたJPXの表（新規上場銘柄一覧）を1社1行にそろえた版「IPO_1社1行」を作る。元のシート・整形CSVは変えない | `new_listing_rows` | 使う: `core/twolevel.py`<br>使われる: `core/bulk.py`、`tests/test_jpx_pair_rows.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/jpxquote.py` | JPX株価情報（quote.jpx.co.jp）の公式JSONから株価・日足・投資指標を取得する。 | `fetch_jpxquote` | 使う: `core/bulk.py`、`core/cache.py`、`core/chunk.py`、`core/fields.py`、`core/utils.py`<br>使われる: `core/bulk.py`、`core/fields.py`、`tests/test_jpxquote.py`、`tests/test_reuse_resume.py` | 出力のファイル名・シート名・列名は仲良し君が読む。変えない（足すときは別名で） | 使用中 |
 | `core/jpxreference.py` | 公開ページの一覧・資料リンクを取得し、既存のJPX一括とは別に保存する。 | `parse`、`fetch` | 使う: `core/bulk.py`、`core/jpxsources.py`、`core/manifest.py`<br>使われる: `core/bulk.py`、`tests/test_log_fixes_20261212.py`、`tests/test_preferences.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
@@ -297,7 +297,7 @@
 | `docs/抽出先台帳_追加確認_2026-12-16.csv` | 2026-12-16 に列名を直したあとのコードで、こちら（開発の環境）から取れる24グループを取り直した記録（729シート）。株探・JPX銘柄詳細・TradingView は入っていない（取得一覧では 2026-12-15・2026-12-11 の台帳を使う） | — | `docs/取得一覧.md` を作るときに読む | 作り直したら取得一覧も作り直す | 使用中 |
 | `docs/抽出先台帳_追加確認_2026-12-16.md` | 上の読み物版（直すもの・整形版で解決・取得先のデータの形・異常ではない の内訳） | — | — |  | 使用中 |
 
-## tests/（72個）
+## tests/（73個）
 
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
@@ -332,6 +332,7 @@
 | `tests/test_jpx_pair_rows.py` | JPX「新規上場銘柄一覧」の1社2行を1社1行にそろえた版（IPO_1社1行）。元のシートと jpx_新規上場銘柄一覧 の列が変わらないことも固定する。 | `html`、`TestParse`、`run_jpx`、`TestFetch` | 使う: `core/bulk.py`、`core/jpxpairrows.py`、`core/jpxsources.py`、`core/twolevel.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_jpx_merge_tags.py` | JPXマスターの列名の頭がぶつかって値が消える件（KI-16）。 | `test_頭12文字が同じ表も値が消えない` ほか3 | 使う: `core/bulk.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_jpxdetail.py` | JPX 上場会社詳細モジュールのユニットテスト。 | `TestDetailPageParser`、`TestSearchResultParser`、`TestCanonCode`、`TestClean`、`TestFetchJpxdetail`、`TestRegistration`、`TestSaveRawSignature`、`TestRealDetailPage` ほか1 | 使う: `core/bulk.py`、`core/jpxdetail.py`、`core/settings.py`、`core/utils.py` | テストを変えたら TEST_REPORT | テスト |
+| `tests/test_jpxdetail_columns.py` | JPX銘柄詳細の表の列の並び（どの冊でも同じ並び・月の入った株式数の写し・知らない項目を捨てない・分割の冊）。 | `test_種類の違う冊でも列の並びが同じ`、`test_月の入った株式数は決めた列へ写して時点を書く`、`test_分割の冊にも同じ並びで書く` ほか9 | 使う: `core/chunk.py`、`core/jpxdetail.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_jpxquote.py` | JPX株価情報（quote.jpx.co.jp の公式JSON）の取得・解析を固定する。 | `make_job`、`run`、`TestNotice`、`TestThrottle`、`TestRequest`、`TestQuoteSheet`、`TestHistorySheet`、`TestIndexSheet` ほか4 | 使う: `core/bulk.py`、`core/jpxquote.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_jquote_detail.py` | JPXクオート詳細を公式JSONから取る（KI-03）。 | `test_公式JSONから値が入る` ほか2 | 使う: `core/bulk.py`、`core/jquote.py`、`core/store.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_jpxregs.py` | lexis-asone JPX 諸規則モジュールのユニットテスト。 | `TestRuleLinkExtractor`、`TestSubpageLinkExtractor`、`TestClassifyRule`、`TestFetchJpxRegs`、`TestBulkRegistration` | 使う: `core/bulk.py`、`core/jpxregs.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |

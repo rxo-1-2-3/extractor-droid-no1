@@ -59,8 +59,12 @@ def test_mirror_raw_to_original_and_export_to_processed(tmp_path, monkeypatch):
     manifest.note_reused(str(reused))
     manifest.finish(job)
 
-    orig = root / "抽出ロイド君out" / "Raw" / "2026-12-13原本"
-    proc = root / "抽出ロイド君out" / "Raw" / "2026-12-13加工"
+    # フォルダの日付は「取得を始めた日」（＝この試験を動かした日）。固定の日付にすると
+    # その日にしか通らない（2026-12-16 に落ちていた）。
+    from datetime import date
+    day = date.today().isoformat()
+    orig = root / "抽出ロイド君out" / "Raw" / f"{day}原本"
+    proc = root / "抽出ロイド君out" / "Raw" / f"{day}加工"
     assert (orig / "JPX株価_1301.json").read_text(encoding="utf-8") == "{}"
     assert (orig / "JPXクオート_p1.json").exists()          # 再利用した原本も写す
     assert (proc / xlsx.name).read_bytes() == b"PK"
@@ -72,7 +76,7 @@ def test_mirror_raw_to_original_and_export_to_processed(tmp_path, monkeypatch):
     body = json.loads(m.read_text(encoding="utf-8"))
     assert body["out_dir"] == str(root / "抽出ロイド君out")
     paths = sorted(f["path"] for f in body["files"])
-    assert paths == sorted(["Raw/2026-12-13原本/JPX株価_1301.json", f"Raw/2026-12-13加工/{xlsx.name}"])
+    assert paths == sorted([f"Raw/{day}原本/JPX株価_1301.json", f"Raw/{day}加工/{xlsx.name}"])
     assert any("T_N_E に 3 件を保存" in msg for _lvl, msg in job.logs)
 
 
