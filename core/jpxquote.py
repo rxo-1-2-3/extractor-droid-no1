@@ -434,6 +434,46 @@ def fetch_jpxquote(job):
     avail_from = avail_to = ""      # 取得できた日付の全体の幅（絞り込み前）
     dropped = 0                     # 絞り込みで出力から外した行数
     empty_codes: list[str] = []     # 指定日に1行も無かった銘柄
+    failed: dict[str, Exception] = {}   # 取れなかった銘柄 → 最後のエラー（取り直しのあとで記録する）
+    halted = False                      # アクセス制限・連続失敗で止めた（取り直さない）
+
+    def _take(code4, rec, raw):
+        """取れた1銘柄ぶんを表に足す（本番の1周目と、最後の取り直しで同じ処理）。"""
+        nonlocal avail_from, avail_to, dropped
+        b._save_raw("JPX株価", safe_sheet_name(code4), ".json", raw, 1,
+                    source_url=QUOTE_JSON_URL % code4)
+        row = {"証券コード": code4}
+        for name, key in _QUOTE_FIELDS:
+            row[name] = str(rec.get(key, "") or "")
+        _fill_market(row, rec)
+        quotes.append(row)
+        if len(seen_keys) < 400:        # 応答のキーを拾う（上限つき）
+            fields.collect_keys(seen_keys, rec,
+                                mapped_keys=[k for _, k in _QUOTE_FIELDS])
+
+        all_rows = _history_rows(code4, rec.get("A_HISTDAYL", ""))
+        lo, hi = _span(all_rows)
+        if lo and (not avail_from or lo < avail_from):
+            avail_from = lo
+        if hi and (not avail_to or hi > avail_to):
+            avail_to = hi
+        kept = _filter_history(all_rows, rmode, dfrom, dto)
+        dropped += len(all_rows) - len(kept)
+        if all_rows and not kept:
+            empty_codes.append(code4)
+            job.log("warn", f"  {code4}：指定した日付に日足がありません"
+                            f"（この銘柄で取れるのは {_fmt_date(lo)}〜{_fmt_date(hi)}）")
+        hist.extend(kept)
+
+        for item in (rec.get("INDEX_INFOMATION") or []):
+            if not isinstance(item, dict):
+                continue
+            r = {"証券コード": code4}
+            for name, key in _INDEX_FIELDS:
+                r[name] = str(item.get(key, "") or "")
+            index_rows.append(r)
+
+        job.rows = len(quotes) + len(hist) + len(index_rows)
 
     for idx, code4 in enumerate(tickers, 1):
         if job.stop_flag.is_set():
@@ -456,54 +496,25 @@ def fetch_jpxquote(job):
                                      "コードの書式かJSONの仕様が変わった可能性があります"
                                      f"（いま送っているコード例: {code4}）")
             else:
-                b._save_raw("JPX株価", safe_sheet_name(code4), ".json", raw, 1,
-                            source_url=QUOTE_JSON_URL % code4)
-                row = {"証券コード": code4}
-                for name, key in _QUOTE_FIELDS:
-                    row[name] = str(rec.get(key, "") or "")
-                _fill_market(row, rec)
-                quotes.append(row)
-                if len(seen_keys) < 400:        # 応答のキーを拾う（上限つき）
-                    fields.collect_keys(seen_keys, rec,
-                                        mapped_keys=[k for _, k in _QUOTE_FIELDS])
-
-                all_rows = _history_rows(code4, rec.get("A_HISTDAYL", ""))
-                lo, hi = _span(all_rows)
-                if lo and (not avail_from or lo < avail_from):
-                    avail_from = lo
-                if hi and (not avail_to or hi > avail_to):
-                    avail_to = hi
-                kept = _filter_history(all_rows, rmode, dfrom, dto)
-                dropped += len(all_rows) - len(kept)
-                if all_rows and not kept:
-                    empty_codes.append(code4)
-                    job.log("warn", f"  {code4}：指定した日付に日足がありません"
-                                    f"（この銘柄で取れるのは {_fmt_date(lo)}〜{_fmt_date(hi)}）")
-                hist.extend(kept)
-
-                for item in (rec.get("INDEX_INFOMATION") or []):
-                    if not isinstance(item, dict):
-                        continue
-                    r = {"証券コード": code4}
-                    for name, key in _INDEX_FIELDS:
-                        r[name] = str(item.get(key, "") or "")
-                    index_rows.append(r)
-
+                _take(code4, rec, raw)
                 fail = 0
-                job.rows = len(quotes) + len(hist) + len(index_rows)
 
         except RuntimeError as e:
             # 429/403 等のアクセス制限 → 即停止
             ok = False
             job.log("error", f"JPX株価情報：{code4} で停止（{e}）")
+            failed[code4] = e
+            halted = True
             break
 
         except Exception as e:
             ok = False
             fail += 1
+            failed[code4] = e
             job.log("warn", f"  {code4}：取得失敗（{e}）")
             if fail >= 10:
                 job.log("error", "JPX株価情報：10銘柄続けて失敗したため停止します")
+                halted = True
                 break
 
         job.done = idx
@@ -516,6 +527,55 @@ def fetch_jpxquote(job):
             sp.done(code4)
         if idx < len(tickers) and not job.stop_flag.is_set():
             time.sleep(sleep)                             # 理念1：必ず待つ
+
+    # 一時的なエラー（502・503・接続切れ）で取れなかった銘柄を、最後に1回だけ取り直す。
+    # アクセス制限（403・429）や連続失敗で止めたとき・停止ボタンのときは取り直さない。
+    again = [c for c, e in failed.items() if chunk.is_transient(e)]
+    if again and not halted and not job.stop_flag.is_set():
+        wait = chunk.retry_wait_seconds(opts)
+        job.log("info", f"JPX株価情報：一時的なエラーで取れなかった {len(again)} 銘柄を、"
+                        f"{wait}秒待ってからもう1回だけ取り直します")
+        if chunk.wait_before_retry(job, wait):
+            got_back = streak = 0
+            for code4 in again:
+                if job.stop_flag.is_set():
+                    break
+                job.current = f"{code4}（取り直し）"
+                try:
+                    rec, raw = _fetch_one(code4, opts=opts, counter=hits)
+                except RuntimeError as e:
+                    failed[code4] = e
+                    job.log("error", f"JPX株価情報：取り直し中に {code4} で停止（{e}）")
+                    break
+                except Exception as e:
+                    failed[code4] = e
+                    streak += 1
+                    job.log("warn", f"  {code4}：取り直しても取れませんでした（{e}）")
+                    if streak >= 5:
+                        job.log("warn", "JPX株価情報：取り直しも5件続けて失敗したので、ここでやめます")
+                        break
+                else:
+                    streak = 0
+                    got_back += 1
+                    failed.pop(code4, None)
+                    if rec is None:
+                        b._save_raw("JPX株価_該当なし", safe_sheet_name(code4), ".json", raw, 0,
+                                    source_url=QUOTE_JSON_URL % code4)
+                        job.log("warn", f"  {code4}：該当データなし")
+                    else:
+                        _take(code4, rec, raw)
+                    sp.done(code4)
+                time.sleep(sleep)                         # 理念1：必ず待つ
+            job.log("success" if got_back == len(again) else "info",
+                    f"JPX株価情報：取り直し {len(again)} 銘柄のうち {got_back} 銘柄を取れました")
+
+    # 最後まで取れなかった銘柄は「失敗」として残す（画面の失敗の数・取得記録・再実行ボタン）
+    for code4, e in failed.items():
+        chunk.record_failure(job, code4, e, source="JPX株価", url=QUOTE_JSON_URL % code4)
+    if failed:
+        job.log("warn", f"JPX株価情報：取れなかった銘柄 {len(failed)} 件"
+                        f"（{'・'.join(list(failed)[:10])}{' ほか' if len(failed) > 10 else ''}）。"
+                        "「失敗した銘柄だけ再実行」で取り直せます")
 
     stopped = job.stop_flag.is_set() or job.done < len(tickers)
     sp.finish(complete=not stopped)
