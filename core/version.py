@@ -50,6 +50,44 @@ def _source_mtime():
     return newest, name
 
 
+def source_snapshot():
+    """本体のソース（app.py と core/*.py）の大きさと更新時刻。
+
+    「起動時刻より新しいか」だけで比べると、ZIP を解凍したときに中の時刻
+    （GitHub でまとめた時刻）が付いて、起動より古い時刻になることがあり見逃す。
+    ファイルごとに大きさと時刻を控えて、変わったかどうかで比べる。
+    """
+    snap = {}
+    for p in [_ROOT / "app.py", *sorted((_ROOT / "core").glob("*.py"))]:
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        snap[p.relative_to(_ROOT).as_posix()] = (st.st_size, int(st.st_mtime))
+    return snap
+
+
+# この取り込み（＝本体の起動）の時点のソース。動かしたまま入れ替えると、
+# 読み込み済みの古いコードと、あとから読み込む新しいコードが混ざる
+# （2026-12-16：古い chunk.py と新しい jpxdetail.py が混ざって JPX銘柄詳細が落ちた）。
+_BOOT_SNAPSHOT = source_snapshot()
+
+
+def changed_since_boot(snapshot=None):
+    """起動したあとで入れ替わったソースの名前（無ければ空のリスト）。"""
+    boot = _BOOT_SNAPSHOT if snapshot is None else snapshot
+    now = source_snapshot()
+    return sorted(k for k in set(boot) | set(now) if boot.get(k) != now.get(k))
+
+
+def mixed_code_message(changed):
+    """取得を止めるときの文。"""
+    head = "・".join(changed[:3]) + (f" ほか{len(changed) - 3}個" if len(changed) > 3 else "")
+    return (f"ツールのファイルが起動したあとで入れ替わっています（{head}）。"
+            "このままだと古いコードと新しいコードが混ざるので、取得しません。"
+            "いったんツールを閉じて、起動し直してから取得してください")
+
+
 def build_info():
     """バージョン表示に使う一式。起動ごとに1回作れば足りる。"""
     mtime, newest_file = _source_mtime()
@@ -93,6 +131,11 @@ def stale_hint(info, now=None):
     ファイルを上書きしても再起動していなければ、動いているのは古いコード。
     これが一番よくある「更新されていない」の原因なので、画面から見えるようにする。
     """
+    changed = changed_since_boot()
+    if changed:
+        return (f"起動後にソースが更新されています（{changed[0]}"
+                f"{f' ほか{len(changed) - 1}個' if len(changed) > 1 else ''}）。"
+                f"Pythonを再起動すると新しいコードで動きます")
     mtime, name = _source_mtime()
     if not mtime:
         return ""
