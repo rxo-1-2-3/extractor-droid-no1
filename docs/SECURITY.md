@@ -8,7 +8,7 @@
 ## 秘密の値
 | 項目 | 置き場所 |
 |---|---|
-| `alert_webhook`・`alphavantage_api_key`・`dow_cookie`・`jquants_mailaddress`・`jquants_password`・`jquants_refresh_token`・`massive_api_key`（7個） | `settings.json`（Git に入れない）か環境変数 |
+| `alert_webhook`・`alphavantage_api_key`・`dow_cookie`・`edinet_api_key`・`estat_app_id`・`jquants_mailaddress`・`jquants_password`・`jquants_refresh_token`・`massive_api_key`（9個） | `settings.json`（Git に入れない）か環境変数 |
 
 - 画面には値を出さない。設定の書き出し（`/api/settings/backup`）にも入らない。
 - 記録（`logs/server_日付.log`）では `***` に置き換える（`core/consolelog.py`）。

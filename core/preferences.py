@@ -49,6 +49,7 @@ TAB_LINKS = {
 SECRETS = frozenset({
     "jquants_refresh_token", "jquants_mailaddress", "jquants_password",
     "alphavantage_api_key", "massive_api_key", "dow_cookie", "alert_webhook",
+    "edinet_api_key", "estat_app_id",
 })
 CHOICES = {
     "ui_layout": LAYOUTS,
@@ -124,6 +125,11 @@ LABELS = {
     "price_limit_notices_path": "確認済みのJPX告示値CSV",
     "jquants_password": "J-Quants パスワード", "alphavantage_api_key": "Alpha Vantage APIキー",
     "massive_api_key": "Massive APIキー", "dow_cookie": "S&P Global 取得用Cookie",
+    "edinet_api_key": "EDINET APIキー", "estat_app_id": "e-Stat アプリケーションID",
+    "edinet_days": "EDINET 何日ぶん取るか",
+    "estat_queries": "e-Stat 取る統計", "estat_max_pages": "e-Stat 1つの統計の最大ページ数",
+    "hyperliquid_watch": "Hyperliquid 見る銘柄", "hyperliquid_interval": "Hyperliquid 足の間隔",
+    "hyperliquid_days": "Hyperliquid 足を何日ぶん",
     # ── これまで英語キーのまま出ていた項目 ──────────────────────────────
     "jquote_maxdisp": "JPXクオート 1ページの表示件数",
     "jquote_max_pages": "JPXクオート 取得ページ数の上限",
@@ -273,6 +279,21 @@ HELP = {
                       "別途 alphavantage_api_key が要ります。",
     "massive_enabled": "Massive のAPIを使えるようにします。別途 massive_api_key が要ります。",
     "tvscan_enabled": "TradingViewのスクリーナーを使えるようにします。",
+    "edinet_enabled": "金融庁EDINETの書類一覧（大量保有・TOB・自社株買いなど）を使えるようにします。"
+                      "別途 edinet_api_key が要ります（EDINET の API 利用登録で無料）。",
+    "edinet_api_key": "EDINET の API 利用登録で取れるキー（無料）。ログ・取得記録には残しません。",
+    "edinet_days": "今日を含めて何日ぶんの書類一覧を取るか。休日を挟んでも取りこぼさないよう既定は3日。",
+    "estat_enabled": "e-Stat（政府統計の総合窓口）のAPIを使えるようにします。"
+                     "別途 estat_app_id が要ります（e-Stat の API 利用登録で無料）。",
+    "estat_app_id": "e-Stat の API 利用登録で取れるアプリケーションID（無料）。ログ・取得記録には残しません。",
+    "estat_queries": "1行に1つ、`名前=statsDataId=統計表ID&絞り込み…` の形で書きます。"
+                     "統計表IDは基準改定で変わります（2025年基準の消費者物価指数は 0004052037）。",
+    "estat_max_pages": "1つの統計で何ページまで取るか（1ページ10万件）。超えたら打ち切って記録に残します。",
+    "hyperliquid_enabled": "Hyperliquid の公開APIで、夜間・土日も動く無期限先物の値を見ます。"
+                           "値を見るだけで、売買はしません。キーは要りません。",
+    "hyperliquid_watch": "見る銘柄をカンマ区切りで。株や指数は「作り手:銘柄」（例 xyz:KIOXIA、xyz:JP225）。",
+    "hyperliquid_interval": "足の間隔。1m・5m・15m・1h・4h・1d など。",
+    "hyperliquid_days": "足を何日ぶん取るか。",
     "tdnet_enabled": "TDnetの適時開示を使えるようにします。",
     "jpx_rules_enabled": "JPXの規則改正情報を使えるようにします。",
     "jpx_regs_enabled": "JPXの制度一覧・要綱ページを使えるようにします。",
@@ -364,6 +385,7 @@ LIMITS = {
     "ticker_size": (9, 24), "ticker_speed": (10, 300),
     "manual_width": (520, 1400), "manual_font_size": (12, 24), "manual_line_height": (1.3, 2.6),
     "scan_max_pages": (1, 500), "scan_depth": (1, 4), "tvscan_limit": (0, 10000),
+    "edinet_days": (1, 31), "estat_max_pages": (1, 50), "hyperliquid_days": (1, 60),
 }
 COLORS = {"ui_bg", "ui_ink", "ui_accent"}
 LIST_INPUTS = {"holidays", "trigger_times", "schedule", "schedule_modes", "ui_tab_order", "ui_hidden_tabs"}
@@ -407,6 +429,7 @@ GROUPS = {
                   "watch_enabled", "watch_interval_min", "watch_url", "watch_autorun"],
     "APIと認証": sorted(SECRETS - {"alert_webhook"}) + [
         "alphav_requests", "massive_requests", "massive_auth_mode", "massive_pages_max",
+        "edinet_days", "estat_queries", "estat_max_pages",
     ],
     "値幅制限": ["price_limit_auto_news", "price_limit_eligibility_path", "price_limit_notices_path"],
     "フィボナッチ": [k for k in DEFAULT_SETTINGS if k.startswith("fibo_")],

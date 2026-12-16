@@ -3,7 +3,7 @@
 > 基準: main `f9b8a62`（2026-12-13 時点）。この資料は、コードと SPEC_PROMPT.md から機械的に作った一覧です。
 
 
-設定は `settings.json`（無ければ初期値）。画面はヘッダーの「設定」（`/settings`）。項目は **173個**。
+設定は `settings.json`（無ければ初期値）。画面はヘッダーの「設定」（`/settings`）。項目は **184個**。
 秘密（APIキー・パスワード・Webhook・Cookie）は画面に値を出さず、この資料にも載せない。
 
 
@@ -36,7 +36,7 @@
 | `extract_switch_after` | 抽出方式を変える連続失敗回数 | `3` | 読み取り方式が何回続けて失敗したら次の方式を優先するか |
 | `max_pages` | 1モードあたりの最大ページ数 | `60` | 1銘柄で最大何ページまで遡るか |
 
-## 取得モード（34個）
+## 取得モード（40個）
 
 | キー | 日本語名 | 初期値 | 説明 |
 |---|---|---|---|
@@ -57,6 +57,12 @@
 | `alphav_enabled` |  | `False` | Alpha Vantage のAPIを使えるようにします。別途 alphavantage_api_key が要ります。 |
 | `massive_enabled` |  | `False` | Massive のAPIを使えるようにします。別途 massive_api_key が要ります。 |
 | `tvscan_enabled` |  | `False` | TradingViewのスクリーナーを使えるようにします。 |
+| `edinet_enabled` |  | `False` | 金融庁EDINETの書類一覧（大量保有・TOB・自社株買いなど）を使えるようにします。別途 edinet_api_key が要ります（EDINET の API 利用登録で無料）。 |
+| `estat_enabled` |  | `False` | e-Stat（政府統計の総合窓口）のAPIを使えるようにします。別途 estat_app_id が要ります（e-Stat の API 利用登録で無料）。 |
+| `hyperliquid_enabled` |  | `False` | Hyperliquid の公開APIで、夜間・土日も動く無期限先物の値を見ます。値を見るだけで、売買はしません。キーは要りません。 |
+| `hyperliquid_watch` | Hyperliquid 見る銘柄 | `"xyz:JP225,km:JPN225,xyz:KIOXIA,xyz:SOFTBANK,xyz:ADVANTEST,xyz:IBIDEN,xyz:EWJ,xyz:JPY"` | 見る銘柄をカンマ区切りで。株や指数は「作り手:銘柄」（例 xyz:KIOXIA、xyz:JP225）。 |
+| `hyperliquid_interval` | Hyperliquid 足の間隔 | `"1h"` | 足の間隔。1m・5m・15m・1h・4h・1d など。 |
+| `hyperliquid_days` | Hyperliquid 足を何日ぶん | `7` | 足を何日ぶん取るか。 |
 | `jpts_enabled` |  | `False` | Japannext詳細モードを有効化するか（オフ＝ボタン非表示・実行不可） |
 | `regional_enabled` |  | `False` | 地方取引所モード（福証・札証）を有効化するか（オフ＝ボタン非表示・実行不可） |
 | `pricerange_enabled` |  | `False` | 値幅制限モードを有効化するか（オフ＝ボタン非表示・実行不可） |
@@ -167,7 +173,7 @@
 | `tne_enabled` | T_N_E に保存する（原本と加工） | `True` | T_N_E のフォルダがあるとき、抽出したままの原本を T_N_E/抽出ロイド君out/Raw/<日付>原本 に、output に入る表（Excel など）を T_N_E/抽出ロイド君out/Raw/<日付>加工 に置きます。output の中身は今までどおり残ります。T_N_E が無ければ何もしません（「セット」で作れます）。 |
 | `tne_root` | T_N_E の場所（空＝デスクトップの T_N_E） | `（空）` | T_N_E を別の場所にしたいときだけ書きます（例 D:/T_N_E）。空ならデスクトップの T_N_E です。3つのツール（抽出ロイド君・仲良し君・erume）で同じ場所にそろえてください。 |
 
-## APIと認証（10個）
+## APIと認証（15個）
 
 | キー | 日本語名 | 初期値 | 説明 |
 |---|---|---|---|
@@ -177,6 +183,11 @@
 | `massive_requests` | Massive のリクエスト | `（空）` | Massive リクエスト（1行1件 `ラベル=path=/vN/...?a=1`。#はコメント） |
 | `massive_auth_mode` | Massive の認証方式 | `"header"` | Massive 認証モード（header＝Bearer推奨／query＝?apiKey= レガシー互換） |
 | `massive_pages_max` | Massive のページ送り上限 | `1` | Massive ページ送り上限（既定1＝next_urlを追わない） |
+| `edinet_api_key` | EDINET APIキー | `"（秘密・空）"` | EDINET の API 利用登録で取れるキー（無料）。ログ・取得記録には残しません。 |
+| `edinet_days` | EDINET 何日ぶん取るか | `3` | 今日を含めて何日ぶんの書類一覧を取るか。休日を挟んでも取りこぼさないよう既定は3日。 |
+| `estat_app_id` | e-Stat アプリケーションID | `"（秘密・空）"` | e-Stat の API 利用登録で取れるアプリケーションID（無料）。ログ・取得記録には残しません。 |
+| `estat_queries` | e-Stat 取る統計 | `"消費者物価指数_全国=statsDataId=0004052037&cdArea=00000"` | 1行に1つ、`名前=statsDataId=統計表ID&絞り込み…` の形で書きます。統計表IDは基準改定で変わります（2025年基準の消費者物価指数は 0004052037）。 |
+| `estat_max_pages` | e-Stat 1つの統計の最大ページ数 | `5` | 1つの統計で何ページまで取るか（1ページ10万件）。超えたら打ち切って記録に残します。 |
 | `jquants_refresh_token` | J-Quants リフレッシュトークン | `"（秘密・空）"` | J-Quants のリフレッシュトークン。これがあればメールと合言葉は要りません。 |
 | `jquants_mailaddress` | J-Quants メールアドレス | `"（秘密・空）"` | J-Quants に登録したメールアドレス。トークンが空のときに使います。 |
 | `jquants_password` | J-Quants パスワード | `"（秘密・空）"` | J-Quants の合言葉。画面には出さず settings.json にだけ保存します。 |

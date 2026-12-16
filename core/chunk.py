@@ -277,6 +277,19 @@ class Splitter:
 TRANSIENT_HTTP = (500, 502, 503, 504)
 
 
+class ServerHTTPError(Exception):
+    """相手が HTTP のエラー（404・5xx など）を返した。アクセス制限（403・429）ではない。
+
+    bulk.fetch_public_url は 5xx も RuntimeError の仲間（_PublicHTTPError）で投げるので、
+    「RuntimeError ＝ アクセス制限 → 全体を止める」としているモードでは、502 が1件出ただけで
+    取得全体が止まってしまう。モードの側でこれに包み直して、ふつうの失敗として扱う。
+    """
+
+    def __init__(self, status, message=""):
+        super().__init__(message or f"HTTP {status}")
+        self.status = int(status)
+
+
 def is_transient(e) -> bool:
     """取り直してよい一時的なエラーか。"""
     import http.client
@@ -285,6 +298,8 @@ def is_transient(e) -> bool:
     import urllib.error
     if isinstance(e, urllib.error.HTTPError):
         return e.code in TRANSIENT_HTTP
+    if isinstance(e, ServerHTTPError):
+        return e.status in TRANSIENT_HTTP
     if isinstance(e, urllib.error.URLError):          # 接続できない・切られた（WinError 10054 など）
         return True
     return isinstance(e, (ConnectionError, TimeoutError, socket.timeout,

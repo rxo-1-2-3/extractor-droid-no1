@@ -71,6 +71,7 @@ GROUPS = {
     "kabutan_info":  {"mode": "kabutan_info",  "desc": "株探 情報系"},
     "kabutan_warn":  {"mode": "kabutan_warn",  "desc": "株探 株価注意報（約40種）"},
     "tvscan":     {"mode": "tvscan",     "desc": "TradingView スクリーナー"},
+    "hyperliquid": {"mode": "hyperliquid", "desc": "Hyperliquid 無期限先物の値（読むだけ・キー不要）"},
 }
 # all には入れない追加のグループ（--group extra でまとめて走る）。
 # 台帳を作るときに取らなかったもの（ブラウザで描くページ・銘柄の指定や鍵が要るもの）を、
@@ -95,6 +96,8 @@ EXTRA_GROUPS = {
                       "opts_if_empty": {"alphavantage_api_key": "demo",
                                         "alphav_requests": "IBM日足=function=TIME_SERIES_DAILY&symbol=IBM"}},
     "massive":       {"mode": "massive", "desc": "Massive（settings.json の鍵と massive_requests）"},
+    "edinet":        {"mode": "edinet", "desc": "EDINET 書類一覧（settings.json の edinet_api_key）"},
+    "estat":         {"mode": "estat", "desc": "e-Stat 統計（settings.json の estat_app_id と estat_queries）"},
     "kabutan_chart": {"mode": "kabutan_chart", "desc": "株探チャートAPI（未検証・1銘柄だけ）",
                       "opts": {"chart_codes": "7203"}},
 }
@@ -1075,6 +1078,9 @@ _MODE_SITE = {
     "jquote": "JPX 日本取引所グループ（quote.jpx.co.jp）",
     "offexch": "off-exchange.jp（立会外取引）",
     "tvscan": "TradingView（scanner.tradingview.com）",
+    "edinet": "金融庁 EDINET（api.edinet-fsa.go.jp）",
+    "estat": "e-Stat 政府統計の総合窓口（api.e-stat.go.jp）",
+    "hyperliquid": "Hyperliquid（api.hyperliquid.xyz）",
 }
 
 _NO_URL = {

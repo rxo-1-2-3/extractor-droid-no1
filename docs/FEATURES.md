@@ -24,7 +24,7 @@
 | 遠隔運用（ログイン・Google保存） | — | 未実装（`REMOTE_DESIGN.md`・PR #134 未マージ） | — |
 | EDINET | — | 未実装 | — |
 
-## 取得モード（56個）
+## 取得モード（59個）
 
 
 「既定」は設定のスイッチ（gate）の初期値。gate の無いモードは常に選べる。「銘柄」は証券コードの入力が要るか。
@@ -66,6 +66,9 @@
 | `alphav` | Alpha Vantage API | bulk | オフ | — | alphavantage.co の統一クエリAPIから130+のデータ（株価/指数/FX/仮想通貨/経済/テクニカル/ニュース等）。要APIキー・既定オフ | 実装済み |
 | `massive` | Massive API | bulk | オフ | — | api.massive.com のREST APIから158+エンドポイント。全共通JSON。要APIキー・既定オフ | 実装済み |
 | `tvscan` | TradingViewスクリーナー | bulk | オフ | — | scanner.tradingview.com の公開スクリーナーに対象市場の全銘柄×任意指標をPOST取得（遅延・公開値）。キー不要・既定オフ | 実装済み |
+| `edinet` | EDINET（大量保有・TOB・自社株買い） | bulk | オフ | — | 金融庁EDINETの書類一覧APIから、日付ごとの全書類と、大量保有報告書・公開買付・自己株券買付状況報告書を一覧（発行会社・対象会社の証券コード付き） | 実装済み |
+| `estat` | e-Stat（国の統計） | bulk | オフ | — | 政府統計の総合窓口(e-Stat)のAPIから、指定した統計表を取得（既定：2025年基準 消費者物価指数の全国） | 実装済み |
+| `hyperliquid` | Hyperliquid（夜間・土日の先物の値） | bulk | オフ | — | Hyperliquidの公開APIから、日経225・キオクシアなどの無期限先物（ドル建て・24時間）の値と足を取得。値を見るだけ | 実装済み |
 | `merge` | 横結合マスター | local | 常に | — | 証券コードで全データを1枚に（最新値） | 実装済み |
 | `merge_ts` | 時系列マスター | local | 常に | — | 証券コード×日付で株価・信用残・指標を並べる | 実装済み |
 | `merge_margin` | 信用残まとめ | local | 常に | — | 全ソースの信用残を証券コードで1枚に（Yahoo/JPX/日証金/ODX） | 実装済み |

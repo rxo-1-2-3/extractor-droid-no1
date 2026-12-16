@@ -5960,6 +5960,24 @@ def fetch_massive(job):
     return massive.fetch_massive(job)
 
 
+def fetch_edinet(job):
+    """EDINET の書類一覧（core/edinet.py）。遅延importで循環を避ける。"""
+    from . import edinet
+    return edinet.fetch_edinet(job)
+
+
+def fetch_estat(job):
+    """e-Stat の統計（core/estat.py）。遅延importで循環を避ける。"""
+    from . import estat
+    return estat.fetch_estat(job)
+
+
+def fetch_hyperliquid(job):
+    """Hyperliquid の値（core/hyperliquid.py）。遅延importで循環を避ける。"""
+    from . import hyperliquid
+    return hyperliquid.fetch_hyperliquid(job)
+
+
 def fetch_tvscan(job):
     """TradingView スクリーナー（core/tvscan.py）。遅延importで循環を避ける。"""
     from . import tvscan
@@ -6825,6 +6843,7 @@ BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "jpxquote": fetch_jpxquote,
         "kabutan_chart": fetch_kabutan_chart,
         "alphav": fetch_alphav, "massive": fetch_massive, "tvscan": fetch_tvscan,
+        "edinet": fetch_edinet, "estat": fetch_estat, "hyperliquid": fetch_hyperliquid,
         "karauri": fetch_karauri, "jasdec_fol": fetch_jasdec_fol,
         **{mode: _fetch_jpx_reference for mode in JPX_REFERENCE_SOURCES},
         "tdnet": fetch_tdnet, "jpx_rules": fetch_jpx_rules,

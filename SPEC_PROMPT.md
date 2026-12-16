@@ -165,7 +165,9 @@ quant_sniper/
 │   ├── clean.py           HTML統計表の整形（空疎行・セル結合・指数表記の正規化）
 │   ├── consolelog.py      start_all.bat で起動した本体の画面出力を logs/server_日付.log にも残す（時刻付き・秘密の値は***・14日分）
 │   ├── dow.py             ダウ平均ほかS&P Global指数API(get-performance-data...dot)。ホルダー別にシート化＋657項目スキャン。既存テーブルに書かず出力のみ。保存JSON取込(dow_json_path)推奨/Cookie(dow_cookie)でライブ可/指数切替(dow_index)
+│   ├── edinet.py          EDINET（edinet）。金融庁の書類一覧API v2（要APIキー）で日付ごとの全書類を取り、大量保有（350・360）・公開買付（240〜340）・自己株券買付状況報告書（220・230）のシートに分ける。EDINETコードリストで発行会社・対象会社の証券コードを付ける。キーは記録に残さない
 │   ├── elliott.py         エリオット波動の日足候補。終値の反転率でピボットを確定する。
+│   ├── estat.py           e-Stat（estat）。統計データ取得API 3.0（要アプリケーションID）。estat_queries の統計表を NEXT_KEY でページ送りし、CLASS_INF でコードに名前を付けて縦持ちの表に。IDは記録に残さない
 │   ├── ewave.py           エリオット波動＋マーケットストラクチャの判定エンジン（Pine版 EW-MSS v2 の移植）。
 │   ├── explore.py         データ目録と銘柄別ステータス（読み取りのみ。bulk_filesの原本＋DB4表を「ファイル×シート」に並べ、見出しは原本の先頭25行から判定。選択（AND）と期間で抽出しoutputへxlsx。見出し・本文はoutput/.explore_cacheにキャッシュ）
 │   ├── exdaily.py         福証・札証の日報PDF（概算精算・相場表）と札証の月間相場表PDFを文字の位置から読む
@@ -180,6 +182,7 @@ quant_sniper/
 │   ├── gsink.py           Google送信シンク（S1）。抽出結果をApps Script経由で抽出_<グループ>の同名タブへHMAC署名POST
 │   ├── headers.py         崩れた見出しを組み直す（整形版 _整形 用。英訳・題・注記の行を除き段をつなぐ。名前の無い列は中身から推す）
 │   ├── health.py          データの健康診断（DBを読むだけ・通信なし）。
+│   ├── hyperliquid.py     Hyperliquid（hyperliquid）。公開 info API に JSON POST（読むだけ・キー不要）。全市場の作り手（HIP-3）の銘柄の値・建玉・資金調達率と、見る銘柄の足。売買はしない
 │   ├── importer.py        手持ちデータの取り込み
 │   ├── jaxquote.py        JAX（Japan Alternative Market）の株式相場表。銘柄別の四本値。
 │   ├── jobs.py            実行中の仕事（ジョブ）の管理
@@ -383,6 +386,8 @@ quant_sniper/
 │   ├── test_code_failures.py 銘柄ごとの取得失敗の記録と、一時的なエラーの取り直し（KI-24）。
 │   ├── test_crawl_additions.py サイトのクロール結果（2026-12-11）で見つけた配布を取り込む。
 │   ├── test_custom_batch.py カスタム一括と、一括の見直し（2026-12-12）。
+│   ├── test_edinet.py EDINET の書類一覧とコードリスト（種類ごとのシート・証券コード・キーを残さない・401/429で止める）。
+│   ├── test_estat.py e-Stat の統計データ取得（ページ送り・名前付け・打ち切り・該当なし・IDを残さない）。
 │   ├── test_ewave.py      エリオット波動＋マーケットストラクチャの判定（core/ewave.py）。
 │   ├── test_ewave_vs_pine.py Pine版との突き合わせ道具。
 │   ├── test_exdaily.py    福証・札証の日報・札証の月間相場表・SQ履歴の見出しを文字の位置から読む。
@@ -396,6 +401,7 @@ quant_sniper/
 │   ├── test_formats.py    原本の形式（PDF・xlsx・xls・CSV・JSON・HTML）での絞り込み。
 │   ├── test_git_scripts.py ダブルクリック用のGitスクリプトが壊れていないか。
 │   ├── test_headers.py    崩れた見出しの組み直し。
+│   ├── test_hyperliquid.py Hyperliquid の公開API（全銘柄・見る銘柄・足・429で止める）。実際の応答の一部を fixtures に置く。
 │   ├── test_jax_api.py    JAXのサイトの裏で使われているAPI（銘柄一覧 デイ・ナイト／相場表一覧）。
 │   ├── test_jax_recent_file.py JAXの日付入り配布ファイルのさかのぼり（bulk._jax_recent_file）。
 │   ├── test_jaxquote.py   JAXの株式相場表（銘柄別の四本値）。
@@ -451,6 +457,7 @@ quant_sniper/
 │   ├── test_weekly_trigger.py 週次トリガー（曜日を決めて週1回）の判定。
 │   ├── test_xls_and_lending.py 旧Excel（.xls）の読み込みと、日証協の貸借アーカイブの積み方。
 │   └── fixtures/
+│       ├── hyperliquid_meta_xyz.json テスト用の実物：Hyperliquid の xyz の全銘柄の応答（2026-12-17 取得。4銘柄だけ）
 │       ├── jpx_arbitrage_261209.xls テスト用の実物：JPX裁定取引（日次）の .xls
 │       ├── jpx_detail_1301.html テスト用の実物：JPX銘柄詳細ページ（1301）
 │       ├── jpx_jlist_no_criteria_error.html テスト用の実物：上場銘柄検索の「条件なし」エラー
@@ -493,7 +500,7 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **196個**（`app.py`・`cli.py` ほか直下2個、`core/` の90個、`tools/` の25個、`tests/` の79個）。
+Pythonファイルは合計 **202個**（`app.py`・`cli.py` ほか直下2個、`core/` の93個、`tools/` の25個、`tests/` の82個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
@@ -583,6 +590,9 @@ quant_sniper/
 | `kabutan_chart` | 株探チャートAPI(未検証) | bulk | 不要 | なし | **機能枠のみ・未検証**。`funit.api.kabutan.jp/jp/chart` のパラメータ/スキーマ未確認のため、`chart_codes`（カンマ区切り）の各コードで GET し生レスポンス(JSON想定)を生保存するのみ（整形はスキーマ確認後）。既定オフ。設定 `kabutan_chart_enabled`・`chart_codes` |
 | `alphav` | Alpha Vantage API | bulk | 不要 | なし | `alphavantage.co` の統一クエリAPIを function 名を変えて叩き130+データを取得。`alphav_requests`（1行1件 `ラベル=function=XXX&param=...`、apikey/datatype自動付与、#コメント）。時系列/GLOBAL_QUOTE/テクニカル/TOP_GAINERS_LOSERS(3分割)/NEWS feed/SYMBOL_SEARCH/経済data/MARKET_STATUS/ファンダの9系統を自動DataFrame化。Note/Information/Error Message検知で即停止。原本JSON保存・1.5秒ゲート・429/403停止。要APIキー `alphavantage_api_key`。既定オフ。設定 `alphav_enabled`・`alphavantage_api_key`・`alphav_requests` |
 | `tvscan` | TradingViewスクリーナー | bulk | 不要 | なし | `scanner.tradingview.com/<市場>/scan` の公開スクリーナーAPIにJSON POST（`{columns,range,sort}`）し、対象市場の全銘柄×任意指標を一括取得。レスポンス `{"data":[{"s":"TSE:7203","d":[列値...]}],"totalCount":N}` を列と位置対応で表化し、`TSE:`接頭辞を証券コード/市場に分解、既定13列は日本語ヘッダ化。`tvscan_market`(既定japan)・`tvscan_columns`(空＝既定列・カンマ区切り)・`tvscan_limit`(0＝全件/上限1万)。SSRF検証・1.5秒ゲート・429/403停止・原本JSON保存。遅延/公開値のみ・キー不要・既定オフ。設定 `tvscan_enabled`・`tvscan_market`・`tvscan_columns`・`tvscan_limit` |
+| `edinet` | EDINET（大量保有・TOB・自社株買い） | bulk | 不要 | なし | 金融庁 EDINET の書類一覧API v2（`api.edinet-fsa.go.jp/api/v2/documents.json?date=…&type=2`）を今日から `edinet_days` 日ぶん（既定3）1日1回取り、全書類を `EDINET_書類一覧` に。書類種別コードで `EDINET_大量保有`（350・360）・`EDINET_公開買付`（240〜340）・`EDINET_自己株買付`（220・230）に分ける。EDINETコードリスト（`Edinetcode.zip`・キー不要）で発行会社・対象会社の証券コードを付け、`証券コード` 列は大量保有＝発行会社・TOB＝対象会社・それ以外＝提出者。要APIキー `edinet_api_key`（無料登録）。キーはログ・取得記録・原本の来歴に残さない。401 と 403/429 で止める。0件の日は「該当なし」。既定オフ。設定 `edinet_enabled`・`edinet_api_key`・`edinet_days` |
+| `estat` | e-Stat（国の統計） | bulk | 不要 | なし | e-Stat の統計データ取得API 3.0（`api.e-stat.go.jp/rest/3.0/app/json/getStatsData`）。`estat_queries`（1行1件 `名前=statsDataId=統計表ID&絞り込み…`、既定は 2025年基準 消費者物価指数 `0004052037` の全国）を `NEXT_KEY` でページ送り（1ページ10万件・`estat_max_pages` 既定5で打ち切り、打ち切りは取得記録に残す）。`CLASS_INF` でコードに名前を付け、次元ごとに「コード」「名前」の2列・単位・値・値の記号（NOTE）の縦持ちに。`e-Stat_統計表` に統計名・表題・更新日・件数。STATUS 1＝該当なし、100以上＝失敗。要アプリケーションID `estat_app_id`（無料登録）。IDは記録に残さない。既定オフ。設定 `estat_enabled`・`estat_app_id`・`estat_queries`・`estat_max_pages` |
+| `hyperliquid` | Hyperliquid（夜間・土日の先物の値） | bulk | 不要 | なし | Hyperliquid の公開 info API（`api.hyperliquid.xyz/info` に JSON POST・キー不要・読むだけ）。`perpDexs` で市場の作り手（本体と HIP-3 の xyz・km など）を並べ、`metaAndAssetCtxs` で全銘柄の現在値・オラクル価格・前日の値・24時間の売買代金・建玉・資金調達率を `Hyperliquid_全銘柄` に。`hyperliquid_watch`（既定 xyz:JP225・km:JPN225・xyz:KIOXIA・xyz:SOFTBANK など）を `Hyperliquid_見る銘柄` に抜き出し、`candleSnapshot` でその足（`hyperliquid_interval` 既定1h・`hyperliquid_days` 既定7日）を `Hyperliquid_足_<間隔>` に。値はドル建て（USDC）の無期限先物で、株そのものではない。注文のAPIは使わない。1.5秒ゲート・429/403停止。既定オフ。設定 `hyperliquid_enabled`・`hyperliquid_watch`・`hyperliquid_interval`・`hyperliquid_days` |
 | `massive` | Massive API | bulk | 不要 | なし | `api.massive.com` のREST（158+エンドポイント・全共通JSON `{status,results,count,next_url,request_id}`）。`massive_requests`（1行1件 `ラベル=path=/vN/...?a=1`、URL直書き可、#コメント）。認証は header(既定・Bearer)/query(`?apiKey=`) を `massive_auth_mode` で切替。`next_url` を `massive_pages_max`（既定1＝追わない）まで辿り縦結合。`results` を表化、メタは `_meta` シートに分離。`status!=OK` でページ送り停止。要APIキー `massive_api_key`。既定オフ。設定 `massive_enabled`・`massive_api_key`・`massive_requests`・`massive_auth_mode`・`massive_pages_max` |
 | `catalog` | 日付指定DL | catalog | 不要 | なし | JPX配布ファイル目録(`core/data/jpx_catalog.csv`)を索引に、ほしい日付・期間・種類を選んで実在ファイルを直DL（公式のみ・1.5秒厳守・取得済みスキップ）。専用ページ `/catalog` で操作 |
 | `batch_stop` | ストップ予想 大引け後 | batch | 不要 | なし | ストップ高安予想の材料を大引け後にまとめて取得（jlist→jpx→jindex→jax→tdnet→jpxquote）。jpx・jax は`batch_items` で項目を絞る。jpxquote には内国株式（`batch_tickers: domestic`）を渡す。DB書き出しはしない |
@@ -1317,6 +1327,17 @@ python cli.py schedule --at 15:20,16:50 --modes taisyaku,jpx
 | tvscan_market | japan | tvscan 対象市場（scanner.tradingview.com の市場スラッグ。例 japan/america） |
 | tvscan_columns |  | tvscan 取得列（カンマ区切り。空＝既定列。TradingViewのスクリーナー列名） |
 | tvscan_limit | 0 | tvscan 取得上限件数（0＝全件／上限1万） |
+| edinet_enabled | false | EDINET モードを有効化するか（オフ＝ボタン非表示・実行不可） |
+| edinet_api_key |  | EDINET の APIキー（EDINET の API 利用登録で無料。ログ・取得記録には残さない） |
+| edinet_days | 3 | EDINET 何日ぶんの書類一覧を取るか（今日を含む） |
+| estat_enabled | false | e-Stat モードを有効化するか（オフ＝ボタン非表示・実行不可） |
+| estat_app_id |  | e-Stat のアプリケーションID（e-Stat の API 利用登録で無料。ログ・取得記録には残さない） |
+| estat_queries | 消費者物価指数_全国=statsDataId=0004052037&cdArea=00000 | e-Stat 取る統計（1行1件 `名前=statsDataId=統計表ID&絞り込み…`） |
+| estat_max_pages | 5 | e-Stat 1つの統計で取る最大ページ数（1ページ10万件） |
+| hyperliquid_enabled | false | Hyperliquid モードを有効化するか（オフ＝ボタン非表示・実行不可） |
+| hyperliquid_watch | xyz:JP225,km:JPN225,xyz:KIOXIA,xyz:SOFTBANK,xyz:ADVANTEST,xyz:IBIDEN,xyz:EWJ,xyz:JPY | Hyperliquid 見る銘柄（カンマ区切り） |
+| hyperliquid_interval | 1h | Hyperliquid 足の間隔 |
+| hyperliquid_days | 7 | Hyperliquid 足を何日ぶん取るか |
 | jpts_enabled | false | Japannext詳細モードを有効化するか（オフ＝ボタン非表示・実行不可） |
 | regional_enabled | false | 地方取引所モード（福証・札証）を有効化するか（オフ＝ボタン非表示・実行不可） |
 | pricerange_enabled | false | 値幅制限モードを有効化するか（オフ＝ボタン非表示・実行不可） |

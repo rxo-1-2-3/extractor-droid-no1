@@ -308,6 +308,21 @@ MODES = {
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
         "gate": "massive_enabled",
     },
+    "edinet": {
+        "label": "EDINET（大量保有・TOB・自社株買い）", "desc": "金融庁EDINETの書類一覧APIから、日付ごとの全書類と、大量保有報告書・公開買付・自己株券買付状況報告書を一覧（発行会社・対象会社の証券コード付き）。要APIキー（無料登録）・既定オフ",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "gate": "edinet_enabled",
+    },
+    "estat": {
+        "label": "e-Stat（国の統計）", "desc": "政府統計の総合窓口(e-Stat)のAPIから、指定した統計表を取得（既定：2025年基準 消費者物価指数の全国）。要アプリケーションID（無料登録）・既定オフ",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "gate": "estat_enabled",
+    },
+    "hyperliquid": {
+        "label": "Hyperliquid（夜間・土日の先物の値）", "desc": "Hyperliquidの公開APIから、日経225・キオクシアなどの無期限先物（ドル建て・24時間）の値と足を取得。値を見るだけ・キー不要・既定オフ",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "gate": "hyperliquid_enabled",
+    },
     "tvscan": {
         "label": "TradingViewスクリーナー", "desc": "scanner.tradingview.com の公開スクリーナーに対象市場の全銘柄×任意指標をPOST取得（遅延・公開値）。キー不要・既定オフ",
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
@@ -594,6 +609,28 @@ DEFAULT_SETTINGS = {
     "massive_auth_mode": "header",
     # Massive ページ送り上限（既定1＝next_urlを追わない）
     "massive_pages_max": 1,
+    # EDINET（edinet モード）の有効化。既定オフ＝ボタン非表示・実行不可
+    "edinet_enabled": False,
+    # EDINET の APIキー（EDINET の API 利用登録で無料。ログ・取得記録には残さない）
+    "edinet_api_key": "",
+    # EDINET 何日ぶんの書類一覧を取るか（今日を含む。休日を挟んでも取りこぼさないよう既定3日）
+    "edinet_days": 3,
+    # e-Stat（estat モード）の有効化。既定オフ＝ボタン非表示・実行不可
+    "estat_enabled": False,
+    # e-Stat のアプリケーションID（e-Stat の API 利用登録で無料。ログ・取得記録には残さない）
+    "estat_app_id": "",
+    # e-Stat 取る統計（1行1件 `名前=statsDataId=統計表ID&絞り込み…`。#はコメント）
+    "estat_queries": "消費者物価指数_全国=statsDataId=0004052037&cdArea=00000",
+    # e-Stat 1つの統計で取る最大ページ数（1ページ10万件）
+    "estat_max_pages": 5,
+    # Hyperliquid（hyperliquid モード）の有効化。既定オフ＝ボタン非表示・実行不可
+    "hyperliquid_enabled": False,
+    # Hyperliquid 見る銘柄（カンマ区切り。HIP-3 の市場は「作り手:銘柄」）
+    "hyperliquid_watch": "xyz:JP225,km:JPN225,xyz:KIOXIA,xyz:SOFTBANK,xyz:ADVANTEST,xyz:IBIDEN,xyz:EWJ,xyz:JPY",
+    # Hyperliquid 足の間隔（1m/5m/15m/1h/4h/1d など）
+    "hyperliquid_interval": "1h",
+    # Hyperliquid 足を何日ぶん取るか
+    "hyperliquid_days": 7,
     # TradingViewスクリーナー（tvscan モード）の有効化。既定オフ＝ボタン非表示・実行不可
     "tvscan_enabled": False,
     # tvscan 対象市場（japan/america/... scanner.tradingview.com の市場スラッグ）

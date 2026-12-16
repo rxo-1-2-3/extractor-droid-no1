@@ -30,6 +30,12 @@
   "dow_cookie": "ここにS&P Globalの取得用クッキーを貼る",
   "dow_enabled": false,
 
+  "edinet_api_key": "ここにEDINETのAPIキーを貼る（EDINETのAPI利用登録で無料）",
+  "edinet_enabled": false,
+
+  "estat_app_id": "ここにe-StatのアプリケーションIDを貼る（e-StatのAPI利用登録で無料）",
+  "estat_enabled": false,
+
   "_2_通知": "条件に当てはまったときにWebhookへ知らせます。",
   "alert_enabled": false,
   "alert_webhook": "https://hooks.example.com/ここに自分のWebhook URLを貼る",
