@@ -402,6 +402,7 @@ quant_sniper/
 │   ├── test_jpx_pair_rows.py JPX「新規上場銘柄一覧」の1社2行を1社1行にそろえた版（IPO_1社1行）。元のシートと jpx_新規上場銘柄一覧 の列が変わらないことも固定する。
 │   ├── test_jpx_merge_tags.py JPXマスターの列名の頭がぶつかって値が消える件（KI-16）。
 │   ├── test_jpxdetail.py  JPX 上場会社詳細モジュールのユニットテスト。
+│   ├── test_jpxdetail_columns.py JPX銘柄詳細の表の列の並び（どの冊でも同じ並び。KI-23）。
 │   ├── test_jpxquote.py   JPX株価情報（quote.jpx.co.jp の公式JSON）の取得・解析を固定する。
 │   ├── test_jquote_detail.py JPXクオート詳細を公式JSONから取る（KI-03）。
 │   ├── test_jpxregs.py    lexis-asone JPX 諸規則モジュールのユニットテスト。
@@ -491,7 +492,7 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **194個**（`app.py`・`cli.py` ほか直下2個、`core/` の90個、`tools/` の25個、`tests/` の77個）。
+Pythonファイルは合計 **195個**（`app.py`・`cli.py` ほか直下2個、`core/` の90個、`tools/` の25個、`tests/` の78個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```

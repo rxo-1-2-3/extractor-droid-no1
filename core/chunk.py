@@ -129,8 +129,12 @@ class Splitter:
         sp.finish()                              # 残りは呼び出し側が通常どおり返す
     """
 
-    def __init__(self, mode, job, opts=None, tickers=(), extra=None, label=""):
+    def __init__(self, mode, job, opts=None, tickers=(), extra=None, label="",
+                 frame=None):
         self.mode = str(mode)
+        # 行リスト → 表 の作り方（表の名前, 行リスト）。列の並びを冊ごとに
+        # 揃えたいモードが渡す。無ければ行の辞書をそのまま表にする。
+        self.frame = frame
         self.job = job
         self.opts = opts or {}
         self.label = label or self.mode
@@ -208,7 +212,14 @@ class Splitter:
         sheets = {}
         for name, rows in self._buffers.items():
             if rows:
-                sheets[name] = pd.DataFrame(rows)
+                df = None
+                if self.frame is not None:
+                    try:
+                        df = self.frame(name, rows)
+                    except Exception as e:      # 並べ替えに失敗しても行は捨てない
+                        self._log("warn", f"{self.label}：{name} の列の並べ替えに失敗"
+                                          f"（{e}）。そのままの並びで保存します")
+                sheets[name] = df if df is not None else pd.DataFrame(rows)
         if not sheets:
             return False
         part = len(self.parts) + 1

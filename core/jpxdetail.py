@@ -81,6 +81,91 @@ _CG_COLUMNS = ("組織形態", "親会社", "外国人株式所有比率", "筆�
                "筆頭株主比率", "取締役（独立社外）", "監査役（独立社外）", "縦覧日")
 
 
+# ── 出力する表の列の並び（どの冊でも同じにする） ────────────────────────
+# 基本情報は銘柄の種類（株式・ETF・REIT・外国株）でページの項目が違う。
+# 行の辞書をそのまま表にすると、冊（分割01〜）ごとに列の数と並びが変わり、
+# 同じ列の位置に別の項目が入る（2026-12-14 の分割01〜07で AF列から後ろがずれていた）。
+# そこで列の並びを決めておき、どの冊にも全部の列を同じ並びで出す（無い項目は空）。
+# ここに無い項目が来ても捨てない。決めた列の後ろに、出てきた順で足す。
+BASIC_COLUMNS = (
+    "証券コード", "銘柄名", "コード", "ISINコード", "市場区分", "業種", "決算期",
+    "売買単位", "英文商号", "株主名簿管理人", "設立年月日", "本社所在地",
+    "上場取引所", "月末投資単位", "決算発表（予定）", "第一四半期（予定）",
+    "第二四半期（予定）", "第三四半期（予定）", "株主総会開催日（予定）",
+    "代表者役職", "代表者氏名", "上場年月日", "注意情報",
+    "上場株式数", "発行済株式数",
+    "貸借銘柄", "信用銘柄", "財務会計基準機構への加入有無",
+    "継続企業の前提の注記の有無", "支配株主等の有無", "その他お知らせ",
+    # ETF・ETN
+    "受益者総会開催日（予定）", "管理会社（発行会社）名称", "上場受益権口数",
+    "発行済受益権口数", "発行者名称",
+    # REIT・インフラファンド
+    "決算期1", "決算期2", "投資主総会開催日（予定）", "権利落年月日",
+    "執行役員氏名", "資産運用会社名称", "上場投資口数", "発行済投資口数",
+    # 外国株
+    "市場区分（国名）",
+    # 足した列：上場株式数・発行済株式数が「何月末時点」の値か
+    "株式数の時点",
+)
+
+# 「上場株式数 （10月末時点）」のように、ページの見出しに月が入っている項目。
+# 月が変わると見出しも変わるので、そのままでは来月の表と列が合わない。
+# 元の列は名前を変えずに表の後ろへ残し、値は「上場株式数」「発行済株式数」へ写して
+# 時点を「株式数の時点」に書く（新規上場直後は見出しに月が無く、最初から「上場株式数」）。
+_SHARE_MONTH_RE = re.compile(r"^(上場株式数|発行済株式数)\s*[（(]\s*(.+?)\s*時点\s*[）)]$")
+
+_SHEET_COLUMNS = {
+    "JPX詳細_基本情報": BASIC_COLUMNS,
+    "JPX詳細_適時開示": ("証券コード", "分類", "開示日", "表題", "PDF_URL",
+                        "XBRL_URL", "XBRL_ZIP_URL"),
+    "JPX詳細_縦覧書類": ("証券コード", "分類", "縦覧日", "表題", "PDF_URL",
+                        "XBRL_URL", "XBRL_ZIP_URL"),
+    "JPX詳細_法定開示": ("証券コード", "提出日", "提出書類", "書類管理番号"),
+    "JPX詳細_ガバナンス": ("証券コード", *_CG_COLUMNS, "報告書PDF_URL",
+                          "報告書HTML_URL", "XBRL_ZIP_URL"),
+    "JPX詳細_開示ファイル": ("証券コード", "リンクテキスト", "URL", "拡張子"),
+}
+
+
+def _blank(s: pd.Series) -> pd.Series:
+    return s.isna() | (s.astype(str).str.strip() == "")
+
+
+def _fill_share_counts(df: pd.DataFrame) -> pd.DataFrame:
+    """月の入った見出しの株式数を「上場株式数」「発行済株式数」へ写し、時点を書く。"""
+    found = [(c, m.group(1), m.group(2)) for c in df.columns
+             if (m := _SHARE_MONTH_RE.match(str(c)))]
+    if not found:
+        return df
+    df = df.copy()
+    for col in ("上場株式数", "発行済株式数", "株式数の時点"):
+        if col not in df.columns:
+            df[col] = None
+    for col, stable, when in found:
+        take = ~_blank(df[col]) & _blank(df[stable])
+        df.loc[take, stable] = df.loc[take, col]
+        df.loc[take & _blank(df["株式数の時点"]), "株式数の時点"] = when
+    return df
+
+
+def to_frame(name: str, rows) -> pd.DataFrame:
+    """行のリストを、決めた列の並びの表にする。
+
+    決めた列は全部出す（無い項目は空）。決めていない列は捨てずに後ろへ足す。
+    """
+    df = pd.DataFrame(list(rows or []))
+    fixed = _SHEET_COLUMNS.get(str(name))
+    if fixed is None:
+        return df
+    if str(name) == "JPX詳細_基本情報":
+        df = _fill_share_counts(df)
+    for col in fixed:
+        if col not in df.columns:
+            df[col] = None
+    extra = [c for c in df.columns if c not in fixed]
+    return df[list(fixed) + extra]
+
+
 def _disc_zip_url(path: str) -> str:
     """doDownload('/13010/0812….zip') の値から XBRL zip のURLを組む。
 
@@ -767,7 +852,11 @@ def fetch_jpxdetail(job) -> dict[str, pd.DataFrame]:
     if max_tickers > 0:
         tickers = tickers[:max_tickers]
 
-    sp = chunk.Splitter("jpxdetail", job, opts, tickers, label="JPX詳細")
+    def _frame(name, rows):
+        # 分割の冊も最後の冊も同じ並び・同じ項目選択にする（冊ごとに列がずれない）
+        return fields.apply_frames(opts, "jpxdetail", {name: to_frame(name, rows)})[name]
+
+    sp = chunk.Splitter("jpxdetail", job, opts, tickers, label="JPX詳細", frame=_frame)
     all_n = len(tickers)
     tickers = sp.start(tickers)
     if not tickers:
@@ -883,18 +972,11 @@ def fetch_jpxdetail(job) -> dict[str, pd.DataFrame]:
     # 結果を DataFrame にまとめる
     sheets: dict[str, pd.DataFrame] = {}
 
-    if all_basic:
-        sheets[safe_sheet_name("JPX詳細_基本情報")] = pd.DataFrame(all_basic)
-    if all_disc:
-        sheets[safe_sheet_name("JPX詳細_適時開示")] = pd.DataFrame(all_disc)
-    if all_filings:
-        sheets[safe_sheet_name("JPX詳細_縦覧書類")] = pd.DataFrame(all_filings)
-    if all_stat:
-        sheets[safe_sheet_name("JPX詳細_法定開示")] = pd.DataFrame(all_stat)
-    if all_gov:
-        sheets[safe_sheet_name("JPX詳細_ガバナンス")] = pd.DataFrame(all_gov)
-    if all_files:
-        sheets[safe_sheet_name("JPX詳細_開示ファイル")] = pd.DataFrame(all_files)
+    for name, rows in (("JPX詳細_基本情報", all_basic), ("JPX詳細_適時開示", all_disc),
+                       ("JPX詳細_縦覧書類", all_filings), ("JPX詳細_法定開示", all_stat),
+                       ("JPX詳細_ガバナンス", all_gov), ("JPX詳細_開示ファイル", all_files)):
+        if rows:
+            sheets[safe_sheet_name(name)] = to_frame(name, rows)
 
     sheets = fields.apply_frames(opts, "jpxdetail", sheets)
     fields.remember("jpxdetail", sheets)
