@@ -3,7 +3,7 @@
 > 基準: main `f9b8a62`（2026-12-13 時点）。この資料は、コードと SPEC_PROMPT.md から機械的に作った一覧です。
 
 
-配布される（Git で管理している）ファイルは **351個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
+配布される（Git で管理している）ファイルは **358個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
 
 
 - 役割は SPEC_PROMPT.md 4-1 の説明を写したもの。主な処理は、そのファイルのトップレベルの関数・クラス名（`_` で始まる内部用は除く）。関係は import・テンプレート・`url_for` から数えたもの（動的な import は数えていない）。
@@ -37,7 +37,7 @@
 | `stop_all.bat` | ダブルクリックで終了（tools/launcher.py stop）。このフォルダの本体だけを、取得中なら保存を待ってから止める | — | — | 起動・終了の手順が変わる。USER_MANUAL と TROUBLESHOOTING も直す。BAT は英数字だけ・CRLF | 使用中 |
 | `起動.bat` | ダブルクリックで起動（Python探し→.venv用意→ライブラリ導入→ブラウザ起動まで一括。setup/launch.ps1 を呼ぶだけ） | — | — | 起動・終了の手順が変わる。USER_MANUAL と TROUBLESHOOTING も直す。BAT は英数字だけ・CRLF | 使用中 |
 
-## core/（91個）
+## core/（94個）
 
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
@@ -61,7 +61,9 @@
 | `core/consolelog.py` | start_all.bat で起動した本体の画面出力を logs/server_日付.log にも残す（時刻付き・秘密の値は***・14日分） | `secret_patterns`、`prune`、`DailyFile`、`Tee`、`install`、`close` | 使う: `core/preferences.py`、`core/settings.py`<br>使われる: `app.py`、`tests/test_launcher.py`、`tools/launcher.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/data/jpx_catalog.csv` | JPX配布ファイルの目録（日付指定DLの索引。公式URL・更新日時・内容説明） | — | — | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/dow.py` | ダウ平均ほかS&P Global指数API(get-performance-data...dot)。ホルダー別にシート化＋657項目スキャン。既存テーブルに書かず出力のみ。保存JSON取込(dow_json_path)推奨/Cookie(dow_cookie)でライブ可/指数切替(dow_index) | `fetch_live`、`scan_fields`、`unwrap_response`、`build_sheets`、`fetch_dow` | 使う: `core/bulk.py`、`core/manifest.py`<br>使われる: `core/bulk.py`、`tests/test_market_regressions.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
+| `core/edinet.py` | 金融庁 EDINET の書類一覧API v2 から、日付ごとの全書類と、大量保有・公開買付・自己株買付のシートを作る（edinet モード）。 | `fetch_edinet`、`parse_codelist`、`to_rows`、`target_days` | 使う: `core/bulk.py`、`core/manifest.py`<br>使われる: `core/bulk.py`、`tests/test_edinet.py` | 取得先や表の形を変えたら SPEC 第5章と FEATURES | 使用中 |
 | `core/elliott.py` | エリオット波動の日足候補。終値の反転率でピボットを確定する。 | `pivots`、`analyze` | 使われる: `app.py`、`tests/test_ewave.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
+| `core/estat.py` | e-Stat の統計データ取得API 3.0 から、指定した統計表を取る（estat モード）。 | `fetch_estat`、`parse_queries`、`class_maps`、`to_rows` | 使う: `core/bulk.py`、`core/chunk.py`、`core/manifest.py`、`core/utils.py`<br>使われる: `core/bulk.py`、`tests/test_estat.py` | 取得先や表の形を変えたら SPEC 第5章と FEATURES | 使用中 |
 | `core/ewave.py` | エリオット波動＋マーケットストラクチャの判定エンジン（Pine版 EW-MSS v2 の移植）。 | `sub_jp`、`Config`、`Pivot`、`zigzag`、`dow_state`、`sub_count`、`nearest`、`band` ほか24 | 使う: `core/store.py`<br>使われる: `app.py`、`core/runner.py`、`tests/test_ewave.py`、`tools/ewave_vs_pine.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/explore.py` | データ目録と銘柄別ステータス（読み取りのみ。bulk_filesの原本＋DB4表を「ファイル×シート」に並べ、見出しは原本の先頭25行から判定。選択（AND）と期間で抽出しoutputへxlsx。見出し・本文はoutput/.explore_cacheにキャッシュ） | `parse_period`、`period_label`、`find_date`、`load_aliases`、`alias_text`、`save_aliases`、`headers_of`、`frame` ほか5 | 使う: `core/bulk.py`、`core/bysite.py`、`core/exporter.py`、`core/merge.py`、`core/settings.py`、`core/store.py`<br>使われる: `app.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/exdaily.py` | 福証・札証の「取引所日報」PDFと札証の「月間：株式相場表」PDFを文字の位置から読む（2026-12-16）。日報は売買高・売買代金の概算／精算（JPXの概算精算表と同じ13列）と相場表（1銘柄1行：午前・午後の四本値・最終気配・前日比・VWAP・売買高・売買代金）、月間は1銘柄・1取引区分1行（始値〜終値とその日・平均価格・売買高・売買代金・売買成立日数） | `read_quotes`、`read_volume`、`read_monthly_quotes` | 使う: `core/pdfparse.py`<br>使われる: `core/bulk.py`、`tests/test_exdaily.py` | 元の `<名前>_表N`・`札証_月間出来高` は残し、`_相場表`・`_売買高売買代金` を足すだけ。変えたら TEST_REPORT | 使用中 |
@@ -76,6 +78,7 @@
 | `core/gsink.py` | Google送信シンク（S1）。抽出結果をApps Script経由で抽出_<グループ>の同名タブへHMAC署名POST | `group_of`、`ai_tab_name`、`configured`、`push_payload` | 使われる: `core/runner.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/headers.py` | 崩れた見出しを組み直す（整形版 `_整形` 用）。英訳の行・題・日付・単位の行を除き、2〜4段の見出しをつなぐ。名前の無い列は中身から推す（コード・銘柄名・日付・番号・値の右の％・株数/金額・左端の区分・配布ファイルの注記に意味が書いてある記号）。表の下の注記を落とし、1銘柄2行（株数・金額）を1行にする。前の作り方より列名が良いときだけ使う | `rebuild`、`build`、`infer`、`find_block`、`score`、`better`、`pair_rows`、`grid_from_frame` | 使われる: `core/twolevel.py`、`core/kabutaiw.py`、`core/bulk.py`、`core/pdflayout.py`、`tests/test_headers.py` | 元のシートには使わない（仲良し君が読む名前と列は変えない）。変えたら TEST_REPORT | 使用中 |
 | `core/health.py` | データの健康診断（DBを読むだけ・通信なし）。 | `overview`、`gaps`、`stale_codes` | 使う: `core/settings.py`、`core/store.py`、`core/utils.py`<br>使われる: `app.py`、`tests/test_launcher.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
+| `core/hyperliquid.py` | Hyperliquid の公開 info API から、無期限先物の値と足を読む（hyperliquid モード・読むだけ）。 | `fetch_hyperliquid`、`post_info`、`snapshot_rows`、`candle_rows` | 使う: `core/bulk.py`、`core/chunk.py`、`core/manifest.py`<br>使われる: `core/bulk.py`、`tests/test_hyperliquid.py` | 取得先や表の形を変えたら SPEC 第5章と FEATURES | 使用中 |
 | `core/importer.py` | 手持ちデータの取り込み | `import_bytes`、`import_file` | 使う: `core/bulk.py`、`core/store.py`、`core/utils.py`<br>使われる: `app.py`、`cli.py`、`core/operations.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/jaxquote.py` | JAX（Japan Alternative Market）の株式相場表。銘柄別の四本値。 | `parse_report_list`、`latest_from_list`、`url_for`、`headers`、`parse_line`、`parse_pdf`、`report_date`、`to_frame` ほか1 | 使う: `core/bulk.py`、`core/cache.py`、`core/manifest.py`、`core/utils.py`<br>使われる: `core/bulk.py`、`tests/test_jax_api.py`、`tests/test_jaxquote.py`、`tests/test_manifest_results.py`、`tests/test_nakayoshi_contract.py`、`tests/test_pdf_progress.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/jobs.py` | 実行中の仕事（ジョブ）の管理 | `set_current`、`get_current`、`BlockedError`、`Job`、`create`、`get`、`running_job`、`run_begin` ほか4 | 使う: `core/preferences.py`、`core/settings.py`、`core/store.py`<br>使われる: `app.py`、`cli.py`、`core/browser.py`、`core/bulk.py`、`core/operations.py`、`core/runner.py`、`tests/test_batch_clock.py`、`tests/test_custom_batch.py` ほか7 | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
@@ -297,7 +300,7 @@
 | `docs/抽出先台帳_追加確認_2026-12-16.csv` | 2026-12-16 に列名を直したあとのコードで、こちら（開発の環境）から取れる24グループを取り直した記録（729シート）。株探・JPX銘柄詳細・TradingView は入っていない（取得一覧では 2026-12-15・2026-12-11 の台帳を使う） | — | `docs/取得一覧.md` を作るときに読む | 作り直したら取得一覧も作り直す | 使用中 |
 | `docs/抽出先台帳_追加確認_2026-12-16.md` | 上の読み物版（直すもの・整形版で解決・取得先のデータの形・異常ではない の内訳） | — | — |  | 使用中 |
 
-## tests/（74個）
+## tests/（77個）
 
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
@@ -310,9 +313,11 @@
 | `tests/test_cache.py` | 原本キャッシュ（core/cache.py）。理念4を1.5秒ルールを触らずに効かせる部分。 | `raw`、`TestEnabled`、`TestMaxAge`、`TestFind`、`TestLoad`、`TestCounter` | 使う: `core/cache.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_catalog_merge.py` | クロール結果からJPX配布目録に足す道具（tools/catalog_merge.py）。 | `test_乱数フォルダと日付を同一視する`、`test_同じ種類だけ足し既存の説明を使う`、`test_既に目録にあるURLは足さない`、`test_説明にファイル名が入っている種類は新しい名前に置き換える`、`test_6桁の年月日を証券コードと取り違えない`、`test_目録に先の年の日付が無い` | 使う: `core/catalog.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_chunk.py` | 大量抽出の分割保存と「続きから」（core/chunk.py）。 | `FakeJob`、`place`、`TestSettings`、`TestFingerprint`、`TestResumeFile`、`TestSplitterResume`、`TestSplitterFlush` | 使う: `core/chunk.py`、`core/exporter.py` | テストを変えたら TEST_REPORT | テスト |
-| `tests/test_code_failures.py` | 銘柄ごとの取得失敗を失敗一覧と取得記録に残す・一時的なエラーを最後に1回だけ取り直す（KI-24）。 | `test_失敗はジョブと取得記録の両方に残る`、`test_JPX詳細は502の銘柄を最後に取り直す`、`test_アクセス制限で止めたら取り直さない` ほか11 | 使う: `core/bulk.py`、`core/chunk.py`、`core/jobs.py`、`core/jpxdetail.py`、`core/jpxquote.py`、`core/manifest.py` | テストを変えたら TEST_REPORT | テスト |
+| `tests/test_code_failures.py` | 銘柄ごとの取得失敗を失敗一覧と取得記録に残す・一時的なエラーを最後に1回だけ取り直す（KI-24）。 | `test_失敗はジョブと取得記録の両方に残る`、`test_JPX詳細は502の銘柄を最後に取り直す`、`test_アクセス制限で止めたら取り直さない` ほか13 | 使う: `core/bulk.py`、`core/chunk.py`、`core/jobs.py`、`core/jpxdetail.py`、`core/jpxquote.py`、`core/manifest.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_crawl_additions.py` | サイトのクロール結果（2026-12-11）で見つけた配布を取り込む。 | `TestFilesOnPageQuotes`、`TestJptsNotices`、`TestRegionalAdditions`、`TestNotAdded`、`TestCrawlDiff`、`test_ハイフン区切りの日付もかたちにまとめる` | 使う: `core/bulk.py`、`core/kabutaiw.py`、`core/manifest.py`、`tools/crawl_diff.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_custom_batch.py` | カスタム一括と、一括の見直し（2026-12-12）。 | `env`、`TestDefinition`、`TestRun`、`TestReview`、`test_チェックした順番の番号を出す`、`test_カスタム一括は画面の証券コードを子モードに渡す` | 使う: `app.py`、`core/acquisition_presets.py`、`core/jobs.py`、`core/runner.py`、`core/settings.py`、`core/store.py` | テストを変えたら TEST_REPORT | テスト |
+| `tests/test_edinet.py` | EDINET の書類一覧とコードリスト。 | `test_書類を種類ごとのシートに分け証券コードを付ける`、`test_キーはログにも取得記録にも原本の来歴にも残さない` ほか9 | 使う: `core/bulk.py`、`core/edinet.py`、`core/jobs.py`、`core/manifest.py` | テストを変えたら TEST_REPORT | テスト |
+| `tests/test_estat.py` | e-Stat の統計データ取得。 | `test_ページを送って名前を付ける`、`test_ページ数の上限で打ち切って記録に残す` ほか5 | 使う: `core/bulk.py`、`core/estat.py`、`core/jobs.py`、`core/manifest.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_ewave.py` | エリオット波動＋マーケットストラクチャの判定（core/ewave.py）。 | `bars`、`textbook_impulse`、`TestZigzag`、`TestDow`、`TestRatios`、`TestImpulseRules`、`TestTruncation`、`TestCorrective` ほか10 | 使う: `core/elliott.py`、`core/ewave.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_ewave_vs_pine.py` | Pine版との突き合わせ道具。 | `TestLoad`、`TestColumns`、`TestConfig`、`TestCompare`、`TestMain` | 使う: `tools/ewave_vs_pine.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_exdaily.py` | 福証・札証の日報の相場表、札証の月間相場表、SQ履歴の詰まった見出し、大きく離した字の見出し、札証の日報の索引でいちばん新しい日を選ぶこと（見本のPDFはテストの中で作る）。 | `test_日報の相場表を1銘柄1行で読む` ほか5 | 使う: `core/exdaily.py`、`core/pdflayout.py`、`core/bulk.py` | テストを変えたら TEST_REPORT | テスト |
@@ -326,6 +331,7 @@
 | `tests/test_formats.py` | 原本の形式（PDF・xlsx・xls・CSV・JSON・HTML）での絞り込み。 | `job`、`TestFromText`、`TestCatalog`、`TestChosen`、`TestAllows`、`TestIncluded`、`TestDescribe`、`TestValidate` ほか14 | 使う: `app.py`、`core/bulk.py`、`core/formats.py`、`core/limitexpand.py`、`core/preferences.py`、`core/pricerange.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_git_scripts.py` | ダブルクリック用のGitスクリプトが壊れていないか。 | `TestFilesExist`、`TestSafety`、`TestExclusions`、`TestDocumented`、`TestUpdate`、`TestBootstrap`、`TestZipUpdate` | — | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_headers.py` | 崩れた見出しの組み直し（英訳の行・題の行・注記、4段の見出し、年が横に並ぶ表、1銘柄2行、切れ端の名前の数え方、整形版で前より悪くしないこと）。 | `test_英訳の行と題の行と注記を除いて2段の見出しをつなぐ` ほか18 | 使う: `core/headers.py`、`core/twolevel.py` | テストを変えたら TEST_REPORT | テスト |
+| `tests/test_hyperliquid.py` | Hyperliquid の公開API（全銘柄・見る銘柄・足・止めどころ）。 | `test_全銘柄と見る銘柄と足`、`test_アクセス制限で止める` ほか3 | 使う: `core/bulk.py`、`core/chunk.py`、`core/hyperliquid.py`、`core/jobs.py`、`core/manifest.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_jax_api.py` | JAXのサイトの裏で使われているAPI（銘柄一覧 デイ・ナイト／相場表一覧）。 | `TestListFrame`、`TestFetchLists`、`TestReportList` | 使う: `core/bulk.py`、`core/cache.py`、`core/jaxquote.py`、`core/jobs.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_jax_recent_file.py` | JAXの日付入り配布ファイルのさかのぼり（bulk._jax_recent_file）。 | `test_無い日付は前の日へ進み_getを通す`、`test_403ならそこで止める`、`test_見つからなければNone` | 使う: `core/bulk.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_jaxquote.py` | JAXの株式相場表（銘柄別の四本値）。 | `TestUrl`、`TestParseLine`、`TestUndouble`、`TestFrame`、`TestWiring`、`TestRealPdf` | 使う: `core/bulk.py`、`core/formats.py`、`core/jaxquote.py`、`core/settings.py`、`core/utils.py` | テストを変えたら TEST_REPORT | テスト |
@@ -381,10 +387,11 @@
 | `tests/test_weekly_trigger.py` | 週次トリガー（曜日を決めて週1回）の判定。 | `biz`、`ok`、`TestParse`、`TestFire`、`TestHoliday`、`TestSkipReasons`、`TestNextRun`、`TestSettings` ほか1 | 使う: `core/preferences.py`、`core/scheduler.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_xls_and_lending.py` | 旧Excel（.xls）の読み込みと、日証協の貸借アーカイブの積み方。 | `no_pandas_xls`、`TestReadExcel`、`TestLendStore`、`TestArchives`、`test_pdのread_excelを直接使うのは新形式だけの所に限る` | 使う: `core/bulk.py`、`core/cache.py`、`core/kabutaiw.py`、`core/lendstore.py`、`core/utils.py` | テストを変えたら TEST_REPORT | テスト |
 
-## tests/fixtures/（15個）
+## tests/fixtures/（16個）
 
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
+| `tests/fixtures/hyperliquid_meta_xyz.json` | Hyperliquid の xyz の全銘柄の応答（2026-12-17 に実際の API から取った4銘柄ぶん）。 | — | 使われる: `tests/test_hyperliquid.py` | 応答の形が変わったら取り直す | テスト |
 | `tests/fixtures/jpx_arbitrage_261209.xls` | テスト用の実物：JPX裁定取引（日次）の .xls | — | — | テストを変えたら TEST_REPORT | テスト用の実物 |
 | `tests/fixtures/jpx_detail_1301.html` | テスト用の実物：JPX銘柄詳細ページ（1301） | — | — | テストを変えたら TEST_REPORT | テスト用の実物 |
 | `tests/fixtures/jpx_jlist_no_criteria_error.html` | テスト用の実物：上場銘柄検索の「条件なし」エラー | — | — | テストを変えたら TEST_REPORT | テスト用の実物 |

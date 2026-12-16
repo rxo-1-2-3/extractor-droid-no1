@@ -250,3 +250,34 @@ def test_JPX株価は503の銘柄を最後に取り直す(rec):
     assert hits["5938"] == 2
     assert job.failures == [] and rec["results"] == []
     assert len(sheets["JPX株価_現在値"]) == 2
+
+
+def test_JPX株価は502が出ても全体を止めずに取り直す(rec):
+    """fetch_public_url は 5xx を RuntimeError の仲間で投げる。前は「アクセス制限」と同じ扱いで全体が止まった。"""
+    hits = {"5938": 0}
+    seen = []
+
+    def fake_fetch(url, timeout=30, max_hops=4, headers=None):
+        if "alertmessage.aspx" in url:
+            return b'{"status":0,"message":""}'
+        seen.append(url)
+        if "5938" in url:
+            hits["5938"] += 1
+            if hits["5938"] == 1:
+                raise bulk._PublicHTTPError(502, None)
+        return FIXTURE.encode("utf-8")
+
+    job = _job("jpxquote", ["5938", "1301"])
+    with patch.object(bulk, "fetch_public_url", fake_fetch), \
+         patch.object(bulk, "_save_raw", lambda *a, **k: ""), \
+         patch("time.sleep", lambda s: None):
+        sheets = jpxquote.fetch_jpxquote(job)
+    assert hits["5938"] == 2                       # 1301 にも進み、最後に 5938 を取り直した
+    assert any("1301" in u for u in seen)
+    assert job.failures == [] and len(sheets["JPX株価_現在値"]) == 2
+
+
+def test_サーバーのHTTPエラーの見分け():
+    assert chunk.is_transient(chunk.ServerHTTPError(502)) is True
+    assert chunk.is_transient(chunk.ServerHTTPError(404)) is False
+    assert not isinstance(chunk.ServerHTTPError(502), RuntimeError)

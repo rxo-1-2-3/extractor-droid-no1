@@ -401,6 +401,9 @@ T_N_E/
 | PTSまとめ | DB内 | 各PTSの取得データを1枚に（Japannext/ODX/JapanAlternativeX） |
 | 統合マスター | DB内 | 全銘柄×全期間を正準スキーマ1枚に統合。JPX最優先・JPX印・年別シート（下記） |
 | TradingViewスクリーナー | scanner.tradingview.com | 対象市場の全銘柄×任意指標を公開スクリーナーから一括JSON取得。キー不要（下記） |
+| EDINET（大量保有・TOB・自社株買い） | api.edinet-fsa.go.jp | 金融庁の書類一覧API。大量保有・公開買付・自己株券買付状況報告書を日付ごとに一覧。要APIキー（無料・下記） |
+| e-Stat（国の統計） | api.e-stat.go.jp | 政府統計の総合窓口のAPI。指定した統計表（既定：消費者物価指数）を表に。要アプリケーションID（無料・下記） |
+| Hyperliquid（夜間・土日の先物の値） | api.hyperliquid.xyz | 日経225・キオクシアなどの無期限先物（ドル建て・24時間）の値と足。値を見るだけ・キー不要（下記） |
 | 任意URL | /sources | 任意URLの表/CSV/JSONを取得（「データソース一覧」画面から） |
 | 日付指定DL | /catalog | JPX配布ファイル目録から日付・種類を選んで実在ファイルを直DL（専用画面） |
 
@@ -498,6 +501,29 @@ JPXクオートは `quote.jpx.co.jp` の公式JSON APIで全約4,400銘柄を1�
 - **市場**：`tvscan_market`（既定 `japan`。`america` 等に変更可）。`TSE:`接頭辞は証券コード/市場に自動分解。
 - **上限**：`tvscan_limit`（0＝全件・上限1万）。SSRF検証・ホスト別1.5秒ゲート・429/403停止・原本JSON保存。
 - 列名が不正だと全体が空になるため、空結果時は列指定を見直す。
+
+## EDINET（edinet）
+金融庁 EDINET の**書類一覧API v2**（`api.edinet-fsa.go.jp/api/v2/documents.json`）で、その日に出た全書類を取る。既定オフ・要APIキー。
+- **キー**：EDINET の API 利用登録で無料で取れる。設定 `edinet_api_key` に貼る。キーはログ・取得記録・原本の来歴に残さない。
+- **日数**：`edinet_days`（既定3＝今日・昨日・おととい）。1日1回の呼び出し。0件の日は「該当なし」として記録。
+- **シート**：`EDINET_書類一覧`（全書類）、`EDINET_大量保有`（書類種別 350・360）、`EDINET_公開買付`（240〜340）、`EDINET_自己株買付`（220・230）。
+- **証券コード**：EDINETコードリスト（`Edinetcode.zip`・キー不要）で付ける。`証券コード` 列は、大量保有＝発行会社、TOB＝対象会社、自社株買い＝提出者。
+- **注意**：自社株買いや TOB を一番早く知らせるのは TDnet の適時開示（`tdnet`）。EDINET は法律で出す書類で、後から出る。
+- 401（キー違い）と 403/429 で止める。502 などは、その日だけ飛ばして次の日へ進む。
+
+## e-Stat（estat）
+政府統計の総合窓口 e-Stat の**統計データ取得API 3.0**（JSON）。既定オフ・要アプリケーションID。
+- **ID**：e-Stat の API 利用登録で無料で取れる。設定 `estat_app_id` に貼る。IDは記録に残さない。
+- **取る統計**：`estat_queries` に1行1件 `名前=statsDataId=統計表ID&絞り込み…`。既定は 2025年基準 消費者物価指数（`0004052037`）の全国（`cdArea=00000`）。統計表IDは基準改定で変わる。
+- **ページ送り**：1ページ10万件。`estat_max_pages`（既定5）で打ち切り、打ち切ったら取得記録に「続き」が失敗として残る。
+- **表の形**：コードに名前を付けた縦持ち（次元ごとに「コード」「名前」の2列・単位・値・値の記号）。`e-Stat_統計表` に統計名・表題・更新日・件数。
+
+## Hyperliquid（hyperliquid）
+Hyperliquid の**公開 info API**（`api.hyperliquid.xyz/info` に JSON POST）。既定オフ・キー不要・**値を見るだけで売買はしない**。
+- **全銘柄**：本体と HIP-3 の市場の作り手（xyz・km など）の全銘柄の現在値・オラクル価格・前日の値・24時間の売買代金・建玉・資金調達率を `Hyperliquid_全銘柄` に。
+- **見る銘柄**：`hyperliquid_watch`（既定 `xyz:JP225,km:JPN225,xyz:KIOXIA,xyz:SOFTBANK,xyz:ADVANTEST,xyz:IBIDEN,xyz:EWJ,xyz:JPY`）を `Hyperliquid_見る銘柄` に抜き出し、その足（`hyperliquid_interval` 既定 `1h`・`hyperliquid_days` 既定7日）を `Hyperliquid_足_<間隔>` に。
+- **中身**：株・指数の銘柄は、Hyperliquid の上に第三者が作った無期限先物（ドル建て・USDC）。株そのものではない。夜間・土日も値が付く。
+- 1.5秒ゲート・429/403停止・原本JSON保存。
 - **統合マスターへ自動連結**：取得と同時に生の列値を専用テーブル `tv_screener` に保存し、統合マスターが指標系の空列を補完する（既存のprices/indicators/marginsは不変・JPX値は保護）。
 
 ## 一括抽出のしくみ
@@ -1822,6 +1848,9 @@ Japannext の **U-Market（DAYU）は制限値幅が東証の約2倍**（同社�
 | `core/pdfparse.py` | 823 | JPX の相場表PDFを表に変換する |
 | `core/tdnet.py` | 394 | TDnet（適時開示情報閲覧サービス）自動取得モジュール |
 | `core/tvscan.py` | 155 | TradingView スクリーナー（tvscan モード） |
+| `core/edinet.py` | 279 | EDINET の書類一覧（edinet モード） |
+| `core/estat.py` | 239 | e-Stat の統計データ（estat モード） |
+| `core/hyperliquid.py` | 224 | Hyperliquid の無期限先物の値（hyperliquid モード） |
 | `core/ychart.py` | 314 | Yahoo Finance chart API 日本株日足取得（長期履歴は1年ごとに分割） |
 
 ### 分析・加工
@@ -2387,6 +2416,8 @@ cp settings.sample.json settings.json   # そのあと値を書き換える
 |---|---|
 | Alpha Vantage | `alphavantage_api_key` |
 | Massive | `massive_api_key` |
+| EDINET（金融庁） | `edinet_api_key` |
+| e-Stat（政府統計） | `estat_app_id` |
 | J-Quants | `jquants_refresh_token`（またはメールと合言葉） |
 | S&P Global（ダウ平均） | `dow_cookie` |
 | 通知の宛先 | `alert_webhook` |
@@ -2497,6 +2528,17 @@ python tools/db_quarantine.py scan          # 休場日/壊れた行/欠損日�
 | `tvscan_market` | TradingView 対象市場 | `japan`、`america` など市場スラッグ |
 | `tvscan_columns` | TradingView 取得する列 | カンマ区切り。空なら既定の列 |
 | `tvscan_limit` | TradingView 取得上限件数 | 0で全件（上限1万） |
+| `edinet_enabled` | EDINET（大量保有・TOB・自社株買い） | EDINET モードを使えるようにする |
+| `edinet_api_key` | EDINET APIキー | EDINET の API 利用登録で無料。記録に残さない |
+| `edinet_days` | EDINET 何日ぶん取るか | 今日を含む日数。既定3 |
+| `estat_enabled` | e-Stat（国の統計） | e-Stat モードを使えるようにする |
+| `estat_app_id` | e-Stat アプリケーションID | e-Stat の API 利用登録で無料。記録に残さない |
+| `estat_queries` | e-Stat 取る統計 | 1行1件 `名前=statsDataId=統計表ID&絞り込み…` |
+| `estat_max_pages` | e-Stat 1つの統計の最大ページ数 | 1ページ10万件。既定5 |
+| `hyperliquid_enabled` | Hyperliquid（夜間・土日の先物の値） | Hyperliquid モードを使えるようにする |
+| `hyperliquid_watch` | Hyperliquid 見る銘柄 | カンマ区切り。例 `xyz:KIOXIA,xyz:JP225` |
+| `hyperliquid_interval` | Hyperliquid 足の間隔 | `1m`・`15m`・`1h`・`4h`・`1d` など |
+| `hyperliquid_days` | Hyperliquid 足を何日ぶん | 既定7 |
 | `jpx_extra_files` | JPXで追加取得する配布ファイル | JSON配列 `[["シート名","ページURL","ファイル名の形"], …]` |
 | `jpx_extra_html` | JPXで追加取得するHTML表 | JSON配列 `[["シート名","ページURL"], …]` |
 | `jpx_browser_pages` | JS描画のJPXページも取る | 売買代金ランキング等。切ると取れない表がある |

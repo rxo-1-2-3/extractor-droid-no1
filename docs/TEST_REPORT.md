@@ -73,6 +73,18 @@
 | 5 | 仕様書とコードの照合 | `python tools/factcheck.py` | 223/223 合格 |
 | 6 | 利用者のパソコンでの取得 | — | NOT TESTED（T-16） |
 
+## 2026-12-17（EDINET・e-Stat・Hyperliquid を足す）・Linux
+
+| # | 内容 | 方法 | 結果 |
+|---|---|---|---|
+| 1 | Hyperliquid を本物の API で | `fetch_hyperliquid` を、通信だけ curl に差し替えて実行（2日ぶん） | PASS：全584銘柄・見る銘柄8・1時間足245本。xyz:KIOXIA 56.761（前日比 +7.649%）、xyz:JP225 58,662 など |
+| 2 | 3つの取得先に届くか | curl で1回ずつ | PASS：EDINET はキー無しで「401 invalid subscription key」、e-Stat は ID 無しで「STATUS 100 認証に失敗」、Hyperliquid は 200。EDINETコードリスト（`Edinetcode.zip`）はキー無しで取れ、11,487社 |
+| 3 | EDINET・e-Stat を本物のキーで | — | **NOT TESTED**（キーが無い。KI-27・T-20）。応答の形は仕様書と公開されている例に合わせたテストで確かめた |
+| 4 | 新しいテスト | `tests/test_edinet.py`（11）・`tests/test_estat.py`（7）・`tests/test_hyperliquid.py`（5）・`tests/test_code_failures.py` の 502 の2件 | PASS（25件） |
+| 5 | キーとIDを残さない | ログ・取得記録・原本の来歴の文字に、テスト用のキーとIDが入っていないこと | PASS |
+| 6 | 全テスト | `python -m pytest -q` | 1,940 合格・2 飛ばし・0 不合格 |
+| 7 | 仕様書とコードの照合 | `python tools/factcheck.py` | 226/226 合格 |
+
 ## 2026-12-16（動かしたままの入れ替え）・Linux
 
 | # | 内容 | 方法 | 結果 |

@@ -311,11 +311,16 @@ def _fetch_one(code4: str, opts=None, counter=None) -> tuple[dict[str, Any] | No
         counter.miss()
     b = _b()
     url = QUOTE_JSON_URL % code4
-    raw = b.fetch_public_url(url, headers={                 # 1.5秒ゲートは内部で厳守
-        "Referer": "https://quote.jpx.co.jp/jpxhp/main/index.aspx"
-                   "?F=stock_detail&disptype=information&qcode=%s" % code4,
-        "Accept": "application/json, text/javascript, */*",
-    })
+    try:
+        raw = b.fetch_public_url(url, headers={             # 1.5秒ゲートは内部で厳守
+            "Referer": "https://quote.jpx.co.jp/jpxhp/main/index.aspx"
+                       "?F=stock_detail&disptype=information&qcode=%s" % code4,
+            "Accept": "application/json, text/javascript, */*",
+        })
+    except b._PublicHTTPError as e:
+        # 5xx・404 はアクセス制限ではない。RuntimeError のままだと全体が止まるので包み直す
+        from .chunk import ServerHTTPError
+        raise ServerHTTPError(e.status) from e
     payload = _loads(raw)
     if payload.get("status") not in (0, "0", None):
         return None, raw
