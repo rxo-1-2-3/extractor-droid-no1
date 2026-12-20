@@ -22,13 +22,14 @@ JPX クオート一括（全上場銘柄の当日スナップショット）。
 """
 
 import json
+import re
 import time
 import urllib.parse
 import urllib.request
 
 import pandas as pd
 
-from . import cache, fields, store
+from . import cache, chunk, fields, store
 from .settings import UA
 from .utils import safe_sheet_name, to_num
 
@@ -179,6 +180,7 @@ def fetch_jquote(job):
         first = _fetch_page(1, maxdisp, opts=opts, counter=hits)
     except Exception as e:
         job.log("error", f"JPXクオート：1ページ目を取得できません（{e}）")
+        chunk.record_failure(job, "1ページ目", e, source="JPXクオート", url=_page_url(1, maxdisp))
         return {"エラー": pd.DataFrame([{"エラー": f"取得失敗: {e}"}])}
 
     sec = first.get("section1") or {}
@@ -192,6 +194,8 @@ def fetch_jquote(job):
                     f"（1ページ{maxdisp}件・{sleep:.1f}秒間隔で取得）")
 
     rows, ind_n, stock_recs, data_date = [], 0, [], None
+    failed = {}        # 取れなかったページ（「2ページ目」など）→ 理由（最後に失敗として残す。KI-28）
+    halted = False
 
     def _absorb(section):
         nonlocal ind_n, data_date
@@ -222,6 +226,11 @@ def fetch_jquote(job):
         try:
             js = _fetch_page(pno, maxdisp, opts=opts, counter=hits)
         except Exception as e:
+            failed[f"{pno}ページ目"] = e
+            if chunk.is_access_limit(e):                     # 403・429：ここで止める（理念1）
+                job.log("error", f"JPXクオート：{pno}ページ目でアクセス制限のため止めます（{e}）")
+                halted = True
+                break
             job.log("warn", f"JPXクオート：{pno}ページ目を飛ばします（{e}）")
             continue
         n = _absorb(js.get("section1") or {})
@@ -232,6 +241,20 @@ def fetch_jquote(job):
             job.log("info", f"  {pno}/{pages}ページ（累計 {len(rows):,}銘柄）")
         if n == 0:                                          # データが尽きたら終了
             break
+
+    # 一時的なエラーで飛ばしたページは、最後に1回だけ取り直す。だめなら失敗として残す（KI-28）
+    def _page_no(key):
+        return int(re.match(r"\d+", key).group(0))
+
+    def _again(key):
+        _absorb(_fetch_page(_page_no(key), maxdisp, opts=opts, counter=hits).get("section1") or {})
+
+    chunk.retry_transient(job, failed, _again, label="JPXクオート", opts=opts, sleep=sleep, halted=halted)
+    job.rows = len(rows)
+    chunk.record_failures(job, failed, source="JPXクオート", label="JPXクオート",
+                          url_of=lambda key: _page_url(_page_no(key), maxdisp),
+                          hint="今日のうちにもう一度動かすと、取れたページは保存した原本から読み、"
+                               "取れなかったページだけ取りに行きます（設定「原本を再利用して通信しない」がオンのとき。既定オン）")
 
     # 銘柄マスターの名前・市場・業種を補充（既存の17業種・規模区分は消えない）
     try:
@@ -332,6 +355,36 @@ def fetch_jquote_detail(job):
         return {"エラー": pd.DataFrame([{"メッセージ": "銘柄コードを指定してください（例 1301,7203）"}])}
     sleep = max(float(opts.get("sleep_min", 2.0) or 2.0), 1.5)   # 理念1：下限1.5秒
     payload, price_n = {}, 0
+    failed = {}        # 取れなかった銘柄 → 理由（最後に失敗として残す。KI-28）
+    halted = False
+
+    def _one(code):
+        """1銘柄を取る。何も取れず途中でエラーがあったら、その例外を出す。アクセス制限は RuntimeError。"""
+        nonlocal price_n
+        before = len(payload)
+        errs = []
+        # 詳細ページ（index.aspx?f=stock_detail）は見出しだけの器で、値は stock_detail.js が
+        # 公式のJSONを取って入れている。HTMLの表を読むと値がすべて「-」になった（KI-03）。
+        # そのJSON（JPX株価情報と同じもの）を1回取れば、現在値・日足・投資指標がそろう。
+        # JSONが取れないときだけ、前のやり方（HTMLの表）で取る。
+        try:
+            done, n = _detail_from_json(job, code, opts, payload)
+        except RuntimeError:                                   # 429/403 等：止める（回り道しない）
+            raise
+        except Exception as e:
+            done, n = False, 0
+            errs.append(e)
+            job.log("warn", f"{code}: 公式JSONを読めませんでした（{str(e)[:60]}）。詳細ページの表で取ります")
+        price_n += n
+        if not done:
+            time.sleep(sleep)
+            price_n += _detail_from_html(job, code, sleep, payload, errs)
+        limit = next((e for e in errs if chunk.is_access_limit(e)), None)
+        if limit is not None:
+            raise RuntimeError(f"アクセス制限（{limit}）")
+        if len(payload) == before and errs:
+            raise errs[-1]
+
     # 進み具合は銘柄で数える（画面の「対象 4504 件」とそろえる。1銘柄で2回取るので
     # 以前は 9008 と出て、PowerShell と画面がずれていた）
     job.total = len(codes)
@@ -341,26 +394,27 @@ def fetch_jquote_detail(job):
             job.log("warn", "停止要求を受けました。ここまでを保存します")
             break
         job.current = code
-        # 詳細ページ（index.aspx?f=stock_detail）は見出しだけの器で、値は stock_detail.js が
-        # 公式のJSONを取って入れている。HTMLの表を読むと値がすべて「-」になった（KI-03）。
-        # そのJSON（JPX株価情報と同じもの）を1回取れば、現在値・日足・投資指標がそろう。
-        # JSONが取れないときだけ、前のやり方（HTMLの表）で取る。
         try:
-            done, n = _detail_from_json(job, code, opts, payload)
+            _one(code)
         except RuntimeError as e:                              # 429/403 等：止める（回り道しない）
             job.log("error", f"{code}: アクセス制限のため止めます（{str(e)[:80]}）")
+            failed[code] = e
+            halted = True
             break
         except Exception as e:
-            done, n = False, 0
-            job.log("warn", f"{code}: 公式JSONを読めませんでした（{str(e)[:60]}）。詳細ページの表で取ります")
-        price_n += n
-        if not done:
-            time.sleep(sleep)
-            price_n += _detail_from_html(job, code, sleep, payload)
+            failed[code] = e
+            job.log("warn", f"{code}: 取得失敗（{str(e)[:60]}）")
         job.done = ci + 1
         job.rows = sum(len(v) for v in payload.values())
         if ci < len(codes) - 1 and not job.stop_flag.is_set():
             time.sleep(sleep)
+
+    # 一時的なエラー（502・503・接続切れ）の銘柄は、最後に1回だけ取り直す。だめなら失敗として残す（KI-28）
+    chunk.retry_transient(job, failed, _one, label="JPXクオート詳細", opts=opts, sleep=sleep, halted=halted)
+    job.rows = sum(len(v) for v in payload.values())
+    chunk.record_failures(job, failed, source="JPXクオート詳細", label="JPXクオート詳細",
+                          url_of=lambda c: f"{JQUOTE_DETAIL_PAGE}?"
+                                           + urllib.parse.urlencode({"f": "stock_detail", "qcode": str(c)}))
     if not payload:
         return {"JPXクオート詳細": pd.DataFrame([{"結果": "取得なし"}])}
     job.log("info", f"JPXクオート詳細：{len(codes)}銘柄 / prices へ {price_n} 行（JPX印）")
@@ -411,8 +465,9 @@ def _detail_from_json(job, code, opts, payload):
     return True, n
 
 
-def _detail_from_html(job, code, sleep, payload):
-    """前のやり方：詳細ページのHTMLの表を読む（値が「-」になることがある。KI-03）。prices に入れた日数を返す。"""
+def _detail_from_html(job, code, sleep, payload, errs=None):
+    """前のやり方：詳細ページのHTMLの表を読む（値が「-」になることがある。KI-03）。prices に入れた日数を返す。
+    errs（リスト）を渡すと、取れなかったときの例外をそこへ足す。アクセス制限（403・429）ならそこでやめる。"""
     n = 0
     try:
         htabs = _read_tables(_detail_html(code, "historical"))
@@ -426,6 +481,10 @@ def _detail_from_html(job, code, sleep, payload):
             job.log("success", f"{code}: 時系列 {len(rows)} 日をJPX印で保存")
     except Exception as e:
         job.log("warn", f"{code}: 時系列取得に失敗（{str(e)[:60]}）")
+        if errs is not None:
+            errs.append(e)
+        if chunk.is_access_limit(e):
+            return n                                        # 403・429：次のページは取りに行かない
     time.sleep(sleep)                                       # 理念1：必ず待つ
     try:
         for ti, t in enumerate(_read_tables(_detail_html(code)), 1):
@@ -435,4 +494,6 @@ def _detail_from_html(job, code, sleep, payload):
         job.log("success", f"{code}: 詳細ページの表を保存")
     except Exception as e:
         job.log("warn", f"{code}: 詳細取得に失敗（{str(e)[:60]}）")
+        if errs is not None:
+            errs.append(e)
     return n

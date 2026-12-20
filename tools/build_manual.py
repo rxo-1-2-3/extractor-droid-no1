@@ -11,6 +11,7 @@
 import html
 import os
 import re
+import unicodedata
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "README.md")
@@ -24,8 +25,46 @@ def _inline(s):
     s = html.escape(s)
     s = re.sub(r"`([^`]+)`", lambda m: "<code>" + m.group(1) + "</code>", s)
     s = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", s)
-    s = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r'<a href="\2" target="_blank" rel="noopener">\1</a>', s)
+    s = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", _link, s)
     return s
+
+
+def _link(m):
+    """[t](u) → <a>。ページの中の見出しへのリンク（#…）は同じタブで飛ぶ。ほかは新しいタブで開く（KI-30）。"""
+    text, url = m.group(1), m.group(2)
+    if url.startswith("#"):
+        return '<a href="%s">%s</a>' % (url, text)
+    return '<a href="%s" target="_blank" rel="noopener">%s</a>' % (url, text)
+
+
+def gh_slug(text):
+    """GitHub が README の見出しに付ける飛び先の名前と同じものを作る。
+    行内の飾り（`…`・[…](…)・<…>）を外し、小文字にし、文字・数字・結合文字・「_」「-」「空白」だけを残して、
+    空白を「-」にする（GitHub の \\p{Word} と同じ考え方）。README の目次のリンクはこの名前を使う。"""
+    t = re.sub(r"`([^`]*)`", r"\1", text)
+    t = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", t)
+    t = re.sub(r"<[^>]+>", "", t)
+    out = []
+    for ch in t.strip().lower():
+        cat = unicodedata.category(ch)
+        if ch == " ":
+            out.append("-")
+        elif ch == "-" or cat[0] in ("L", "M", "N") or cat == "Pc":
+            out.append(ch)
+    return "".join(out)
+
+
+class _Slugger:
+    """同じ名前の見出しが2つ目以降なら「-1」「-2」を付ける（GitHub と同じ）。"""
+
+    def __init__(self):
+        self.seen = {}
+
+    def __call__(self, text):
+        base = gh_slug(text)
+        n = self.seen.get(base, 0)
+        self.seen[base] = n + 1
+        return base if n == 0 else "%s-%d" % (base, n)
 
 
 def _slug(n):
@@ -40,6 +79,7 @@ def md_to_sections(md):
     buf = cur[2]
     i, n = 0, len(lines)
     list_stack = []        # ("ul"|"ol")
+    slug = _Slugger()      # 見出しの飛び先（GitHub と同じ名前）。# のタイトルも数に入れる
 
     def close_lists():
         while list_stack:
@@ -66,6 +106,7 @@ def md_to_sections(md):
             close_lists()
             level = len(m.group(1))
             text = m.group(2).strip()
+            anchor = slug(text)
             if level == 1:
                 # タイトルは別扱い（シェルのタイトルへ）。本文には出さない
                 i += 1
@@ -74,9 +115,11 @@ def md_to_sections(md):
                 sections.append(cur)
                 cur = [text, _slug(len(sections)), []]
                 buf = cur[2]
+                # sec-N はサイドバー用。README の目次のリンク用に GitHub と同じ名前の飛び先も置く
+                buf.append('<a class="anc" id="%s"></a>' % html.escape(anchor, quote=True))
                 buf.append('<h2 id="%s">%s</h2>' % (cur[1], _inline(text)))
             else:
-                buf.append("<h%d>%s</h%d>" % (level, _inline(text), level))
+                buf.append('<h%d id="%s">%s</h%d>' % (level, html.escape(anchor, quote=True), _inline(text), level))
             i += 1
             continue
 
@@ -129,7 +172,12 @@ def md_to_sections(md):
     close_lists()
     sections.append(cur)
     # 先頭の空セクションは本文があれば残す
-    return [s for s in sections if s[2]]
+    kept = [s for s in sections if s[2]]
+    # 見出しの無いセクション（先頭の「はじめに」）にも、サイドバーの飛び先を置く（KI-30）
+    for sec in kept:
+        if not any(('id="%s"' % sec[1]) in h for h in sec[2]):
+            sec[2].insert(0, '<span class="anc" id="%s"></span>' % sec[1])
+    return kept
 
 
 def _table(rows):

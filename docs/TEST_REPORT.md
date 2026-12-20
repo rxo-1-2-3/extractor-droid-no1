@@ -73,6 +73,21 @@
 | 5 | 仕様書とコードの照合 | `python tools/factcheck.py` | 223/223 合格 |
 | 6 | 利用者のパソコンでの取得 | — | NOT TESTED（T-16） |
 
+## 2026-12-20（KI-28・KI-30 の修正）・Linux
+
+| # | 内容 | 方法 | 結果 |
+|---|---|---|---|
+| 1 | 取説の見出しの飛び先 | `tests/test_build_manual.py`（新規8件）。README の171の見出しの飛び先が、GitHub が作ったもの（`gh api …/readme`）と同じ順で全部同じか | PASS（171/171 一致） |
+| 2 | 取説のページの中のリンク | `docs/manual.html`・`templates/_manual_body.html` の `href="#…"` 142本と `id` の突き合わせ | PASS（飛び先なし 0本・新しいタブで開く #リンク 0本・id の重なり 0） |
+| 3 | 取説で実際に押す | Chrome（Playwright）で本文の目次の4本（理念・起動・終了・点検・開示…・Alpha Vantage）とサイドバー2本を押した | PASS（同じタブのまま、見出しが画面の一番上に来た。サイドバーの「（はじめに）」も飛べた） |
+| 4 | 失敗の数え方（KI-28） | `tests/test_code_failures.py` に10件（J-Quants・JPXクオート詳細・JPXクオート一括の失敗・取り直し・403/429 で止める・該当なしは失敗にしない・1ページ目） | PASS。直す前のコードでは新しい10件のうち9件が落ちた |
+| 5 | 失敗の数え方（KI-28）を、前と同じ使い捨ての確認で | 通信を止めてわざと失敗させた（前の確認と同じ3通り） | PASS：J-Quants 失敗2・JPXクオート詳細 失敗1・JPXクオート一括 失敗1（2ページ目）が、ジョブと取得記録の両方に出た |
+| 6 | 関係する既存のテスト | `tests/test_jquote_detail.py`・`tests/test_fields.py`・`tests/test_chunk.py` | PASS |
+| 7 | 全テスト | `python -m pytest -q` | 1,971 合格・2 飛ばし・0 不合格。途中の1回は `test_同時に2回起動しても1つ` が落ちた（KI-31：直す前の main でも単独4回中2回落ちる） |
+| 8 | 照合など | `python tools/factcheck.py`・`python tools/selfcheck.py`・`python tools/audit_docs.py` | 226/226・NG なし・要確認 129件（前と同じ） |
+| 9 | 本物の J-Quants・JPX で失敗が出たとき | — | **NOT TESTED**（相手のエラーは作れないので、上の #4・#5 で代えた） |
+| 10 | Flask で開く `/manual` で押す | — | **NOT TESTED**（テスト #1 の中で、`/manual` の中身に `id="理念"` と同じタブのリンクがあることだけ確かめた） |
+
 ## 2026-12-20（未確認だった2つを確かめた）・Linux
 
 前の同期（#160）で「未確認」とした2つを確かめた。プログラムは変えていない。

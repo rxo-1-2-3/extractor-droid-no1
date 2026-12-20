@@ -281,3 +281,210 @@ def test_サーバーのHTTPエラーの見分け():
     assert chunk.is_transient(chunk.ServerHTTPError(502)) is True
     assert chunk.is_transient(chunk.ServerHTTPError(404)) is False
     assert not isinstance(chunk.ServerHTTPError(502), RuntimeError)
+
+
+# ── KI-28：J-Quants・JPXクオート詳細・JPXクオート一括も、取れなかった分を失敗として残す ──
+
+import json
+import urllib.error
+
+from core import jquants, jquote, store
+
+
+def _http(code):
+    return urllib.error.HTTPError("https://example.invalid/", code, "x", None, None)
+
+
+def _jq_ok():
+    return json.dumps({"daily_quotes": [{"Date": "2026-12-18", "Open": 1, "High": 1, "Low": 1,
+                                         "Close": 1, "Volume": 1}]}).encode()
+
+
+def _run_jquants(job, get):
+    with patch.object(jquants, "_id_token", lambda opts: "t"), \
+         patch.object(jquants, "_get", get), \
+         patch.object(bulk, "_save_raw", lambda *a, **k: ""), \
+         patch.object(store, "upsert_prices", lambda code, rows, source="": len(rows)), \
+         patch("time.sleep", lambda s: None):
+        return jquants.fetch_jquants(job)
+
+
+def test_JQuantsの取れなかった銘柄は失敗として残り最後に1回だけ取り直す(rec):
+    hits = {}
+
+    def get(url, headers=None, timeout=30):
+        code = url.rsplit("=", 1)[1][:4]
+        hits[code] = hits.get(code, 0) + 1
+        if code == "7203":
+            raise _http(503)                          # 取り直しても 503
+        if code == "6758" and hits[code] == 1:
+            raise ConnectionResetError("reset")       # 取り直しで取れる
+        if code == "9984":
+            raise _http(404)                          # 一時的ではない → 取り直さない
+        return _jq_ok()
+
+    job = _job("jquants", ["7203", "6758", "9984", "9432"])
+    job.opts["retry_wait_sec"] = 0
+    out = _run_jquants(job, get)
+    assert hits == {"7203": 2, "6758": 2, "9984": 1, "9432": 1}
+    assert [f["code"] for f in job.failures] == ["7203", "9984"]
+    fails = [r for r in rec["results"] if r["outcome"] == "失敗"]
+    assert [(r["sheet"], r["source"]) for r in fails] == [("7203", "J-Quants"), ("9984", "J-Quants")]
+    assert "code=72030" in fails[0]["url"]
+    assert set(out) == {"6758_日足", "9432_日足"}
+
+
+def test_JQuantsはアクセス制限で止め取り直さない(rec):
+    calls = []
+
+    def get(url, headers=None, timeout=30):
+        calls.append(url)
+        raise RuntimeError("アクセス制限(429)を検知。取得を停止します")
+
+    job = _job("jquants", ["7203", "6758"])
+    job.opts["retry_wait_sec"] = 0
+    _run_jquants(job, get)
+    assert len(calls) == 1                            # 次の銘柄にも、取り直しにも行かない
+    assert [f["code"] for f in job.failures] == ["7203"]
+
+
+def _run_detail(job, fetch_one, html):
+    from core import jpxquote as jq
+    with patch.object(jq, "_fetch_one", fetch_one), \
+         patch.object(jquote, "_detail_html", html), \
+         patch.object(bulk, "_save_raw", lambda *a, **k: ""), \
+         patch.object(store, "upsert_prices", lambda code, rows, source="": len(rows)), \
+         patch("time.sleep", lambda s: None):
+        return jquote.fetch_jquote_detail(job)
+
+
+def test_JPXクオート詳細の取れなかった銘柄は失敗として残る(rec):
+    json_calls, html_calls = [], []
+
+    def fetch_one(code4, opts=None, **k):
+        json_calls.append(code4)
+        if code4 == "7203":
+            raise chunk.ServerHTTPError(503)
+        return {"A_HISTDAYL": "", "INDEX_INFOMATION": []}, b"{}"
+
+    def html(code, disptype=None, timeout=30):
+        html_calls.append((code, disptype))
+        raise _http(503)
+
+    job = _job("jquote_detail", ["7203", "9432"])
+    job.opts["retry_wait_sec"] = 0
+    out = _run_detail(job, fetch_one, html)
+    assert json_calls.count("7203") == 2              # 最後に1回だけ取り直した
+    assert [f["code"] for f in job.failures] == ["7203"]
+    assert [r["sheet"] for r in rec["results"] if r["outcome"] == "失敗"] == ["7203"]
+    assert "9432_現在値" in out
+
+
+def test_JPXクオート詳細は詳細ページの403で止める(rec):
+    html_calls = []
+
+    def fetch_one(code4, opts=None, **k):
+        raise chunk.ServerHTTPError(503)
+
+    def html(code, disptype=None, timeout=30):
+        html_calls.append((code, disptype))
+        raise _http(403)
+
+    job = _job("jquote_detail", ["7203", "9432"])
+    job.opts["retry_wait_sec"] = 0
+    _run_detail(job, fetch_one, html)
+    assert html_calls == [("7203", "historical")]     # 403 のあとは次のページにも次の銘柄にも行かない
+    assert [f["code"] for f in job.failures] == ["7203"]
+
+
+def test_JPXクオート詳細は該当なしなら失敗にしない(rec):
+    def fetch_one(code4, opts=None, **k):
+        return None, b"{}"
+
+    def html(code, disptype=None, timeout=30):
+        return "<html></html>"
+
+    job = _job("jquote_detail", ["1111"])
+    _run_detail(job, fetch_one, html)
+    assert job.failures == []
+
+
+def _run_pages(job, fetch_page):
+    with patch.object(jquote, "_fetch_page", fetch_page), \
+         patch.object(store, "upsert_indicator", lambda *a, **k: None), \
+         patch.object(store, "upsert_stocks", lambda *a, **k: None), \
+         patch("time.sleep", lambda s: None):
+        return jquote.fetch_jquote(job)
+
+
+def _page(n):
+    return {"section1": {"pagecount": 3, "hitcount": 75, "data": [
+        {"TTCODE2": str(1000 + n), "FLLN": f"銘柄{n}", "DPP": "100"}]}}
+
+
+def test_JPXクオート一括の飛ばしたページは取り直し_だめなら失敗として残る(rec):
+    calls = []
+
+    def fetch_page(page, maxdisp, timeout=30, opts=None, counter=None):
+        calls.append(page)
+        if page == 2:
+            raise _http(503)
+        return _page(page)
+
+    job = _job("jquote", ["BULK"])
+    job.opts["retry_wait_sec"] = 0
+    _run_pages(job, fetch_page)
+    assert calls == [1, 2, 3, 2]
+    assert [f["code"] for f in job.failures] == ["2ページ目"]
+    fails = [r for r in rec["results"] if r["outcome"] == "失敗"]
+    assert fails[0]["sheet"] == "2ページ目" and "page=2" in fails[0]["url"]
+
+
+def test_JPXクオート一括は取り直しで取れたら失敗にしない(rec):
+    calls = []
+
+    def fetch_page(page, maxdisp, timeout=30, opts=None, counter=None):
+        calls.append(page)
+        if page == 2 and calls.count(2) == 1:
+            raise urllib.error.URLError("reset")
+        return _page(page)
+
+    job = _job("jquote", ["BULK"])
+    job.opts["retry_wait_sec"] = 0
+    _run_pages(job, fetch_page)
+    assert calls == [1, 2, 3, 2] and job.failures == []
+
+
+def test_JPXクオート一括は429で止める(rec):
+    calls = []
+
+    def fetch_page(page, maxdisp, timeout=30, opts=None, counter=None):
+        calls.append(page)
+        if page == 2:
+            raise _http(429)
+        return _page(page)
+
+    job = _job("jquote", ["BULK"])
+    job.opts["retry_wait_sec"] = 0
+    _run_pages(job, fetch_page)
+    assert calls == [1, 2]                            # 3ページ目にも、取り直しにも行かない
+    assert [f["code"] for f in job.failures] == ["2ページ目"]
+
+
+def test_アクセス制限の見分け():
+    assert chunk.is_access_limit(_http(403)) and chunk.is_access_limit(_http(429))
+    assert not chunk.is_access_limit(_http(503))
+    assert chunk.is_access_limit(RuntimeError("アクセス制限(429)"))
+    assert not chunk.is_access_limit(chunk.ServerHTTPError(503))
+    assert not chunk.is_access_limit(bulk._PublicHTTPError(502, None))
+    assert chunk.is_access_limit(bulk._PublicHTTPError(429, None))
+
+
+def test_JPXクオート一括の1ページ目が取れないときも失敗として残る(rec):
+    def fetch_page(page, maxdisp, timeout=30, opts=None, counter=None):
+        raise _http(503)
+
+    job = _job("jquote", ["BULK"])
+    out = _run_pages(job, fetch_page)
+    assert "エラー" in out
+    assert [f["code"] for f in job.failures] == ["1ページ目"]

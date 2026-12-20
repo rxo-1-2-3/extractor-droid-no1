@@ -382,6 +382,7 @@ quant_sniper/
 │   ├── test_audit_sources.py 全抽出先の棚卸しツール。
 │   ├── test_batch_clock.py 一括抽出の合計経過時間（サイトが切り替わってもリセットしない）。
 │   ├── test_batch_stop.py ストップ高・ストップ安予想専用の一括（batch_stop / batch_stop_pre）。
+│   ├── test_build_manual.py 取説の見出しの飛び先とページの中のリンク（GitHub と同じ名前・飛び先の無いリンク・同じタブ）。読むだけ。
 │   ├── test_cache.py      原本キャッシュ（core/cache.py）。理念4を1.5秒ルールを触らずに効かせる部分。
 │   ├── test_catalog_merge.py クロール結果からJPX配布目録に足す道具（tools/catalog_merge.py）。
 │   ├── test_change_rules.py 改修の決まり（docs/PROJECT_RULES.md 6章・7章）と PR の雛形の欄を見張る（読むだけ）。
@@ -504,7 +505,7 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **204個**（`app.py`・`cli.py` ほか直下2個、`core/` の93個、`tools/` の25個、`tests/` の84個）。
+Pythonファイルは合計 **205個**（`app.py`・`cli.py` ほか直下2個、`core/` の93個、`tools/` の25個、`tests/` の85個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
