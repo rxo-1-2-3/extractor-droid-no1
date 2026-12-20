@@ -4,7 +4,7 @@
 > 2026-12-20：main `b029dda` までの変更（PR #152〜#159）と、この同期で足したテストに合わせて数を直した。
 
 
-配布される（Git で管理している）ファイルは **361個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
+配布される（Git で管理している）ファイルは **362個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
 
 
 - 役割は SPEC_PROMPT.md 4-1 の説明を写したもの。主な処理は、そのファイルのトップレベルの関数・クラス名（`_` で始まる内部用は除く）。関係は import・テンプレート・`url_for` から数えたもの（動的な import は数えていない）。
@@ -60,7 +60,7 @@
 | `core/candidates.py` | 翌営業日のS高/S安候補（pick_up / pick_down）。v3ルールの①②④のみ機械判定（③材料・配分・手動追加は人の判断）。しきい値は台帳306件から逆算（①:sr≥0.90、②④:逆行の許容0.05）。JAX夜間の銘柄リストがあれば基準値段・ストップ値段を公式値で判定（権利落ち・値幅拡大に対応）。別日のリストは一致率で検出して使わない | `next_business_day`、`load_night`、`load_sources`、`pick_up`、`pick_down`、`to_frame` | 使う: `core/pricerange.py`<br>使われる: `app.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/catalog.py` | JPX配布ファイル目録を索引にした日付指定ダウンロード | `load_catalog`、`list_categories`、`search_catalog`、`construct_plan` | 使う: `core/settings.py`、`core/utils.py`<br>使われる: `app.py`、`core/bulk.py`、`core/runner.py`、`tests/test_catalog_merge.py`、`tools/catalog_merge.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/change_alerts.py` | 値の変化で知らせる（出来高急増・信用残の急増など）。 | `evaluate`、`format_message`、`run`、`rules_for_ui` | 使う: `core/alerts.py`、`core/screener.py`、`core/settings.py`、`core/store.py`<br>使われる: `app.py`、`core/preferences.py`、`core/runner.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
-| `core/chunk.py` | 大量抽出の分割保存と「続きから」。 | `chunk_rows`、`resume_enabled`、`fingerprint`、`load`、`save`、`clear`、`remaining`、`Splitter`、`is_transient`、`record_failure` ほか2 | 使う: `core/exporter.py`、`core/manifest.py`、`core/settings.py`<br>使われる: `app.py`、`core/jpxdetail.py`、`core/jpxquote.py`、`tests/conftest.py`、`tests/test_chunk.py`、`tests/test_code_failures.py`、`tests/test_fields_api.py`、`tests/test_reuse_resume.py`、`tools/check_fields_ui.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
+| `core/chunk.py` | 大量抽出の分割保存と「続きから」。 | `chunk_rows`、`resume_enabled`、`fingerprint`、`load`、`save`、`clear`、`remaining`、`Splitter`、`is_transient`、`is_access_limit`、`retry_transient`、`record_failures`、`record_failure` ほか2 | 使う: `core/exporter.py`、`core/manifest.py`、`core/settings.py`<br>使われる: `app.py`、`core/jpxdetail.py`、`core/jpxquote.py`、`tests/conftest.py`、`tests/test_chunk.py`、`tests/test_code_failures.py`、`tests/test_fields_api.py`、`tests/test_reuse_resume.py`、`tools/check_fields_ui.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/clean.py` | HTML統計表の整形（空疎行・セル結合・指数表記の正規化） | `best_html_table`、`clean_table` | 使われる: `core/bulk.py`、`core/merge.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/consolelog.py` | start_all.bat で起動した本体の画面出力を logs/server_日付.log にも残す（時刻付き・秘密の値は***・14日分） | `secret_patterns`、`prune`、`DailyFile`、`Tee`、`install`、`close` | 使う: `core/preferences.py`、`core/settings.py`<br>使われる: `app.py`、`tests/test_launcher.py`、`tools/launcher.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/data/jpx_catalog.csv` | JPX配布ファイルの目録（日付指定DLの索引。公式URL・更新日時・内容説明） | — | — | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
@@ -146,7 +146,7 @@
 | `tools/__init__.py` | 空ファイル（tools をパッケージにする） | — | — |  | 使用中 |
 | `tools/audit_docs.py` | コードと README・画面の突き合わせ。記載漏れと「画面に出ていない機能」を探す。 | `in_readme`、`in_manual`、`in_screen`、`audit_readme_ghosts`、`audit_modules`、`audit_modes`、`audit_settings`、`audit_pages` ほか4 | 使う: `app.py`、`core/preferences.py`、`core/settings.py` |  | 使用中 |
 | `tools/audit_sources.py` | 全抽出先を実際に取得して、中身まで確認する棚卸し。 | `check_notation`、`code_column`、`build_meta`、`Recorder`、`audit_group`、`recheck`、`append`、`load` ほか6 | 使う: `core/bulk.py`、`core/jobs.py`、`core/merge.py`、`core/settings.py`、`core/twolevel.py`、`core/utils.py`<br>使われる: `tests/test_audit_sources.py` |  | 使用中 |
-| `tools/build_manual.py` | README.md から HTML版取説（docs/manual.html）を生成する（外部ライブラリ不要） | `md_to_sections`、`build` | — |  | 使用中 |
+| `tools/build_manual.py` | README.md から HTML版取説（docs/manual.html）を生成する（外部ライブラリ不要） | `md_to_sections`、`build`、`gh_slug`（見出しの飛び先を GitHub と同じ名前にする） | — |  | 使用中 |
 | `tools/catalog_merge.py` | クロール結果から、JPX配布目録（core/data/jpx_catalog.csv）に新しいファイルを足す。 | `kind_of`、`read_crawl`、`plan`、`main` | 使う: `core/catalog.py` |  | 使用中 |
 | `tools/check_batch_clock_ui.py` | 一括抽出の全体時計を実ブラウザで確かめる。 | `main` | 使う: `app.py` |  | 使用中 |
 | `tools/check_batch_stop_ui.py` | ストップ予想の一括を実ブラウザで確かめる。 | `main` | 使う: `app.py` |  | 使用中 |
@@ -299,7 +299,7 @@
 | `docs/抽出先台帳_追加確認_2026-12-16.csv` | 2026-12-16 に列名を直したあとのコードで、こちら（開発の環境）から取れる24グループを取り直した記録（729シート）。株探・JPX銘柄詳細・TradingView は入っていない（取得一覧では 2026-12-15・2026-12-11 の台帳を使う） | — | `docs/取得一覧.md` を作るときに読む | 作り直したら取得一覧も作り直す | 使用中 |
 | `docs/抽出先台帳_追加確認_2026-12-16.md` | 上の読み物版（直すもの・整形版で解決・取得先のデータの形・異常ではない の内訳） | — | — |  | 使用中 |
 
-## tests/（84個）
+## tests/（85個）
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
 | `tests/conftest.py` | テスト全体の下敷き。 | — | 使う: `core/cache.py`、`core/chunk.py`、`core/fields.py`、`core/lendstore.py`、`core/settings.py`、`core/shortpos.py`、`core/tne.py` | テストを変えたら TEST_REPORT | テスト |
@@ -308,6 +308,7 @@
 | `tests/test_audit_sources.py` | 全抽出先の棚卸しツール。 | `TestCheckNotation`、`TestCodeColumn`、`TestRefine`、`TestMeta`、`TestGroups`、`TestFillBlanks`、`TestRecorder`、`TestSiteAndFormat` ほか3 | 使う: `core/bulk.py`、`core/settings.py`、`tools/audit_sources.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_batch_clock.py` | 一括抽出の合計経過時間（サイトが切り替わってもリセットしない）。 | `job`、`TestHhmmss`、`TestAddStep`、`TestBatchProgress`、`TestSnapshotAfterFinish`、`TestRunnerRecordsSteps` | 使う: `core/jobs.py`、`core/runner.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_batch_stop.py` | ストップ高・ストップ安予想専用の一括（batch_stop / batch_stop_pre）。 | `FakeJob`、`run_batch_capture`、`TestComposition`、`TestChildTickers`、`TestRun` | 使う: `core/bulk.py`、`core/runner.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
+| `tests/test_build_manual.py` | 取説の見出しの飛び先とページの中のリンク（KI-30）。GitHub と同じ名前か、飛び先の無いリンクが無いか、同じタブで開くか。読むだけ | `test_slug_is_the_same_as_github`、`test_every_in_page_link_has_a_target`、`test_readme_toc_links_are_in_the_manual` ほか5 | 使う: `tools/build_manual.py`、`app.py` | README を直して取説を作り直し忘れると落ちる | テスト |
 | `tests/test_cache.py` | 原本キャッシュ（core/cache.py）。理念4を1.5秒ルールを触らずに効かせる部分。 | `raw`、`TestEnabled`、`TestMaxAge`、`TestFind`、`TestLoad`、`TestCounter` | 使う: `core/cache.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_catalog_merge.py` | クロール結果からJPX配布目録に足す道具（tools/catalog_merge.py）。 | `test_乱数フォルダと日付を同一視する`、`test_同じ種類だけ足し既存の説明を使う`、`test_既に目録にあるURLは足さない`、`test_説明にファイル名が入っている種類は新しい名前に置き換える`、`test_6桁の年月日を証券コードと取り違えない`、`test_目録に先の年の日付が無い` | 使う: `core/catalog.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_change_rules.py` | 改修の決まり（docs/PROJECT_RULES.md 6章・7章）と PR の雛形の欄がそろっていること（利用者の改修指示書03）。読むだけ | `test_pr_template_has_report_sections`、`test_pr_template_names_this_tools_promises`、`test_rules_cover_instruction_03` ほか2 | — | テストを変えたら TEST_REPORT | テスト |

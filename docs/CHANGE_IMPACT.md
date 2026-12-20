@@ -4,6 +4,18 @@
 
 変更のたびに1件書く。書き方は [PROJECT_RULES](PROJECT_RULES.md)。
 
+## 2026-12-20 KI-28（失敗の数え方）・KI-30（取説の目次）を直す
+| 項目 | 内容 |
+|---|---|
+| 変えたもの | `core/chunk.py`（`retry_transient`・`record_failures`・`is_access_limit` を足す）、`core/jquants.py`（`fetch_jquants`）、`core/jquote.py`（`fetch_jquote`・`fetch_jquote_detail`・`_detail_from_html`）、`tools/build_manual.py`（見出しの飛び先・ページの中のリンク）、取説（`docs/manual.html`・`templates/_manual_body.html`）、テスト（`tests/test_build_manual.py` 新規・`tests/test_code_failures.py`）、資料 |
+| 画面 | 取説のページ：本文の目次で見出しに飛ぶ。取得の終わりの一言：J-Quants・JPXクオート詳細・JPXクオート一括でも「失敗 N 件」が出る |
+| API・DB・設定・BAT | 変わらない（DB は失敗の行が増えるだけで、表の形は同じ） |
+| 出力のファイル名・シート名・列 | 変わらない（失敗は取得記録と画面にだけ出し、Excel にシートは足さない） |
+| 取得先への負荷 | 減る方向：JPXクオート一括のページと JPXクオート詳細の詳細ページで、403・429 のあとは取りに行かない。取り直しは一時的なエラーの分だけ1回 |
+| 仲良し君・erume | 影響なし（読むファイルは変わらない） |
+| 確かめたこと | TEST_REPORT（2026-12-20 KI-28・KI-30 の修正） |
+| 戻し方 | この PR を戻す |
+
 ## 2026-12-20 未確認だった2つの確認
 | 項目 | 内容 |
 |---|---|

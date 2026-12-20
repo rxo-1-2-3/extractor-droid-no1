@@ -347,3 +347,74 @@ def record_failure(job, code4, reason, *, source, url=""):
         manifest.failed(str(code4), reason=reason, source=source, url=url)
     except Exception:
         pass
+
+
+def is_access_limit(e) -> bool:
+    """アクセス制限（403・429）か。ここで止めて、回り込まない（理念1）。
+    bulk.fetch_public_url・各モードの _get は RuntimeError で、urlopen を直に使う所は HTTPError で来る。"""
+    import urllib.error
+    if isinstance(e, urllib.error.HTTPError):
+        return e.code in (403, 429)
+    if isinstance(e, ServerHTTPError):
+        return False
+    status = getattr(e, "status", None)            # bulk._PublicHTTPError（5xx も RuntimeError の仲間）
+    if isinstance(e, RuntimeError) and status is not None:
+        return int(status) in (403, 429)
+    return isinstance(e, RuntimeError)
+
+
+def retry_transient(job, failed, fetch, *, label, opts=None, sleep=1.5, halted=False, give_up_after=5):
+    """一時的なエラー（is_transient）で取れなかったものを、待ってから1回だけ取り直す（KI-24 と同じ形）。
+
+    failed は {キー（銘柄コードやページ）: 例外}。fetch(キー) が例外を出さなければ取れた扱いで failed から外す。
+    アクセス制限（is_access_limit）が出たらそこで止める。止めたあと・停止ボタンのときは取り直さない。
+    返り値は取り直せた数。"""
+    import time
+    again = [k for k, e in failed.items() if is_transient(e)]
+    if not again or halted or job.stop_flag.is_set():
+        return 0
+    wait = retry_wait_seconds(opts)
+    job.log("info", f"{label}：一時的なエラーで取れなかった {len(again)} 件を、"
+                    f"{wait}秒待ってからもう1回だけ取り直します")
+    if not wait_before_retry(job, wait):
+        return 0
+    got = streak = 0
+    for i, key in enumerate(again):
+        if job.stop_flag.is_set():
+            break
+        job.current = f"{key}（取り直し）"
+        try:
+            fetch(key)
+        except Exception as e:
+            failed[key] = e
+            if is_access_limit(e):
+                job.log("error", f"{label}：取り直し中に {key} で停止（{e}）")
+                break
+            streak += 1
+            job.log("warn", f"  {key}：取り直しても取れませんでした（{e}）")
+            if streak >= give_up_after:
+                job.log("warn", f"{label}：取り直しも{give_up_after}件続けて失敗したので、ここでやめます")
+                break
+        else:
+            streak = 0
+            got += 1
+            failed.pop(key, None)
+        if i < len(again) - 1 and not job.stop_flag.is_set():
+            time.sleep(sleep)                         # 理念1：必ず待つ
+    job.log("success" if got == len(again) else "info",
+            f"{label}：取り直し {len(again)} 件のうち {got} 件を取れました")
+    return got
+
+
+def record_failures(job, failed, *, source, label, url_of=None, hint="「失敗した銘柄だけ再実行」で取り直せます"):
+    """最後まで取れなかったものを、まとめて失敗として残す（record_failure を1件ずつ呼ぶ）。"""
+    for key, e in failed.items():
+        try:
+            url = url_of(key) if url_of else ""
+        except Exception:
+            url = ""
+        record_failure(job, key, e, source=source, url=url)
+    if failed:
+        keys = list(failed)
+        job.log("warn", f"{label}：取れなかったもの {len(keys)} 件"
+                        f"（{'・'.join(str(k) for k in keys[:10])}{' ほか' if len(keys) > 10 else ''}）。{hint}")

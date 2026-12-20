@@ -101,23 +101,18 @@ def fetch_jquants(job):
         return {"エラー": pd.DataFrame([{"エラー": str(e)}])}
     hb = {"Authorization": f"Bearer {idt}"}
     payload, price_n = {}, 0
+    failed = {}        # 取れなかった銘柄 → 理由（最後に失敗として残す。KI-28）
+    halted = False
     job.total = len(codes)
     job.done = 0
-    for ci, code in enumerate(codes):
-        if job.stop_flag.is_set():
-            job.log("warn", "停止要求を受けました。ここまでを保存します")
-            break
-        job.current = code
-        url = f"{JQ}/prices/daily_quotes?code={urllib.parse.quote(_qcode(code))}"
-        try:
-            raw = _get(url, hb)
-        except RuntimeError as e:                        # 429/403＝停止
-            job.log("error", f"{code}: {e}")
-            break
-        except Exception as e:
-            job.log("warn", f"{code}: 取得失敗（{str(e)[:60]}）")
-            job.done = ci + 1
-            continue
+
+    def _url(code):
+        return f"{JQ}/prices/daily_quotes?code={urllib.parse.quote(_qcode(code))}"
+
+    def _one(code):
+        """1銘柄の日足を取って prices と出力に入れる。取れなければ例外を出す。"""
+        nonlocal price_n
+        raw = _get(_url(code), hb)
         _save_raw("jquants", code, ".json", raw, 0)      # 理念：生JSON保存
         try:
             j = json.loads(raw.decode("utf-8", "replace"))
@@ -132,19 +127,41 @@ def fetch_jquants(job):
                              "volume": to_num(r.get("Volume")),
                              "adj_close": to_num(r.get("AdjustmentClose"))})
             rows = [x for x in rows if x["close"] is not None]
-            if rows:
-                price_n += store.upsert_prices(code, rows, source="J")   # 公式＝JPX印
-                df = pd.DataFrame(rows).rename(columns={
-                    "date": "日付", "open": "始値", "high": "高値", "low": "安値",
-                    "close": "終値", "volume": "出来高", "adj_close": "調整後終値"})
-                payload[safe_sheet_name(f"{code}_日足")] = df
-                job.log("success", f"{code}: {len(rows)}日 を保存（J-Quants公式・J印）")
         except Exception as e:
-            job.log("warn", f"{code}: 解析失敗（{str(e)[:60]}）")
+            raise ValueError(f"解析失敗（{str(e)[:60]}）") from e
+        if rows:
+            price_n += store.upsert_prices(code, rows, source="J")   # 公式＝JPX印
+            df = pd.DataFrame(rows).rename(columns={
+                "date": "日付", "open": "始値", "high": "高値", "low": "安値",
+                "close": "終値", "volume": "出来高", "adj_close": "調整後終値"})
+            payload[safe_sheet_name(f"{code}_日足")] = df
+            job.log("success", f"{code}: {len(rows)}日 を保存（J-Quants公式・J印）")
+
+    for ci, code in enumerate(codes):
+        if job.stop_flag.is_set():
+            job.log("warn", "停止要求を受けました。ここまでを保存します")
+            break
+        job.current = code
+        try:
+            _one(code)
+        except RuntimeError as e:                        # 429/403＝停止
+            job.log("error", f"{code}: {e}")
+            failed[code] = e
+            halted = True
+            break
+        except Exception as e:
+            failed[code] = e
+            job.log("warn", f"{code}: 取得失敗（{str(e)[:60]}）")
         job.done = ci + 1
         job.rows = price_n
         if ci < len(codes) - 1 and not job.stop_flag.is_set():
             time.sleep(sleep)                            # 理念1：必ず待つ
+
+    # 一時的なエラー（502・503・接続切れ）の銘柄は、最後に1回だけ取り直す。だめなら失敗として残す（KI-28）
+    from . import chunk
+    chunk.retry_transient(job, failed, _one, label="J-Quants", opts=opts, sleep=sleep, halted=halted)
+    job.rows = price_n
+    chunk.record_failures(job, failed, source="J-Quants", label="J-Quants", url_of=_url)
     if not payload:
         return {"J-Quants日足": pd.DataFrame([{"結果": "取得なし（無料枠の遅延・対象外の可能性）"}])}
     job.log("info", f"J-Quants：{len(codes)}銘柄 / prices へ {price_n} 行（公式・J印）")
