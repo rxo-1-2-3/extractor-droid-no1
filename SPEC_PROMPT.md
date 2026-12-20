@@ -125,6 +125,8 @@ python app.py
 ### 4-1 配布時（ZIPの中身）
 ```
 quant_sniper/
+├── .github/
+│   └── pull_request_template.md PR の本文の雛形（docs/PROJECT_RULES.md 7章の報告の形）
 ├── app.py                 Flask本体。画面とAPIの入口。業務処理は書かない
 ├── cli.py                 コマンドで操作する入口。自動実行もここ
 ├── apps_script_gsink.gs   Google側の受け皿（Apps Script Web App/doPost）。Driveに抽出_<グループ>を自動作成し同名タブへ書込
@@ -382,6 +384,7 @@ quant_sniper/
 │   ├── test_batch_stop.py ストップ高・ストップ安予想専用の一括（batch_stop / batch_stop_pre）。
 │   ├── test_cache.py      原本キャッシュ（core/cache.py）。理念4を1.5秒ルールを触らずに効かせる部分。
 │   ├── test_catalog_merge.py クロール結果からJPX配布目録に足す道具（tools/catalog_merge.py）。
+│   ├── test_change_rules.py 改修の決まり（docs/PROJECT_RULES.md 6章・7章）と PR の雛形の欄を見張る（読むだけ）。
 │   ├── test_chunk.py      大量抽出の分割保存と「続きから」（core/chunk.py）。
 │   ├── test_code_failures.py 銘柄ごとの取得失敗の記録と、一時的なエラーの取り直し（KI-24）。
 │   ├── test_crawl_additions.py サイトのクロール結果（2026-12-11）で見つけた配布を取り込む。
@@ -500,7 +503,7 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **202個**（`app.py`・`cli.py` ほか直下2個、`core/` の93個、`tools/` の25個、`tests/` の82個）。
+Pythonファイルは合計 **203個**（`app.py`・`cli.py` ほか直下2個、`core/` の93個、`tools/` の25個、`tests/` の83個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```

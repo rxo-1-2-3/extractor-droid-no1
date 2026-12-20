@@ -4,6 +4,8 @@
 
 この docs/ は 2026-12-13 に、その時点の main `e2a0b50` を**初期ベースライン**として作った。これより前の変更は Git の履歴が唯一の記録で、ここに書いていない理由・日付を作らない。
 
+2026-12-20 に、利用者の「03｜既存機能保護・機能追加・改修指示書」を 6章・7章として組み込んだ。**機能の追加・改修・不具合の修正のどれでも、6章の手順と7章の報告の形を守る。** GitHub の画面で PR を作ると [.github/pull_request_template.md](../.github/pull_request_template.md) の欄が本文に入るので、それを埋める（`gh api` などで PR を作るときも、雛形の欄を写して書く）。
+
 ## 1. 変更の前に
 - 何を変えるか、どこに影響するかを [CHANGE_IMPACT](CHANGE_IMPACT.md) に書く。
 - 次は先に利用者に聞く：削除・移動・DB の構造・ライブラリの更新・起動方法・BAT・設定ファイルの形・仲良し君が読む名前と列。
@@ -50,3 +52,69 @@
 - PATCH：不具合の修正・資料。
 - MINOR：機能を足した（名前と列は変えない）。
 - MAJOR：仲良し君などとの約束（名前・列・取得記録の形）を変えた時だけ。先に利用者の承認。
+- **版の判定は PR ごとにする。** PR の本文と CHANGELOG の「未リリース」の行に「版の判定: PATCH／MINOR／MAJOR」を書く。版を上げる時期は利用者が決める（2026-12-20 時点は 1.0.0 のまま、未リリースにためている）。上げるときは、未リリースの中でいちばん大きい判定で上げる（MAJOR が1つでもあれば MAJOR）。
+
+## 6. 改修の手順（03｜既存機能保護・機能追加・改修指示書）
+
+利用者の指示書（2026-12-20）の項目と、このリポジトリで実際にやることの対応。左の項目は指示書の言葉のまま。
+
+### 6.1 作業前（調べてから書く）
+
+| 指示書の項目 | このリポジトリでやること |
+|---|---|
+| 現在のソースコードを調査する | main を取り込んでから始める（`git fetch origin main`）。触るファイルと、それを import・呼び出している所を `grep` で実際に読む。存在しないファイルを前提にしない。利用者は ZIP で使うので、main に入った時点で配られる（[DEVELOPMENT](DEVELOPMENT.md)） |
+| 既存機能を把握する | [FEATURES](FEATURES.md) の関係する行、SPEC_PROMPT.md の該当章、出力の形は [取得一覧](取得一覧.md) |
+| 関連ファイルを特定する | [FILE_REFERENCE](FILE_REFERENCE.md) の「関係（依存）」の欄と、[CHANGE_IMPACT](CHANGE_IMPACT.md) の前の変更 |
+| データベースへの影響を調査する | `data/quantsniper.db`・`data/jsda_lending.sqlite`・`data/short_positions.sqlite`・`settings.json` → [DATABASE](DATABASE.md)・[MIGRATIONS](MIGRATIONS.md)・[BACKUP_RESTORE](BACKUP_RESTORE.md)。DB の構造を変えるときは先に利用者に聞く（1章） |
+| APIへの影響を調査する | Flask の `/api/*`（[API_REFERENCE](API_REFERENCE.md)・SPEC 第10章）、`cli.py` のコマンド（SPEC 第11章）、取得記録 `output/manifest/`（extractor-manifest/1）。**仲良し君が読むファイル名・シート名・列**は `tests/test_nakayoshi_contract.py` と取得一覧で確かめる |
+| 他機能への影響を調査する | FILE_REFERENCE の「使われる」、一括（batch 系のモード）から呼ばれるか、T_N_E への写し（`core/tne.py`） |
+| 起動・終了処理への影響を調査する | `起動.bat`・`setup.bat`・`start_all.bat`・`stop_all.bat`・`health_check.bat`・`setup/launch.ps1`・`tools/launcher.py`・`app.py` の起動時の控え（`core/version.py`）と終了の口に触れるか。触れるなら `tests/test_launcher.py`・`tests/test_launcher_e2e.py`・`tests/test_version.py` を流す |
+
+### 6.2 実装時
+
+| 指示書の項目 | このリポジトリでやること |
+|---|---|
+| 既存機能を壊さない | 既定の設定でのふるまいを変えない。新しい取得先・機能は設定でオンにする形にし、既定はオフ（例：`edinet_enabled`）。仲良し君が読む名前と列は変えない（D-08） |
+| 不要なコードを削除しない | 使わなくなった所も、消すのは利用者が決めたときだけ（1章：削除・移動は先に聞く）。使わないものは FILE_REFERENCE の「状態」に書く。既存のファイルを勝手に消さない・上書きしない |
+| 既存データとの互換性を維持する | 設定の項目を足すときは `DEFAULT_SETTINGS` に既定値を入れ、古い `settings.json` でも動くようにする。DB は表・列を足すだけにし、既存の行は消さない（理念3）。見出しを直すときは元を残して別のシート・ファイルを足す（D-08）。取得記録は毎回出し、失敗も「失敗」として残す |
+| 同じ処理を重複実装しない | 書く前に同じことをする関数を探す（例：取得は `bulk.fetch_public_url`〔1ホスト1.5秒・SSRF 対策・403/429 で止める〕、失敗の記録と一時的なエラーの判定は `core/chunk.py` の `record_failure`・`is_transient`、取得記録は `core/manifest.py`、書き出しは `core/exporter.py`、.xls は `utils.read_excel_frames`、休場日は `core/jpcal.py`、T_N_E は `core/tne.py`） |
+| エラー処理を実装する | 失敗は `job.fail` と取得記録に残し、画面の「失敗 N 件」に出す。403/429 は回り込まずに止める。一時的なエラー（500・502・503・504・接続の切断など）は最後に1回だけ取り直す（KI-24） |
+| ログを適切に残す | `logs/` とジョブのログに残す。キー・ID（`edinet_api_key`・`estat_app_id` など）は `job.redact` で隠し、ログ・取得記録・原本の来歴に残さない（[SECURITY](SECURITY.md)） |
+| 必要なテストを追加する | `tests/` に足す。本物の `settings.json`・DB・デスクトップに書かない（`tests/conftest.py` が一時フォルダに切り替える）。取得先の解析を変えたら、実物の原本を `tests/fixtures/` に入れてテストする |
+| 将来の拡張性を考慮する | 取得先は表に1行足せば増える形にする（`core/jpxsources.py`・`MODES`・`DEFAULT_SETTINGS`）。数字はコードに書かず設定へ。速くするための変更（並列・待ち時間を下げる・回り込み）はしない（SPEC 第19章） |
+
+### 6.3 実装後
+
+| 指示書の項目 | このリポジトリでやること |
+|---|---|
+| 追加機能をテストする | 足したテストを流す。画面なら `tools/check_*_ui.py` で実際のブラウザで確かめる。取得先なら本物に1回つないで確かめる（つなげないときは BLOCKED、試していないときは NOT TESTED） |
+| 関連する既存機能を再テストする | FILE_REFERENCE の「使われる」にあるテストと、一括から呼ばれるならその一括のテストを流す |
+| 回帰テストを実施する | 全テスト `python -m pytest -q`、`python tools/factcheck.py`、`python tools/selfcheck.py`。落ちたら、この変更の前の main でも落ちるかを確かめて書き分ける。終わったら `git checkout -- data/raw/` |
+| ドキュメントを更新する | 2章の表どおり。直さない資料は理由を PR に1行書く |
+| バージョン番号を判定する | 5章の決まりで PATCH／MINOR／MAJOR を判定し、PR の本文と CHANGELOG に書く。MAJOR は先に利用者の承認 |
+| CHANGELOG.mdを更新する | 「未リリース」に1行（いつも） |
+| FEATURES.mdを更新する | 機能が増えた・変わった・動作確認が変わったら直す。機能に変わりが無ければ、その理由を PR の「資料」の欄に書く |
+| TEST_REPORT.mdを更新する | 流したテストと結果を書く（いつも）。試していないことは NOT TESTED、この環境でできないことは BLOCKED |
+| 必要に応じてREADMEや操作説明書も更新する | 操作が変わったら README.md・[USER_MANUAL](USER_MANUAL.md)。README を直したら `python tools/build_manual.py`。出力の名前・シート・列が変わったら [取得一覧](取得一覧.md) |
+
+あわせて [CHANGE_IMPACT](CHANGE_IMPACT.md) に変更を1件書く（1章）。
+
+## 7. 変更内容の報告
+
+PR の本文と、利用者への完了の報告には、次の6つを必ず書く。
+
+| 欄 | 書くこと |
+|---|---|
+| 変更前 | 変える前のふるまい（どの画面・モード・コマンド・出力ファイルで、どうなっていたか） |
+| 変更後 | 変えた後のふるまい |
+| 変更理由 | なぜ変えたか（利用者の依頼・不具合・既知の問題 KI-xx・やり残し T-xx の番号） |
+| 変更ファイル | 変えた・足したファイルの一覧（`git diff origin/main --stat`） |
+| 影響範囲 | 6.1 で調べた結果（DB・API・出力の名前と列・他機能・起動終了・仲良し君と erume・取得先への負荷）。影響が無いと判断したものはその根拠 |
+| テスト結果 | 流したテストと件数、PASS / FAIL / NOT TESTED / BLOCKED |
+
+- **既存機能への影響が確認できない場合は、完了にしない。「未確認のこと」の欄に書いて報告する**（例：Windows の実機、本物のキーでの取得）。
+- 既存機能の保護と新機能の正常動作の両方が確かめられたときだけ「完了」と書く。
+
+## 8. このルールの変え方
+
+このファイルを変える PR を出し、[DECISIONS](DECISIONS.md) に1行足す。
