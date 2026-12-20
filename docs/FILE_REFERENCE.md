@@ -3,7 +3,7 @@
 > 基準: main `f9b8a62`（2026-12-13 時点）。この資料は、コードと SPEC_PROMPT.md から機械的に作った一覧です。
 
 
-配布される（Git で管理している）ファイルは **358個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
+配布される（Git で管理している）ファイルは **360個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
 
 
 - 役割は SPEC_PROMPT.md 4-1 の説明を写したもの。主な処理は、そのファイルのトップレベルの関数・クラス名（`_` で始まる内部用は除く）。関係は import・テンプレート・`url_for` から数えたもの（動的な import は数えていない）。
@@ -12,7 +12,6 @@
 
 
 ## 直下（21個）
-
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
 | `.gitignore` | Git に入れないものの一覧（settings.json・data の DB・output・logs・run など） | — | — |  | 使用中 |
@@ -37,8 +36,12 @@
 | `stop_all.bat` | ダブルクリックで終了（tools/launcher.py stop）。このフォルダの本体だけを、取得中なら保存を待ってから止める | — | — | 起動・終了の手順が変わる。USER_MANUAL と TROUBLESHOOTING も直す。BAT は英数字だけ・CRLF | 使用中 |
 | `起動.bat` | ダブルクリックで起動（Python探し→.venv用意→ライブラリ導入→ブラウザ起動まで一括。setup/launch.ps1 を呼ぶだけ） | — | — | 起動・終了の手順が変わる。USER_MANUAL と TROUBLESHOOTING も直す。BAT は英数字だけ・CRLF | 使用中 |
 
-## core/（94個）
+## .github/（1個）
+| パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
+|---|---|---|---|---|---|
+| `.github/pull_request_template.md` | PR の本文の雛形。GitHub の画面で PR を作ると本文に入る（docs/PROJECT_RULES.md 7章の報告の形：変更前・変更後・変更理由・変更ファイル・影響範囲・テスト結果・未確認のこと・版の判定・資料） | — | 使われる: `tests/test_change_rules.py` | 欄を変えたら PROJECT_RULES 6章・7章と `tests/test_change_rules.py` も直す | 使用中 |
 
+## core/（94個）
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
 | `core/__init__.py` | パッケージの入口。openpyxl の印刷範囲などの不要な警告を出さない設定だけ | — | — | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
@@ -137,7 +140,6 @@
 | `core/ychart.py` | Yahooチャート直JSONの軽量日足取得（Playwright不要。prices Y印。2y以上・maxは約1年ずつ分割取得、maxの起点は2000-01-01以降。JST基準。返却周期が1d以外／約1か月間隔の連続は保存拒否。東証の休場日の行（Yahooの埋め草）は保存しない） | `fetch_ychart` | 使う: `core/bulk.py`、`core/jpcal.py`、`core/settings.py`、`core/store.py`、`core/utils.py`<br>使われる: `core/bulk.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 
 ## tools/（25個）
-
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
 | `tools/__init__.py` | 空ファイル（tools をパッケージにする） | — | — |  | 使用中 |
@@ -167,7 +169,6 @@
 | `tools/site_crawl.py` | サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。 | `say`、`base_domain`、`is_internal`、`normalize`、`path_of`、`to_ascii_url`、`keep_response`、`looks_data` ほか5 | 使う: `core/settings.py` |  | 使用中 |
 
 ## templates/（35個）
-
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
 | `templates/_data_subnav.html` | 「データの状態」の中のタブ（部品） | — | 使われる: `templates/errors.html`、`templates/fetch_results.html`、`templates/health.html`、`templates/operations.html`、`templates/source_ledger.html`、`templates/watch_log.html` | 画面が変わる。SCREEN_REFERENCE と USER_MANUAL も直す | 使用中 |
@@ -207,7 +208,6 @@
 | `templates/workspace_page.html` | 作業ページの共通の枠 | — | 使われる: `templates/fibonacci.html`、`templates/settings.html` | 画面が変わる。SCREEN_REFERENCE と USER_MANUAL も直す | 使用中 |
 
 ## static/（32個）
-
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
 | `static/anim.css` | アニメ各ページ用にローカルビルドしたTailwind（CDN非依存＝オフラインでも確実に表示。/static/anim.css で配信） | — | — | 画面が変わる。SCREEN_REFERENCE と USER_MANUAL も直す | 使用中 |
@@ -244,7 +244,6 @@
 | `static/workspace-page.css` | 作業ページの見た目 | — | 使われる: `templates/workspace_page.html` | 画面が変わる。SCREEN_REFERENCE と USER_MANUAL も直す | 使用中 |
 
 ## setup/（7個）
-
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
 | `setup/git_bootstrap.ps1` | Gitの初回準備（Git導入.bat から） | — | — | 起動・終了の手順が変わる。USER_MANUAL と TROUBLESHOOTING も直す。BAT は英数字だけ・CRLF | 使用中 |
@@ -255,8 +254,7 @@
 | `setup/msg_no_python.txt` | Python が見つからないときに stop_all.bat・health_check.bat が出す案内（BATに日本語を書かないため別ファイル） | — | — | 起動・終了の手順が変わる。USER_MANUAL と TROUBLESHOOTING も直す。BAT は英数字だけ・CRLF | 使用中 |
 | `setup/zip_update.ps1` | GitHubのZIPで最新版に更新する（Gitを使わない人向け。output・DB・settings.json は上書きしない） | — | — | 起動・終了の手順が変わる。USER_MANUAL と TROUBLESHOOTING も直す。BAT は英数字だけ・CRLF | 使用中 |
 
-## docs/（36個）
-
+## docs/（40個）
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
 | `docs/API_REFERENCE.md` | API仕様書（第10章の写しと、ほかのツールとの約束） | — | — |  | 使用中 |
@@ -300,8 +298,7 @@
 | `docs/抽出先台帳_追加確認_2026-12-16.csv` | 2026-12-16 に列名を直したあとのコードで、こちら（開発の環境）から取れる24グループを取り直した記録（729シート）。株探・JPX銘柄詳細・TradingView は入っていない（取得一覧では 2026-12-15・2026-12-11 の台帳を使う） | — | `docs/取得一覧.md` を作るときに読む | 作り直したら取得一覧も作り直す | 使用中 |
 | `docs/抽出先台帳_追加確認_2026-12-16.md` | 上の読み物版（直すもの・整形版で解決・取得先のデータの形・異常ではない の内訳） | — | — |  | 使用中 |
 
-## tests/（77個）
-
+## tests/（83個）
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
 | `tests/conftest.py` | テスト全体の下敷き。 | — | 使う: `core/cache.py`、`core/chunk.py`、`core/fields.py`、`core/lendstore.py`、`core/settings.py`、`core/shortpos.py`、`core/tne.py` | テストを変えたら TEST_REPORT | テスト |
@@ -312,6 +309,7 @@
 | `tests/test_batch_stop.py` | ストップ高・ストップ安予想専用の一括（batch_stop / batch_stop_pre）。 | `FakeJob`、`run_batch_capture`、`TestComposition`、`TestChildTickers`、`TestRun` | 使う: `core/bulk.py`、`core/runner.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_cache.py` | 原本キャッシュ（core/cache.py）。理念4を1.5秒ルールを触らずに効かせる部分。 | `raw`、`TestEnabled`、`TestMaxAge`、`TestFind`、`TestLoad`、`TestCounter` | 使う: `core/cache.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_catalog_merge.py` | クロール結果からJPX配布目録に足す道具（tools/catalog_merge.py）。 | `test_乱数フォルダと日付を同一視する`、`test_同じ種類だけ足し既存の説明を使う`、`test_既に目録にあるURLは足さない`、`test_説明にファイル名が入っている種類は新しい名前に置き換える`、`test_6桁の年月日を証券コードと取り違えない`、`test_目録に先の年の日付が無い` | 使う: `core/catalog.py` | テストを変えたら TEST_REPORT | テスト |
+| `tests/test_change_rules.py` | 改修の決まり（docs/PROJECT_RULES.md 6章・7章）と PR の雛形の欄がそろっていること（利用者の改修指示書03）。読むだけ | `test_pr_template_has_report_sections`、`test_pr_template_names_this_tools_promises`、`test_rules_cover_instruction_03` ほか2 | — | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_chunk.py` | 大量抽出の分割保存と「続きから」（core/chunk.py）。 | `FakeJob`、`place`、`TestSettings`、`TestFingerprint`、`TestResumeFile`、`TestSplitterResume`、`TestSplitterFlush` | 使う: `core/chunk.py`、`core/exporter.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_code_failures.py` | 銘柄ごとの取得失敗を失敗一覧と取得記録に残す・一時的なエラーを最後に1回だけ取り直す（KI-24）。 | `test_失敗はジョブと取得記録の両方に残る`、`test_JPX詳細は502の銘柄を最後に取り直す`、`test_アクセス制限で止めたら取り直さない` ほか13 | 使う: `core/bulk.py`、`core/chunk.py`、`core/jobs.py`、`core/jpxdetail.py`、`core/jpxquote.py`、`core/manifest.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_crawl_additions.py` | サイトのクロール結果（2026-12-11）で見つけた配布を取り込む。 | `TestFilesOnPageQuotes`、`TestJptsNotices`、`TestRegionalAdditions`、`TestNotAdded`、`TestCrawlDiff`、`test_ハイフン区切りの日付もかたちにまとめる` | 使う: `core/bulk.py`、`core/kabutaiw.py`、`core/manifest.py`、`tools/crawl_diff.py` | テストを変えたら TEST_REPORT | テスト |
@@ -388,7 +386,6 @@
 | `tests/test_xls_and_lending.py` | 旧Excel（.xls）の読み込みと、日証協の貸借アーカイブの積み方。 | `no_pandas_xls`、`TestReadExcel`、`TestLendStore`、`TestArchives`、`test_pdのread_excelを直接使うのは新形式だけの所に限る` | 使う: `core/bulk.py`、`core/cache.py`、`core/kabutaiw.py`、`core/lendstore.py`、`core/utils.py` | テストを変えたら TEST_REPORT | テスト |
 
 ## tests/fixtures/（16個）
-
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
 | `tests/fixtures/hyperliquid_meta_xyz.json` | Hyperliquid の xyz の全銘柄の応答（2026-12-17 に実際の API から取った4銘柄ぶん）。 | — | 使われる: `tests/test_hyperliquid.py` | 応答の形が変わったら取り直す | テスト |
@@ -409,7 +406,6 @@
 | `tests/fixtures/tdnet_main_00.html` | テスト用の実物：TDnetの入口ページ | — | — | テストを変えたら TEST_REPORT | テスト用の実物 |
 
 ## そのほか（data/・output/・logs/ の置き場など）（6個）
-
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
 | `data/.gitkeep` | 空フォルダを残すための空ファイル | — | — |  | 空フォルダを残すための空ファイル |

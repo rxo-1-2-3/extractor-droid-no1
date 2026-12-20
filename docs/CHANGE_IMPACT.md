@@ -4,6 +4,17 @@
 
 変更のたびに1件書く。書き方は [PROJECT_RULES](PROJECT_RULES.md)。
 
+## 2026-12-20 改修指示書03を変更管理に組み込む
+| 項目 | 内容 |
+|---|---|
+| 変えたもの | `docs/PROJECT_RULES.md`（6章・7章・8章と、5章に版の判定）、PR の雛形 `.github/pull_request_template.md`（新規）、`tests/test_change_rules.py`（新規）。DECISIONS（D-12）・DEVELOPMENT・CHANGELOG・FILE_REFERENCE・TEST_REPORT・PROJECT_STATUS・SPEC_PROMPT.md のツリー（4-1）と数 |
+| プログラム | 変えていない（`core/`・`app.py`・`cli.py`・`templates/`・`static/`・BAT は触っていない） |
+| 画面・API・DB・設定・BAT | 変わらない |
+| 出力のファイル名・シート名・列 | 変わらない |
+| 仲良し君・erume | 影響なし（出力を変えていない） |
+| 確かめたこと | TEST_REPORT（2026-12-20） |
+| 戻し方 | この PR を戻す |
+
 ## 2026-12-14 資料の点検と取得一覧の追加
 | 項目 | 内容 |
 |---|---|

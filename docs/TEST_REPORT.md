@@ -73,6 +73,19 @@
 | 5 | 仕様書とコードの照合 | `python tools/factcheck.py` | 223/223 合格 |
 | 6 | 利用者のパソコンでの取得 | — | NOT TESTED（T-16） |
 
+## 2026-12-20（改修指示書03を変更管理に組み込む）・Linux
+
+プログラムは変えていない（資料・PR の雛形・テスト1本）。
+
+| # | 内容 | 方法 | 結果 |
+|---|---|---|---|
+| 1 | 新しいテスト | `python -m pytest -q tests/test_change_rules.py`（雛形の欄・指示書の全24項目・報告の6欄・書いたファイルが実在するか） | PASS（5件） |
+| 2 | 全テスト | `python -m pytest -q` | 1,945 合格・2 飛ばし・0 不合格 |
+| 3 | 仕様書とコードの照合 | `python tools/factcheck.py`（ツリーに `.github/` と新しいテストを足し、Python 203個・tests 83個） | 226/226 合格 |
+| 4 | 配る前の確認 | `python tools/selfcheck.py` | NG なし・注意 0件 |
+| 5 | 資料の突き合わせ | `python tools/audit_docs.py` | 要確認 129件（前と同じ。増えていない） |
+| 6 | GitHub の画面で PR を作ったときに雛形が本文に入るか | — | **NOT TESTED**（PR はコマンドで作るので、画面では試していない） |
+
 ## 2026-12-17（EDINET・e-Stat・Hyperliquid を足す）・Linux
 
 | # | 内容 | 方法 | 結果 |
