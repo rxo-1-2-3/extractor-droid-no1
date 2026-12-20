@@ -1,10 +1,13 @@
 # 変更管理のルール（PROJECT_RULES）
 
 > 基準: main `e2a0b50`（2026-12-13 調査）。調べたこと・確かめたことだけを書く。確かめられないことは「未確認」。
+> 2026-12-20：main `b029dda` までの変更（PR #152〜#159）に合わせて直した（[CHANGELOG](CHANGELOG.md)）。
 
 この docs/ は 2026-12-13 に、その時点の main `e2a0b50` を**初期ベースライン**として作った。これより前の変更は Git の履歴が唯一の記録で、ここに書いていない理由・日付を作らない。
 
 2026-12-20 に、利用者の「03｜既存機能保護・機能追加・改修指示書」を 6章・7章として組み込んだ。**機能の追加・改修・不具合の修正のどれでも、6章の手順と7章の報告の形を守る。** GitHub の画面で PR を作ると [.github/pull_request_template.md](../.github/pull_request_template.md) の欄が本文に入るので、それを埋める（`gh api` などで PR を作るときも、雛形の欄を写して書く）。
+
+同じ日に、利用者の「06｜完全ドキュメント同期・変更管理指示書」を 9章として組み込んだ。**main に入れる前に、9章の19の資料を確かめ、プログラムと合わせる。**
 
 ## 1. 変更の前に
 - 何を変えるか、どこに影響するかを [CHANGE_IMPACT](CHANGE_IMPACT.md) に書く。
@@ -118,3 +121,20 @@ PR の本文と、利用者への完了の報告には、次の6つを必ず書�
 ## 8. このルールの変え方
 
 このファイルを変える PR を出し、[DECISIONS](DECISIONS.md) に1行足す。
+
+## 9. 資料の同期（06｜完全ドキュメント同期・変更管理指示書）
+
+利用者の指示書（2026-12-20）。変更ごとに、次の19の資料を確かめてプログラムと合わせる。
+
+| 対象資料 |
+|---|
+| README.md・[USER_MANUAL](USER_MANUAL.md)・[FEATURES](FEATURES.md)・[SPECIFICATION](SPECIFICATION.md)・[ARCHITECTURE](ARCHITECTURE.md)・[TECHNICAL_REFERENCE](TECHNICAL_REFERENCE.md)・[FILE_REFERENCE](FILE_REFERENCE.md)・[API_REFERENCE](API_REFERENCE.md)・[DATABASE](DATABASE.md)・[CONFIGURATION](CONFIGURATION.md)・[DEPENDENCIES](DEPENDENCIES.md)・[TEST_REPORT](TEST_REPORT.md)・[KNOWN_ISSUES](KNOWN_ISSUES.md)・[CHANGELOG](CHANGELOG.md)・[RELEASE_NOTES](RELEASE_NOTES.md)・[PROJECT_STATUS](PROJECT_STATUS.md)・[TODO](TODO.md)・[ROADMAP](ROADMAP.md)・このファイル |
+
+| 指示書のルール | このリポジトリでやること |
+|---|---|
+| 変更と無関係な資料は不要な修正をしない | 2章の表で当たる資料だけ直す。検査で見つけた食い違いは、直すか KNOWN_ISSUES に書く（勝手に書き換えない） |
+| 更新不要とした資料も確認結果を報告する | PR の「資料」の欄に、19の資料ごとに「直した／直さなかった（理由）」を書く |
+| 過去の記録を消さず、履歴を残す | CHANGELOG・TEST_REPORT・RELEASE_NOTES は書き足すだけ。解決した問題は消さずに「解決：日付・PR」。直した資料は冒頭の「基準」の下に「いつ・どの PR までに合わせたか」を1行足す |
+| 実装していない機能を実装済みと記載しない | FEATURES の状態（実装済み／一部実装／未実装／未確認）をコードとテストで確かめてから書く。実物で試していないことは「未確認」 |
+| ファイル構成・バージョン・リンク・機能説明・操作説明の矛盾を検査する | `python -m pytest -q tests/test_docs_consistency.py`（リンク・モードと設定の数・全モードが FEATURES にあるか・版・ファイルの数・KI と T の番号）、`python tools/factcheck.py`（SPEC とコード）、`python tools/audit_docs.py`（README・画面とコード） |
+| 最後にドキュメント更新漏れ監査を実施する | 19の資料ごとの確認結果の表を作り、PR の本文と利用者への報告に入れる |

@@ -1,9 +1,10 @@
 # 全ファイルの役割（FILE_REFERENCE）
 
 > 基準: main `f9b8a62`（2026-12-13 時点）。この資料は、コードと SPEC_PROMPT.md から機械的に作った一覧です。
+> 2026-12-20：main `b029dda` までの変更（PR #152〜#159）と、この同期で足したテストに合わせて数を直した。
 
 
-配布される（Git で管理している）ファイルは **360個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
+配布される（Git で管理している）ファイルは **361個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
 
 
 - 役割は SPEC_PROMPT.md 4-1 の説明を写したもの。主な処理は、そのファイルのトップレベルの関数・クラス名（`_` で始まる内部用は除く）。関係は import・テンプレート・`url_for` から数えたもの（動的な import は数えていない）。
@@ -298,7 +299,7 @@
 | `docs/抽出先台帳_追加確認_2026-12-16.csv` | 2026-12-16 に列名を直したあとのコードで、こちら（開発の環境）から取れる24グループを取り直した記録（729シート）。株探・JPX銘柄詳細・TradingView は入っていない（取得一覧では 2026-12-15・2026-12-11 の台帳を使う） | — | `docs/取得一覧.md` を作るときに読む | 作り直したら取得一覧も作り直す | 使用中 |
 | `docs/抽出先台帳_追加確認_2026-12-16.md` | 上の読み物版（直すもの・整形版で解決・取得先のデータの形・異常ではない の内訳） | — | — |  | 使用中 |
 
-## tests/（83個）
+## tests/（84個）
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
 | `tests/conftest.py` | テスト全体の下敷き。 | — | 使う: `core/cache.py`、`core/chunk.py`、`core/fields.py`、`core/lendstore.py`、`core/settings.py`、`core/shortpos.py`、`core/tne.py` | テストを変えたら TEST_REPORT | テスト |
@@ -314,6 +315,7 @@
 | `tests/test_code_failures.py` | 銘柄ごとの取得失敗を失敗一覧と取得記録に残す・一時的なエラーを最後に1回だけ取り直す（KI-24）。 | `test_失敗はジョブと取得記録の両方に残る`、`test_JPX詳細は502の銘柄を最後に取り直す`、`test_アクセス制限で止めたら取り直さない` ほか13 | 使う: `core/bulk.py`、`core/chunk.py`、`core/jobs.py`、`core/jpxdetail.py`、`core/jpxquote.py`、`core/manifest.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_crawl_additions.py` | サイトのクロール結果（2026-12-11）で見つけた配布を取り込む。 | `TestFilesOnPageQuotes`、`TestJptsNotices`、`TestRegionalAdditions`、`TestNotAdded`、`TestCrawlDiff`、`test_ハイフン区切りの日付もかたちにまとめる` | 使う: `core/bulk.py`、`core/kabutaiw.py`、`core/manifest.py`、`tools/crawl_diff.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_custom_batch.py` | カスタム一括と、一括の見直し（2026-12-12）。 | `env`、`TestDefinition`、`TestRun`、`TestReview`、`test_チェックした順番の番号を出す`、`test_カスタム一括は画面の証券コードを子モードに渡す` | 使う: `app.py`、`core/acquisition_presets.py`、`core/jobs.py`、`core/runner.py`、`core/settings.py`、`core/store.py` | テストを変えたら TEST_REPORT | テスト |
+| `tests/test_docs_consistency.py` | 資料とプログラムの食い違いを見張る（docs/PROJECT_RULES.md 9章・利用者の改修指示書06）。読むだけ。Git が無いときはファイルの数の確認だけ飛ばす | `test_relative_links_resolve`、`test_mode_counts_match_code`、`test_every_mode_is_in_features`、`test_setting_counts_match_code`、`test_version_matches` ほか3 | 使う: `core/settings.py`、`core/version.py` | 資料の数や名前を変えたら、このテストが落ちる。資料を直す | テスト |
 | `tests/test_edinet.py` | EDINET の書類一覧とコードリスト。 | `test_書類を種類ごとのシートに分け証券コードを付ける`、`test_キーはログにも取得記録にも原本の来歴にも残さない` ほか9 | 使う: `core/bulk.py`、`core/edinet.py`、`core/jobs.py`、`core/manifest.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_estat.py` | e-Stat の統計データ取得。 | `test_ページを送って名前を付ける`、`test_ページ数の上限で打ち切って記録に残す` ほか5 | 使う: `core/bulk.py`、`core/estat.py`、`core/jobs.py`、`core/manifest.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_ewave.py` | エリオット波動＋マーケットストラクチャの判定（core/ewave.py）。 | `bars`、`textbook_impulse`、`TestZigzag`、`TestDow`、`TestRatios`、`TestImpulseRules`、`TestTruncation`、`TestCorrective` ほか10 | 使う: `core/elliott.py`、`core/ewave.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |

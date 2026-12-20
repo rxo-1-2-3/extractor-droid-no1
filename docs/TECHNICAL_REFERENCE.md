@@ -1,6 +1,7 @@
 # 技術資料（TECHNICAL_REFERENCE）
 
 > 基準: main `e2a0b50`（2026-12-13 調査）。調べたこと・確かめたことだけを書く。確かめられないことは「未確認」。
+> 2026-12-20：main `b029dda` までの変更（PR #152〜#159）に合わせて直した（[CHANGELOG](CHANGELOG.md)）。
 
 ## 主な決まり（SPEC 第7章の要点）
 - 証券コード：`\d{3}[0-9A-Z]`（新コード `130A` を含む）と5桁（優先株）。
@@ -17,6 +18,8 @@
 | ホスト別の待ち | `core/bulk.py` の `_throttle` | 最後に同じホストへ行った時刻から1.5秒以上 |
 | 原本の再利用 | `core/cache.py` | 同じ日の同じ原本があれば取りに行かない |
 | 続きから | `core/chunk.py`・`output/resume/` | 止まったところから再開。失敗した銘柄は「済み」にしない |
+| 取れなかった銘柄の記録と取り直し | `core/chunk.py` の `record_failure`・`is_transient`・`wait_before_retry` | 一時的なエラー（500・502・503・504・接続の切断・時間切れなど）の銘柄だけ、全銘柄のあとで30秒待って1回取り直す。だめなら `job.fail` と取得記録（`manifest.failed`）に残す。403/429・停止・止めた後は取り直さない（JPX銘柄詳細・JPX株価情報。KI-24） |
+| 入れ替えの検知 | `core/version.py` の `source_snapshot`・`changed_since_boot` | 起動したときに `app.py`・`core/*.py` の大きさと更新時刻を控え、取得を始めるたびに比べる。変わっていれば取得を始めない（KI-25） |
 | 画面出力の記録 | `core/consolelog.py` | `logs/server_YYYYMMDD.log`。時刻付き・秘密の値は `***`・14個まで |
 | 起動の管理 | `core/runfile.py` | `run/server.json`（pid・合言葉・開始時刻）、`run/server.lock` |
 | 起動・終了・点検 | `tools/launcher.py` | 標準ライブラリだけで動く。`logs/launcher.log`（1MB・5世代） |
