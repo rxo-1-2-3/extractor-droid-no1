@@ -1,6 +1,7 @@
 # 全体構成（ARCHITECTURE）
 
 > 基準: main `e2a0b50`（2026-12-13 調査）。調べたこと・確かめたことだけを書く。確かめられないことは「未確認」。
+> 2026-12-20：main `b029dda` までの変更（PR #152〜#159）に合わせて直した（[CHANGELOG](CHANGELOG.md)）。
 
 ```
 ブラウザ（127.0.0.1:5000）
@@ -9,7 +10,7 @@
 app.py（Flask。画面とAPIの入口。業務処理は書かない）  ←→  cli.py（コマンド・予約実行）
    │
    ├─ core/runner.py ・ core/jobs.py   取得の実行（1度に1つ。止める・続きから）
-   │      ├─ core/bulk.py              公式配布・HTML表の一括（40モード）
+   │      ├─ core/bulk.py              公式配布・HTML表・公開APIの一括（43モード）
    │      ├─ core/batch系・browser系    Yahoo などのページ（Playwright）
    │      ├─ core/jpxquote.py ほか      取得先ごとのモジュール（SPEC 第9章）
    │      └─ core/cache.py             原本の再利用（理念4）
@@ -32,9 +33,9 @@ health_check.bat → tools/launcher.py health（何も変えない・取得先�
 ```
 
 ## 取得の流れ（1回分）
-1. 画面かコマンドからモードと銘柄を受ける（`/api/start`）。別の取得が動いていれば断る（409）。
+1. 画面かコマンドからモードと銘柄を受ける（`/api/start`）。別の取得が動いていれば断る（409）。起動したあとで `app.py`・`core/*.py` が入れ替わっていたら、取得を始めずに起動し直すよう知らせる（`core/version.py`・KI-25）。
 2. 1件ごとに：最低1.5秒待つ（ホストごと）→ 取る → 原本を `output/raw/<日付>/` に保存 → 解析 → DB に保存。
-3. 403/429 や WAF の検知で止まる（理念1）。連続失敗でも打ち切る。
+3. 403/429 や WAF の検知で止まる（理念1）。連続失敗でも打ち切る。JPX銘柄詳細・JPX株価情報では、一時的なエラー（5xx・接続の切断など）で取れなかった銘柄を最後に1回だけ取り直し、だめなら「失敗」として取得記録に残す（`core/chunk.py`・KI-24）。
 4. 終わったら表を書き出し、取得記録を出し、T_N_E が有効なら写す。
 
 ## ほかのツールとの関係
@@ -45,4 +46,4 @@ health_check.bat → tools/launcher.py health（何も変えない・取得先�
 
 ## 外とのつながり
 - 取得先（JPX・日証金・日証協・PTS・Yahoo など。一覧は `抽出先台帳_2026-12-15.md`）
-- 任意：J-Quants・Alpha Vantage・Massive（APIキー）、アラートの Webhook、Google の受け皿（`apps_script_gsink.gs`）。初期値はすべてオフ。
+- 任意：J-Quants・Alpha Vantage・Massive・EDINET・e-Stat（APIキー・ID）、Hyperliquid（キー不要・読むだけ）、アラートの Webhook、Google の受け皿（`apps_script_gsink.gs`）。初期値はすべてオフ。

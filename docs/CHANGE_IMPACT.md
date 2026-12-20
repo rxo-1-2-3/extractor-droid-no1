@@ -4,6 +4,17 @@
 
 変更のたびに1件書く。書き方は [PROJECT_RULES](PROJECT_RULES.md)。
 
+## 2026-12-20 資料の同期（改修指示書06）
+| 項目 | 内容 |
+|---|---|
+| 変えたもの | README.md と docs/ の資料（USER_MANUAL・FEATURES・SPECIFICATION・ARCHITECTURE・TECHNICAL_REFERENCE・FILE_REFERENCE・KNOWN_ISSUES・CHANGELOG・RELEASE_NOTES・PROJECT_STATUS・TODO・ROADMAP・PROJECT_RULES・DECISIONS・TEST_REPORT）、取説（`docs/manual.html`・`templates/_manual_body.html` を README から作り直し）、`tests/test_docs_consistency.py`（新規）、SPEC_PROMPT.md のツリー（4-1）と数 |
+| プログラム | 変えていない（`core/`・`app.py`・`cli.py`・BAT は触っていない） |
+| 画面・API・DB・設定・BAT | 変わらない（取説のページの文だけ変わる） |
+| 出力のファイル名・シート名・列 | 変わらない |
+| 仲良し君・erume | 影響なし |
+| 確かめたこと | TEST_REPORT（2026-12-20 資料の同期） |
+| 戻し方 | この PR を戻す |
+
 ## 2026-12-20 改修指示書03を変更管理に組み込む
 | 項目 | 内容 |
 |---|---|

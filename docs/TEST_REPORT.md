@@ -73,6 +73,22 @@
 | 5 | 仕様書とコードの照合 | `python tools/factcheck.py` | 223/223 合格 |
 | 6 | 利用者のパソコンでの取得 | — | NOT TESTED（T-16） |
 
+## 2026-12-20（資料の同期・改修指示書06）・Linux
+
+プログラムは変えていない（資料・取説の作り直し・テスト1本）。
+
+| # | 内容 | 方法 | 結果 |
+|---|---|---|---|
+| 1 | 新しいテスト | `python -m pytest -q tests/test_docs_consistency.py`（リンク・モードと設定の数・全モードが FEATURES にあるか・版・ファイルの数・KI と T の番号） | PASS（8件） |
+| 2 | このテストが食い違いを見つけるか | PROJECT_STATUS の取得モードを 59→58 に書き換えて流し、元に戻した | PASS（書き換えたときは `test_mode_counts_match_code` が落ちた） |
+| 3 | 全テスト | `python -m pytest -q` | 1,953 合格・2 飛ばし・0 不合格 |
+| 4 | 仕様書とコードの照合 | `python tools/factcheck.py`（Python 204個・tests 84個） | 226/226 合格 |
+| 5 | 配る前の確認 | `python tools/selfcheck.py` | NG なし・注意 0件 |
+| 6 | README・画面とコードの突き合わせ | `python tools/audit_docs.py` | 要確認 129件（前と同じ） |
+| 7 | 取説の作り直し | `python tools/build_manual.py` | `docs/manual.html`・`templates/_manual_body.html` を作り直した |
+| 8 | リンクの先 | テスト #1 の中 | 先の無いリンクが1本（README → `docs/market-sources.md`）。KI-29 に書いた |
+| 9 | README の目次のリンク先（同じページの見出し） | — | **NOT TESTED**（ページの中の飛び先までは確かめていない） |
+
 ## 2026-12-20（改修指示書03を変更管理に組み込む）・Linux
 
 プログラムは変えていない（資料・PR の雛形・テスト1本）。

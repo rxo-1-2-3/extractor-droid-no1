@@ -389,6 +389,7 @@ quant_sniper/
 │   ├── test_code_failures.py 銘柄ごとの取得失敗の記録と、一時的なエラーの取り直し（KI-24）。
 │   ├── test_crawl_additions.py サイトのクロール結果（2026-12-11）で見つけた配布を取り込む。
 │   ├── test_custom_batch.py カスタム一括と、一括の見直し（2026-12-12）。
+│   ├── test_docs_consistency.py 資料とプログラムの食い違い（リンク・モードと設定の数・版・ファイルの数・KI と T の番号）を見張る（読むだけ）。
 │   ├── test_edinet.py EDINET の書類一覧とコードリスト（種類ごとのシート・証券コード・キーを残さない・401/429で止める）。
 │   ├── test_estat.py e-Stat の統計データ取得（ページ送り・名前付け・打ち切り・該当なし・IDを残さない）。
 │   ├── test_ewave.py      エリオット波動＋マーケットストラクチャの判定（core/ewave.py）。
@@ -503,7 +504,7 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **203個**（`app.py`・`cli.py` ほか直下2個、`core/` の93個、`tools/` の25個、`tests/` の83個）。
+Pythonファイルは合計 **204個**（`app.py`・`cli.py` ほか直下2個、`core/` の93個、`tools/` の25個、`tests/` の84個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
