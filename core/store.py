@@ -15,6 +15,7 @@ import os
 import re
 import sqlite3
 import threading
+import unicodedata
 from datetime import datetime
 
 from .settings import DB_PATH
@@ -483,6 +484,16 @@ def integrity_check():
 DOMESTIC_MARKETS = ("プライム（内国株式）", "スタンダード（内国株式）", "グロース（内国株式）")
 
 
+def market_key(label):
+    """市場区分の書き方の違いをそろえる。同じ市場なら同じ文字になる。
+
+    data_j.xls は「プライム（内国株式）」、東証の銘柄検索（jlist）は「プライム」と書く。
+    jlist を取ると銘柄マスターの市場区分が後の書き方に変わるので、そのまま比べると
+    内国株がほとんど選ばれなくなる（KI-32）。外国株式・ETF などは別の市場のまま。"""
+    t = unicodedata.normalize("NFKC", str(label or "")).replace(" ", "")
+    return t.replace("(内国株式)", "").replace("(内国株)", "")
+
+
 def upsert_stocks(records):
     """[{code,name,market,sector33,sector17,scale,listed_on}, ...] または
     [(コード, 銘柄名), ...] を登録。コードの重複は最後の1件に寄せる。"""
@@ -551,10 +562,15 @@ def filter_stocks(market=None, sector33=None, sector17=None, scale=None, domesti
         if vals:
             q += f" AND {col} IN ({','.join('?' * len(vals))})"
             p.extend(vals)
-    if domestic and not market:
-        add("market", list(DOMESTIC_MARKETS))
-    else:
-        add("market", market)
+    wanted = list(DOMESTIC_MARKETS) if domestic and not market else market
+    if wanted:
+        # 書き方の違い（「プライム（内国株式）」と「プライム」）も同じ市場として選ぶ
+        wanted = [v for v in (wanted if isinstance(wanted, (list, tuple)) else [wanted]) if v]
+        keys = {market_key(v) for v in wanted}
+        with _LOCK, _conn() as c:
+            have = [r[0] for r in c.execute("SELECT DISTINCT market FROM stocks WHERE market IS NOT NULL")]
+        wanted = list(dict.fromkeys(wanted + [m for m in have if market_key(m) in keys]))
+    add("market", wanted)
     add("sector33", sector33)
     add("sector17", sector17)
     add("scale", scale)
