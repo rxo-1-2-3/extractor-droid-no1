@@ -13,7 +13,7 @@
 | 取得モード | 59個（[FEATURES](FEATURES.md)） |
 | 画面の口・API | 画面41・API 144本（[SCREEN_REFERENCE](SCREEN_REFERENCE.md)・[API_REFERENCE](API_REFERENCE.md)） |
 | 設定 | 184項目（[CONFIGURATION](CONFIGURATION.md)） |
-| ファイル | 配布362個（Python 205個。docs/ の40個を含む）（[FILE_REFERENCE](FILE_REFERENCE.md)） |
+| ファイル | 配布363個（Python 206個。docs/ の40個を含む）（[FILE_REFERENCE](FILE_REFERENCE.md)） |
 | テスト | 2026-12-20：1,971 合格・2 飛ばし・0 不合格（起動のテスト1件は流すたびにときどき落ちる：KI-31。[TEST_REPORT](TEST_REPORT.md)） |
 | 照合（factcheck） | 2026-12-20：226/226 合格 |
 | Windows 実機 | この調査では確かめられない（BLOCKED）。利用者の報告では、2026-12-13 に「JPX株価情報・JPXクオート一括・JPXクオート詳細が動いた」 |

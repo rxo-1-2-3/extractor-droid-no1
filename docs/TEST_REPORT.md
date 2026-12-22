@@ -73,6 +73,16 @@
 | 5 | 仕様書とコードの照合 | `python tools/factcheck.py` | 223/223 合格 |
 | 6 | 利用者のパソコンでの取得 | — | NOT TESTED（T-16） |
 
+## 2026-12-22（KI-32 内国株の選び方）・Linux
+
+| # | 内容 | 方法 | 結果 |
+|---|---|---|---|
+| 1 | 市場区分の書き方が変わっても内国株が同じだけ選ばれる | `tests/test_domestic_filter.py`（新規3件） | PASS |
+| 2 | `data/stocks_seed.xlsx` を入れ、一覧に載る銘柄を「プライム」と書きかえてから数える | 使い捨ての確認（通信なし） | PASS：直す前 45 銘柄（利用者のログと同じ数）→ 直した後 3,707 銘柄 |
+| 3 | 全テスト | `python -m pytest -q -n 4 --dist loadfile` | 1,960 合格・9 飛ばし・2 不合格（`tests/test_xls_and_lending.py` の `TestLendStore` 2件。直す前の main `efe8d04` でも同じ2件が落ちる）。`tests/test_docs_consistency.py` は資料を直した後に流し直して合格 |
+| 4 | 照合 | `python tools/factcheck.py` | 226/226 合格 |
+| 5 | 本物の JPX で `batch_stop` を最後まで | — | **NOT TESTED**（この環境からはつながらない。利用者のパソコンで「対象 約3,700 銘柄」と出るかを確かめる） |
+
 ## 2026-12-20（KI-28・KI-30 の修正）・Linux
 
 | # | 内容 | 方法 | 結果 |
