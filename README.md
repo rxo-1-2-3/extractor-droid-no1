@@ -1815,7 +1815,7 @@ Japannext の **U-Market（DAYU）は制限値幅が東証の約2倍**（同社�
 | `core/nextstep.py` | 118 | いまのDBの中身から「次にやること」を決める |
 | `core/pageguide.py` | 360 | 各ページの使い方説明。共通ヘッダーが page キーで引いて画面上部に出す |
 | `core/preferences.py` | 659 | Settings form schema, validation and safe values for client-side rendering |
-| `core/runner.py` | 569 | ジョブ実行。モードに応じて bulk / browser / local を振り分ける |
+| `core/runner.py` | 672 | ジョブ実行。モードに応じて bulk / browser / local を振り分ける |
 | `core/settings.py` | 690 | Quant Sniper Engine PRO  /  設定・モード定義 |
 | `core/store.py` | 1229 | SQLite 永続化層。理念3(データを失わない)と理念4(二度取りしない)の実体 |
 | `core/utils.py` | 361 | 共通ユーティリティ。正規化・数値変換・日付・待機制御 |
@@ -1825,7 +1825,7 @@ Japannext の **U-Market（DAYU）は制限値幅が東証の約2倍**（同社�
 
 | ファイル | 行 | 何をするか |
 |---|---:|---|
-| `core/browser.py` | 241 | Playwright のブラウザを1か所で管理する |
+| `core/browser.py` | 245 | Playwright のブラウザを1か所で管理する |
 | `core/bulk.py` | 4642 | 一括ダウンロード系。理念2：公式が配布しているファイルはスクレイピングせず直接取る |
 | `core/cache.py` | 117 | 原本キャッシュ。理念4（同じものを二度取らない）を全モードで効かせる |
 | `core/chunk.py` | 420 | 大量抽出の分割保存と「続きから」 |
@@ -2570,11 +2570,11 @@ python tools/db_quarantine.py scan          # 休場日/壊れた行/欠損日�
 | `jpxdata_catalog_path` | JPxData 銘柄情報カタログの保存JSONパス | パソコン内のパス。通信はしない |
 
 ### 分類別
-- **アクセス制御（理念1）**：`sleep_min`／`sleep_max`（1銘柄ごとの待機秒・下限1.5は下回れない）、`bulk_every`／`bulk_sleep`（一括の合間の休止）、`waf_retry`／`fail_streak`（弾かれた時の再試行・連続失敗での停止）、`wait_timeout_ms`／`max_pages`。
+- **アクセス制御（理念1）**：`sleep_min`／`sleep_max`（1銘柄ごとの待機秒・下限1.5は下回れない）、`bulk_every`／`bulk_sleep`（一括の合間の休止）。最新データ・株価時系列・信用残高履歴では、ページを開いた銘柄だけで待ち・数える（取得済みで飛ばした銘柄は待たない。KI-33）。`waf_retry`／`fail_streak`（弾かれた時の再試行・連続失敗での停止）、`wait_timeout_ms`／`max_pages`。
 - **エラー自動回復**：`transient_retry_wait`（通信エラー時の待ち秒・既定10）、`fail_cooldown`（連続失敗後の休止秒・既定60）、`fail_max_recover`（回復を試す回数・既定2）。
 - **画面**：`ui_layout`（レイアウト6種）、`ui_theme`／`ui_palette`／`ui_font`／`ui_font_size`／`ui_width`、`ui_art`（背景アート）、`ui_tab_order`／`ui_hidden_tabs`（メニューの表示と順序）、`ui_start`（起動時のページ）。
 - **ニュース**：`ticker_enabled`／`ticker_size`／`ticker_speed`（ティッカー）、`custom_feeds`（追加RSS）。
-- **二度取り防止（理念4）**：`freshness_skip`／`skip_fetched`（同日取得済みはスキップ）、`recycle_every`。
+- **二度取り防止（理念4）**：`freshness_skip`／`skip_fetched`（同日取得済みはスキップ。飛ばした銘柄は待たずに次へ進む）、`recycle_every`（ページを開いた銘柄で数える）。
 - **出力**：`export_format`（xlsx/csv/json/parquet）、`job_ttl_hours`（履歴の保持）、`pdf_autoconvert`（DLしたPDFを自動でxlsx化）。
 - **自動トリガー**：`trigger_enabled`／`trigger_times`／`trigger_mode`／`trigger_plan`（時刻ごとのモード）／`trigger_holiday_skip`、旧 `schedule`／`schedule_modes`。Japannext の前営業日分の待ち：`jpts_wait_until`／`jpts_wait_every_min`。取得記録：`manifest_enabled`。
 - **取得先スイッチ（既定オフ）**：`jax_enabled`・`jindex_enabled`・`jfut_enabled`・`odx_enabled`・`jpts_enabled`・`regional_enabled`・`pricerange_enabled`・`exstats_enabled`・`features_enabled`・`yahoo_enabled`・`sitescan_enabled`・`jpxnews_enabled`・`offexch_enabled`。

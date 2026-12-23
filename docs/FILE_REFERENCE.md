@@ -4,7 +4,7 @@
 > 2026-12-20：main `b029dda` までの変更（PR #152〜#159）と、この同期で足したテストに合わせて数を直した。
 
 
-配布される（Git で管理している）ファイルは **363個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
+配布される（Git で管理している）ファイルは **364個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
 
 
 - 役割は SPEC_PROMPT.md 4-1 の説明を写したもの。主な処理は、そのファイルのトップレベルの関数・クラス名（`_` で始まる内部用は除く）。関係は import・テンプレート・`url_for` から数えたもの（動的な import は数えていない）。
@@ -53,7 +53,7 @@
 | `core/automl.py` | ホワイトボックスAutoML（sklearn Pipeline＋重要度） | `run` | 使う: `core/settings.py`<br>使われる: `app.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/autoviz.py` | ルールベース自動グラフ生成（Plotlyダッシュボード） | `profile`、`auto_charts`、`build_dashboard` | 使われる: `app.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/backtest.py` | バックテスト（スクリーナーの条件を過去に当てはめて検証する・通信なし）。 | `run`、`usable_fields` | 使う: `core/screener.py`、`core/store.py`、`core/techind.py`<br>使われる: `app.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
-| `core/browser.py` | ブラウザ管理。待ち方の自動切替・定期作り直し・通信の横取り | `is_crash`、`BrowserSession` | 使う: `core/jobs.py`、`core/settings.py`、`core/utils.py`<br>使われる: `core/runner.py`、`tools/factcheck.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
+| `core/browser.py` | ブラウザ管理。待ち方の自動切替・定期作り直し・通信の横取り。ページを開いた回数（`visits`）を数える | `is_crash`、`BrowserSession` | 使う: `core/jobs.py`、`core/settings.py`、`core/utils.py`<br>使われる: `core/runner.py`、`tools/factcheck.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/bulk.py` | 日証金・JPX・PTS・JapanAlternativeXの一括ダウンロード | `fetch_public_url`、`parse_short_positions`、`summarize_short_positions`、`parse_arbitrage`、`parse_mtdaily`、`fetch_taisyaku_news`、`fetch_taisyaku`、`PdfStopped` ほか41 | 使う: `core/alphav.py`、`core/cache.py`、`core/catalog.py`、`core/clean.py`、`core/dow.py`、`core/features.py`、`core/feedfinder.py`、`core/fibo.py` ほか<br>使われる: `app.py`、`core/acquisition_presets.py`、`core/alphav.py`、`core/dow.py`、`core/explore.py`、`core/feedfinder.py`、`core/fibo.py`、`core/formats.py` ほか58 | 出力のファイル名・シート名・列名は仲良し君が読む。変えない（足すときは別名で） | 使用中 |
 | `core/bysite.py` | 取得先（サイト）別のDBを作る（本番quantsniper.dbは読み取りのみ。data/by_source/<取得先>.dbを新規作成。prices/indicatorsはsource列で振り分け＝不明はunknownへ、margins等は分けられずその旨を明記） | `build`、`append_new` | 使う: `core/settings.py`、`core/store.py`、`core/utils.py`<br>使われる: `cli.py`、`core/explore.py`、`core/runner.py` | DB を変えたら DATABASE と MIGRATIONS。既存の行は消さない（理念3） | 使用中 |
 | `core/cache.py` | 原本キャッシュ。理念4（同じものを二度取らない）を全モードで効かせる。 | `enabled`、`max_age_days`、`find`、`load`、`find_any`、`load_any`、`Counter` | 使う: `core/manifest.py`、`core/settings.py`、`core/utils.py`<br>使われる: `core/bulk.py`、`core/jaxquote.py`、`core/jpxdetail.py`、`core/jpxquote.py`、`core/jquote.py`、`core/kabutaiw.py`、`tests/conftest.py`、`tests/test_audit_fixes.py` ほか5 | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
@@ -118,7 +118,7 @@
 | `core/pricerange.py` | 値幅制限（東証公式ルール表・制限値幅/ストップ高安の純計算。低位株のストップ安は0.1円が下限） | `limit_width`、`price_range`、`table_rows` | 使われる: `core/bulk.py`、`core/candidates.py`、`core/ledger.py`、`core/limitexpand.py`、`core/normalize.py`、`tests/test_formats.py`、`tests/test_limitexpand.py`、`tests/test_ticksize.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/remote.py` | 遠隔トリガー(B層)。/api/trigger のHMAC検証・許可リスト・レート・監査・dataset→実モード対応（手法は持たない） | `allow_emails`、`dataset_map`、`verify_and_enqueue` | 使う: `core/store.py`<br>使われる: `app.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/runfile.py` | 動いている本体の管理情報 run/server.json（PID・ポート・フォルダ・起動時刻・終了の合言葉）と、フォルダごとに本体を1つにする鍵 run/server.lock | `run_dir`、`path`、`new_token`、`write`、`read`、`remove`、`acquire_lock` | 使われる: `app.py`、`tests/test_launcher.py`、`tools/launcher.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
-| `core/runner.py` | ジョブを動かす。休憩・制限検知・連続失敗の打ち切り・異常からの復旧 | `batch_child_tickers`、`run_batch`、`run_catalog`、`run_job` | 使う: `core/alerts.py`、`core/browser.py`、`core/bulk.py`、`core/bysite.py`、`core/catalog.py`、`core/change_alerts.py`、`core/ewave.py`、`core/exporter.py` ほか<br>使われる: `app.py`、`cli.py`、`tests/test_batch_clock.py`、`tests/test_batch_stop.py`、`tests/test_custom_batch.py`、`tests/test_progress_display.py`、`tests/test_stop_pipeline.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
+| `core/runner.py` | ジョブを動かす。休憩・制限検知・連続失敗の打ち切り・異常からの復旧。Yahoo の3モードは、ページを開いた銘柄だけで待ち・休憩・作り直しを数える | `batch_child_tickers`、`run_batch`、`run_catalog`、`run_job` | 使う: `core/alerts.py`、`core/browser.py`、`core/bulk.py`、`core/bysite.py`、`core/catalog.py`、`core/change_alerts.py`、`core/ewave.py`、`core/exporter.py` ほか<br>使われる: `app.py`、`cli.py`、`tests/test_batch_clock.py`、`tests/test_batch_stop.py`、`tests/test_custom_batch.py`、`tests/test_progress_display.py`、`tests/test_stop_pipeline.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/scheduler.py` | 自動トリガーと銘柄マスター月次更新の「いま動かすべきか」だけを決める。 | `parse_hhmm`、`trigger_entries`、`due_triggers`、`parse_weekday`、`weekday_jp`、`parse_weekly_rule`、`due_weekly`、`weekly_summary` ほか5 | 使う: `core/settings.py`<br>使われる: `app.py`、`core/preferences.py`、`tests/test_scheduler.py`、`tests/test_stop_pipeline.py`、`tests/test_weekly_trigger.py`、`tools/simulate_trigger.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/scrapers.py` | Yahoo!ファイナンスの3モード。アクセス前スキップ | `scrape_daily`、`scrape_price_history`、`scrape_margin_history`、`to_jp`、`with_names` | 使う: `core/extract.py`、`core/settings.py`、`core/store.py`、`core/utils.py`<br>使われる: `app.py`、`cli.py`、`core/runner.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/screener.py` | 銘柄スクリーナー（自前DBに数値条件をかけて絞る・通信なし）。 | `build_rows`、`screen`、`fields_for_ui` | 使う: `core/store.py`、`core/techind.py`<br>使われる: `app.py`、`core/backtest.py`、`core/change_alerts.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
@@ -299,7 +299,7 @@
 | `docs/抽出先台帳_追加確認_2026-12-16.csv` | 2026-12-16 に列名を直したあとのコードで、こちら（開発の環境）から取れる24グループを取り直した記録（729シート）。株探・JPX銘柄詳細・TradingView は入っていない（取得一覧では 2026-12-15・2026-12-11 の台帳を使う） | — | `docs/取得一覧.md` を作るときに読む | 作り直したら取得一覧も作り直す | 使用中 |
 | `docs/抽出先台帳_追加確認_2026-12-16.md` | 上の読み物版（直すもの・整形版で解決・取得先のデータの形・異常ではない の内訳） | — | — |  | 使用中 |
 
-## tests/（85個）
+## tests/（103個）
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
 | `tests/conftest.py` | テスト全体の下敷き。 | — | 使う: `core/cache.py`、`core/chunk.py`、`core/fields.py`、`core/lendstore.py`、`core/settings.py`、`core/shortpos.py`、`core/tne.py` | テストを変えたら TEST_REPORT | テスト |
@@ -375,6 +375,7 @@
 | `tests/test_short_selling_pdf.py` | JPX 空売り集計（日次）のPDF（実物 2026/12/11 分）。 | `test_市場全体は1行`、`test_業種別は34行`、`test_取得先` | 使う: `core/jpxsources.py`、`core/pdfparse.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_shortpos.py` | 空売り残高の積み上げ（core/shortpos.py）と、さかのぼり取得（tools/shortpos_backfill.py）。 | `rep`、`con`、`test_機関ごとに最新の報告を使う`、`test_0点5割れの報告で数えなくなる`、`test_委託者や信託財産が違えば別の残高`、`test_同じファイルは二度読まない印が付く`、`test_ある日時点の総量`、`test_日々の取得から積み上げる` ほか1 | 使う: `core/shortpos.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_site_crawl.py` | サイト巡回の道具（tools/site_crawl.py）。通信の代わりに作り物のサイトを渡して確かめる。 | `site`、`crawl`、`by_url`、`test_ページとファイルと外部リンクを分けて記録する`、`test_同じホストには1点5秒以上あける`、`test_403で巡回を止める`、`test_robotsで禁止されたURLは開かない`、`test_robots自体が403ならサイトごと巡回しない` ほか8 | — | テストを変えたら TEST_REPORT | テスト |
+| `tests/test_skip_no_wait.py` | 取得済みで飛ばした銘柄（ページを開かなかった銘柄）では待たない・休まない・作り直さない。アクセスした銘柄・失敗した銘柄は今までどおり待つ（KI-33）。 | `FakeSession`、`test_飛ばしただけの銘柄は待たない・休まない・作り直さない` ほか10 | 使う: `core/browser.py`、`core/jobs.py`、`core/runner.py`、`core/scrapers.py`、`core/store.py`、`core/utils.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_srcledger.py` | 抽出先台帳の画面（/source-ledger）。 | `write`、`TestLoad`、`TestHeaderState`、`TestEmbed`、`TestCsv`、`TestPage` | 使う: `app.py`、`core/srcledger.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_ssrf_guard.py` | 任意URL取得のSSRF対策（_is_public_ip）を固定する。 | `TestAllowed`、`TestBlocked`、`TestEmbeddedIPv4` | 使う: `core/bulk.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_stop_pipeline.py` | ストップ高安予想へのつなぎ（取得記録・時刻ごとのモード・Japannext の待ち・TDnet の期間）。 | `biz`、`FakeJob`、`out_dir`、`test_manifest_lists_raw_parsed_and_export`、`test_child_job_does_not_open_its_own_record`、`test_nothing_is_recorded_without_a_job`、`test_manifest_can_be_turned_off`、`test_run_job_writes_manifest_for_batch` ほか9 | 使う: `core/bulk.py`、`core/exporter.py`、`core/jobs.py`、`core/manifest.py`、`core/preferences.py`、`core/runner.py`、`core/scheduler.py`、`core/settings.py` ほか | テストを変えたら TEST_REPORT | テスト |

@@ -14,7 +14,7 @@ from .utils import jitter, sleep_interruptible
 
 
 def _rest(job, idx):
-    """一定件数ごとのクーリングオフ（理念1）。"""
+    """一定件数ごとのクーリングオフ（理念1）。idx は「アクセスした銘柄の数」。"""
     every = int(job.opts.get("bulk_every", 50) or 0)
     secs = int(job.opts.get("bulk_sleep", 30) or 0)
     if every > 0 and idx > 0 and idx % every == 0 and secs > 0:
@@ -39,6 +39,10 @@ def _run_browser(job):
     _order = ("json", "table", "dom") if job.opts.get("json_first") else ("table", "json", "dom")
     job.chain = Chain(job, order=_order, switch_after=int(job.opts.get("extract_switch_after", 3)))
     crash_retried = set()                            # 異常終了からの再試行は1銘柄1回まで
+    # アクセスした銘柄の数。取得済みで飛ばした銘柄（ページを開かなかった銘柄）は数えず、
+    # 待ち・50銘柄ごとの休止・ブラウザの作り直しもしない（アクセスしていないので要らない）。
+    accessed = 0
+    rested_at = 0
 
     with sync_playwright() as p:
         sess = BrowserSession(p, job)
@@ -50,10 +54,14 @@ def _run_browser(job):
                     break
                 ticker = job.tickers[i]
                 job.current = ticker
-                _rest(job, i)
+                if accessed != rested_at:
+                    _rest(job, accessed)
+                    rested_at = accessed
                 if job.stop_flag.is_set():
                     break
-                sess.maybe_recycle(i)                # ② 定期的な作り直し
+                sess.maybe_recycle(accessed)         # ② 定期的な作り直し（アクセスした銘柄で数える）
+                visits0 = getattr(sess, "visits", None)
+                failed = False
                 try:
                     rows = fn(sess, ticker, job)
                     collected.extend(rows)
@@ -102,6 +110,7 @@ def _run_browser(job):
                         sleep_interruptible(wait_sec, job.stop_flag)
                         continue
                     job.fail(ticker, e)
+                    failed = True
                     consecutive += 1
                     if give_up > 0 and consecutive >= give_up:
                         # ④ 連続失敗がしきい値に達した → クールダウン後に回復を試みる
@@ -146,7 +155,10 @@ def _run_browser(job):
                 i += 1
                 job.done = i
                 job.remaining = job.tickers[i:]
-                jitter(job.opts, job.stop_flag)
+                # ページを開いた銘柄・失敗した銘柄・数えられないときは、今までどおり待つ（理念1）
+                if failed or visits0 is None or getattr(sess, "visits", None) != visits0:
+                    accessed += 1
+                    jitter(job.opts, job.stop_flag)
         finally:
             sess.close()
 
