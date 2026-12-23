@@ -449,6 +449,7 @@ quant_sniper/
 │   ├── test_short_selling_pdf.py JPX 空売り集計（日次）のPDF（実物 2026/12/11 分）。
 │   ├── test_shortpos.py   空売り残高の積み上げ（core/shortpos.py）と、さかのぼり取得（tools/shortpos_backfill.py）。
 │   ├── test_site_crawl.py サイト巡回の道具（tools/site_crawl.py）。通信の代わりに作り物のサイトを渡して確かめる。
+│   ├── test_skip_no_wait.py 取得済みで飛ばした銘柄（ページを開かなかった銘柄）では待たない・休まない・作り直さない。アクセスした銘柄は今までどおり待つ（KI-33）。
 │   ├── test_srcledger.py  抽出先台帳の画面（/source-ledger）。
 │   ├── test_ssrf_guard.py 任意URL取得のSSRF対策（_is_public_ip）を固定する。
 │   ├── test_stop_pipeline.py ストップ高安予想へのつなぎ（取得記録・時刻ごとのモード・Japannext の待ち・TDnet の期間）。
@@ -506,7 +507,7 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **206個**（`app.py`・`cli.py` ほか直下2個、`core/` の93個、`tools/` の25個、`tests/` の86個）。
+Pythonファイルは合計 **207個**（`app.py`・`cli.py` ほか直下2個、`core/` の93個、`tools/` の25個、`tests/` の87個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
@@ -707,6 +708,7 @@ JPX銘柄詳細（`jpxdetail`）と JPX株価（`jpxquote`）では、相手の�
 | 信用残 | 金曜時点のデータが翌週火曜に更新。**火曜18時以降**なら直前の金曜、それより前なら1週前の金曜。祝日で木曜付けになることがあるので**2日の余裕**を持たせて比べる | `utils.expected_margin_date` |
 | daily | その日の指標を持っていればスキップ | `store.has_indicator_on` |
 - 設定 `freshness_skip`（初期値 true）。`incremental` が false のとき、または期間の終了日を指定したときは働かない
+- 飛ばした銘柄（ページを1回も開かなかった銘柄）では、1銘柄ごとの待ち（`sleep_min`〜`sleep_max`）・`bulk_every` 銘柄ごとの休止・`recycle_every` 銘柄ごとの作り直しをしない。数えるのはページを開いた銘柄（`BrowserSession.visits` が増えた銘柄）。ページを開いてから「新しいデータが無い」と分かった銘柄・失敗した銘柄・数えられないときは、今までどおり待つ（KI-33）
 - 例（休業日 9/21〜23 設定時）：9/22 10時 → 株価は 9/18、信用残は 9/11。9/22 19時 → 信用残は 9/18
 
 ### 7-9 待ち方の自動切替（`browser.py`）【模擬確認】
@@ -715,7 +717,7 @@ JPX銘柄詳細（`jpxdetail`）と JPX株価（`jpxquote`）では、相手の�
 3. ブラウザを作り直すタイミングで基本の待ち方に戻して再挑戦する
 
 ### 7-10 ブラウザの作り直しと異常からの復旧（`browser.py`・`runner.py`）【模擬確認】
-- `recycle_every`（50）銘柄ごとにコンテキストを作り直してメモリを解放する
+- `recycle_every`（50）銘柄ごとにコンテキストを作り直してメモリを解放する（ページを開いた銘柄で数える）
 - 「has been closed」「Target closed」「crash」「ERR_ABORTED」「Page crashed」などのブラウザ異常・通信中断を検知したら、作り直して**同じ銘柄を1回だけ**やり直す。2回目も落ちたら失敗として次へ
 - `goto` 自体も、一時的な `ERR_ABORTED`（ページは生きている軽い中断）を1.5秒待って1回だけ静かにやり直す。これで回復すれば作り直しは起きない
 - ブラウザ自体が動かなければ起動し直す
@@ -1281,9 +1283,9 @@ python cli.py schedule --at 15:20,16:50 --modes taisyaku,jpx
 
 | キー | 初期値 | 意味 |
 |---|---|---|
-| sleep_min | 2.0 | 待ち時間の下限（秒）。**1.5未満は自動で1.5になる** |
+| sleep_min | 2.0 | 待ち時間の下限（秒）。**1.5未満は自動で1.5になる**。Yahoo の3モードでは、ページを開いた銘柄のあとだけ待つ |
 | sleep_max | 4.0 | 待ち時間の上限（秒） |
-| bulk_every | 50 | 何銘柄ごとに長めの休憩を入れるか |
+| bulk_every | 50 | 何銘柄ごとに長めの休憩を入れるか（Yahoo の3モードでは、ページを開いた銘柄で数える） |
 | bulk_sleep | 30 | 長めの休憩の秒数 |
 | headless | true | ブラウザを画面に出さない |
 | incremental | true | 差分取得する |

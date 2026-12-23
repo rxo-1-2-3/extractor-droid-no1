@@ -16,6 +16,7 @@
 |---|---|---|
 | 取得の実行 | `core/jobs.py`・`core/runner.py` | 1度に1つ。`busy()` で動いているか分かる。終了の合図 `CLOSING` で新しい取得を受けない |
 | ホスト別の待ち | `core/bulk.py` の `_throttle` | 最後に同じホストへ行った時刻から1.5秒以上 |
+| 取得済みの銘柄では待たない | `core/runner.py` の `_run_browser`・`core/browser.py` の `BrowserSession.visits` | 最新データ・株価時系列・信用残高履歴：ページを1回も開かなかった銘柄では、1銘柄ごとの待ち（`sleep_min`〜`sleep_max`）・`bulk_every` 銘柄ごとの休止・`recycle_every` 銘柄ごとの作り直しをしない。開いた銘柄・失敗した銘柄・数えられないときは今までどおり待つ（KI-33） |
 | 原本の再利用 | `core/cache.py` | 同じ日の同じ原本があれば取りに行かない |
 | 続きから | `core/chunk.py`・`output/resume/` | 止まったところから再開。失敗した銘柄は「済み」にしない |
 | 取れなかった銘柄の記録と取り直し | `core/chunk.py` の `record_failure`・`is_transient`・`wait_before_retry`、まとめた形の `retry_transient`・`record_failures`・`is_access_limit`（2026-12-20） | 一時的なエラー（500・502・503・504・接続の切断・時間切れなど）の銘柄だけ、全銘柄のあとで30秒待って1回取り直す。だめなら `job.fail` と取得記録（`manifest.failed`）に残す。403/429・停止・止めた後は取り直さない（JPX銘柄詳細・JPX株価情報は KI-24。J-Quants・JPXクオート詳細・JPXクオート一括は KI-28 で `retry_transient`・`record_failures` を使う） |

@@ -52,6 +52,9 @@ class BrowserSession:
         self.wait_switch_after = int(self.opts.get("wait_switch_after", 5))
         self.wait_timeout_ms = int(self.opts.get("wait_timeout_ms", 8000))
         self.recycle_every = int(self.opts.get("recycle_every", 50))
+        # ページを開いた回数。runner はこれで「この銘柄でアクセスしたか」を見分け、
+        # アクセスしなかった銘柄（取得済みで飛ばした銘柄）では待たない。
+        self.visits = 0
         # 実験的オプション（既定OFF）
         self.networkidle = bool(self.opts.get("wait_networkidle", False))
         if self.opts.get("fresh_context_each", False):
@@ -218,6 +221,7 @@ class BrowserSession:
         # 一時的な ERR_ABORTED / 読み込み中断は、少し待って1回だけ静かにやり直す。
         # それでも駄目なら例外を上へ返し、runner 側が作り直して再試行する。
         last = None
+        self.visits += 1
         for attempt in range(2):
             self._pending = []
             try:
