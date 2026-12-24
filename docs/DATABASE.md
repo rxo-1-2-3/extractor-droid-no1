@@ -58,3 +58,6 @@ SQLite。本体のDBは `data/quantsniper.db`（`core/store.py`）。ほかに�
 
 ## 変えるとき
 [MIGRATIONS](MIGRATIONS.md) を見る。行を消す・列を消す・型を変える変更はしない。列を足すときは `init_db()` に `ALTER TABLE … ADD COLUMN` を足す（今までのやり方）。
+
+## DB ではない状態のファイル（2026-12-24）
+`data/autoget_state.json`：「更新されたら自動で抽出」が、取得先ごとの前回の見え方・最後に見た時刻・最後に取った時刻を覚えるファイル。DB の表と列は変えていない。消しても取ったデータは無くならない。

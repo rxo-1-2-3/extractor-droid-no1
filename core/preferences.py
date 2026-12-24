@@ -107,6 +107,9 @@ LABELS = {
     "trigger_enabled": "自動トリガー", "trigger_mode": "自動取得のモード", "trigger_times": "実行時刻",
     "trigger_holiday_skip": "休業日は実行しない", "holidays": "追加休業日",
     "trigger_plan": "時刻ごとのモード",
+    "autoget_enabled": "更新されたら自動で抽出する",
+    "autoget_interval_min": "更新を見に行く間隔（分）",
+    "autoget_codes": "自動抽出で使う証券コード",
     "jpts_wait_until": "Japannext 前営業日分を待つ締め切り（HH:MM）",
     "jpts_wait_every_min": "Japannext 前営業日分を取り直す間隔（分）",
     "manifest_enabled": "取得記録（output/manifest）を残す",
@@ -184,6 +187,12 @@ LABELS = {
 
 # 各項目が何をするものかの説明。設定画面でラベルの下に出す。
 HELP = {
+    "autoget_enabled": "「ストップ高ストップ安予想 一覧」の取得先を順に見て、前と変わっていたら、その取得先だけを取ります。"
+                       "取引時間中ずっと動く値（PTS・TradingView・JPX株価情報など）は、決まった時刻に取ります。"
+                       "このツールを起動している間だけ動きます。",
+    "autoget_interval_min": "10分より短くはなりません（相手のサーバーに負担をかけないため）。",
+    "autoget_codes": "JPX株価情報・JPX銘柄詳細を自動で取る銘柄です。一括抽出の画面の"
+                     "「いまの証券コード欄を自動抽出に使う」で入れられます。空ならこの2つは取りません。",
     "trigger_plan": "時刻ごとに別のモードを自動で動かします。"
                     '[["05:30", "batch_stop_pre"], ["17:30", "batch_stop"]] のように書きます'
                     "（ストップ高安予想の推奨。大引け後に重い取得、翌朝に夜間PTSなどの取り直し）。"
@@ -380,7 +389,7 @@ HELP = {
 LIMITS = {
     "ui_font_size": (11, 22), "ui_width": (65, 100), "ui_button_padding": (3, 18),
     "ui_spacing": (8, 36), "ui_table_spacing": (3, 18), "sleep_min": (SLEEP_FLOOR, None),
-    "sleep_max": (SLEEP_FLOOR, None), "watch_interval_min": (10, None), "waf_retry": (0, 3),
+    "sleep_max": (SLEEP_FLOOR, None), "watch_interval_min": (10, None), "autoget_interval_min": (10, None), "waf_retry": (0, 3),
     "jlist_monthly_day": (1, 28), "max_upload_mb": (32, None),
     "ticker_size": (9, 24), "ticker_speed": (10, 300),
     "manual_width": (520, 1400), "manual_font_size": (12, 24), "manual_line_height": (1.3, 2.6),
@@ -388,7 +397,8 @@ LIMITS = {
     "edinet_days": (1, 31), "estat_max_pages": (1, 50), "hyperliquid_days": (1, 60),
 }
 COLORS = {"ui_bg", "ui_ink", "ui_accent"}
-LIST_INPUTS = {"holidays", "trigger_times", "schedule", "schedule_modes", "ui_tab_order", "ui_hidden_tabs"}
+LIST_INPUTS = {"holidays", "trigger_times", "schedule", "schedule_modes", "ui_tab_order", "ui_hidden_tabs",
+               "autoget_codes"}
 # 外部の準備（Apps Scriptの配置、公式ファイルの入手など）が要る項目。
 # 普段は使わないので、設定画面では折りたたみの中に入れて目立たせない。
 ADVANCED = {
@@ -427,6 +437,7 @@ GROUPS = {
     "通知・見張り": ["alert_enabled", "alert_webhook", "alert_rules",
                   "change_alert_rules", "change_alert_after_job",
                   "watch_enabled", "watch_interval_min", "watch_url", "watch_autorun"],
+    "更新されたら自動で抽出（一覧）": ["autoget_enabled", "autoget_interval_min", "autoget_codes"],
     "APIと認証": sorted(SECRETS - {"alert_webhook"}) + [
         "alphav_requests", "massive_requests", "massive_auth_mode", "massive_pages_max",
         "edinet_days", "estat_queries", "estat_max_pages",
@@ -489,6 +500,11 @@ def validate_preferences(patch):
             if any(not isinstance(v, str) or not re.fullmatch(r"(?:[01]?\d|2[0-3]):[0-5]\d", v) for v in value):
                 raise ValueError(f"{key}: 時刻は HH:MM 形式です")
             value = list(dict.fromkeys(v.zfill(5) for v in value))
+        if key == "autoget_codes":
+            from .utils import normalize_list
+            if any(not isinstance(v, str) for v in value):
+                raise ValueError("autoget_codes: 証券コードの一覧で指定してください")
+            value = normalize_list(value)
         if key == "trigger_plan":
             value = _clean_trigger_plan(value)
         if key == "jpts_wait_until" and value.strip() and not re.fullmatch(

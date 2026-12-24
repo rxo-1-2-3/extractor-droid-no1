@@ -58,6 +58,7 @@ WAF_MARKERS = (
 # tickers : 証券コードの入力が必要か
 # engine  : browser=Playwright / bulk=公式ファイル直DL / local=DB内処理
 from .jpxsources import JPX_REFERENCE_SOURCES
+from .listbatch import LIST_MODES
 
 MODES = {
     # 一括抽出：主要ソースを順番に全取得→まとめ→DB書き出しまで自動で回す
@@ -447,6 +448,9 @@ MODES = {
     },
 }
 
+# 「ストップ高ストップ安予想 一覧」の抽出ボタン（batch_list 系の8モード）。中身は core/listbatch.py
+MODES.update(LIST_MODES)
+
 # カスタム一括で選べるモード。一括そのもの・日付指定DL（条件の入力が要る）・
 # 調査用（サイト調査・RSSを探す）・保存JSONが要るフィボナッチは外す。
 CUSTOM_EXCLUDE = {"catalog", "sitescan", "feedfind", "fibo"}
@@ -707,6 +711,11 @@ DEFAULT_SETTINGS = {
     "watch_interval_min": 20,            # 見に行く間隔（分）。10分より短くはならない
     "watch_url": "",                     # 空なら core/watch.py の既定（JPXサイト更新情報RSS）。別URL/HTMLページも可
     "watch_autorun": True,               # 当たった更新のモードを自動実行する（オフなら記録だけ）
+    # 更新されたら自動で抽出（core/autoget.py）。「ストップ高ストップ安予想 一覧」の取得先を
+    # 順に見て、変わったものだけ取る。既定オフ。アプリを起動している間だけ動く
+    "autoget_enabled": False,
+    "autoget_interval_min": 20,          # 更新を見に行く間隔（分）。10分より短くはならない
+    "autoget_codes": [],                 # 自動抽出で JPX株価情報・JPX銘柄詳細を取る証券コード
     # J-Quants API（jquants モード）の有効化。既定オフ＝ボタン非表示・実行不可
     "jquants_enabled": False,
     "jquants_refresh_token": "",

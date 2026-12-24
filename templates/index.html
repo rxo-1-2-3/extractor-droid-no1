@@ -213,6 +213,11 @@ details.adv[open] summary::before{content:"− "}
 
 .runbar{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 10px}
 .runbar .btn{flex:1 1 auto}
+.listbox{margin:4px 0 12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px}
+#listBtns .btn{flex:0 0 auto}
+.listbox summary{cursor:pointer}
+.agwrap{overflow-x:auto}
+.agwrap th{padding:3px 6px;text-align:left;white-space:nowrap}
 .scanopts{margin:4px 0 2px 10px;padding:8px 12px;border-left:2px solid var(--rim);
   background:rgba(0,0,0,.2);border-radius:0 8px 8px 0;font-size:12.5px;display:none}
 .scanopts.show{display:block}
@@ -795,6 +800,25 @@ table.mini th{color:var(--muted);font-weight:500}
         <button class="btn" id="startBatchJpx">JPX系＋日証金 一括</button>
         <button class="btn" id="startBatchPts">PTS系 一括</button>
       </div>
+      {# ストップ高ストップ安予想 一覧。押すとすぐ始まる。ボタンは MODES（core/listbatch.py）から作る #}
+      <div class="listbox" id="listBox">
+        <strong>ストップ高ストップ安予想 一覧</strong>
+        <span class="note">押すとすぐ取り始めます。JPX株価情報・JPX銘柄詳細は、証券コード欄の銘柄を取ります。</span>
+        <div class="runbar" id="listBtns"></div>
+        <details id="autogetBox">
+          <summary>更新されたら自動で抽出：<b id="agState">—</b></summary>
+          <p class="note">取得先を順に見て、更新されていたらそこだけ取ります。取引時間中ずっと動く値は、決まった時刻に取ります。このツールを起動している間だけ動きます。</p>
+          <div class="runbar">
+            <button class="btn gold" id="agToggle" type="button">オンにする</button>
+            <button class="btn" id="agCodes" type="button">いまの証券コード欄を自動抽出に使う</button>
+            <span class="note" id="agCodesNow"></span>
+          </div>
+          <div class="agwrap">
+            <table class="batchClock__table"><thead><tr><th>更新を見る先</th><th>見る時間帯</th><th>最後に見た</th><th>最後に取った</th><th>結果</th></tr></thead><tbody id="agWatches"></tbody></table>
+            <table class="batchClock__table"><thead><tr><th>決まった時刻</th><th>取るもの</th><th>最後に取った</th><th>結果</th></tr></thead><tbody id="agTimes"></tbody></table>
+          </div>
+        </details>
+      </div>
       <details class="batchpick" id="batchPick">
         <summary id="batchPickTitle">一括で取得する項目を選ぶ（既定：全部）</summary>
         <div class="note" id="batchPickNote" style="margin:4px 0">チェックした項目だけを一括で取得します。全部チェックのままなら従来どおり全項目。</div>
@@ -898,6 +922,8 @@ const itemState = {};                 // mode -> {項目名: checked}
 const needsTickers = m => !!(MODES[m] && (MODES[m].tickers
   || (MODES[m].require_include && typeof customOn !== "undefined"
       && customOn.some(k => MODES[k] && MODES[k].tickers))));
+// 証券コード欄を出すか。一覧の一括は、空でも始められる（コードが要る2つだけ飛ばす）
+const wantsTickers = m => needsTickers(m) || !!(MODES[m] && MODES[m].ticker_field);
 const needsPeriod  = m => !!(MODES[m] && MODES[m].period);
 
 /* ---------- helpers ---------- */
@@ -967,7 +993,10 @@ function gateOn(v){
   const el = $(id);
   return el ? el.checked : !!SAVED[v.gate];
 }
+const LIST_KEYS = ["batch_list", "batch_list_morning", "batch_list_am_open", "batch_list_am_close",
+                   "batch_list_pm", "batch_list_close", "batch_list_after", "batch_list_evening"];
 const MODE_GROUPS = [
+  ["ストップ高ストップ安予想 一覧", LIST_KEYS],
   ["ストップ高安予想 専用", ["batch_stop", "batch_stop_pre"]],
   ["一括", ["batch", "batch_jpx", "batch_pts", "batch_custom"]],
   ["公式取得（JPX・日証金）", ["jlist", "jquote", "jpx", "jindex", "jfut", "taisyaku", "regional"]],
@@ -1014,7 +1043,7 @@ function applyMode(){
   $("periodPanel").hidden = !needsPeriod(mode);
   syncJpxqPanel();
   $("asofPanel").hidden = mode !== "merge";
-  $("tickerPanel").hidden = !needsTickers(mode);
+  $("tickerPanel").hidden = !wantsTickers(mode);
   renderItemPick();
   // 一括の構成は選んだモードで変わる。この関数より後ろで定義されるので window 経由で呼ぶ
   if(window.renderBatchChildren) window.renderBatchChildren();
@@ -1501,7 +1530,7 @@ $("customSaved") && ($("customSaved").onchange = () => {
   customOn.length = 0;
   for (const k of ((p.options || {}).batch_include || [])) if (MODES[k]) customOn.push(k);
   renderBatchChildren();
-  $("tickerPanel").hidden = !needsTickers(mode); refresh();
+  $("tickerPanel").hidden = !wantsTickers(mode); refresh();
   toast(`「${p.name}」を読み込みました`);
 });
 $("customSave") && ($("customSave").onclick = async () => {
@@ -1526,7 +1555,7 @@ $("batchChildren") && $("batchChildren").addEventListener("change", e => {
     if (c.checked && i < 0) customOn.push(c.value);
     if (!c.checked && i >= 0) customOn.splice(i, 1);
     paintCustomCount();
-    $("tickerPanel").hidden = !needsTickers(mode); refresh();   // 証券コード欄を出す／隠す
+    $("tickerPanel").hidden = !wantsTickers(mode); refresh();   // 証券コード欄を出す／隠す
     return;
   }
   if(c.checked) batchOff.delete(c.value); else batchOff.add(c.value);
@@ -1535,7 +1564,7 @@ $("batchAll") && ($("batchAll").onclick = () => {
   if (isCustom()) {
     document.querySelectorAll(".bchk").forEach(c => { c.checked = true;
       if (!customOn.includes(c.value)) customOn.push(c.value); });
-    paintCustomCount(); $("tickerPanel").hidden = !needsTickers(mode); refresh(); return;
+    paintCustomCount(); $("tickerPanel").hidden = !wantsTickers(mode); refresh(); return;
   }
   batchOff.clear();
   document.querySelectorAll(".bchk").forEach(c => c.checked = true);
@@ -1543,7 +1572,7 @@ $("batchAll") && ($("batchAll").onclick = () => {
 $("batchNone") && ($("batchNone").onclick = () => {
   if (isCustom()) { customOn.length = 0;
     document.querySelectorAll(".bchk").forEach(c => c.checked = false); paintCustomCount();
-    $("tickerPanel").hidden = !needsTickers(mode); refresh(); return; }
+    $("tickerPanel").hidden = !wantsTickers(mode); refresh(); return; }
   document.querySelectorAll(".bchk").forEach(c => { c.checked = false; batchOff.add(c.value); });
 });
 
@@ -1551,6 +1580,55 @@ $("batchNone") && ($("batchNone").onclick = () => {
 $("start").onclick = start;
 $("startBatchJpx").onclick = () => { mode = "batch_jpx"; buildModes(); applyMode(); start(); };
 $("startBatchPts").onclick = () => { mode = "batch_pts"; buildModes(); applyMode(); start(); };
+$("listBtns").innerHTML = LIST_KEYS.filter(k => MODES[k]).map(k =>
+  `<button class="btn" type="button" data-list="${k}" title="${esc(MODES[k].desc)}">${esc(MODES[k].label.replace(/^一覧 /, ""))}</button>`).join("");
+$("listBtns").onclick = e => {
+  const b = e.target.closest("[data-list]"); if(!b) return;
+  // 「実行」は証券コード欄が空のときも押せなくなるので、取得中かどうかは timer と「停止」で見る
+  if(timer || !$("stop").disabled){ toast("ほかの取得が動いています。終わってから押してください"); return; }
+  mode = b.dataset.list; buildModes(); applyMode();
+  if(!readTickers().length) toast("証券コード欄が空なので、JPX株価情報・JPX銘柄詳細は飛ばします");
+  start();
+};
+/* ---------- 更新されたら自動で抽出 ---------- */
+let autoget = null;
+function paintAutoget(d){
+  autoget = d;
+  $("agState").textContent = d.enabled ? "オン" : "オフ";
+  $("agToggle").textContent = d.enabled ? "オフにする" : "オンにする";
+  $("agCodesNow").textContent = d.codes
+    ? `自動抽出に使う銘柄 ${d.codes.toLocaleString()}件` + (d.codes > d.heavy_codes
+      ? `（${d.heavy_codes}件を超えるので、JPX株価情報は1日1回・JPX銘柄詳細は自動では取りません）` : "")
+    : "自動抽出に使う銘柄は未設定（JPX株価情報・JPX銘柄詳細は自動では取りません）";
+  const row = a => "<tr>" + a.map(x => `<td>${esc(x || "—")}</td>`).join("") + "</tr>";
+  $("agWatches").innerHTML = d.watches.map(w => row([w.label, w.windows, w.checked_at, w.ran_at, w.result])).join("");
+  $("agTimes").innerHTML = d.times.map(t => row([t.time, t.label, t.ran_at, t.result])).join("");
+}
+async function loadAutoget(){
+  try{ paintAutoget(await (await fetch("/api/autoget/status")).json()); }catch{}
+}
+async function saveAutoget(body, msg){
+  try{
+    const r = await fetch("/api/autoget", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
+    const d = await r.json();
+    if(!r.ok || d.error) throw new Error(d.error || "保存できませんでした");
+    paintAutoget(d); toast(msg);
+  }catch(err){ toast("自動抽出の設定を保存できません: " + err.message); }
+}
+$("agToggle").onclick = () => {
+  if(!autoget) return;
+  const on = !autoget.enabled, body = {enabled: on};
+  // はじめてオンにするとき、銘柄が未設定なら、いまの証券コード欄を使う
+  if(on && !autoget.codes && readTickers().length) body.codes = uniq(readTickers());
+  saveAutoget(body, on ? "更新されたら自動で抽出します" : "自動抽出を止めました");
+};
+$("agCodes").onclick = () => {
+  const codes = uniq(readTickers());
+  if(!codes.length){ toast("証券コード欄が空です"); return; }
+  saveAutoget({codes}, `${codes.length.toLocaleString()}件を自動抽出に使います`);
+};
+$("autogetBox").addEventListener("toggle", () => { if($("autogetBox").open) loadAutoget(); });
+loadAutoget();
 $("stop").onclick = async () => { if(jobId){ $("stop").disabled = true; await fetch(`/api/stop/${jobId}`, {method:"POST"}); } };
 $("retry").onclick = $("resultRetry").onclick = retryFailed;
 document.addEventListener("keydown", e => {
