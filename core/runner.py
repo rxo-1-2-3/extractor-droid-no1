@@ -331,6 +331,8 @@ def run_batch(job, fmt):
             run_job(child)                  # 同期実行（内部ジョブ）
             job.fresh_result = {**(getattr(job, "fresh_result", None) or {}),
                                 **(getattr(child, "fresh_result", None) or {})}
+            job.fresh_ready = {**(getattr(job, "fresh_ready", None) or {}),
+                               **(getattr(child, "fresh_ready", None) or {})}
             results.append({"ステップ": label, "状態": child.state,
                             "行数": child.rows, "ファイル": os.path.basename(child.file or "")})
             lvl = "success" if child.state == "done" else "warn"

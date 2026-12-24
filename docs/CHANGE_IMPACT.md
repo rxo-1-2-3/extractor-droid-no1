@@ -4,6 +4,18 @@
 
 変更のたびに1件書く。書き方は [PROJECT_RULES](PROJECT_RULES.md)。
 
+## 2026-12-24 KI-37（更新待ちが、その日のうちに出ない分を待っていた）を直す
+| 項目 | 内容 |
+|---|---|
+| 変えたもの | `core/freshness.py`（`PUBLISH`・`published_at`・`reachable`。`check` が出る見込みの時刻を `fresh_ready` に残し、`register`・`tick`・`status` がその時刻まで待つ）、`core/runner.py`（一括の子の `fresh_ready` を親に集める）、`tests/test_freshness.py`、資料 |
+| 使っている所 | `core/runner.py`（`run_job`・`run_batch`）、`app.py` の `_autoget_tick`（20秒ごと）、自動抽出（`core/autoget.py`） |
+| 画面・API・DB・設定・BAT | 形は変わらない（`data/stale_state.json` に、項目ごとの「この時刻まで待つ」が増える。古い状態ファイルもそのまま読める） |
+| 出力のファイル名・シート名・列 | 変わらない |
+| 取得先への負荷 | 減る。きょう出ない分は取り直さない。出る見込みの時刻より前は取らない |
+| 仲良し君・erume | 読む名前と列は同じ |
+| 確かめたこと | TEST_REPORT（2026-12-24 KI-37） |
+| 戻し方 | この PR を戻す |
+
 ## 2026-12-24 更新待ちの取り直しと、エラーの中身・代わりのファイルの表示を足す
 | 項目 | 内容 |
 |---|---|

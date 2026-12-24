@@ -44,13 +44,60 @@ def parent(result, mode="batch_list_evening", codes=("7203.T",), opts=None):
 
 
 def test_date_column_tells_old_from_new():
-    assert "2026-12-23 の分でした" in seen("taisyaku", zandaka("2026/12/23"), at("18:30"))["銘柄別残高一覧"]
+    # 銘柄別残高一覧（確報）は翌営業日の12:00ごろに出る。12-24 の夕方に 12-24 の分は出ないので、12-23 の分で新しい
+    assert seen("taisyaku", zandaka("2026/12/23"), at("18:30")) == {"銘柄別残高一覧": ""}
+    assert "2026-12-22 の分でした（2026-12-23 の分を待っています）" in \
+        seen("taisyaku", zandaka("2026/12/22"), at("18:30"))["銘柄別残高一覧"]
     assert seen("taisyaku", zandaka("20261224"), at("18:30")) == {"銘柄別残高一覧": ""}
     # 朝は前の営業日の分でよい。夕方のボタンを朝に押したときも、まだ出ていないものは待たない
     assert seen("taisyaku", zandaka("2026/12/23"), at("06:30"), list_mode="batch_list_morning") == {"銘柄別残高一覧": ""}
     assert seen("taisyaku", zandaka("2026/12/23"), at("08:00")) == {"銘柄別残高一覧": ""}
-    # 土曜は金曜の分
+    # 土曜は金曜の分。ただし金曜の分は月曜の12:00に出るので、木曜の分でよい（週末に取り直さない）
     assert seen("taisyaku", zandaka("2026/12/25"), at("18:30", 26)) == {"銘柄別残高一覧": ""}
+    assert seen("taisyaku", zandaka("2026/12/24"), at("18:30", 26)) == {"銘柄別残高一覧": ""}
+
+
+def test_release_time_model_with_real_snapshot():
+    """2026-12-16 04:37〜07:37 に実際に取ったデータの日付（その時点で出ていた分）で確かめる。
+
+    朝（07:40）に押すと、前の営業日（12-15）の分を待つ。まだ出ていないものは、出る見込みの時刻から取り直す。
+    """
+    now = datetime(2026, 12, 16, 7, 40)
+    real = {"taisyaku": {"銘柄別残高一覧": pd.DataFrame({"申込日": ["2026/12/14"]}),
+                         "品貸料率一覧": pd.DataFrame({"貸借申込日": ["20261214"]})},
+            "jpts": {"Japannext_2026-12-15_FSA四本値_昼": pd.DataFrame({"seccode": ["1301"]}),
+                     "Japannext_2026-12-14_FSA日報_株式": pd.DataFrame({"seccode": ["1301"]}),
+                     "Japannext_2026-12-14_FSA四本値_夜": pd.DataFrame({"seccode": ["1301"]})},
+            "odx": {"ODX日報_株券_2026-12-15": pd.DataFrame({"コード": ["1301"]})}}
+    ready = {}
+    for mode, payload in real.items():
+        job = child(mode, list_mode="batch_list_morning")
+        fr.check(job, payload, now)
+        for sheet, why in job.fresh_result.get(mode, {}).items():
+            ready[sheet] = (why, (job.fresh_ready.get(mode) or {}).get(sheet))
+    hm = {s: datetime.fromtimestamp(t).strftime("%H:%M") if t else "" for s, (_w, t) in ready.items()}
+    assert hm == {"銘柄別残高一覧": "12:00", "品貸料率一覧": "12:00", "FSA四本値_昼": "",
+                  "FSA日報_株式": "12:30", "FSA四本値_夜": "12:30", "ODX日報_株券": ""}
+    assert ready["FSA四本値_昼"][0] == "" and ready["ODX日報_株券"][0] == ""       # 出ている分は新しい
+    assert "12:00 ごろに出る見込み" in ready["銘柄別残高一覧"][0]
+
+
+def test_reachable_and_wait_for_the_release_time():
+    from datetime import date
+    # 金曜の分は月曜12:00。土曜の夕方に狙えるのは木曜の分
+    assert fr.reachable("taisyaku", "銘柄別残高一覧", date(2026, 12, 25), at("18:30", 26))[0] == date(2026, 12, 24)
+    assert fr.reachable("jpts", "FSA四本値_昼", date(2026, 12, 24), at("17:30"))[0] == date(2026, 12, 24)
+    assert fr.reachable("karauri", "空売り_新規", date(2026, 12, 24), at("17:30")) == (date(2026, 12, 24), None)
+    late = {"jpts": {"FSA四本値_昼": "古い"}}
+    job = parent(late)
+    job.fresh_ready = {"jpts": {"FSA四本値_昼": at("18:00").timestamp()}}
+    fr.register(job, CFG, at("17:30"))
+    assert fr.status(CFG, at("17:31"))["pending"][0]["next_at"] == "18:00"
+    calls = []
+    start = lambda m, o, c: calls.append(o) or object()                       # noqa: E731
+    assert fr.tick(CFG, at("17:50"), start) is None and not calls             # 出る見込みの時刻より前は取らない
+    assert fr.tick(CFG, at("18:01"), start) == "batch_list_evening"
+    assert calls[0]["fresh_items"] == {"jpts": ["FSA四本値_昼"]}
 
 
 def test_date_in_the_sheet_name():
@@ -182,7 +229,7 @@ def test_whole_flow_from_button_to_retry(monkeypatch, tmp_path):
     for m in (st, exporter):
         monkeypatch.setattr(m, "OUT_DIR", str(tmp_path / "out"))
     (tmp_path / "out").mkdir()
-    day, asked = ["2026/12/23"], []
+    day, asked = ["2026/12/22"], []
 
     def fake(job):
         asked.append(job.opts.get("include"))
@@ -199,13 +246,13 @@ def test_whole_flow_from_button_to_retry(monkeypatch, tmp_path):
     first = Job("batch_list_evening", ["BULK"], {"batch_include": ["taisyaku"], "sleep_min": 0})
     runner.run_job(first)
     rows = {r["sheet"]: r["why"] for r in fr.status(CFG, at("18:31"))["pending"]}
-    assert "2026-12-23 の分でした" in rows["銘柄別残高一覧"] and rows["品貸料率一覧"] == "まだ取れません"
+    assert "2026-12-22 の分でした" in rows["銘柄別残高一覧"] and rows["品貸料率一覧"] == "まだ取れません"
     d = errorhelp.load(job_id=first.id)
     [x] = d["items"]
     assert (x["sheet"], x["file"], x["reason"]) == ("品貸料率一覧", "shina.csv", "HTTP Error 503")
     assert [a["sheet"] for a in x["alternatives"]] == ["ODX品貸料率"]
 
-    day[0] = "2026/12/24"
+    day[0] = "2026/12/23"
     assert fr.tick(CFG, at("18:46"), lambda m, o, c: runner.run_job(Job(m, c or ["BULK"], o)) or 1)
     assert sorted(asked[-1]) == ["品貸料率一覧", "銘柄別残高一覧"]
     assert [r["sheet"] for r in fr.status(CFG, at("18:47"))["pending"]] == ["品貸料率一覧"]
