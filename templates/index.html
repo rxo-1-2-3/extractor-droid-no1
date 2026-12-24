@@ -786,8 +786,6 @@ table.mini th{color:var(--muted);font-weight:500}
           <button class="btn" id="resultRetry">失敗分だけ再取得</button>
         </div>
       </div>
-      {# 取れなかったファイルと、代わりのファイル（static/error-help.js が描く） #}
-      <div id="errorHelp" class="errhelp" hidden></div>
     </section>
 
     <section class="panel">
@@ -842,6 +840,8 @@ table.mini th{color:var(--muted);font-weight:500}
         </div>
       </details>
       <div class="log" id="log"><div class="empty">まだログはありません。</div></div>
+      {# 取れなかったファイルと、代わりのファイル（static/error-help.js が描く） #}
+      <div id="errorHelp" class="errhelp" hidden></div>
       <p><a href="/errors" target="_top">エラー表示</a> · <a href="/technical" target="_top">テクニカル分析</a></p>
       <div id="recordsBox" hidden style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
@@ -1613,7 +1613,7 @@ function paintAutoget(d){
   $("agTimes").innerHTML = d.times.map(t => row([t.time, t.label, t.ran_at, t.result])).join("");
   const wait = d.pending || [];
   $("staleBox").hidden = !wait.length;
-  $("staleHead").textContent = `更新待ち ${wait.length}件：${d.retry_min}分ごとに取り直しています（このツールを起動している間だけ）`;
+  $("staleHead").textContent = `更新待ち・いつもと違うもの ${wait.length}件：${d.retry_min}分ごとに取り直します（このツールを起動している間だけ）`;
   $("staleRows").innerHTML = wait.map(p => row([p.sheet, p.site, p.why, p.tries + "回", p.next_at])).join("");
 }
 async function loadAutoget(){
