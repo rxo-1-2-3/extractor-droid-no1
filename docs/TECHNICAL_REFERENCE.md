@@ -47,7 +47,7 @@
 | 上場銘柄一覧の月1回 | オフ | `jlist_monthly_enabled`・`jlist_monthly_day`（既定1日） | その月にまだなら JPX 上場銘柄一覧を取る |
 | 見張り | オフ | `watch_enabled`・`watch_interval_min`（既定20分） | JPX の新しい公表を見つけて取りに行く |
 | 更新されたら自動で抽出 | オフ | `autoget_enabled`・`autoget_interval_min`（既定15分）・`autoget_codes` | 一覧の取得先を見て、変わっていたらそこだけ取る。動き続ける値は決まった8つの時刻に取る（`core/autoget.py`。状態は `data/autoget_state.json`） |
-| 更新待ちの取り直し | **オン** | `stale_retry_enabled`・`stale_retry_min`（既定15分） | 一覧のボタンか自動抽出で取ったものがまだ前の日の中身のときだけ、そのファイルを取り直す。その日のうち・40回まで・403/429 ならしない（`core/freshness.py`。状態は `data/stale_state.json`） |
+| 更新待ちの取り直し | **オン** | `stale_retry_enabled`・`stale_retry_min`（既定15分） | 一覧のボタンか自動抽出で取ったものがまだ前の日の中身のときだけ、そのファイルを取り直す。その日のうち・40回まで・403/429 ならしない（`core/freshness.py`。状態は `data/stale_state.json`）。日付で見るファイルは、狙う日の分が出る見込み（`PUBLISH`：何営業日あとの何時）で決め、きょう出ない分は待たず、出る見込みの時刻から取り直す（`reachable`・`published_at`。2026-12-24・KI-37） |
 | ニュースのティッカー | **オン** | `ticker_enabled` | 画面を開いている間、JPX の RSS 7本（`core/watch.py` の `NEWS_FEEDS`）を読む。本体側で5分ためておくので、5分に1回まで |
 | 取得後のアラート | オフ | `alert_enabled`・`alert_webhook`・`alert_rules` | 決めたシートに行があれば Webhook に送る |
 | 変化のアラート | オフ | `change_alert_after_job`・`change_alert_rules` | 取得のあと、出来高急増などを判定する |

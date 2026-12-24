@@ -47,6 +47,21 @@ CHECKS = [
     ("jpxquote", "JPX株価_現在値", "日付", "day"),
 ] + [("kabutan_night", s, "same", "day") for s in KABUTAN_DAY + KABUTAN_NIGHT]
 
+# 日付で見るファイルが「いつ出るか」（その日の分が、何営業日あとの何時に出るか）。
+# ボタンが狙う日の分が、きょうのうちに出ないときは取り直さない（出る見込みのない取り直しで叩かない）。
+# 出る時刻より前に押したときは、その時刻から取り直す（それより前に何度取っても同じため）。
+#   出どころ：2026-12-16 04:37〜07:37 に取った実データ（その時点でどの日の分が出ていたか）と、
+#   松井証券の説明（証金残は翌営業日に発表。確報は翌営業日12:00ごろ）、README（FSA四本値）。
+PUBLISH = {
+    ("taisyaku", "銘柄別残高一覧"): (1, "12:00"),   # 確報だけが入る。12-16 07:37 に 12-14 の分（12-15 は未公表）
+    ("taisyaku", "品貸料率一覧"): (1, "12:00"),     # 12-16 07:37 に 12-14 の分。翌営業日の朝より後（時刻は未確認）
+    ("jpts", "FSA四本値_昼"): (0, "18:00"),         # その日の 18〜19時台（README）
+    ("jpts", "FSA日報_株式"): (1, "12:30"),         # 12-16 07:37 に 12-14 の分。翌営業日の昼より後（時刻は未確認）
+    ("jpts", "FSA四本値_夜"): (1, "12:30"),         # 夜の分は翌日 2:28 未公表・12:20 公表済み（取得記録）
+    ("odx", "ODX日報_株券"): (0, "17:00"),          # 12-16 07:37 に 12-15 の分。その日の夕方に出るかは未確認
+    ("jpxquote", "JPX株価_現在値"): (0, "09:20"),   # 寄り付き（9:00）＋15分遅れ
+}
+
 _YMD = re.compile(r"(20\d{2})[-/.年]?(\d{1,2})[-/.月]?(\d{1,2})")
 _NO_DATA = ("エラー", "Message", "メッセージ", "結果")
 
@@ -94,6 +109,43 @@ def expected(list_mode, now, rule="day"):
     return today
 
 
+def _add_business(day, n):
+    from .utils import is_business_day
+    while n > 0:
+        day += timedelta(days=1)
+        if is_business_day(day):
+            n -= 1
+    return day
+
+
+def published_at(mode, sheet, day):
+    """その日（day）の分が出る見込みの日時。決めていなければ None。"""
+    spec = PUBLISH.get((mode, sheet))
+    if not spec:
+        return None
+    lag, hm = spec
+    d = _add_business(day, lag)
+    h, m = map(int, hm.split(":"))
+    return datetime(d.year, d.month, d.day, h, m)
+
+
+def reachable(mode, sheet, want, now):
+    """きょうのうちに出る見込みのある日の分のうち、want にいちばん近いもの（want 以前）。
+    返すのは (その日, 出る見込みの日時)。決めていないファイルは (want, None)。"""
+    from .utils import prev_business_day
+    pub = published_at(mode, sheet, want)
+    if pub is None:
+        return want, None
+    end = datetime(now.year, now.month, now.day, 23, 59)
+    day = want
+    for _ in range(10):
+        pub = published_at(mode, sheet, day)
+        if pub <= end:
+            return day, pub
+        day = prev_business_day(day)
+    return day, pub
+
+
 def _dates(values):
     out = []
     for v in values:
@@ -115,8 +167,8 @@ def _empty(df):
     return not cols or len(df) == 0 or (len(cols) == 1 and cols[0] in _NO_DATA)
 
 
-def _judge(state, mode, sheet, how, want, name, df):
-    """古ければその理由、新しければ ""。"""
+def _judge(state, mode, sheet, how, want, name, df, now=None, ready=None):
+    """古ければその理由、新しければ ""。ready（dict）があれば、取り直してよい時刻を入れる。"""
     if _empty(df):
         return "まだ取れません"
     if how == "same":
@@ -128,9 +180,26 @@ def _judge(state, mode, sheet, how, want, name, df):
         state["seen"][key] = {"day": want.isoformat(), "dig": dig, "before": before}
         return ""
     got = _dates([name] if how == "name" else (df[how].dropna().unique() if how in df.columns else []))
-    if not got or max(got) >= want:
+    if not got:
         return ""                                       # 日付が読めないものは、古いと決めつけない
-    return f"{max(got):%Y-%m-%d} の分でした（{want:%Y-%m-%d} の分を待っています）"
+    now = now or datetime.now()
+    aim, pub = reachable(mode, sheet, want, now)
+    if max(got) >= aim:
+        if aim < want and isinstance(ready, dict):     # 狙う日の分は、きょうは出ない（取り直さない）
+            ready.setdefault("_note", {})[sheet] = (
+                f"{want:%Y-%m-%d} の分は {pub_of(mode, sheet, want)} ごろに出る見込みです。"
+                f"きょうは取り直しません（いまは {max(got):%Y-%m-%d} の分）")
+        return ""
+    if isinstance(ready, dict) and pub is not None and pub > now:
+        ready[sheet] = pub.timestamp()                  # 出る見込みの時刻から取り直す
+        return (f"{max(got):%Y-%m-%d} の分でした（{aim:%Y-%m-%d} の分を待っています。"
+                f"{pub:%H:%M} ごろに出る見込みなので、そこから取り直します）")
+    return f"{max(got):%Y-%m-%d} の分でした（{aim:%Y-%m-%d} の分を待っています）"
+
+
+def pub_of(mode, sheet, day):
+    p = published_at(mode, sheet, day)
+    return f"{p:%m/%d %H:%M}" if p else "未確認"
 
 
 def check(job, payload, now=None):
@@ -145,19 +214,24 @@ def check(job, payload, now=None):
         names = {}
         for name, df in (payload or {}).items():
             names.setdefault(canon(name), (name, df))
+        ready = {}
         for mode, sheet, how, rule in CHECKS:
             if mode != job.mode or sheet not in names:
                 continue
             name, df = names[sheet]
             want = expected(list_mode, now, rule)
-            out[sheet] = _judge(state, mode, sheet, how, want, name, df)
+            out[sheet] = _judge(state, mode, sheet, how, want, name, df, now, ready)
         _save(state)
+    notes = ready.pop("_note", {})
+    for sheet, text in notes.items():
+        job.log("info", f"{sheet}: {text}")
     codes = [t for t in (job.tickers or []) if t != "BULK"]
     if MODES[job.mode].get("tickers") and len(codes) > MAX_CODES:
         out = {}
     if any(limited(e.get("reason", "")) for e in job.error_urls):
         out = {s: "" for s in out}                      # アクセス制限。取り直して叩かない
     job.fresh_result = {job.mode: out} if out else {}
+    job.fresh_ready = {job.mode: {s: t for s, t in ready.items() if out.get(s)}} if out else {}
     for sheet, why in out.items():
         if why:
             job.log("warn", f"{sheet}: まだ更新されていません（{why}）")
@@ -183,6 +257,7 @@ def register(job, cfg, now=None):
         return
     now = now or datetime.now()
     today, results = now.date().isoformat(), getattr(job, "fresh_result", None) or {}
+    readies = getattr(job, "fresh_ready", None) or {}
     ran = set((job.opts or {}).get("batch_include") or LIST_MODES[list_mode]["batch_modes"])
     merged = job.mode in LIST_MODES and set(MERGES) <= ran
     with _LOCK:
@@ -195,12 +270,17 @@ def register(job, cfg, now=None):
                 for sheet, why in sheets.items():
                     if (p["items"].get(mode) or {}).pop(sheet, None) is not None:
                         gone = gone or not why
+                    (p.get("ready") or {}).pop(f"{mode}|{sheet}", None)
                 if not p["items"].get(mode):
                     p["items"].pop(mode, None)
         for mode, sheets in results.items():
             late = {s: why for s, why in sheets.items() if why}
             if late:
                 own["items"].setdefault(mode, {}).update(late)
+                for s in late:                          # 出る見込みの時刻より前は取り直さない
+                    t = (readies.get(mode) or {}).get(s)
+                    if t:
+                        own.setdefault("ready", {})[f"{mode}|{s}"] = float(t)
         own["merge"] = (own.get("merge") or gone) and not merged
         own["next_ts"] = (now + timedelta(minutes=_every(cfg))).timestamp()
         own["codes"] = [t for t in (job.tickers or []) if t != "BULK"] or own.get("codes") or []
@@ -229,6 +309,12 @@ def tick(cfg, now, start):
         if items:
             if now.timestamp() < float(p.get("next_ts") or 0) or int(p.get("tries") or 0) >= MAX_TRIES:
                 continue
+            ready = p.get("ready") or {}
+            items = {m: [s for s in sheets if float(ready.get(f"{m}|{s}") or 0) <= now.timestamp()]
+                     for m, sheets in items.items()}
+            items = {m: s for m, s in items.items() if s}
+            if not items:
+                continue                                # 出る見込みの時刻をまだ過ぎていない
             opts = {"batch_include": list(items), "fresh_items": {m: list(s) for m, s in items.items()}}
         elif p.get("merge"):
             opts = {"batch_include": list(MERGES)}      # 全部そろった。まとめを作り直す
@@ -271,10 +357,11 @@ def status(cfg, now=None):
         if p.get("day") != now.date().isoformat() or key not in LIST_MODES:
             continue
         over = int(p.get("tries") or 0) >= MAX_TRIES
-        nxt = "きょうはもう取り直しません" if over else \
-            datetime.fromtimestamp(float(p.get("next_ts") or 0)).strftime("%H:%M")
+        ready = p.get("ready") or {}
         for mode, sheets in (p.get("items") or {}).items():
             for sheet, why in sheets.items():
+                nxt = "きょうはもう取り直しません" if over else datetime.fromtimestamp(
+                    max(float(p.get("next_ts") or 0), float(ready.get(f"{mode}|{sheet}") or 0))).strftime("%H:%M")
                 rows.append({"button": LIST_MODES[key]["label"].replace("一覧 ", ""),
                              "site": MODES[mode]["label"], "sheet": sheet, "why": why,
                              "tries": int(p.get("tries") or 0), "last_at": p.get("last_at", ""),
