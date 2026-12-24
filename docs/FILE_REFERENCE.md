@@ -4,7 +4,7 @@
 > 2026-12-20：main `b029dda` までの変更（PR #152〜#159）と、この同期で足したテストに合わせて数を直した。
 
 
-配布される（Git で管理している）ファイルは **369個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
+配布される（Git で管理している）ファイルは **370個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
 
 
 - 役割は SPEC_PROMPT.md 4-1 の説明を写したもの。主な処理は、そのファイルのトップレベルの関数・クラス名（`_` で始まる内部用は除く）。関係は import・テンプレート・`url_for` から数えたもの（動的な import は数えていない）。
@@ -57,7 +57,7 @@
 | `core/browser.py` | ブラウザ管理。待ち方の自動切替・定期作り直し・通信の横取り。ページを開いた回数（`visits`）を数える | `is_crash`、`BrowserSession` | 使う: `core/jobs.py`、`core/settings.py`、`core/utils.py`<br>使われる: `core/runner.py`、`tools/factcheck.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/bulk.py` | 日証金・JPX・PTS・JapanAlternativeXの一括ダウンロード | `fetch_public_url`、`parse_short_positions`、`summarize_short_positions`、`parse_arbitrage`、`parse_mtdaily`、`fetch_taisyaku_news`、`fetch_taisyaku`、`PdfStopped` ほか41 | 使う: `core/alphav.py`、`core/cache.py`、`core/catalog.py`、`core/clean.py`、`core/dow.py`、`core/features.py`、`core/feedfinder.py`、`core/fibo.py` ほか<br>使われる: `app.py`、`core/acquisition_presets.py`、`core/alphav.py`、`core/dow.py`、`core/explore.py`、`core/feedfinder.py`、`core/fibo.py`、`core/formats.py` ほか58 | 出力のファイル名・シート名・列名は仲良し君が読む。変えない（足すときは別名で） | 使用中 |
 | `core/bysite.py` | 取得先（サイト）別のDBを作る（本番quantsniper.dbは読み取りのみ。data/by_source/<取得先>.dbを新規作成。prices/indicatorsはsource列で振り分け＝不明はunknownへ、margins等は分けられずその旨を明記） | `build`、`append_new` | 使う: `core/settings.py`、`core/store.py`、`core/utils.py`<br>使われる: `cli.py`、`core/explore.py`、`core/runner.py` | DB を変えたら DATABASE と MIGRATIONS。既存の行は消さない（理念3） | 使用中 |
-| `core/cache.py` | 原本キャッシュ。理念4（同じものを二度取らない）を全モードで効かせる。 | `enabled`、`max_age_days`、`find`、`load`、`find_any`、`load_any`、`Counter` | 使う: `core/manifest.py`、`core/settings.py`、`core/utils.py`<br>使われる: `core/bulk.py`、`core/jaxquote.py`、`core/jpxdetail.py`、`core/jpxquote.py`、`core/jquote.py`、`core/kabutaiw.py`、`tests/conftest.py`、`tests/test_audit_fixes.py` ほか5 | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
+| `core/cache.py` | 原本キャッシュ。理念4（同じものを二度取らない）を全モードで効かせる。同じ日に版が分かれていれば、いちばん新しい版を読む（2026-12-24・KI-34）。 | `enabled`、`max_age_days`、`find`、`load`、`find_any`、`load_any`、`Counter` | 使う: `core/manifest.py`、`core/settings.py`、`core/utils.py`<br>使われる: `core/bulk.py`、`core/jaxquote.py`、`core/jpxdetail.py`、`core/jpxquote.py`、`core/jquote.py`、`core/kabutaiw.py`、`tests/conftest.py`、`tests/test_audit_fixes.py` ほか6 | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/candidates.py` | 翌営業日のS高/S安候補（pick_up / pick_down）。v3ルールの①②④のみ機械判定（③材料・配分・手動追加は人の判断）。しきい値は台帳306件から逆算（①:sr≥0.90、②④:逆行の許容0.05）。JAX夜間の銘柄リストがあれば基準値段・ストップ値段を公式値で判定（権利落ち・値幅拡大に対応）。別日のリストは一致率で検出して使わない | `next_business_day`、`load_night`、`load_sources`、`pick_up`、`pick_down`、`to_frame` | 使う: `core/pricerange.py`<br>使われる: `app.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/catalog.py` | JPX配布ファイル目録を索引にした日付指定ダウンロード | `load_catalog`、`list_categories`、`search_catalog`、`construct_plan` | 使う: `core/settings.py`、`core/utils.py`<br>使われる: `app.py`、`core/bulk.py`、`core/runner.py`、`tests/test_catalog_merge.py`、`tools/catalog_merge.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/change_alerts.py` | 値の変化で知らせる（出来高急増・信用残の急増など）。 | `evaluate`、`format_message`、`run`、`rules_for_ui` | 使う: `core/alerts.py`、`core/screener.py`、`core/settings.py`、`core/store.py`<br>使われる: `app.py`、`core/preferences.py`、`core/runner.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
@@ -91,13 +91,13 @@
 | `core/jpx_limit_news.py` | JPXのお知らせから制限値幅の拡大を読む（値段は推測しない） | `parse_notice`、`fetch_limits` | 使う: `core/utils.py`、`core/watch.py`<br>使われる: `core/bulk.py`、`tests/test_market_regressions.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/jpxdetail.py` | JPX 上場会社詳細（JJK010030Action.do）自動取得モジュール。 | `BASIC_COLUMNS`、`to_frame`、`SearchFormReturned`、`todays_targets`、`fetch_jpxdetail` | 使う: `core/bulk.py`、`core/cache.py`、`core/chunk.py`、`core/fields.py`、`core/manifest.py`、`core/utils.py`<br>使われる: `core/bulk.py`、`tests/test_jpxdetail.py`、`tools/simulate_jpx.py` | 出力のファイル名・シート名・列名は仲良し君が読む。変えない（足すときは別名で） | 使用中 |
 | `core/jpxpairrows.py` | 1社が上下2行に分かれたJPXの表（新規上場銘柄一覧）を1社1行にそろえた版「IPO_1社1行」を作る。元のシート・整形CSVは変えない | `new_listing_rows` | 使う: `core/twolevel.py`<br>使われる: `core/bulk.py`、`tests/test_jpx_pair_rows.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
-| `core/jpxquote.py` | JPX株価情報（quote.jpx.co.jp）の公式JSONから株価・日足・投資指標を取得する。 | `fetch_jpxquote` | 使う: `core/bulk.py`、`core/cache.py`、`core/chunk.py`、`core/fields.py`、`core/utils.py`<br>使われる: `core/bulk.py`、`core/fields.py`、`tests/test_jpxquote.py`、`tests/test_reuse_resume.py` | 出力のファイル名・シート名・列名は仲良し君が読む。変えない（足すときは別名で） | 使用中 |
+| `core/jpxquote.py` | JPX株価情報（quote.jpx.co.jp）の公式JSONから株価・日足・投資指標を取得する。その日の原本を読んだだけの銘柄では待たない（2026-12-24・KI-35）。 | `fetch_jpxquote` | 使う: `core/bulk.py`、`core/cache.py`、`core/chunk.py`、`core/fields.py`、`core/utils.py`<br>使われる: `core/bulk.py`、`core/fields.py`、`core/jquote.py`、`tests/test_code_failures.py`、`tests/test_jpxquote.py`、`tests/test_raw_reuse_newest.py`、`tests/test_reuse_resume.py` | 出力のファイル名・シート名・列名は仲良し君が読む。変えない（足すときは別名で） | 使用中 |
 | `core/jpxreference.py` | 公開ページの一覧・資料リンクを取得し、既存のJPX一括とは別に保存する。 | `parse`、`fetch` | 使う: `core/bulk.py`、`core/jpxsources.py`、`core/manifest.py`<br>使われる: `core/bulk.py`、`tests/test_log_fixes_20261212.py`、`tests/test_preferences.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/jpxregs.py` | lexis-asone JPX 定款等諸規則 自動取得モジュール。 | `fetch_jpx_regs` | 使う: `core/bulk.py`、`core/utils.py`<br>使われる: `core/bulk.py`、`tests/test_jpxregs.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/jpxrules.py` | JPX 規則改正 新旧対照表 自動取得モジュール。 | `discover_tabs`、`fetch_jpx_rules` | 使う: `core/bulk.py`、`core/manifest.py`、`core/utils.py`<br>使われる: `core/bulk.py`、`tests/test_jpxrules.py`、`tests/test_log_fixes_20261212.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/jpxsources.py` | JPXの取得先一覧（1行足すと取得先が増える） | — | 使われる: `core/bulk.py`、`core/formats.py`、`core/jpxreference.py`、`core/settings.py`、`tests/test_jpx_pair_rows.py`、`tests/test_kabutaiw.py`、`tests/test_log_fixes_20261212.py`、`tests/test_nakayoshi_contract.py` ほか3 | 出力のファイル名・シート名・列名は仲良し君が読む。変えない（足すときは別名で） | 使用中 |
 | `core/jquants.py` | J-Quants(JPX公式API)日足取得（認証キー要。prices J印） | `fetch_jquants` | 使う: `core/bulk.py`、`core/settings.py`、`core/store.py`、`core/utils.py`<br>使われる: `core/bulk.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
-| `core/jquote.py` | JPXクオートAPI（全上場銘柄の当日スナップ） | `fetch_jquote`、`fetch_jquote_detail` | 使う: `core/bulk.py`、`core/cache.py`、`core/fields.py`、`core/settings.py`、`core/store.py`、`core/utils.py`<br>使われる: `core/bulk.py`、`core/fields.py` | 出力のファイル名・シート名・列名は仲良し君が読む。変えない（足すときは別名で） | 使用中 |
+| `core/jquote.py` | JPXクオートAPI（全上場銘柄の当日スナップ）と JPX クオート詳細。クオート詳細は、その日に JPX株価情報が保存した原本を読み、読んだだけの銘柄では待たない（2026-12-24・KI-35） | `fetch_jquote`、`fetch_jquote_detail` | 使う: `core/bulk.py`、`core/cache.py`、`core/fields.py`、`core/settings.py`、`core/store.py`、`core/utils.py`<br>使われる: `core/bulk.py`、`core/fields.py`、`tests/test_code_failures.py`、`tests/test_fields.py`、`tests/test_jquote_detail.py`、`tests/test_raw_reuse_newest.py` | 出力のファイル名・シート名・列名は仲良し君が読む。変えない（足すときは別名で） | 使用中 |
 | `core/jscc.py` | JSCC（日本証券クリアリング機構）統計データ自動取得モジュール。 | `fetch_jscc` | 使う: `core/bulk.py`、`core/manifest.py`、`core/utils.py`<br>使われる: `core/bulk.py`、`tests/test_jscc.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/kabutaiw.py` | 日本証券業協会「株券等貸借取引状況（週間）」を取る。 | `sheet_name`、`timeseries_on`、`archive_halves`、`archive_urls`、`read_timeseries`、`weeks_back`、`parse_index`、`tidy` ほか2 | 使う: `core/bulk.py`、`core/cache.py`、`core/lendstore.py`、`core/manifest.py`、`core/normalize.py`、`core/utils.py`<br>使われる: `core/bulk.py`、`tests/test_crawl_additions.py`、`tests/test_kabutaiw.py`、`tests/test_xls_and_lending.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/ledger.py` | 予想台帳の取り込み・集計（的中率＝〇の数÷判定済み件数、損益＝前日終値×騰落率×100株、sr別の的中率）、予想を立てる時点の自動補完（前日終値だけをDBの日足から埋める。PTS等はDBに無いため対象外）、取引後の自動判定（4本値で的中・騰落率・結果。空欄のみ記入・記入済みは検算・15:45前の値は不使用。前場後場別の高安があればストップに触った立会も注記） | `parse`、`aggregate`、`r_bands`、`judge_one`、`prefill`、`judge` | 使う: `core/pricerange.py`<br>使われる: `app.py`、`tools/factcheck.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
@@ -151,7 +151,7 @@
 | `tools/build_manual.py` | README.md から HTML版取説（docs/manual.html）を生成する（外部ライブラリ不要） | `md_to_sections`、`build`、`gh_slug`（見出しの飛び先を GitHub と同じ名前にする） | — |  | 使用中 |
 | `tools/catalog_merge.py` | クロール結果から、JPX配布目録（core/data/jpx_catalog.csv）に新しいファイルを足す。 | `kind_of`、`read_crawl`、`plan`、`main` | 使う: `core/catalog.py` |  | 使用中 |
 | `tools/check_batch_clock_ui.py` | 一括抽出の全体時計を実ブラウザで確かめる。 | `main` | 使う: `app.py` |  | 使用中 |
-| `tools/check_batch_stop_ui.py` | ストップ予想の一括を実ブラウザで確かめる。 | `main` | 使う: `app.py` |  | 使用中 |
+| `tools/check_batch_stop_ui.py` | ストップ予想の一括を実ブラウザで確かめる。構成は `core/settings.py` から読む（2026-12-24。前は書き写していて、構成を変えたあと NG になっていた。KI-36） | `main` | 使う: `app.py`、`core/settings.py` |  | 使用中 |
 | `tools/check_ewave_ui.py` | テクニカル分析ページの「詳しい判定」を実ブラウザで確かめる。 | `main` | 使う: `app.py`、`core/settings.py`、`core/store.py` |  | 使用中 |
 | `tools/check_feeds_ui.py` | 設定ページの「おすすめのRSS」を実ブラウザで確かめる。 | `main` | 使う: `app.py`、`core/settings.py`、`core/watch.py` |  | 使用中 |
 | `tools/check_fields_ui.py` | 「抽出する項目を選ぶ」と「途中から再開」を実ブラウザで確かめる。 | `main` | 使う: `app.py`、`core/chunk.py`、`core/settings.py` |  | 使用中 |
@@ -302,7 +302,7 @@
 | `docs/抽出先台帳_追加確認_2026-12-16.csv` | 2026-12-16 に列名を直したあとのコードで、こちら（開発の環境）から取れる24グループを取り直した記録（729シート）。株探・JPX銘柄詳細・TradingView は入っていない（取得一覧では 2026-12-15・2026-12-11 の台帳を使う） | — | `docs/取得一覧.md` を作るときに読む | 作り直したら取得一覧も作り直す | 使用中 |
 | `docs/抽出先台帳_追加確認_2026-12-16.md` | 上の読み物版（直すもの・整形版で解決・取得先のデータの形・異常ではない の内訳） | — | — |  | 使用中 |
 
-## tests/（105個）
+## tests/（106個）
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
 | `tests/conftest.py` | テスト全体の下敷き。 | — | 使う: `core/cache.py`、`core/chunk.py`、`core/fields.py`、`core/lendstore.py`、`core/settings.py`、`core/shortpos.py`、`core/tne.py` | テストを変えたら TEST_REPORT | テスト |
@@ -374,6 +374,7 @@
 | `tests/test_pdflayout.py` | PDFの統計表を文字の位置から読む（見出し・まとめ見出し・単位・▲・日付の範囲・文書の見分け・構成銘柄の並べ直し・旧/新の列）。 | `test_見出しから列名を付ける` ほか8 | 使う: `core/pdflayout.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_preferences.py` | 設定画面（単独・ポータル・旧データ・フィボナッチ）のテスト | `PreferencesTest` | 使う: `app.py`、`core/jobs.py`、`core/jpxreference.py`、`core/preferences.py`、`core/settings.py`、`core/store.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_progress_display.py` | PowerShell と画面の「進み具合」がずれないこと（2026-12-12 の実行ログ）。 | `TestProgress`、`TestActivity`、`TestSettle`、`TestJpxStops` | 使う: `core/bulk.py`、`core/jobs.py`、`core/runner.py` | テストを変えたら TEST_REPORT | テスト |
+| `tests/test_raw_reuse_newest.py` | 原本の再利用でその日のいちばん新しい版を読む・同じ中身の版を増やさない・JPX株価情報と JPX クオート詳細は原本を読んだだけの銘柄では待たない（KI-34・KI-35）。一覧 大引け（`batch_list_close`）のあとに動かす JPX株価情報も確かめる。 | `TestCacheNewest`、`TestSaveRawSameVersion`、`TestNoIdleWait` ほか2 | 使う: `core/bulk.py`、`core/cache.py`、`core/jobs.py`、`core/jpxquote.py`、`core/jquote.py`、`core/runner.py`、`core/settings.py`、`core/store.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_reuse_resume.py` | 原本の再利用・分割保存・続きからを、実際の抽出ループの中で確かめる。 | `make_job`、`run`、`text`、`rawdir`、`TestReuseRaw`、`TestResume`、`TestChunkInLoop`、`TestFieldsInLoop` | 使う: `core/bulk.py`、`core/cache.py`、`core/chunk.py`、`core/exporter.py`、`core/jpxquote.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_scheduler.py` | 自動トリガーと銘柄マスター月次更新の判断（core/scheduler.py）。 | `biz`、`due`、`TestParseHhmm`、`TestDueTriggers`、`TestDueMonthly`、`TestPruneFired`、`TestNextRunAt` | 使う: `core/scheduler.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_short_positions.py` | 空売り残高（JPX 公衆縦覧・日次 YYYYMMDD_Short_Positions.xls）の読み方。 | `TestParse`、`TestTarget`、`TestMergeKeepsRows`、`TestSapporoPages`、`TestShortPosDaySummary`、`TestArbitrage` | 使う: `core/bulk.py`、`core/jpxsources.py` | テストを変えたら TEST_REPORT | テスト |

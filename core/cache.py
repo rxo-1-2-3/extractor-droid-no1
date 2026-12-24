@@ -47,7 +47,9 @@ def find(source, sheet, ext, opts=None, on=None):
 
     source/sheet/ext は bulk._save_raw と同じ組み立て（接頭辞_シート名.拡張子）。
     _save_raw は内容が違う版を `__HHMMSS_ハッシュ` 付きで併存させるので、
-    素の名前が無いときは同じ接頭辞の最新版を拾う。
+    素の名前と版のうち、その日のいちばん新しいもの（更新時刻）を拾う。
+    以前は素の名前があればそれ（その日の最初の版）を返していた。同じ日に取り直すと
+    （例：大引け後の JPX株価情報）、あとから読むモードが朝の値を読んでいた。
     """
     if opts is not None and not enabled(opts):
         return None
@@ -60,16 +62,13 @@ def find(source, sheet, ext, opts=None, on=None):
         d = _dir_for((today - timedelta(days=back)).isoformat())
         if not os.path.isdir(d):
             continue
-        plain = os.path.join(d, base + ext)
-        if os.path.isfile(plain) and os.path.getsize(plain) > 0:
-            return plain
-        versions = sorted(
-            (os.path.join(d, n) for n in os.listdir(d)
-             if n.startswith(base + "__") and n.endswith(ext)),
-            key=lambda p: os.path.getmtime(p), reverse=True)
-        for p in versions:
-            if os.path.getsize(p) > 0:
-                return p
+        cands = [os.path.join(d, base + ext)] + [
+            os.path.join(d, n) for n in os.listdir(d)
+            if n.startswith(base + "__") and n.endswith(ext)]
+        cands = [p for p in cands if os.path.isfile(p) and os.path.getsize(p) > 0]
+        if cands:
+            # 同じ時刻なら素の名前を先にする（並びが毎回ぶれないように）
+            return max(cands, key=lambda p: (os.path.getmtime(p), "__" not in os.path.basename(p)))
     return None
 
 
