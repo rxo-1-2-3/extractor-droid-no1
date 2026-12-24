@@ -4,7 +4,7 @@
 > 2026-12-20：main `b029dda` までの変更（PR #152〜#159）と、この同期で足したテストに合わせて数を直した。
 
 
-配布される（Git で管理している）ファイルは **370個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
+配布される（Git で管理している）ファイルは **376個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
 
 
 - 役割は SPEC_PROMPT.md 4-1 の説明を写したもの。主な処理は、そのファイルのトップレベルの関数・クラス名（`_` で始まる内部用は除く）。関係は import・テンプレート・`url_for` から数えたもの（動的な import は数えていない）。
@@ -42,7 +42,7 @@
 |---|---|---|---|---|---|
 | `.github/pull_request_template.md` | PR の本文の雛形。GitHub の画面で PR を作ると本文に入る（docs/PROJECT_RULES.md 7章の報告の形：変更前・変更後・変更理由・変更ファイル・影響範囲・テスト結果・未確認のこと・版の判定・資料） | — | 使われる: `tests/test_change_rules.py` | 欄を変えたら PROJECT_RULES 6章・7章と `tests/test_change_rules.py` も直す | 使用中 |
 
-## core/（96個）
+## core/（98個）
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
 | `core/__init__.py` | パッケージの入口。openpyxl の印刷範囲などの不要な警告を出さない設定だけ | — | — | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
@@ -51,6 +51,8 @@
 | `core/alphav.py` | Alpha Vantage API（alphav）。統一クエリAPIをfunction名で叩き9系統レスポンスを自動DataFrame化。Note/Information/Error検知で停止。要APIキー | `fetch_alphav` | 使う: `core/bulk.py`<br>使われる: `core/bulk.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/assoc.py` | 3色アソシエーション・エンジン（選択/関連/非関連） | `build_frame`、`dims`、`evaluate` | 使う: `core/settings.py`<br>使われる: `app.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/autoget.py` | 「更新されたら自動で抽出」。一覧の取得先を軽く見て、変わっていたらその取得先だけを頼む。動き続ける値は決まった時刻に取る | `load_state`、`include_for`、`due_time`、`due_watches`、`tick`、`status` | 使う: `core/bulk.py`、`core/listbatch.py`、`core/settings.py`、`core/tdnet.py`、`core/utils.py`<br>使われる: `app.py`、`tests/test_autoget.py`、`tools/check_listbatch_ui.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
+| `core/errorhelp.py` | 取れなかったファイルの中身（ファイル名・サイト・URL・列と例）と、代わりのファイル・列と値の合う割合を答える。通信しない | `concept`、`pair_columns`、`capture`、`compare_values`、`alternatives`、`load` | 使う: `core/fetchresults.py`、`core/fields.py`、`core/freshness.py`、`core/jpxdetail.py`、`core/jpxquote.py`、`core/manifest.py`、`core/settings.py`、`core/srcledger.py`<br>使われる: `app.py`、`core/runner.py`、`tests/test_errorhelp.py`、`tools/check_errorhelp_ui.py` | シート名を変えたら `FAMILIES` も直す | 使用中 |
+| `core/freshness.py` | 取ったものがまだ更新されていなければ、そのファイルだけを15分ごとに取り直す（更新待ち） | `canon`、`expected`、`check`、`retry_opts`、`register`、`tick`、`cancel`、`status` | 使う: `core/listbatch.py`、`core/settings.py`、`core/utils.py`<br>使われる: `app.py`、`core/errorhelp.py`、`core/runner.py`、`tests/test_freshness.py`、`tools/check_errorhelp_ui.py` | 取得先や表の形を変えたら `CHECKS` と SPEC 第9章 | 使用中 |
 | `core/automl.py` | ホワイトボックスAutoML（sklearn Pipeline＋重要度） | `run` | 使う: `core/settings.py`<br>使われる: `app.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/autoviz.py` | ルールベース自動グラフ生成（Plotlyダッシュボード） | `profile`、`auto_charts`、`build_dashboard` | 使われる: `app.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/backtest.py` | バックテスト（スクリーナーの条件を過去に当てはめて検証する・通信なし）。 | `run`、`usable_fields` | 使う: `core/screener.py`、`core/store.py`、`core/techind.py`<br>使われる: `app.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
@@ -142,7 +144,7 @@
 | `core/watch.py` | JPXの更新見張り（サイト更新情報HTML／RSSを読み、更新された項目のモードだけ取り直す。同じ更新では二度実行しない・下限10分） | `moved`、`recommended_feeds`、`parse_updates`、`entry_key`、`match_rule`、`fetch`、`job_options`、`check` ほか2 | 使う: `core/settings.py`<br>使われる: `app.py`、`core/feedfinder.py`、`core/jpx_limit_news.py`、`tests/test_feeds_recommended.py`、`tests/test_jscc.py`、`tests/test_market_regressions.py`、`tests/test_watch_rules.py`、`tools/check_feeds_ui.py` ほか2 | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/ychart.py` | Yahooチャート直JSONの軽量日足取得（Playwright不要。prices Y印。2y以上・maxは約1年ずつ分割取得、maxの起点は2000-01-01以降。JST基準。返却周期が1d以外／約1か月間隔の連続は保存拒否。東証の休場日の行（Yahooの埋め草）は保存しない） | `fetch_ychart` | 使う: `core/bulk.py`、`core/jpcal.py`、`core/settings.py`、`core/store.py`、`core/utils.py`<br>使われる: `core/bulk.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 
-## tools/（26個）
+## tools/（27個）
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
 | `tools/__init__.py` | 空ファイル（tools をパッケージにする） | — | — |  | 使用中 |
@@ -157,6 +159,7 @@
 | `tools/check_fields_ui.py` | 「抽出する項目を選ぶ」と「途中から再開」を実ブラウザで確かめる。 | `main` | 使う: `app.py`、`core/chunk.py`、`core/settings.py` |  | 使用中 |
 | `tools/check_gate_ui.py` | 設定でオンにしたモードが、一括抽出の画面にちゃんと出るかを実ブラウザで見る。 | `main` | 使う: `app.py`、`core/bulk.py`、`core/settings.py` |  | 使用中 |
 | `tools/check_jpxquote_ui.py` | JPX株価情報の「日足の日付」パネルを実ブラウザで動かして確かめる。 | `main` | 使う: `app.py` |  | 使用中 |
+| `tools/check_errorhelp_ui.py` | エラーの中身・代わりのファイル・更新待ちの表を実ブラウザで動かして確かめる。 | `main` | 使う: `app.py`、`core/autoget.py`、`core/errorhelp.py`、`core/fetchresults.py`、`core/freshness.py`、`core/settings.py` |  | 使用中 |
 | `tools/check_listbatch_ui.py` | 一覧の8つのボタンと、自動抽出の入り切りを実ブラウザで動かして確かめる。 | `main` | 使う: `app.py`、`core/autoget.py`、`core/listbatch.py`、`core/settings.py` |  | 使用中 |
 | `tools/check_weekly_ui.py` | 週次トリガーの画面を実ブラウザで確かめる。 | `main` | 使う: `app.py`、`core/settings.py` |  | 使用中 |
 | `tools/crawl_diff.py` | サイトのクロール結果と、今の取得先を突き合わせる。 | `code_text`、`read_urls`、`shape`、`known`、`main` | 使われる: `tests/test_crawl_additions.py` |  | 使用中 |
@@ -211,7 +214,7 @@
 | `templates/watchlist.html` | ウォッチリスト（/watchlist） | — | 使われる: `app.py` | 画面が変わる。SCREEN_REFERENCE と USER_MANUAL も直す | 使用中 |
 | `templates/workspace_page.html` | 作業ページの共通の枠 | — | 使われる: `templates/fibonacci.html`、`templates/settings.html` | 画面が変わる。SCREEN_REFERENCE と USER_MANUAL も直す | 使用中 |
 
-## static/（32個）
+## static/（33個）
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
 | `static/anim.css` | アニメ各ページ用にローカルビルドしたTailwind（CDN非依存＝オフラインでも確実に表示。/static/anim.css で配信） | — | — | 画面が変わる。SCREEN_REFERENCE と USER_MANUAL も直す | 使用中 |
@@ -224,6 +227,7 @@
 | `static/fields-editor.js` | 抽出する項目の選択画面の動き | — | 使われる: `templates/settings.html` | 画面が変わる。SCREEN_REFERENCE と USER_MANUAL も直す | 使用中 |
 | `static/gen-art.js` | 見出しの背景の模様（自動生成） | — | 使われる: `templates/_header.html` | 画面が変わる。SCREEN_REFERENCE と USER_MANUAL も直す | 使用中 |
 | `static/health.js` | データの健康診断画面の動き | — | 使われる: `templates/health.html` | 画面が変わる。SCREEN_REFERENCE と USER_MANUAL も直す | 使用中 |
+| `static/error-help.js` | 取れなかったファイルの中身と代わりのファイルの表示（一括抽出・取れなかった項目で共通） | — | — | 画面が変わる。SCREEN_REFERENCE と USER_MANUAL も直す | 使用中 |
 | `static/job-view.js` | 実行中ジョブの進み具合・ログの表示（各ページ共通） | — | — | 画面が変わる。SCREEN_REFERENCE と USER_MANUAL も直す | 使用中 |
 | `static/layouts/compact.svg` | 外観設定の配置の見本図（詰める） | — | — | 画面が変わる。SCREEN_REFERENCE と USER_MANUAL も直す | 使用中 |
 | `static/layouts/dashboard.svg` | 外観設定の配置の見本図（ダッシュボード） | — | — | 画面が変わる。SCREEN_REFERENCE と USER_MANUAL も直す | 使用中 |
@@ -302,7 +306,7 @@
 | `docs/抽出先台帳_追加確認_2026-12-16.csv` | 2026-12-16 に列名を直したあとのコードで、こちら（開発の環境）から取れる24グループを取り直した記録（729シート）。株探・JPX銘柄詳細・TradingView は入っていない（取得一覧では 2026-12-15・2026-12-11 の台帳を使う） | — | `docs/取得一覧.md` を作るときに読む | 作り直したら取得一覧も作り直す | 使用中 |
 | `docs/抽出先台帳_追加確認_2026-12-16.md` | 上の読み物版（直すもの・整形版で解決・取得先のデータの形・異常ではない の内訳） | — | — |  | 使用中 |
 
-## tests/（106個）
+## tests/（108個）
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
 | `tests/conftest.py` | テスト全体の下敷き。 | — | 使う: `core/cache.py`、`core/chunk.py`、`core/fields.py`、`core/lendstore.py`、`core/settings.py`、`core/shortpos.py`、`core/tne.py` | テストを変えたら TEST_REPORT | テスト |
@@ -310,6 +314,8 @@
 | `tests/test_audit_kinds.py` | 抽出先台帳の「気になる点」の分け方（直すもの・整形版で解決・取得先のデータの形・異常ではない）。 | `test_取れなかったものは直すもの` ほか6 | 使う: `tools/audit_sources.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_audit_sources.py` | 全抽出先の棚卸しツール。 | `TestCheckNotation`、`TestCodeColumn`、`TestRefine`、`TestMeta`、`TestGroups`、`TestFillBlanks`、`TestRecorder`、`TestSiteAndFormat` ほか3 | 使う: `core/bulk.py`、`core/settings.py`、`tools/audit_sources.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_autoget.py` | 「更新されたら自動で抽出」の判断・状態・API（通信しない）。 | `test_更新されたときだけ取る`、`test_間隔と時間帯と休業日を守る`、`test_ほかの取得が動いていたら次の回に取る` ほか14 | 使う: `app.py`、`core/autoget.py`、`core/bulk.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
+| `tests/test_errorhelp.py` | 取れなかったファイルの中身・代わりのファイル・列と値の合う割合・記録のしかた・API（通信しない）。 | `test_error_shows_file_site_url_columns_and_alternative` ほか9 | 使う: `app.py`、`core/errorhelp.py`、`core/fetchresults.py`、`core/manifest.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
+| `tests/test_freshness.py` | 更新待ちの判断・15分ごとの取り直し・やめる条件（通信しない）。 | `test_retry_every_15_minutes_until_it_arrives_then_rebuild_merges`、`test_whole_flow_from_button_to_retry` ほか11 | 使う: `core/bulk.py`、`core/errorhelp.py`、`core/exporter.py`、`core/freshness.py`、`core/jobs.py`、`core/listbatch.py`、`core/runner.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_batch_clock.py` | 一括抽出の合計経過時間（サイトが切り替わってもリセットしない）。 | `job`、`TestHhmmss`、`TestAddStep`、`TestBatchProgress`、`TestSnapshotAfterFinish`、`TestRunnerRecordsSteps` | 使う: `core/jobs.py`、`core/runner.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_batch_stop.py` | ストップ高・ストップ安予想専用の一括（batch_stop / batch_stop_pre）。 | `FakeJob`、`run_batch_capture`、`TestComposition`、`TestChildTickers`、`TestRun` | 使う: `core/bulk.py`、`core/runner.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_build_manual.py` | 取説の見出しの飛び先とページの中のリンク（KI-30）。GitHub と同じ名前か、飛び先の無いリンクが無いか、同じタブで開くか。読むだけ | `test_slug_is_the_same_as_github`、`test_every_in_page_link_has_a_target`、`test_readme_toc_links_are_in_the_manual` ほか5 | 使う: `tools/build_manual.py`、`app.py` | README を直して取説を作り直し忘れると落ちる | テスト |

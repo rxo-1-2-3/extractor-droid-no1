@@ -200,6 +200,16 @@ def _codes(cfg):
     return [c for c in (cfg.get("autoget_codes") or []) if str(c).strip()]
 
 
+def _interval(cfg):
+    return max(int(cfg.get("autoget_interval_min", 15) or 15), MIN_INTERVAL)
+
+
+def _list_mode(key, now):
+    """見張りで取ったものが、どのボタンと同じ日の分かの基準（core/freshness.py が使う）。"""
+    morning = key in ("jax_day", "jpts_night") or now.hour < 16
+    return "batch_list_morning" if morning else "batch_list_evening"
+
+
 def include_for(cfg, hhmm, include):
     """その時刻に実際に取るもの。証券コードが空なら銘柄ごとの取得を外し、多いときは回数を減らす。"""
     n = len(_codes(cfg))
@@ -227,7 +237,7 @@ def due_time(cfg, now, state, is_business):
 
 def due_watches(cfg, now, state, is_business):
     """いま見に行く取得先（前に見てから間隔があいたもの）。長く見ていない順。"""
-    every = max(int(cfg.get("autoget_interval_min", 20) or 20), MIN_INTERVAL) * 60
+    every = _interval(cfg) * 60
     hm, out = now.strftime("%H:%M"), []
     for w in WATCHES:
         key, _name, _mode, windows, rule, _probe, _opts = w
@@ -295,7 +305,7 @@ def tick(cfg, now, start, is_business):
             _update("watch", key, **seen, **({"result": "まだ出ていません"} if not sig else {}))
             continue
         tries = (int(st.get("tries") or 0) if st.get("trying") == sig else 0) + 1
-        job = start(mode, dict(opts), _finish_watch(key, sig, tries, now.date().isoformat()))
+        job = start(mode, {**opts, "list_mode": _list_mode(key, now)}, _finish_watch(key, sig, tries, now.date().isoformat()))
         if job is None:
             return None                                 # 見た時刻を進めない＝次の回にもう一度
         _update("watch", key, **seen, trying=sig, ran_at=stamp, job_id=job.id)
@@ -320,5 +330,5 @@ def status(cfg):
              for at, _u, _m, _r, inc in TIMES
              for st in [state["times"].get(at) or {}] if include_for(cfg, at, inc)]
     return {"enabled": bool(cfg.get("autoget_enabled")), "codes": n, "heavy_codes": HEAVY_CODES,
-            "interval_min": max(int(cfg.get("autoget_interval_min", 20) or 20), MIN_INTERVAL),
+            "interval_min": _interval(cfg),
             "watches": watches, "times": times}

@@ -30,4 +30,7 @@ def _isolate_output(tmp_path, monkeypatch):
     # 本物のデスクトップの T_N_E に写しを置かせない（core/tne.py）
     from core import tne
     monkeypatch.setattr(tne, "_DESKTOPS", (str(tmp_path / "desktop"),), raising=False)
+    # 更新待ちの記録（data/stale_state.json）
+    from core import freshness
+    monkeypatch.setattr(freshness, "STATE_PATH", str(tmp_path / "stale_state.json"), raising=False)
     yield

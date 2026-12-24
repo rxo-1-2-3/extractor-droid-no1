@@ -355,6 +355,7 @@ table.mini th{color:var(--muted);font-weight:500}
 /* ログはライトでもターミナル調（暗）のまま。読みやすさ優先 */
 </style>
 <script src="/static/job-view.js"></script>
+<script src="/static/error-help.js"></script>
 <style>
 /* 生成アートと抽出画面 */
 :root:not([data-theme="light"]){
@@ -785,6 +786,8 @@ table.mini th{color:var(--muted);font-weight:500}
           <button class="btn" id="resultRetry">失敗分だけ再取得</button>
         </div>
       </div>
+      {# 取れなかったファイルと、代わりのファイル（static/error-help.js が描く） #}
+      <div id="errorHelp" class="errhelp" hidden></div>
     </section>
 
     <section class="panel">
@@ -805,6 +808,11 @@ table.mini th{color:var(--muted);font-weight:500}
         <strong>ストップ高ストップ安予想 一覧</strong>
         <span class="note">押すとすぐ取り始めます。JPX株価情報・JPX銘柄詳細は、証券コード欄の銘柄を取ります。</span>
         <div class="runbar" id="listBtns"></div>
+        {# 更新されていなかったものの取り直し（core/freshness.py）。待っているものがあるときだけ出る #}
+        <div id="staleBox" hidden>
+          <p><b id="staleHead"></b> <button class="btn" id="staleCancel" type="button">取り直しをやめる</button></p>
+          <div class="agwrap"><table class="batchClock__table"><thead><tr><th>ファイル</th><th>サイト</th><th>待っている理由</th><th>取り直した回数</th><th>次に取る時刻</th></tr></thead><tbody id="staleRows"></tbody></table></div>
+        </div>
         <details id="autogetBox">
           <summary>更新されたら自動で抽出：<b id="agState">—</b></summary>
           <p class="note">取得先を順に見て、更新されていたらそこだけ取ります。取引時間中ずっと動く値は、決まった時刻に取ります。このツールを起動している間だけ動きます。</p>
@@ -1603,6 +1611,10 @@ function paintAutoget(d){
   const row = a => "<tr>" + a.map(x => `<td>${esc(x || "—")}</td>`).join("") + "</tr>";
   $("agWatches").innerHTML = d.watches.map(w => row([w.label, w.windows, w.checked_at, w.ran_at, w.result])).join("");
   $("agTimes").innerHTML = d.times.map(t => row([t.time, t.label, t.ran_at, t.result])).join("");
+  const wait = d.pending || [];
+  $("staleBox").hidden = !wait.length;
+  $("staleHead").textContent = `更新待ち ${wait.length}件：${d.retry_min}分ごとに取り直しています（このツールを起動している間だけ）`;
+  $("staleRows").innerHTML = wait.map(p => row([p.sheet, p.site, p.why, p.tries + "回", p.next_at])).join("");
 }
 async function loadAutoget(){
   try{ paintAutoget(await (await fetch("/api/autoget/status")).json()); }catch{}
@@ -1622,6 +1634,8 @@ $("agToggle").onclick = () => {
   if(on && !autoget.codes && readTickers().length) body.codes = uniq(readTickers());
   saveAutoget(body, on ? "更新されたら自動で抽出します" : "自動抽出を止めました");
 };
+$("staleCancel").onclick = () => saveAutoget({cancel_pending: true}, "更新待ちの取り直しをやめました");
+setInterval(() => { if(!document.hidden && !timer) loadAutoget(); }, 60000);
 $("agCodes").onclick = () => {
   const codes = uniq(readTickers());
   if(!codes.length){ toast("証券コード欄が空です"); return; }
@@ -1719,6 +1733,7 @@ async function start(){
   $("result").classList.remove("show","bad");
   $("download").disabled = $("retry").disabled = true;
   $("start").disabled = true; $("stop").disabled = false;
+  $("errorHelp").hidden = true;
   localLog = []; hiddenLogCount = 0; paintLog([]); lastFailed = []; setPill("queued");
   const opts = collectOptions();
   if (mode.startsWith("batch")) {                         // 一括：選択した項目だけ送る
@@ -1827,6 +1842,8 @@ async function poll(){
     localStorage.removeItem(LS_RESUME);
   }
 
+  loadAutoget();                                 // 更新待ちに入ったものを出す
+  ErrorHelp.job($("errorHelp"), jobId);
   const res = $("result"), msg = $("resultMsg");
   res.classList.add("show"); res.classList.toggle("bad", s.state !== "done");
   if(s.state === "blocked"){

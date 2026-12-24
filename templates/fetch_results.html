@@ -39,6 +39,11 @@
 </table></div>
 {% endif %}
 
+<h2>エラーの中身と、代わりのファイル</h2>
+<div id="errorHelp" class="errhelp" data-days="{{ res.days }}"><p>調べています…</p></div>
+<script src="/static/error-help.js"></script>
+<script>ErrorHelp.recent(document.getElementById("errorHelp"));</script>
+
 <h2>これまでの記録（{{ res.history|length }}件・新しい順）</h2>
 {% if not res.history %}
 <p>この期間の記録はありません。</p>

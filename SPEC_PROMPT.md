@@ -152,6 +152,8 @@ quant_sniper/
 │   ├── acquisition_presets.py 取得設定の保存用検証。資格情報は保存対象の項目に含めない。
 │   ├── alerts.py          イベント駆動アラート（規制・売買停止等をSlack等へ通知）
 │   ├── autoget.py         「更新されたら自動で抽出」。見る先（WATCHES）と決まった時刻（TIMES）を判断して取得を頼む
+│   ├── errorhelp.py       取れなかったファイルの中身（ファイル名・サイト・URL・列）と、代わりのファイル・合う割合
+│   ├── freshness.py       取ったものがまだ更新されていなければ、15分ごとに取り直す（更新待ち）
 │   ├── alphav.py          Alpha Vantage API（alphav）。統一クエリAPIをfunction名で叩き9系統レスポンスを自動DataFrame化。Note/Information/Error検知で停止。要APIキー
 │   ├── assoc.py           3色アソシエーション・エンジン（選択/関連/非関連）
 │   ├── automl.py          ホワイトボックスAutoML（sklearn Pipeline＋重要度）
@@ -313,6 +315,7 @@ quant_sniper/
 │   ├── backups.js         DBの控え（バックアップ・戻す）画面の動き
 │   ├── change-alerts.js   変化アラートの設定画面の動き
 │   ├── feeds-editor.js    RSSの登録・試す画面の動き
+│   ├── error-help.js      取れなかったファイルの中身と代わりのファイルの表示（一括抽出・取れなかった項目で共通）
 │   ├── fibonacci.js       フィボナッチ画面の動き
 │   ├── fields-editor.js   抽出する項目の選択画面の動き
 │   ├── gen-art.js         見出しの背景の模様（自動生成）
@@ -383,6 +386,8 @@ quant_sniper/
 │   ├── test_audit_kinds.py 抽出先台帳の「気になる点」の分け方（直すもの・整形版で解決・取得先のデータの形・異常ではない）。
 │   ├── test_audit_sources.py 全抽出先の棚卸しツール。
 │   ├── test_autoget.py    「更新されたら自動で抽出」（core/autoget.py）の判断・状態・API。通信しない。
+│   ├── test_errorhelp.py  取れなかったファイルの中身・代わりのファイル・合う割合（core/errorhelp.py）。通信しない。
+│   ├── test_freshness.py  更新待ちの取り直し（core/freshness.py）の判断・間かく・やめる条件。通信しない。
 │   ├── test_batch_clock.py 一括抽出の合計経過時間（サイトが切り替わってもリセットしない）。
 │   ├── test_batch_stop.py ストップ高・ストップ安予想専用の一括（batch_stop / batch_stop_pre）。
 │   ├── test_build_manual.py 取説の見出しの飛び先とページの中のリンク（GitHub と同じ名前・飛び先の無いリンク・同じタブ）。読むだけ。
@@ -498,6 +503,7 @@ quant_sniper/
     ├── check_fields_ui.py 「抽出する項目を選ぶ」と「途中から再開」を実ブラウザで確かめる。
     ├── check_gate_ui.py   設定でオンにしたモードが、一括抽出の画面にちゃんと出るかを実ブラウザで見る。
     ├── check_jpxquote_ui.py JPX株価情報の「日足の日付」パネルを実ブラウザで動かして確かめる。
+    ├── check_errorhelp_ui.py エラーの中身・代わりのファイル・更新待ちの表を実ブラウザで動かして確かめる。
     ├── check_listbatch_ui.py 一覧の8つのボタンと自動抽出の入り切りを実ブラウザで動かして確かめる。
     ├── check_weekly_ui.py 週次トリガーの画面を実ブラウザで確かめる。
     ├── crawl_diff.py      サイトのクロール結果と、今の取得先を突き合わせる。
@@ -513,7 +519,7 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **213個**（`app.py`・`cli.py` ほか直下2個、`core/` の95個、`tools/` の26個、`tests/` の90個）。
+Pythonファイルは合計 **218個**（`app.py`・`cli.py` ほか直下2個、`core/` の97個、`tools/` の27個、`tests/` の92個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
@@ -1059,7 +1065,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 
 9-6 の見張り（JPXのRSS）とは別の機能。既定オフ。`app.py` の `_scheduler_loop` から `_autoget_tick()` を呼ぶ。
 
-**更新を見る先**（時間帯の中だけ、`autoget_interval_min` 分ごと。既定20・下限10）
+**更新を見る先**（時間帯の中だけ、`autoget_interval_min` 分ごと。既定15・下限10）
 
 | 見る先 | 見る時間帯 |
 |---|---|
@@ -1092,6 +1098,40 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 - 状態は `data/autoget_state.json`（消すと、次は「はじめて」と同じ動き）
 
 【未確認】本物の取得先での見分け方と、各サイトの更新時刻（時間帯は公表の目安からの推測）。
+
+### 9-5d 更新待ちの取り直し（`core/freshness.py`・2026-12-24）
+
+`run_job` が1つ終わるたびに `check` が見て、全部終わったら `register` が更新待ちに入れる。`app.py` の `_autoget_tick`（20秒ごと）が `tick` を呼んで取り直す。自動抽出がオフでも動く（既定オン）。
+
+「まだ更新されていない」と分かるもの（毎営業日かならず変わるものだけを見る）：
+
+| 取得先 | ファイル | 見方 |
+|---|---|---|
+| Japannext 詳細 | FSA四本値_昼・FSA日報_株式・FSA四本値_夜 | シート名の日付 |
+| 日証金 | 銘柄別残高一覧・品貸料率一覧 | 申込日・貸借申込日の列 |
+| ODX | ODX日報_株券 | シート名の日付 |
+| JPX株価情報 | JPX株価_現在値 | 日付の列（200銘柄まで） |
+| karauri.net・Japannext PTS・TradingView・株探ランキング | 空売り_新規・全銘柄・TradingView・PTS昼／夜の8表 | 前の営業日に取ったものと中身が1つ残らず同じか |
+
+- 一覧の8つのボタンと自動抽出で取ったものだけを見る。ほかのモードは今までと同じ
+- 古かったファイルだけを `stale_retry_min` 分ごと（既定15・下限10）に取り直し、そろったら PTSまとめ・横結合マスターを作り直す
+- やめるとき：その日が終わったら／40回取り直したら／403・429 を受けたら／「取り直しをやめる」を押したら。「停止」で止めた取得は更新待ちに入れない
+- ツールを起動している間だけ動く。ほかの取得が動いている間は待つ。状態は `data/stale_state.json`
+- 日付の無い表は、はじめて取った日には古いかどうか分からない（比べる相手が無いため）
+
+【未確認】本物の取得先で、公表の前と後を正しく見分けるか。
+
+### 9-5e 取れなかったファイルの中身と代わりのファイル（`core/errorhelp.py`・2026-12-24）
+
+`capture` が、取得が1つ終わるたびに、表の代わりにエラーだけが入ったもの・失敗したURL・途中で止まった取得を取得記録（manifest の results）に足す。`load` がそれを読んで画面に返す。
+
+- 出す所：一括抽出の画面（取得が終わると自動で、その取得の分）と「取れなかった項目」（`/fetch-results`）
+- 1件ごとに：ファイル名・サイト名・URL・エラー・日時・列と中身の例（前に取れた表から。無ければ抽出先台帳の列名だけ）
+- 代わりのファイル（3つまで）：ファイル名・サイト名・URL・列がそろう割合・値が同じ割合・足りない列・注意
+- 候補は、同じ種類のデータとして手で決めた組（`core/errorhelp.py` の `FAMILIES`・18組）からだけ選ぶ。組に無いものは「代わりになるファイルは見つかりませんでした」と出す（例：日証金の銘柄別残高一覧）
+- 列がそろう割合＝取れなかった表の列のうち、代わりに同じ意味の列がある割合。列名の言い換え（seccode＝証券コード など）は `_SAME`
+- 値が同じ割合＝同じ日に両方取れていた保存済みの表を、証券コードで突き合わせて数える。その組が手元に無ければ「まだ比べられません」と出し、推測の数字は出さない
+- 見るだけで、代わりを自動で取りに行くことはしない。通信しない
 
 ### 9-6 JPXの更新見張り（`core/watch.py`）
 
@@ -1143,7 +1183,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 
 ---
 
-## 第10章 API一覧（`app.py`、全146本）
+## 第10章 API一覧（`app.py`、全147本）
 
 | パス | 方法 | 送るもの | 返るもの |
 |---|---|---|---|
@@ -1170,8 +1210,8 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 | `/api/start` | POST | `{mode, tickers, options}` | `{job_id, count}`。実行中なら 409 |
 | `/api/trigger` | POST | `{ts, dataset, email, nonce, device, sig}`（member_front/Apps Scriptから。HMAC署名） | `{ok, job_id, accepted, dataset}`。検証失敗は 400/403/409/429。データセット→実モード対応は `core/remote.py` のみが保持・結果はGoogle保存(gsave)でバックグラウンド起動・全経路を`audit`へ記録 |
 | `/api/audit` | GET | `?limit=`（既定200・最大1000） | `{rows:[...]}` 遠隔トリガーの実行履歴（誰・端末・IP・時刻・結果）。S2導入後は管理者限定 |
-| `/api/autoget` | POST | `{"enabled": true/false, "codes": ["7203", ...]}`（どちらも省略できる） | 「更新されたら自動で抽出」の入り切りと、使う銘柄を保存する。返るのは status と同じ形。コードの形をしていないものは捨てる。`enabled` が true・false でなければ 400 |
-| `/api/autoget/status` | GET | なし | 「更新されたら自動で抽出」の今の状態。`{enabled, codes(件数), heavy_codes, watches:[{label, windows, checked_at, ran_at, result}], times:[{time, label, ran_at, result}]}`。通信しない |
+| `/api/autoget` | POST | `{"enabled": true/false, "codes": ["7203", ...], "cancel_pending": true}`（どれも省略できる） | 「更新されたら自動で抽出」の入り切りと、使う銘柄を保存する。`cancel_pending` で更新待ちの取り直しを全部やめる。返るのは status と同じ形。コードの形をしていないものは捨てる。`enabled` が true・false でなければ 400 |
+| `/api/autoget/status` | GET | なし | 「更新されたら自動で抽出」の今の状態。`{enabled, codes(件数), heavy_codes, watches:[{label, windows, checked_at, ran_at, result}], times:[{time, label, ran_at, result}], retry_enabled, retry_min, pending:[{button, site, sheet, why, tries, last_at, next_at}]}`（pending は更新待ち）。通信しない |
 | `/api/status/<job_id>` | GET | なし | 進み具合 |
 | `/api/stop/<job_id>` | POST | なし | `{ok: true}` |
 | `/api/shutdown` | POST | ヘッダ `X-EDN1-Token`（run/server.json の合言葉）、`{stop_jobs}` | 本体を安全に止める（stop_all.bat から）。合言葉が違えば 403。取得中で stop_jobs が無ければ 409 と `jobs`。受け付けたら 202。以後は新しい取得を始めず（POSTは503）、取得の保存と取得記録の書き出しが済んでから本体が自分で終わる |
@@ -1220,6 +1260,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 | `/api/explore/stock` | GET | `?code=&mode=&from=&to=&day=&scope=latest/period&offset=`（`save=1`でxlsx保存） | 銘柄別ステータス。銘柄マスター・DB4表（株価/信用残高/指標/内訳）・取得先別履歴で同じ日付の値が変わった記録・取得失敗の記録と、一括DL原本のその銘柄の行（5桁コードも一致）。原本は20秒ごとに区切り`next_offset`で続きを返す（画面が自動で続ける）。読み取りのみ |
 | `/market-dl` | GET | なし | 市場データ225（market_dl.html。ポータルの市場データタブに埋め込み。別枠） |
 | `/api/errors/urls` | GET | `?job=&limit=` | 抽出中に失敗した**実URL**の一覧（新しい順。クリックで開いて調査する用）。`_get`/`fetch_public_url`/ychart/market の失敗時に記録。読み取りのみ |
+| `/api/errors/detail` | GET | `?job=&days=`（どちらも省略できる。日数は1〜90・既定14） | 取れなかったファイルの詳しい中身と、代わりのファイル。`{items:[{sheet, file, site, url, reason, at, codes, columns:[{name, example}], alternatives:[{sheet, file, site, url, percent, matched, total, missing, columns, values:{percent, codes, day}\|null}]}], total, days, ready}`。通信しない |
 | `/api/errors/clear` | POST | `?job=` | 失敗URL一覧を消す（job指定でそのジョブ分、無指定で全部） |
 | `/api/market/status` | GET | なし | nikkei225jp.com 市場データの登録ソースと取り込み状況（market_datasets）。読み取りのみ |
 | `/api/market/ingest` | POST | `file`（点検JSON） | アップロードした点検JSONを取り込む（ingest_inspection_bundle）。ローカル完結・ネットに出ない。既存DBには書かない |
@@ -1432,8 +1473,10 @@ python cli.py schedule --at 15:20,16:50 --modes taisyaku,jpx
 | watch_url |  | 監視先。空ならサイト更新情報（`core/watch.py` の既定）。RSSのXMLも可 |
 | watch_autorun | true | 当たった更新のモードを自動実行する（オフなら記録だけ） |
 | autoget_enabled | false | 「ストップ高ストップ安予想 一覧」の取得先を順に見て、更新されていたらそこだけ取る。本体を起動している間だけ動く |
-| autoget_interval_min | 20 | 更新を見に行く間隔（分）。10分より短くはならない |
+| autoget_interval_min | 15 | 更新を見に行く間隔（分）。10分より短くはならない |
 | autoget_codes | [] | 自動抽出で JPX株価情報・JPX銘柄詳細 を取る銘柄。空ならこの2つは自動では取らない。200件を超えると、JPX株価情報は 15:50 の1回だけ、JPX銘柄詳細は自動では取らない |
+| stale_retry_enabled | true | 一覧のボタンと自動抽出で取ったものがまだ前の日の中身だったとき、出るまでそのファイルだけを取り直す |
+| stale_retry_min | 15 | 取り直す間隔（分）。10分より短くはならない |
 | ewscan_enabled | true | 「エリオット波動スキャン」モードを使う（オンで画面に出て、実行できる） |
 | kabutaiw_enabled | true | 「株券等貸借 週間（日証協）」モードを使う（オンで画面に出て、実行できる） |
 | kabutaiw_weeks | 1 | 株券等貸借：さかのぼる週数（さかのぼる週数（1〜52）） |
