@@ -413,7 +413,7 @@ T_N_E/
 JPXクオートは `quote.jpx.co.jp` の公式JSON APIで全約4,400銘柄を1系統取得し指標DB(indicators)へ保存。画面の金色ボタン「JPXクオート一括を取得（ワンクリック）」でも実行できる。
 
 ## 全モード詳細リファレンス
-取得モードは全59個（一覧は [FEATURES](docs/FEATURES.md)）。この節に無いもの（統合マスター・EDINET・e-Stat・Hyperliquid など）は、それぞれの節を見る。各モードは「取得モード」の選択と、画面のチェック項目・設定で動く。**要コード**＝証券コードの入力/ファイルが要る。**既定オフ**＝詳細設定のスイッチを入れると選べる。出力は特記なければ `output/` に xlsx（設定で CSV/JSON/Parquet も可）。
+取得モードは全67個（一覧は [FEATURES](docs/FEATURES.md)）。この節に無いもの（統合マスター・EDINET・e-Stat・Hyperliquid など）は、それぞれの節を見る。各モードは「取得モード」の選択と、画面のチェック項目・設定で動く。**要コード**＝証券コードの入力/ファイルが要る。**既定オフ**＝詳細設定のスイッチを入れると選べる。出力は特記なければ `output/` に xlsx（設定で CSV/JSON/Parquet も可）。
 
 ### 一括（自動連鎖）
 - **一括抽出（batch）**：公式・PTS・地方・HTML統計・ニュース・立会外・値幅・まとめ・特徴量まで、オンになっている取得先を順に全部取り、まとめとDB書き出しまで自動。項目はチェックで選べる。
@@ -421,6 +421,18 @@ JPXクオートは `quote.jpx.co.jp` の公式JSON APIで全約4,400銘柄を1�
 - **PTS系 一括（batch_pts）**：Japannext／ODX／JapanAlternativeX／Japannext詳細 → PTSまとめ・信用残まとめ。
 - **ストップ予想 大引け後（batch_stop）**：ストップ高安予想（仲良し君 nakayoshikun）が読むものだけを順に取る。`jlist → jpx（12項目だけ）→ jindex → jax（5項目）→ tdnet（当日）→ jpxquote（内国株全銘柄）`。予想に不要と判断したモード（merge系・jquote・taisyaku・pts・odx・地方・デリバティブ等）は構成に入れていない。
 - **ストップ予想 予想直前（batch_stop_pre）**：翌朝、夜の間に出た値を取り直す。`jpx（5項目）→ jax（4項目）→ tdnet（前営業日〜今日）→ jpts（前営業日の FSA四本値_夜・昼。出るまで待つ）`。待たなければ数分。
+- **ストップ高ストップ安予想 一覧（batch_list で始まる8つ）**：一括抽出の画面の「実行」の下のボタンを押すと、すぐ始まる。どれも最後に PTSまとめ・横結合マスターを作る。
+  - **一括**（`batch_list`）：一覧の全部を、押した時点の内容でまとめて取得。最後にPTSまとめ・横結合マスターを作る
+  - **夕方**（`batch_list_evening`）：18:30以降の目安。日証金・空売り機関・ODX・JAX・Japannextの昼の確定分・信用残・JPXニュース・TDnet→まとめ
+  - **翌朝**（`batch_list_morning`）：6:00以降の目安。株探の夜・Japannextの夜の確定分・JAX・ODX・日証金・空売り機関・前営業日からのTDnet・JPX銘柄詳細→まとめ
+  - **前場の始まり**（`batch_list_am_open`）：9:20以降の目安（JPXは15分・TradingViewは20分遅れ）。PTS（Japannext・JAX・株探の昼）・TradingView・TDnet・JPX株価情報（証券コード欄の銘柄）→まとめ
+  - **前場の終わり**（`batch_list_am_close`）：11:50以降の目安。PTS（Japannext・JAX・株探の昼）・TradingView・TDnet・JPX株価情報（証券コード欄の銘柄）→まとめ
+  - **後場（始まり〜終わり）**（`batch_list_pm`）：12:50〜15:30の間、押した時点の値。PTS（Japannext・JAX・株探の昼）・TradingView・TDnet・JPX株価情報（証券コード欄の銘柄）→まとめ
+  - **大引け**（`batch_list_close`）：15:50以降の目安。PTS（Japannext・JAX・株探の昼）・TradingView・TDnet・JPX株価情報（証券コード欄の銘柄）→まとめ
+  - **大引け後**（`batch_list_after`）：17:00以降の目安。PTS昼の最終値・TradingView・JPX株価情報・TDnet・空売り機関・JPXニュース→まとめ
+  - JPX株価情報・JPX銘柄詳細は、証券コード欄の銘柄を取る。空なら、この2つだけ飛ばして残りを取る。1銘柄に約2秒かかるので、銘柄が多いと何時間もかかる。
+  - JPXクオート詳細は入れていない。JPX株価情報だけで、現在値・日足・投資指標が同じだけそろうため。
+  - J-Quants は使わない。
 
 ### 公式取得（JPX・日証金）
 - **JPX クオート一括（jquote）**：全上場銘柄の当日スナップ（現在値・前日比・PER・PBR・ROE・市場・33業種）。公式JSON。一時的なエラーで飛ばしたページは最後に1回だけ取り直し、だめなら「2ページ目」のように「失敗」として残す。403・429 が出たらそこで止める（2026-12-20〜・KI-28）。
@@ -1814,9 +1826,10 @@ Japannext の **U-Market（DAYU）は制限値幅が東証の約2倍**（同社�
 | `core/jpcal.py` | 122 | 東京証券取引所の休場日カレンダー（外部ライブラリなし・ネット通信なし） |
 | `core/nextstep.py` | 118 | いまのDBの中身から「次にやること」を決める |
 | `core/pageguide.py` | 360 | 各ページの使い方説明。共通ヘッダーが page キーで引いて画面上部に出す |
-| `core/preferences.py` | 659 | Settings form schema, validation and safe values for client-side rendering |
+| `core/preferences.py` | 766 | Settings form schema, validation and safe values for client-side rendering |
 | `core/runner.py` | 672 | ジョブ実行。モードに応じて bulk / browser / local を振り分ける |
-| `core/settings.py` | 690 | Quant Sniper Engine PRO  /  設定・モード定義 |
+| `core/listbatch.py` | 104 | 「ストップ高ストップ安予想 一覧」の8つの一括モードの定義 |
+| `core/settings.py` | 824 | Quant Sniper Engine PRO  /  設定・モード定義 |
 | `core/store.py` | 1229 | SQLite 永続化層。理念3(データを失わない)と理念4(二度取りしない)の実体 |
 | `core/utils.py` | 361 | 共通ユーティリティ。正規化・数値変換・日付・待機制御 |
 | `core/version.py` | 179 | いま動いているコードがいつのものかを示す |
@@ -1826,7 +1839,7 @@ Japannext の **U-Market（DAYU）は制限値幅が東証の約2倍**（同社�
 | ファイル | 行 | 何をするか |
 |---|---:|---|
 | `core/browser.py` | 245 | Playwright のブラウザを1か所で管理する |
-| `core/bulk.py` | 4642 | 一括ダウンロード系。理念2：公式が配布しているファイルはスクレイピングせず直接取る |
+| `core/bulk.py` | 6856 | 一括ダウンロード系。理念2：公式が配布しているファイルはスクレイピングせず直接取る |
 | `core/cache.py` | 117 | 原本キャッシュ。理念4（同じものを二度取らない）を全モードで効かせる |
 | `core/chunk.py` | 420 | 大量抽出の分割保存と「続きから」 |
 | `core/extract.py` | 370 | 時系列表の抽出。読み込み済みの同じページに対して、3つの方法を順に試す |
@@ -1846,13 +1859,13 @@ Japannext の **U-Market（DAYU）は制限値幅が東証の約2倍**（同社�
 | `core/dow.py` | 369 | ダウ平均ほか S&P Global (spglobal.com) 指数データの取得（BULKモード dow） |
 | `core/jpx_limit_news.py` | 104 | Read published limits from supported JPX market notices, without inferring prices |
 | `core/jpxdetail.py` | 858 | JPX 上場会社詳細（JJK010030Action.do）自動取得モジュール |
-| `core/jpxquote.py` | 575 | JPX株価情報（quote.jpx.co.jp）の公式JSONから株価・日足・投資指標を取得する |
+| `core/jpxquote.py` | 658 | JPX株価情報（quote.jpx.co.jp）の公式JSONから株価・日足・投資指標を取得する |
 | `core/jpxreference.py` | 274 | 公開ページの一覧・資料リンクを取得し、既存のJPX一括とは別に保存する |
 | `core/jpxregs.py` | 234 | lexis-asone JPX 定款等諸規則 自動取得モジュール |
 | `core/jpxrules.py` | 222 | JPX 規則改正 新旧対照表 自動取得モジュール |
 | `core/jpxsources.py` | 268 | JPX ほかの取得先レジストリ。ここに1行足せば取得対象が増える |
 | `core/jquants.py` | 168 | J-Quants（JPX公式データAPI）日足 |
-| `core/jquote.py` | 499 | JPX クオート一括（全上場銘柄の当日スナップショット） |
+| `core/jquote.py` | 492 | JPX クオート一括（全上場銘柄の当日スナップショット） |
 | `core/jscc.py` | 271 | JSCC（日本証券クリアリング機構）統計データ自動取得モジュール |
 | `core/kabutaiw.py` | 249 | 日本証券業協会「株券等貸借取引状況（週間）」を取る |
 | `core/massive.py` | 135 | Massive API（massive モード） |
@@ -1893,6 +1906,7 @@ Japannext の **U-Market（DAYU）は制限値幅が東証の約2倍**（同社�
 | `core/feedfinder.py` | 341 | 組織のサイトからRSSを探す |
 | `core/remote.py` | 152 | 遠隔トリガー（B層）。member_front(Apps Script) → /api/trigger の検証・監査・起動 |
 | `core/watch.py` | 476 | JPXの更新を見張って、更新された項目だけを自動で取り直す（規格書2.7） |
+| `core/autoget.py` | 324 | 一覧の取得先を見て、更新されていたらそこだけを自動で取る |
 
 ### その他
 
@@ -1940,6 +1954,7 @@ tools/factcheck.py` | 仕様書（SPEC_PROMPT.md）とコードの食い違い�
 | `tools/check_feeds_ui.py` | 設定ページの「おすすめのRSS」 |
 | `tools/check_fields_ui.py` | 「抽出する項目を選ぶ」と「途中から再開」 |
 | `tools/check_jpxquote_ui.py` | JPX株価情報の「日足の日付」 |
+| `tools/check_listbatch_ui.py` | 一覧の8つのボタンと、自動抽出の入り切り |
 | `tools/check_gate_ui.py` | 設定でオンにしたモードが一括抽出の画面に出るか |
 | `tools/check_weekly_ui.py` | 週次トリガーの追加・削除・保存 |
 
@@ -2089,6 +2104,45 @@ JPXのサイト更新情報 `https://www.jpx.co.jp/site-updates/index.html`（�
 - 更新タイトル→取り直すモードを `core/watch.py` の RULES で上から順に判定（例「制限値幅」→jpx）。`mode=None` の項目は実行せず知らせるだけ（人の作業が要るもの）。ルール表自体が変わった場合は `core/pricerange.py` の見直しが要る旨も併記。
 - API：`/api/watch/check`（いますぐ1回。`{autorun:false}` で記録だけ）・`/api/watch/log`（見つけた更新の履歴、新しい順）。
 - **JSCCのRSSは `www.jpx.co.jp/jscc/feed/` に移った（2026-12-12）。** 旧ドメイン `www.jscc.co.jp` は名前が引けない。見張りは1本でも読めないと全体を止める作りなので、旧URLのままだと毎回JSCCのところで失敗していた。今は `feed.xml`／`urgent_info.xml` を新しい場所から読む。保存済みの設定に旧URLが残っていても、`watch.moved()` が取得の入り口で読み替える。
+
+### 更新されたら自動で抽出（一覧）
+「ストップ高ストップ安予想 一覧」の取得先を見て、更新されていたら、そこだけを自動で取る。**既定はオフ**。JPXの更新を見る上の「見張り」とは別の機能。
+- 使い方：一括抽出の画面 → 「更新されたら自動で抽出」を開く → 「オンにする」。銘柄は証券コード欄に入れて「いまの証券コード欄を自動抽出に使う」を押す。
+- 本体（start_all.bat の画面）を起動している間だけ動く。パソコンが眠っている間は動かない。
+- いつ見て、いつ取ったかは、同じ場所の表で見られる。
+- 設定：`autoget_enabled`・`autoget_interval_min`・`autoget_codes`。API：`/api/autoget/status`（今の状態）・`/api/autoget`（入り切りと銘柄の保存）。
+
+**更新を見る先**（時間帯の中だけ、`autoget_interval_min` 分ごと。既定20・下限10）
+
+| 見る先 | 見る時間帯 |
+|---|---|
+| TDnet適時開示 | 07:00〜23:30 |
+| JPXニュース | 08:00〜20:00 |
+| 日証金 | 08:00〜13:30・16:00〜23:50 |
+| 空売り機関（karauri.net） | 17:00〜23:50 |
+| ODX 日報・信用残 | 08:00〜10:00・16:00〜23:50 |
+| JapanAlternativeX デイ | 07:00〜10:00 |
+| JapanAlternativeX ナイト・信用残 | 16:30〜23:50 |
+| Japannext 昼の確定分・信用残 | 17:00〜23:50 |
+| Japannext 夜の確定分 | 02:00〜13:00 |
+
+**決まった時刻に取るもの**（1日1回。取引時間中ずっと動く値は「更新」を見分けられないため）
+
+| 時刻 | 取るもの |
+|---|---|
+| 06:20 | 株探ランキング・PTSまとめ・横結合マスター |
+| 09:20 | Japannext PTS・株探ランキング・TradingViewスクリーナー・Japannext 詳細 |
+| 11:50 | Japannext PTS・株探ランキング・TradingViewスクリーナー・Japannext 詳細・PTSまとめ・横結合マスター |
+| 12:50 | Japannext PTS・株探ランキング・TradingViewスクリーナー・Japannext 詳細 |
+| 15:50 | Japannext PTS・TradingViewスクリーナー・Japannext 詳細・PTSまとめ・横結合マスター |
+| 16:50 | Japannext PTS・株探ランキング・Japannext 詳細 |
+| 20:40 | PTSまとめ・横結合マスター |
+
+- 軽いページか一覧を1回見て、前と違っていたら、その取得先だけを取る。はじめて見たときは「更新あり」とみなして1回取る
+- 失敗したら3回まで。403・429 を受けた取得先は、その日は見に行かない（理念1）
+- ほかの取得が動いている間は始めず、終わってから取る
+- 銘柄は `autoget_codes`。空なら JPX株価情報・JPX銘柄詳細 は取らない。200件を超えると、JPX株価情報は 15:50 の1回だけ、JPX銘柄詳細は取らない
+- 状態は `data/autoget_state.json`（消すと、次は「はじめて」と同じ動き）
 
 ## 海外指数・ダウ平均（dow モード）
 S&P Global（spglobal.com）の公式APIから、ダウ平均などの海外指数データを取得する一括抽出モード。1レスポンスに十数個の「ホルダー」（構成銘柄・日次推移・リスク指標など）が入り、**それぞれをシート別**にして既存の一括抽出パイプラインでそのまま xlsx/csv/json に出す。**既存の株価DB（prices等）には一切書かない**（出力ファイルのみ）。
@@ -2678,6 +2732,8 @@ core/pricerange.py  制限値幅・呼値のルール表（ストップ値段の
 core/ticksize.py    呼値の単位（東証の公式表）とストップ値段の丸め
 core/jaxquote.py    JAXの株式相場表（PDF）の解析。夜間の四本値
 core/watch.py       JPX更新の見張りと更新項目の自動取り直し（watch）
+core/autoget.py     一覧の取得先の更新を見て自動で抽出（autoget）
+core/listbatch.py   ストップ高ストップ安予想 一覧の8つの一括モード
 core/explore.py     データ目録・銘柄ステータス・項目の束ね・銘柄×日付の横並び（/explore・/stock）
 core/bysite.py      取得先別DB（JPX/Yahoo/unknownに分けて差分追記・履歴保持）
 core/market225.py   市場データ225（nikkei225jp.com）の取り込み・直接取得・JSパース

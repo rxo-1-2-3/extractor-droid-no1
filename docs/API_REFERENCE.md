@@ -3,7 +3,7 @@
 > 基準: main `f9b8a62`（2026-12-13 時点）。この資料は、コードと SPEC_PROMPT.md から機械的に作った一覧です。
 
 
-本体（`app.py`、Flask）の口は **144本**。すべて `http://127.0.0.1:5000`（この端末だけ）で受ける。認証は無い（理念：ローカル専用）。
+本体（`app.py`、Flask）の口は **146本**。すべて `http://127.0.0.1:5000`（この端末だけ）で受ける。認証は無い（理念：ローカル専用）。
 
 
 - 返事は JSON（画面は HTML）。失敗は `{"error": "…"}` と 4xx。
@@ -40,6 +40,8 @@
 | `/api/start` | POST | `{mode, tickers, options}` | `{job_id, count}`。実行中なら 409 |
 | `/api/trigger` | POST | `{ts, dataset, email, nonce, device, sig}`（member_front/Apps Scriptから。HMAC署名） | `{ok, job_id, accepted, dataset}`。検証失敗は 400/403/409/429。データセット→実モード対応は `core/remote.py` のみが保持・結果はGoogle保存(gsave)でバックグラウンド起動・全経路を`audit`へ記録 |
 | `/api/audit` | GET | `?limit=`（既定200・最大1000） | `{rows:[...]}` 遠隔トリガーの実行履歴（誰・端末・IP・時刻・結果）。S2導入後は管理者限定 |
+| `/api/autoget` | POST | `{"enabled": true/false, "codes": ["7203", ...]}`（どちらも省略できる） | 「更新されたら自動で抽出」の入り切りと、使う銘柄を保存する。返るのは status と同じ形。コードの形をしていないものは捨てる。`enabled` が true・false でなければ 400 |
+| `/api/autoget/status` | GET | なし | 「更新されたら自動で抽出」の今の状態。`{enabled, codes(件数), heavy_codes, watches:[{label, windows, checked_at, ran_at, result}], times:[{time, label, ran_at, result}]}`。通信しない |
 | `/api/status/<job_id>` | GET | なし | 進み具合 |
 | `/api/stop/<job_id>` | POST | なし | `{ok: true}` |
 | `/api/shutdown` | POST | ヘッダ `X-EDN1-Token`（run/server.json の合言葉）、`{stop_jobs}` | 本体を安全に止める（stop_all.bat から）。合言葉が違えば 403。取得中で stop_jobs が無ければ 409 と `jobs`。受け付けたら 202。以後は新しい取得を始めず（POSTは503）、取得の保存と取得記録の書き出しが済んでから本体が自分で終わる |

@@ -274,6 +274,21 @@ def _history_rows(code4: str, blob: str) -> list[dict[str, str]]:
     return rows
 
 
+def price_rows(hist: list[dict[str, str]]) -> list[dict[str, Any]]:
+    """日足（_history_rows の結果）を、株価DB（store.upsert_prices）に入れる形にする。"""
+    from .utils import to_num
+    rows = []
+    for r in hist:
+        ymd = _canon_date(r.get("日付"))
+        if not ymd:
+            continue
+        rows.append({"date": f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:]}",
+                     "open": to_num(r.get("始値")), "high": to_num(r.get("高値")),
+                     "low": to_num(r.get("安値")), "close": to_num(r.get("終値")),
+                     "volume": to_num(r.get("売買高")), "adj_close": None})
+    return rows
+
+
 def _fill_market(row: dict[str, str], rec: dict[str, Any]) -> None:
     """市場区分が空のとき、生の LISS から埋める。
 
@@ -462,6 +477,9 @@ def fetch_jpxquote(job):
             avail_from = lo
         if hi and (not avail_to or hi > avail_to):
             avail_to = hi
+        if opts.get("jpxquote_save_prices") and all_rows:   # 横結合マスターが読む株価DBへ（JPX印）
+            from . import store
+            store.upsert_prices(code4, price_rows(all_rows), source="J")
         kept = _filter_history(all_rows, rmode, dfrom, dto)
         dropped += len(all_rows) - len(kept)
         if all_rows and not kept:

@@ -349,8 +349,8 @@ def _start_job(body):
             return jsonify({"error": "tickers の形式が不正です"}), 400
         if not tickers:
             return jsonify({"error": "証券コードが1件もありません"}), 400
-    elif meta.get("require_include"):
-        # カスタム一括：証券コードが要るモードを選んだときだけ、画面のコードを子モードに渡す
+    elif meta.get("require_include") or meta.get("ticker_field"):
+        # カスタム一括・一覧の一括：証券コードが要る子モードに、画面のコードを渡す
         tickers = normalize_list(body.get("tickers")) or ["BULK"]
     else:
         tickers = ["BULK"]
@@ -2275,6 +2275,74 @@ def api_watch_log():
                     "min_interval": watch.WATCH_MIN_INTERVAL})
 
 
+# ── 更新されたら自動で抽出（core/autoget.py）──────────────────────────────
+def _auto_tickers(mode):
+    """画面を通さない起動（自動トリガー・自動抽出）で、一覧の一括に渡す証券コード。"""
+    if MODES[mode].get("ticker_field") or MODES[mode].get("tickers"):
+        return normalize_list(load_settings().get("autoget_codes") or []) or ["BULK"]
+    return ["BULK"]
+
+
+def _autoget_start(mode, opts, on_finish):
+    """自動抽出から1本始める。ほかの取得が動いていたら始めない（None を返す）。"""
+    if jobmod.CLOSING.is_set() or jobmod.running_job():
+        return None
+    o = {**_build_opts({}), **opts}
+    if MODES[mode].get("gate"):
+        o[MODES[mode]["gate"]] = True              # 自動抽出をオンにした＝一覧の取得先は許可済み
+    job = jobmod.create(mode, _auto_tickers(mode), o)
+
+    def _work():
+        try:
+            run_job(job)
+        finally:
+            on_finish(job)
+    threading.Thread(target=_work, daemon=True).start()
+    return job
+
+
+def _autoget_tick():
+    from datetime import datetime
+
+    from core import autoget
+    from core.utils import is_business_day
+    cfg = load_settings()
+    if not cfg.get("autoget_enabled") or jobmod.running_job():
+        return
+    autoget.tick(cfg, datetime.now(), _autoget_start, is_business=is_business_day)
+
+
+@app.get("/api/autoget/status")
+def api_autoget_status():
+    """自動抽出がオンか、取得先ごとに最後に見た時刻・最後に取った時刻・結果を返す。"""
+    from core import autoget
+    return jsonify(autoget.status(load_settings()))
+
+
+@app.post("/api/autoget")
+def api_autoget_save():
+    """自動抽出の入り切り。body: {"enabled": true/false, "codes": ["7203", …]}（どちらも省略できる）"""
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"error": "JSONオブジェクトで指定してください"}), 400
+    patch = {}
+    if "enabled" in body:
+        if not isinstance(body["enabled"], bool):
+            return jsonify({"error": "enabled は true か false です"}), 400
+        patch["autoget_enabled"] = body["enabled"]
+    if "codes" in body:
+        codes = normalize_list(body["codes"])
+        if codes is None:
+            return jsonify({"error": "codes の形式が不正です"}), 400
+        patch["autoget_codes"] = codes
+    try:
+        save_settings(validate_preferences(patch))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    from core import autoget
+    return jsonify(autoget.status(load_settings()))
+
+
 _ticker = {"at": 0.0, "items": []}
 
 
@@ -2967,7 +3035,7 @@ def _scheduler_loop():
         return m in MODES and not MODES[m]["tickers"]
 
     def _start(mode):
-        job = jobmod.create(mode, ["BULK"], _build_opts({}))
+        job = jobmod.create(mode, _auto_tickers(mode), _build_opts({}))
         threading.Thread(target=run_job, args=(job,), daemon=True).start()
         return job
 
@@ -3027,6 +3095,11 @@ def _scheduler_loop():
             fired = scheduler.prune_fired(fired)
         except Exception as e:
             print(f"  [トリガー] エラー: {e}", flush=True)
+
+        try:                                            # 更新されたら自動で抽出（一覧の取得先）
+            _autoget_tick()
+        except Exception as e:
+            print(f"  [自動抽出] エラー: {e}", flush=True)
 
         try:                                            # JPXの更新見張り（規格書2.7）
             cfg = load_settings()

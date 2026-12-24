@@ -4,6 +4,18 @@
 
 変更のたびに1件書く。書き方は [PROJECT_RULES](PROJECT_RULES.md)。
 
+## 2026-12-24 一覧の8つのボタンと「更新されたら自動で抽出」を足す
+| 項目 | 内容 |
+|---|---|
+| 変えたもの | 新規：`core/listbatch.py`・`core/autoget.py`・テスト2本・`tools/check_listbatch_ui.py`。変更：`core/settings.py`・`core/preferences.py`・`core/runner.py`・`core/bulk.py`・`core/jpxquote.py`・`core/jquote.py`・`app.py`・`templates/index.html`・資料 |
+| 使っている所 | 一括の実行は今までの `run_batch`。`core/jquote.py` の日足の組み立ては `core/jpxquote.py` の `price_rows` に移した（JPXクオート詳細の結果は同じ） |
+| 画面・API・DB・設定・BAT | 画面：一括抽出に枠を1つ足した。API：2本足した。DB：表と列は同じ。一覧のボタンで取ったときだけ、JPX株価情報の日足も株価の表に入る。設定：3つ足した（古い `settings.json` のままで動く）。BAT：変えていない |
+| 出力のファイル名・シート名・列 | 変わらない |
+| 取得先への負荷 | 1ホスト1.5秒・並列なし・403/429 で止まるのは同じ。自動抽出は初めはオフで、オンでも1つの取得先を見るのは20分に1回（下限10分） |
+| 仲良し君・erume | 読む名前と列は同じ |
+| 確かめたこと | TEST_REPORT（2026-12-24） |
+| 戻し方 | この PR を戻す。`data/autoget_state.json` は残っても害はない |
+
 ## 2026-12-23 KI-33（取得済みの銘柄でも待っていた）を直す
 | 項目 | 内容 |
 |---|---|

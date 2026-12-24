@@ -6172,7 +6172,10 @@ def fetch_kabutan_night(job):
     モードキーは互換のため kabutan_night のまま（PTS夜間に加えPTS昼・売買代金・出来高・52週高安も収集）。"""
     payload = {}
     total = 0
+    want = set((getattr(job, "opts", {}) or {}).get("kabutan_items") or KABUTAN_RANKINGS)
     for sheet, (base, schema) in KABUTAN_RANKINGS.items():
+        if sheet not in want:                          # 一括（一覧）は要る表だけ取る
+            continue
         all_rows, seen, stats = [], set(), {}
         last_why = ""
         for page in range(1, KABUTAN_MAX_PAGES + 1):
@@ -6209,7 +6212,7 @@ def fetch_kabutan_night(job):
                                  source="kabutan", url=base)
     job.rows = total
     if total:
-        job.log("success", "株探ランキング（12種）を %d 行取得（遅延の公開値のみ）" % total)
+        job.log("success", "株探ランキング（%d種）を %d 行取得（遅延の公開値のみ）" % (len(payload), total))
     else:
         job.log("warn", "株探ランキングにデータがありませんでした")
     return payload

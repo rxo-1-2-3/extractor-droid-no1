@@ -442,14 +442,7 @@ def _detail_from_json(job, code, opts, payload):
     if hist:
         h = pd.DataFrame(hist)
         payload[f"{code}_時系列"] = h.drop(columns=["証券コード"])
-        rows = []
-        for r in hist:
-            ds = _iso(str(r.get("日付", "")).replace("-", "/"))
-            if not ds:
-                continue
-            rows.append({"date": ds, "open": to_num(r.get("始値")), "high": to_num(r.get("高値")),
-                         "low": to_num(r.get("安値")), "close": to_num(r.get("終値")),
-                         "volume": to_num(r.get("売買高")), "adj_close": None})
+        rows = jq.price_rows(hist)
         if rows:
             n = store.upsert_prices(code, rows, source="J")       # JPX優先で格納
     idx = []

@@ -301,7 +301,7 @@ def run_batch(job, fmt):
             opts.update(extra)
             tickers = batch_child_tickers(job, mode)
             if tickers is None:
-                if custom:
+                if custom or meta.get("ticker_field"):
                     job.log("warn", f"[一括] {label}: 証券コードが要るモードです。"
                                     "画面の証券コード欄に入れてから始めてください（今回は飛ばしました）")
                 else:

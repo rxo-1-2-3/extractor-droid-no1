@@ -151,6 +151,7 @@ quant_sniper/
 │   ├── __init__.py        パッケージの入口。openpyxl の印刷範囲などの不要な警告を出さない設定だけ
 │   ├── acquisition_presets.py 取得設定の保存用検証。資格情報は保存対象の項目に含めない。
 │   ├── alerts.py          イベント駆動アラート（規制・売買停止等をSlack等へ通知）
+│   ├── autoget.py         「更新されたら自動で抽出」。見る先（WATCHES）と決まった時刻（TIMES）を判断して取得を頼む
 │   ├── alphav.py          Alpha Vantage API（alphav）。統一クエリAPIをfunction名で叩き9系統レスポンスを自動DataFrame化。Note/Information/Error検知で停止。要APIキー
 │   ├── assoc.py           3色アソシエーション・エンジン（選択/関連/非関連）
 │   ├── automl.py          ホワイトボックスAutoML（sklearn Pipeline＋重要度）
@@ -204,6 +205,7 @@ quant_sniper/
 │   ├── ledger.py          予想台帳の取り込み・集計（的中率＝〇の数÷判定済み件数、損益＝前日終値×騰落率×100株、sr別の的中率）、予想を立てる時点の自動補完（前日終値だけをDBの日足から埋める。PTS等はDBに無いため対象外）、取引後の自動判定（4本値で的中・騰落率・結果。空欄のみ記入・記入済みは検算・15:45前の値は不使用。前場後場別の高安があればストップに触った立会も注記）
 │   ├── lendstore.py       日証協「株券等貸借取引状況（週間）」の銘柄別明細を積んでおく場所。
 │   ├── limitexpand.py     制限値幅の拡大（2営業日連続で該当した銘柄の、翌営業日の値幅）。
+│   ├── listbatch.py       「ストップ高ストップ安予想 一覧」の8つの一括モードの定義（データだけ）
 │   ├── manifest.py        取得記録（manifest）。1回の実行で保存したファイルの一覧を JSON で残す。
 │   ├── market225.py       nikkei225jp.com（日本・米国市場＝独立ソース）の取得・解析・保存。5形式のJS文字列をevalせず括弧深度走査で読む＋f=1差分圧縮の復元。確定URL10本＋URL要検証（2026-11時点、404分を含む）を登録。既存のprices/margins/indicatorsには一切書かず market_* テーブルへ。意味未確定の列は c00.. / payload(JSON) で保持
 │   ├── massive.py         Massive API（massive）。api.massive.comのREST（158+）。header/query認証・next_urlページ送り・results表化とmetaシート分離。要APIキー
@@ -380,6 +382,7 @@ quant_sniper/
 │   ├── test_audit_fixes.py 監査で挙がった事故を、実際の処理に通して起きないようにする。
 │   ├── test_audit_kinds.py 抽出先台帳の「気になる点」の分け方（直すもの・整形版で解決・取得先のデータの形・異常ではない）。
 │   ├── test_audit_sources.py 全抽出先の棚卸しツール。
+│   ├── test_autoget.py    「更新されたら自動で抽出」（core/autoget.py）の判断・状態・API。通信しない。
 │   ├── test_batch_clock.py 一括抽出の合計経過時間（サイトが切り替わってもリセットしない）。
 │   ├── test_batch_stop.py ストップ高・ストップ安予想専用の一括（batch_stop / batch_stop_pre）。
 │   ├── test_build_manual.py 取説の見出しの飛び先とページの中のリンク（GitHub と同じ名前・飛び先の無いリンク・同じタブ）。読むだけ。
@@ -429,6 +432,7 @@ quant_sniper/
 │   ├── test_launcher_e2e.py 本体を一時フォルダで本当に起動して、起動・二重起動・点検・終了・取得中の終了・ポート使用中・起動失敗・子プロセスの片付け・同時2回・別フォルダを確かめる。
 │   ├── test_lei.py        JPX-LEI 全件ファイルの読み取りと差分（tools/lei_import.py）。
 │   ├── test_limitexpand.py 制限値幅の拡大（2営業日連続の判定）。
+│   ├── test_listbatch.py  一覧の8つの一括モードと、JPX株価情報だけで JPXクオート詳細 と同じ値がそろうこと。
 │   ├── test_log_fixes_20261212.py 2026-12-12 の実行ログで見つかった個別の失敗。
 │   ├── test_manifest_results.py 取れなかったものを記録に残す。
 │   ├── test_market_regressions.py 市場データの取り込みとJPXの日付のテスト（通信しない）
@@ -493,6 +497,7 @@ quant_sniper/
     ├── check_fields_ui.py 「抽出する項目を選ぶ」と「途中から再開」を実ブラウザで確かめる。
     ├── check_gate_ui.py   設定でオンにしたモードが、一括抽出の画面にちゃんと出るかを実ブラウザで見る。
     ├── check_jpxquote_ui.py JPX株価情報の「日足の日付」パネルを実ブラウザで動かして確かめる。
+    ├── check_listbatch_ui.py 一覧の8つのボタンと自動抽出の入り切りを実ブラウザで動かして確かめる。
     ├── check_weekly_ui.py 週次トリガーの画面を実ブラウザで確かめる。
     ├── crawl_diff.py      サイトのクロール結果と、今の取得先を突き合わせる。
     ├── db_quarantine.py   pricesの不正な行（休場日の埋め草・壊れた行・取引日の欠損日）を「scan→判定列で承認→check→--applyでバックアップ後に隔離→restoreで戻す」で片付ける保守ツール（隔離した行は _prices_quarantine 表に全列JSONで残す）
@@ -507,7 +512,7 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **207個**（`app.py`・`cli.py` ほか直下2個、`core/` の93個、`tools/` の25個、`tests/` の87個）。
+Pythonファイルは合計 **212個**（`app.py`・`cli.py` ほか直下2個、`core/` の95個、`tools/` の26個、`tests/` の89個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
@@ -604,6 +609,14 @@ quant_sniper/
 | `catalog` | 日付指定DL | catalog | 不要 | なし | JPX配布ファイル目録(`core/data/jpx_catalog.csv`)を索引に、ほしい日付・期間・種類を選んで実在ファイルを直DL（公式のみ・1.5秒厳守・取得済みスキップ）。専用ページ `/catalog` で操作 |
 | `batch_stop` | ストップ予想 大引け後 | batch | 不要 | なし | ストップ高安予想の材料を大引け後にまとめて取得（jlist→jpx→jindex→jax→tdnet→jpxquote）。jpx・jax は`batch_items` で項目を絞る。jpxquote には内国株式（`batch_tickers: domestic`）を渡す。DB書き出しはしない |
 | `batch_stop_pre` | ストップ予想 予想直前 | batch | 不要 | なし | 翌朝、予想の直前に夜の間に出た値だけを取り直す（jpx→jax→tdnet→jpts）。TDnetは前営業日〜今日、Japannext詳細は前営業日のFSA四本値（夜・昼）が出るまで待つ。DB書き出しはしない |
+| `batch_list` | 一覧 一括 | batch | 証券コード欄（空なら2つだけ飛ばす） | なし | 一覧の全部を、押した時点の内容でまとめて取得。最後にPTSまとめ・横結合マスターを作る。順番は `pts→kabutan_night→tvscan→tdnet→taisyaku→karauri→jpxnews→odx→jax→jpts→jpxquote→jpxdetail→merge_pts→merge`。定義は `core/listbatch.py` |
+| `batch_list_evening` | 一覧 夕方 | batch | 証券コード欄（空なら2つだけ飛ばす） | なし | 18:30以降の目安。日証金・空売り機関・ODX・JAX・Japannextの昼の確定分・信用残・JPXニュース・TDnet→まとめ。順番は `pts→kabutan_night→tdnet→taisyaku→karauri→jpxnews→odx→jax→jpts→jpxquote→merge_pts→merge`。定義は `core/listbatch.py` |
+| `batch_list_morning` | 一覧 翌朝 | batch | 証券コード欄（空なら2つだけ飛ばす） | なし | 6:00以降の目安。株探の夜・Japannextの夜の確定分・JAX・ODX・日証金・空売り機関・前営業日からのTDnet・JPX銘柄詳細→まとめ。順番は `kabutan_night→tdnet→taisyaku→karauri→jpxnews→odx→jax→jpts→jpxquote→jpxdetail→merge_pts→merge`。定義は `core/listbatch.py` |
+| `batch_list_am_open` | 一覧 前場の始まり | batch | 証券コード欄（空なら2つだけ飛ばす） | なし | 9:20以降の目安（JPXは15分・TradingViewは20分遅れ）。PTS（Japannext・JAX・株探の昼）・TradingView・TDnet・JPX株価情報（証券コード欄の銘柄）→まとめ。順番は `pts→kabutan_night→tvscan→tdnet→jax→jpts→jpxquote→merge_pts→merge`。定義は `core/listbatch.py` |
+| `batch_list_am_close` | 一覧 前場の終わり | batch | 証券コード欄（空なら2つだけ飛ばす） | なし | 11:50以降の目安。PTS（Japannext・JAX・株探の昼）・TradingView・TDnet・JPX株価情報（証券コード欄の銘柄）→まとめ。順番は `pts→kabutan_night→tvscan→tdnet→jax→jpts→jpxquote→merge_pts→merge`。定義は `core/listbatch.py` |
+| `batch_list_pm` | 一覧 後場（始まり〜終わり） | batch | 証券コード欄（空なら2つだけ飛ばす） | なし | 12:50〜15:30の間、押した時点の値。PTS（Japannext・JAX・株探の昼）・TradingView・TDnet・JPX株価情報（証券コード欄の銘柄）→まとめ。順番は `pts→kabutan_night→tvscan→tdnet→jax→jpts→jpxquote→merge_pts→merge`。定義は `core/listbatch.py` |
+| `batch_list_close` | 一覧 大引け | batch | 証券コード欄（空なら2つだけ飛ばす） | なし | 15:50以降の目安。PTS（Japannext・JAX・株探の昼）・TradingView・TDnet・JPX株価情報（証券コード欄の銘柄）→まとめ。順番は `pts→kabutan_night→tvscan→tdnet→jax→jpts→jpxquote→merge_pts→merge`。定義は `core/listbatch.py` |
+| `batch_list_after` | 一覧 大引け後 | batch | 証券コード欄（空なら2つだけ飛ばす） | なし | 17:00以降の目安。PTS昼の最終値・TradingView・JPX株価情報・TDnet・空売り機関・JPXニュース→まとめ。順番は `pts→kabutan_night→tvscan→tdnet→karauri→jpxnews→jax→jpts→jpxquote→merge_pts→merge`。定義は `core/listbatch.py` |
 | `batch_custom` | カスタム一括 | batch | 不要 | なし | 好きなモードを選び、選んだ順に1つずつ取る（`batch_include` の順）。選べるのは一括・日付指定DL・サイト調査・RSSを探す・フィボナッチ以外の全モード（`CUSTOM_EXCLUDE`）。何も選ばなければ何も取らない（`require_include`）。証券コードが要るモードは、画面の証券コード欄に入れたときだけ取る。組み合わせは取得プリセット（`acquisition_presets`）に名前を付けて保存できる。DB書き出しはしない |
 | `jscc_disclosure` | 参照資料 JSCC 定量開示 | bulk | 不要 | なし | 制度・開示資料の掲載場所を控える（既定オフ）。設定 `jpxref_enabled` |
 | `kabutan_warn` | 株探 株価注意報 | bulk | 不要 | なし | 株探の株価注意報（決算発表予定・信用残の増減ランキング・寄与度など約40種）。名前はトップのリンクから取る。遅延の公開値のみ・既定オフ（株探ランキングと同じ有効化）。設定 `kabutan_enabled` |
@@ -1035,6 +1048,44 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 - 4228 積水化成品工業は「後場にS高」、7794・3909・3858 は「前場にS安／後場にS安」と立会まで出た
 - 残り300行は日付が合わないためDBの日足に回る（1日分のstqしか渡していないため）
 
+### 9-5c 更新されたら自動で抽出（`core/autoget.py`・2026-12-24）
+
+9-6 の見張り（JPXのRSS）とは別の機能。既定オフ。`app.py` の `_scheduler_loop` から `_autoget_tick()` を呼ぶ。
+
+**更新を見る先**（時間帯の中だけ、`autoget_interval_min` 分ごと。既定20・下限10）
+
+| 見る先 | 見る時間帯 |
+|---|---|
+| TDnet適時開示 | 07:00〜23:30 |
+| JPXニュース | 08:00〜20:00 |
+| 日証金 | 08:00〜13:30・16:00〜23:50 |
+| 空売り機関（karauri.net） | 17:00〜23:50 |
+| ODX 日報・信用残 | 08:00〜10:00・16:00〜23:50 |
+| JapanAlternativeX デイ | 07:00〜10:00 |
+| JapanAlternativeX ナイト・信用残 | 16:30〜23:50 |
+| Japannext 昼の確定分・信用残 | 17:00〜23:50 |
+| Japannext 夜の確定分 | 02:00〜13:00 |
+
+**決まった時刻に取るもの**（1日1回。取引時間中ずっと動く値は「更新」を見分けられないため）
+
+| 時刻 | 取るもの |
+|---|---|
+| 06:20 | 株探ランキング・PTSまとめ・横結合マスター |
+| 09:20 | Japannext PTS・株探ランキング・TradingViewスクリーナー・Japannext 詳細 |
+| 11:50 | Japannext PTS・株探ランキング・TradingViewスクリーナー・Japannext 詳細・PTSまとめ・横結合マスター |
+| 12:50 | Japannext PTS・株探ランキング・TradingViewスクリーナー・Japannext 詳細 |
+| 15:50 | Japannext PTS・TradingViewスクリーナー・Japannext 詳細・PTSまとめ・横結合マスター |
+| 16:50 | Japannext PTS・株探ランキング・Japannext 詳細 |
+| 20:40 | PTSまとめ・横結合マスター |
+
+- 軽いページか一覧を1回見て、前と違っていたら、その取得先だけを取る。はじめて見たときは「更新あり」とみなして1回取る
+- 失敗したら3回まで。403・429 を受けた取得先は、その日は見に行かない（理念1）
+- ほかの取得が動いている間は始めず、終わってから取る
+- 銘柄は `autoget_codes`。空なら JPX株価情報・JPX銘柄詳細 は取らない。200件を超えると、JPX株価情報は 15:50 の1回だけ、JPX銘柄詳細は取らない
+- 状態は `data/autoget_state.json`（消すと、次は「はじめて」と同じ動き）
+
+【未確認】本物の取得先での見分け方と、各サイトの更新時刻（時間帯は公表の目安からの推測）。
+
 ### 9-6 JPXの更新見張り（`core/watch.py`）
 
 監視元（既定）は**JPXサイト更新情報のRSS** `https://www.jpx.co.jp/rss/site-updates.xml`【実物確認：2026-11-17 のRSSで52件すべて解析、ルール当たり30件（`jpx`/`taisyaku`/`jlist`）】。`watch_url` にHTMLの `https://www.jpx.co.jp/site-updates/index.html`（静的HTML・日付/分類/タイトル/リンク入り【実物確認：2026/10/30 のHTMLで50件解析】）を入れても同じ関数で読める。
@@ -1085,7 +1136,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 
 ---
 
-## 第10章 API一覧（`app.py`、全144本）
+## 第10章 API一覧（`app.py`、全146本）
 
 | パス | 方法 | 送るもの | 返るもの |
 |---|---|---|---|
@@ -1112,6 +1163,8 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 | `/api/start` | POST | `{mode, tickers, options}` | `{job_id, count}`。実行中なら 409 |
 | `/api/trigger` | POST | `{ts, dataset, email, nonce, device, sig}`（member_front/Apps Scriptから。HMAC署名） | `{ok, job_id, accepted, dataset}`。検証失敗は 400/403/409/429。データセット→実モード対応は `core/remote.py` のみが保持・結果はGoogle保存(gsave)でバックグラウンド起動・全経路を`audit`へ記録 |
 | `/api/audit` | GET | `?limit=`（既定200・最大1000） | `{rows:[...]}` 遠隔トリガーの実行履歴（誰・端末・IP・時刻・結果）。S2導入後は管理者限定 |
+| `/api/autoget` | POST | `{"enabled": true/false, "codes": ["7203", ...]}`（どちらも省略できる） | 「更新されたら自動で抽出」の入り切りと、使う銘柄を保存する。返るのは status と同じ形。コードの形をしていないものは捨てる。`enabled` が true・false でなければ 400 |
+| `/api/autoget/status` | GET | なし | 「更新されたら自動で抽出」の今の状態。`{enabled, codes(件数), heavy_codes, watches:[{label, windows, checked_at, ran_at, result}], times:[{time, label, ran_at, result}]}`。通信しない |
 | `/api/status/<job_id>` | GET | なし | 進み具合 |
 | `/api/stop/<job_id>` | POST | なし | `{ok: true}` |
 | `/api/shutdown` | POST | ヘッダ `X-EDN1-Token`（run/server.json の合言葉）、`{stop_jobs}` | 本体を安全に止める（stop_all.bat から）。合言葉が違えば 403。取得中で stop_jobs が無ければ 409 と `jobs`。受け付けたら 202。以後は新しい取得を始めず（POSTは503）、取得の保存と取得記録の書き出しが済んでから本体が自分で終わる |
@@ -1242,7 +1295,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 
 `scan_base`/`scan_js`/`scan_seeds`/`scan_max_pages`/`scan_depth`：サイト調査(`sitescan`)の設定。画面では「サイト調査を有効化」直下のパネル（基点URL=福証/札証/名証/任意、JS描画トグル、ページ上限、深さ）から渡す。`scan_base` 未指定で福証。
 
-`batch_include`：一括モード（`batch`/`batch_jpx`/`batch_pts`/`batch_stop`/`batch_stop_pre`/`batch_custom`）で**実行する子モードを選ぶ**。`batch_custom` は必須で、渡した順に実行する（画面では選んだ順に番号が付く）。実行したいモードキーのリスト（例 `["jpx","taisyaku"]`）を渡すと、そのバッチの構成のうち選ばれたものだけを元の順序で実行する（`core/runner.run_batch`）。未指定または全選択なら従来どおり全項目。画面では実行ログ付近の「一括で取得する項目を選ぶ」のチェックで指定（全チェック時は送らない）。
+`batch_include`：一括モード（`batch`/`batch_jpx`/`batch_pts`/`batch_stop`/`batch_stop_pre`/`batch_list` で始まる8つ/`batch_custom`）で**実行する子モードを選ぶ**。`batch_custom` は必須で、渡した順に実行する（画面では選んだ順に番号が付く）。実行したいモードキーのリスト（例 `["jpx","taisyaku"]`）を渡すと、そのバッチの構成のうち選ばれたものだけを元の順序で実行する（`core/runner.run_batch`）。未指定または全選択なら従来どおり全項目。画面では実行ログ付近の「一括で取得する項目を選ぶ」のチェックで指定（全チェック時は送らない）。
 
 ---
 ## 第11章 コマンド（`cli.py`、サブコマンド10つ）
@@ -1371,6 +1424,9 @@ python cli.py schedule --at 15:20,16:50 --modes taisyaku,jpx
 | watch_interval_min | 20 | 見に行く間隔（分）。10分より短くはならない |
 | watch_url |  | 監視先。空ならサイト更新情報（`core/watch.py` の既定）。RSSのXMLも可 |
 | watch_autorun | true | 当たった更新のモードを自動実行する（オフなら記録だけ） |
+| autoget_enabled | false | 「ストップ高ストップ安予想 一覧」の取得先を順に見て、更新されていたらそこだけ取る。本体を起動している間だけ動く |
+| autoget_interval_min | 20 | 更新を見に行く間隔（分）。10分より短くはならない |
+| autoget_codes | [] | 自動抽出で JPX株価情報・JPX銘柄詳細 を取る銘柄。空ならこの2つは自動では取らない。200件を超えると、JPX株価情報は 15:50 の1回だけ、JPX銘柄詳細は自動では取らない |
 | ewscan_enabled | true | 「エリオット波動スキャン」モードを使う（オンで画面に出て、実行できる） |
 | kabutaiw_enabled | true | 「株券等貸借 週間（日証協）」モードを使う（オンで画面に出て、実行できる） |
 | kabutaiw_weeks | 1 | 株券等貸借：さかのぼる週数（さかのぼる週数（1〜52）） |
