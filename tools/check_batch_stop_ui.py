@@ -2,7 +2,8 @@
 
 画面のJSは単体テストでは動かないので、Chromiumで実際に開いて
   ・「ストップ高安予想 専用」のボタンが2つ出る
-  ・選ぶと一括の項目一覧がその構成（7件・2件）だけに入れ替わる
+  ・選ぶと一括の項目一覧がその構成（core/settings.py の batch_modes）だけに入れ替わる
+    （2026-12-24：構成を書き写していたため、構成を変えたあと NG になっていた。設定から読むようにした）
   ・外したチェックが、モードを行き来しても外れたまま残る
   ・実行時に送られるJSONの mode と batch_include が合っている
 を見る。送信は /api/start を差し替えて受け取るだけで、外部へは何も飛ばさない。
@@ -23,6 +24,7 @@ def main() -> int:
     from werkzeug.serving import make_server
 
     from app import app
+    from core.settings import MODES
 
     server = make_server("127.0.0.1", 0, app)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -55,11 +57,11 @@ def main() -> int:
 
             page.click('.mode[data-mode="batch_stop"]')
             got = labels(page)
-            want = ["jlist", "jpx", "jindex", "jax", "jpts", "tdnet", "jpxquote"]
+            want = list(MODES["batch_stop"]["batch_modes"])
             if got != want:
                 problems.append(f"大引け後の項目一覧が {got}（期待 {want}）")
 
-            # 重い jpxquote を外して実行 → batch_include に残り6件が入る
+            # 重い jpxquote を外して実行 → batch_include に残りが入る
             page.uncheck('.bchk[value="jpxquote"]')
             page.click("#start")
             page.wait_for_timeout(400)
@@ -74,7 +76,7 @@ def main() -> int:
                     problems.append(f"batch_include が {inc}")
 
             page.click('.mode[data-mode="batch_stop_pre"]')
-            if labels(page) != ["jpts", "jax"]:
+            if labels(page) != MODES["batch_stop_pre"]["batch_modes"]:
                 problems.append(f"予想直前の項目一覧が {labels(page)}")
 
             page.click('.mode[data-mode="batch_stop"]')

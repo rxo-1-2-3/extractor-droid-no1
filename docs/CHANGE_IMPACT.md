@@ -4,6 +4,19 @@
 
 変更のたびに1件書く。書き方は [PROJECT_RULES](PROJECT_RULES.md)。
 
+## 2026-12-24 KI-34・KI-35・KI-36（原本の版・原本を読んだだけの銘柄の待ち・確かめる道具）を直す
+| 項目 | 内容 |
+|---|---|
+| 変えたもの | `core/cache.py`（`find`：その日のいちばん新しい版）、`core/bulk.py`（`_save_raw`・`_same_raw`：同じ中身の版を増やさない）、`core/jpxquote.py`・`core/jquote.py`（原本を読んだだけの銘柄では待たない）、`tools/check_batch_stop_ui.py`（構成を設定から読む）、`tests/test_raw_reuse_newest.py`（新規）、資料 |
+| 使っている所 | `cache.find`・`cache.load`：`core/bulk.py`（TOPIX区分）・`core/jaxquote.py`・`core/jpxdetail.py`・`core/jpxquote.py`・`core/jquote.py`・`core/kabutaiw.py`。`_save_raw`：原本を保存する全モード。一覧のボタン（`core/listbatch.py`）の JPX株価情報 |
+| 画面・API・DB・設定・BAT | 変わらない |
+| 出力のファイル名・シート名・列 | 変わらない |
+| 原本 | 同じ日に中身が違えば、今までどおり時刻つきの版で両方残す。読むのはその日のいちばん新しい版（前は最初の版）。同じ中身を保存し直すと、その原本の更新時刻が今になる（新しいファイルは作らない）。版が1つの日は今までと同じ |
+| 取得先への負荷 | 増えない。通信した銘柄のあとは今までどおり1.5秒以上待つ。待たなくなったのは通信しなかった銘柄のあとだけ。`_throttle` は触っていない |
+| 仲良し君・erume | 読む名前と列は同じ。一覧の場中のボタンのあとに取った JPX株価情報が、その時点の値になる |
+| 確かめたこと | TEST_REPORT（2026-12-24 KI-34〜36） |
+| 戻し方 | この PR を戻す |
+
 ## 2026-12-24 一覧の8つのボタンと「更新されたら自動で抽出」を足す
 | 項目 | 内容 |
 |---|---|
