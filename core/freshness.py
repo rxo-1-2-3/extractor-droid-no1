@@ -13,6 +13,8 @@
 理念1: 間隔は10分より短くしない。1日 MAX_TRIES 回まで。その日が終わったらやめる。
        403・429（アクセス制限）のときは取り直さない。ほかの取得が動いている間は待つ。
 
+いつもと違う中身（行が急に減った・列が無い）は core/oddshape.py が見て、同じ仕組みで4回まで取り直す。
+
 状態は data/stale_state.json に残す（起動し直しても続きから）。
 """
 
@@ -222,6 +224,10 @@ def check(job, payload, now=None):
             want = expected(list_mode, now, rule)
             out[sheet] = _judge(state, mode, sheet, how, want, name, df, now, ready)
         _save(state)
+        from . import oddshape                          # 行が急に減った・いつもの列が無い も取り直す
+        tables = {s: df for s, (_n, df) in names.items() if s != "エラー"}
+        odd = oddshape.check(job, tables, now, skip={s for s, why in out.items() if why})
+        out = {**{s: "" for s in tables}, **out, **odd}
     notes = ready.pop("_note", {})
     for sheet, text in notes.items():
         job.log("info", f"{sheet}: {text}")
@@ -234,7 +240,7 @@ def check(job, payload, now=None):
     job.fresh_ready = {job.mode: {s: t for s, t in ready.items() if out.get(s)}} if out else {}
     for sheet, why in out.items():
         if why:
-            job.log("warn", f"{sheet}: まだ更新されていません（{why}）")
+            job.log("warn", f"{sheet}: {why}" if sheet in odd else f"{sheet}: まだ更新されていません（{why}）")
 
 
 def retry_opts(mode, sheets):
@@ -366,5 +372,10 @@ def status(cfg, now=None):
                              "site": MODES[mode]["label"], "sheet": sheet, "why": why,
                              "tries": int(p.get("tries") or 0), "last_at": p.get("last_at", ""),
                              "next_at": nxt})
+    from . import oddshape
+    for key, o in oddshape.given_up(now.date().isoformat()):
+        rows.append({"button": LIST_MODES[key]["label"].replace("一覧 ", ""), "site": o["site"],
+                     "sheet": o["sheet"], "why": o["why"], "tries": o["n"] - 1, "last_at": o["at"],
+                     "next_at": "もう取り直しません"})
     return {"retry_enabled": bool(cfg.get("stale_retry_enabled", True)), "retry_min": _every(cfg),
             "pending": rows}

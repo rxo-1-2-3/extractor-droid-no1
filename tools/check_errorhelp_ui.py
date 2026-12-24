@@ -103,6 +103,9 @@ def main() -> int:
             expect("更新待ち", page.inner_text("#staleBox"), ["15分ごと", "銘柄別残高一覧", "2026-12-23 の分でした", "19:00"])
             page.evaluate("() => ErrorHelp.job(document.getElementById('errorHelp'), 'now')")
             page.wait_for_selector("#errorHelp .eh-item")
+            if page.evaluate("() => { const y = s => document.querySelector(s).getBoundingClientRect();"
+                             " return y('#errorHelp').top < y('#log').bottom; }"):
+                problems.append("エラーの表が、ログの下に無い")
             if page.locator("#errorHelp .eh-item").count() != 2:
                 problems.append("取得が終わった画面の、失敗の件数が違う")
             if shots:

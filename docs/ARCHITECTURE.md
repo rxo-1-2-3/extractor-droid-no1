@@ -43,6 +43,8 @@ health_check.bat → tools/launcher.py health（何も変えない・取得先�
 
 更新待ち：`core/runner.py` が取得を1つ終えるたびに `core/freshness.py` の `check` で日付（狙う日の分が出る見込みの時刻 `PUBLISH` と比べる）か中身を見る → 全部終わったら `register` が `data/stale_state.json` に書く → `_autoget_tick` が `tick` を呼び、15分たっていれば同じ一括モードを、古かったファイルだけに絞って動かす。
 
+いつもと違う中身：`check` の中から `core/oddshape.py` を呼び、`data/shape_state.json` にある前の3日分の行数と列に比べる。違っていれば更新待ちと同じ流れで取り直す（4回まで）。
+
 エラーの中身：`core/runner.py` → `core/errorhelp.py` の `capture`（取得記録に失敗を足す）→ 画面が `/api/errors/detail` を読む → `load` が取得記録・抽出先台帳・保存済みの出力から答える（通信しない）。
 
 ## ほかのツールとの関係
