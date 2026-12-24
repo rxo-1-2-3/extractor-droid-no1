@@ -2301,12 +2301,23 @@ def _autoget_start(mode, opts, on_finish):
     return job
 
 
+def _stale_start(mode, opts, codes):
+    """更新待ちの取り直しを1本始める。証券コードは、はじめに取ったときのものを使う。"""
+    if jobmod.CLOSING.is_set() or jobmod.running_job():
+        return None
+    job = jobmod.create(mode, list(codes) or ["BULK"], {**_build_opts({}), **opts})
+    threading.Thread(target=run_job, args=(job,), daemon=True).start()
+    return job
+
+
 def _autoget_tick():
     from datetime import datetime
 
-    from core import autoget
+    from core import autoget, freshness
     from core.utils import is_business_day
     cfg = load_settings()
+    if not jobmod.running_job() and freshness.tick(cfg, datetime.now(), _stale_start):
+        return
     if not cfg.get("autoget_enabled") or jobmod.running_job():
         return
     autoget.tick(cfg, datetime.now(), _autoget_start, is_business=is_business_day)
@@ -2315,13 +2326,19 @@ def _autoget_tick():
 @app.get("/api/autoget/status")
 def api_autoget_status():
     """自動抽出がオンか、取得先ごとに最後に見た時刻・最後に取った時刻・結果を返す。"""
-    from core import autoget
-    return jsonify(autoget.status(load_settings()))
+    return jsonify(_autoget_status())
+
+
+def _autoget_status():
+    from core import autoget, freshness
+    cfg = load_settings()
+    return {**autoget.status(cfg), **freshness.status(cfg)}
 
 
 @app.post("/api/autoget")
 def api_autoget_save():
-    """自動抽出の入り切り。body: {"enabled": true/false, "codes": ["7203", …]}（どちらも省略できる）"""
+    """自動抽出の入り切り。body: {"enabled": true/false, "codes": ["7203", …], "cancel_pending": true}
+    （どれも省略できる。cancel_pending は、更新待ちの取り直しを全部やめる）"""
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
         return jsonify({"error": "JSONオブジェクトで指定してください"}), 400
@@ -2339,8 +2356,10 @@ def api_autoget_save():
         save_settings(validate_preferences(patch))
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
-    from core import autoget
-    return jsonify(autoget.status(load_settings()))
+    if body.get("cancel_pending") is True:
+        from core import freshness
+        freshness.cancel()
+    return jsonify(_autoget_status())
 
 
 _ticker = {"at": 0.0, "items": []}
@@ -2790,6 +2809,17 @@ def api_errors_urls():
     except ValueError:
         limit = 500
     return jsonify({"errors": store.fetch_errors(job, limit)})
+
+
+@app.get("/api/errors/detail")
+def api_errors_detail():
+    """取れなかったファイルの詳しい中身と、代わりのファイル。`?job=<id>` でその取得の分だけ。通信しない。"""
+    from core import errorhelp
+    try:
+        days = max(1, min(int(request.args.get("days", 14) or 14), 90))
+    except ValueError:
+        days = 14
+    return jsonify(errorhelp.load(days=days, job_id=request.args.get("job") or ""))
 
 
 @app.post("/api/errors/clear")

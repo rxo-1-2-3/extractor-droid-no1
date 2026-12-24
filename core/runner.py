@@ -299,6 +299,13 @@ def run_batch(job, fmt):
             # モード別の追加指定（例: TDnet は前営業日〜今日、Japannext は前営業日の分を待つ）
             extra = batch_opts.get(mode) or {}
             opts.update(extra)
+            if meta.get("ticker_field"):
+                opts["list_mode"] = job.mode     # 更新されていたかを見る基準（core/freshness.py）
+            late = (job.opts.get("fresh_items") or {}).get(mode)
+            if late:                             # 更新待ちの取り直し：そのファイルだけ取る
+                from . import freshness
+                opts.pop("jpts_require_prev", None)
+                opts.update(freshness.retry_opts(mode, late))
             tickers = batch_child_tickers(job, mode)
             if tickers is None:
                 if custom or meta.get("ticker_field"):
@@ -322,6 +329,8 @@ def run_batch(job, fmt):
             child.stop_flag = job.stop_flag  # 親の停止要求を子へ引き継ぐ
             job.child = child               # スナップショットでこの子の進捗を親に映す
             run_job(child)                  # 同期実行（内部ジョブ）
+            job.fresh_result = {**(getattr(job, "fresh_result", None) or {}),
+                                **(getattr(child, "fresh_result", None) or {})}
             results.append({"ステップ": label, "状態": child.state,
                             "行数": child.rows, "ファイル": os.path.basename(child.file or "")})
             lvl = "success" if child.state == "done" else "warn"
@@ -484,6 +493,12 @@ def _run_job_tracked(job):
     finally:
         if child:
             manifest.leave_child()
+        else:
+            try:
+                from . import freshness
+                freshness.register(job, load_settings())
+            except Exception as e:
+                job.log("warn", f"更新待ちの登録をスキップ: {str(e)[:60]}")
         path = manifest.finish(job)
         if path:
             try:
@@ -538,6 +553,16 @@ def _run_job_impl(job):
             # 終わったら「全体」に合わせる。以前は 1/1 に上書きしていて、
             # 4504銘柄を処理したのに画面だけ「1 / 1」と出ていた
             _settle_progress(job)
+            try:                                   # まだ更新されていない中身なら、あとで取り直す
+                from . import freshness
+                freshness.check(job, payload)
+            except Exception as e:
+                job.log("warn", f"更新の確認をスキップ: {str(e)[:60]}")
+            try:                                   # 取れなかった表を、理由つきで取得記録に残す
+                from . import errorhelp
+                errorhelp.capture(job, payload)
+            except Exception as e:
+                job.log("warn", f"失敗の記録をスキップ: {str(e)[:60]}")
             try:
                 # 列名に改行・全角半角の混在・空白があるシートに、整えた版を
                 # 「<元の名前>_整形」として足す。**元のシートは触らない**
@@ -621,6 +646,11 @@ def _run_job_impl(job):
     except Exception as e:
         job.log("error", f"処理が中断しました: {e}")
         job.log("error", traceback.format_exc(limit=3))
+        try:
+            from . import errorhelp
+            errorhelp.capture(job, {}, crashed=str(e))
+        except Exception:
+            pass
         job.finish("error", str(e)[:200])
     finally:
         _write_lineage(job)

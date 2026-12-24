@@ -54,7 +54,7 @@ def test_更新されたときだけ取る(env):
     assert env.tick(at("18:30")) is None and env.probes == 2         # 見たが変わっていない
     env.sig = "B"
     assert env.tick(at("19:00")) == "x"
-    assert [s[:2] for s in env.started] == [("taisyaku", {"a": 1})] * 2
+    assert [s[:2] for s in env.started] == [("taisyaku", {"a": 1, "list_mode": "batch_list_evening"})] * 2
 
 
 def test_間隔と時間帯と休業日を守る(env):

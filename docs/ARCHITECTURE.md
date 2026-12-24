@@ -41,6 +41,10 @@ health_check.bat → tools/launcher.py health（何も変えない・取得先�
 ## 自動で抽出する流れ（2026-12-24）
 `app.py` の `_scheduler_loop`（20秒ごと）→ `_autoget_tick` → `core/autoget.py` の `tick`（時刻と間かくを見る → 取得先を1回だけ見る → 前と違えば頼む）→ 画面と同じ入口で取得を1つ始める。ほかの取得が動いていれば待つ。一覧の8つのボタンの中身は `core/listbatch.py`、実行は今までの一括と同じ `core/runner.py` の `run_batch`。
 
+更新待ち：`core/runner.py` が取得を1つ終えるたびに `core/freshness.py` の `check` で日付か中身を見る → 全部終わったら `register` が `data/stale_state.json` に書く → `_autoget_tick` が `tick` を呼び、15分たっていれば同じ一括モードを、古かったファイルだけに絞って動かす。
+
+エラーの中身：`core/runner.py` → `core/errorhelp.py` の `capture`（取得記録に失敗を足す）→ 画面が `/api/errors/detail` を読む → `load` が取得記録・抽出先台帳・保存済みの出力から答える（通信しない）。
+
 ## ほかのツールとの関係
 | ツール | 関係 |
 |---|---|

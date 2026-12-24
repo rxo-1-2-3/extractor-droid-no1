@@ -187,6 +187,7 @@ def test_pdのread_excelを直接使うのは新形式だけの所に限る():
         "core/jscc.py",           # openpyxl 指定（xlsxのみ）
         "core/importer.py",       # xlsx の分岐だけ（xls は上で xlrd 直読み）
         "core/bulk.py",           # ODX日報（openpyxl 指定）
+        "core/errorhelp.py",      # 自分の出力xlsx（代わりのファイルとの突き合わせ）
         "app.py",                 # 自分の出力xlsx（feedfind）
     }
     hits = []

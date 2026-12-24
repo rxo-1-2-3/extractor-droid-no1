@@ -1178,6 +1178,17 @@ jpx モードで空売り残高を取るたびに積み、次の2表を足す。
 シートごとに「いちばん新しい記録」でいまの状態を出す（前に失敗しても、そのあと取れていれば出さない）。
 「データの状態」のサブタブにある。
 
+**エラーの中身と、代わりのファイル（2026-12-24）。** 取れなかったものを、くわしく出す。
+
+- 出す所：一括抽出の画面（取得が終わると自動で、その取得の分）と「取れなかった項目」（`/fetch-results`）
+- 1件ごとに：ファイル名・サイト名・URL・エラー・日時・列と中身の例（前に取れた表から。無ければ抽出先台帳の列名だけ）
+- 代わりのファイル（3つまで）：ファイル名・サイト名・URL・列がそろう割合・値が同じ割合・足りない列・注意
+- 候補は、同じ種類のデータとして手で決めた組（`core/errorhelp.py` の `FAMILIES`・18組）からだけ選ぶ。組に無いものは「代わりになるファイルは見つかりませんでした」と出す（例：日証金の銘柄別残高一覧）
+- 列がそろう割合＝取れなかった表の列のうち、代わりに同じ意味の列がある割合。列名の言い換え（seccode＝証券コード など）は `_SAME`
+- 値が同じ割合＝同じ日に両方取れていた保存済みの表を、証券コードで突き合わせて数える。その組が手元に無ければ「まだ比べられません」と出し、推測の数字は出さない
+- 見るだけで、代わりを自動で取りに行くことはしない。通信しない
+- API：`/api/errors/detail`
+
 **日付指定DLの日付の読み違いを直した。** `8103-260303.pdf`（安定操作届出書）を「2081年3月」と読んでいた。
 4桁の証券コードを年月（YYMM）と見ていたため。6桁の年月日（YYMMDD）を先に見るようにした
 （`261211-m.pdf`・`261209.xls` も日付で引けるようになった）。
@@ -1828,10 +1839,10 @@ Japannext の **U-Market（DAYU）は制限値幅が東証の約2倍**（同社�
 | `core/jpcal.py` | 122 | 東京証券取引所の休場日カレンダー（外部ライブラリなし・ネット通信なし） |
 | `core/nextstep.py` | 118 | いまのDBの中身から「次にやること」を決める |
 | `core/pageguide.py` | 360 | 各ページの使い方説明。共通ヘッダーが page キーで引いて画面上部に出す |
-| `core/preferences.py` | 766 | Settings form schema, validation and safe values for client-side rendering |
-| `core/runner.py` | 672 | ジョブ実行。モードに応じて bulk / browser / local を振り分ける |
+| `core/preferences.py` | 772 | Settings form schema, validation and safe values for client-side rendering |
+| `core/runner.py` | 702 | ジョブ実行。モードに応じて bulk / browser / local を振り分ける |
 | `core/listbatch.py` | 104 | 「ストップ高ストップ安予想 一覧」の8つの一括モードの定義 |
-| `core/settings.py` | 824 | Quant Sniper Engine PRO  /  設定・モード定義 |
+| `core/settings.py` | 827 | Quant Sniper Engine PRO  /  設定・モード定義 |
 | `core/store.py` | 1229 | SQLite 永続化層。理念3(データを失わない)と理念4(二度取りしない)の実体 |
 | `core/utils.py` | 361 | 共通ユーティリティ。正規化・数値変換・日付・待機制御 |
 | `core/version.py` | 179 | いま動いているコードがいつのものかを示す |
@@ -1908,7 +1919,9 @@ Japannext の **U-Market（DAYU）は制限値幅が東証の約2倍**（同社�
 | `core/feedfinder.py` | 341 | 組織のサイトからRSSを探す |
 | `core/remote.py` | 152 | 遠隔トリガー（B層）。member_front(Apps Script) → /api/trigger の検証・監査・起動 |
 | `core/watch.py` | 476 | JPXの更新を見張って、更新された項目だけを自動で取り直す（規格書2.7） |
-| `core/autoget.py` | 324 | 一覧の取得先を見て、更新されていたらそこだけを自動で取る |
+| `core/autoget.py` | 334 | 一覧の取得先を見て、更新されていたらそこだけを自動で取る |
+| `core/freshness.py` | 283 | 取ったものがまだ更新されていなければ、15分ごとに取り直す（更新待ち） |
+| `core/errorhelp.py` | 523 | 取れなかったファイルの中身と、代わりのファイル・合う割合 |
 
 ### その他
 
@@ -1957,6 +1970,7 @@ tools/factcheck.py` | 仕様書（SPEC_PROMPT.md）とコードの食い違い�
 | `tools/check_fields_ui.py` | 「抽出する項目を選ぶ」と「途中から再開」 |
 | `tools/check_jpxquote_ui.py` | JPX株価情報の「日足の日付」 |
 | `tools/check_listbatch_ui.py` | 一覧の8つのボタンと、自動抽出の入り切り |
+| `tools/check_errorhelp_ui.py` | エラーの中身・代わりのファイル・更新待ちの表 |
 | `tools/check_gate_ui.py` | 設定でオンにしたモードが一括抽出の画面に出るか |
 | `tools/check_weekly_ui.py` | 週次トリガーの追加・削除・保存 |
 
@@ -2114,7 +2128,7 @@ JPXのサイト更新情報 `https://www.jpx.co.jp/site-updates/index.html`（�
 - いつ見て、いつ取ったかは、同じ場所の表で見られる。
 - 設定：`autoget_enabled`・`autoget_interval_min`・`autoget_codes`。API：`/api/autoget/status`（今の状態）・`/api/autoget`（入り切りと銘柄の保存）。
 
-**更新を見る先**（時間帯の中だけ、`autoget_interval_min` 分ごと。既定20・下限10）
+**更新を見る先**（時間帯の中だけ、`autoget_interval_min` 分ごと。既定15・下限10）
 
 | 見る先 | 見る時間帯 |
 |---|---|
@@ -2145,6 +2159,26 @@ JPXのサイト更新情報 `https://www.jpx.co.jp/site-updates/index.html`（�
 - ほかの取得が動いている間は始めず、終わってから取る
 - 銘柄は `autoget_codes`。空なら JPX株価情報・JPX銘柄詳細 は取らない。200件を超えると、JPX株価情報は 15:50 の1回だけ、JPX銘柄詳細は取らない
 - 状態は `data/autoget_state.json`（消すと、次は「はじめて」と同じ動き）
+
+### 更新待ちの取り直し（一覧）
+取った時間が早くて、まだ前の日の中身だったとき、そのファイルだけを15分ごとに取り直す。**既定はオン**（自動抽出がオフでも動く）。待っているものは、一括抽出の画面の一覧のボタンの下に表で出る。
+- 設定：`stale_retry_enabled`・`stale_retry_min`
+
+「まだ更新されていない」と分かるもの（毎営業日かならず変わるものだけを見る）：
+
+| 取得先 | ファイル | 見方 |
+|---|---|---|
+| Japannext 詳細 | FSA四本値_昼・FSA日報_株式・FSA四本値_夜 | シート名の日付 |
+| 日証金 | 銘柄別残高一覧・品貸料率一覧 | 申込日・貸借申込日の列 |
+| ODX | ODX日報_株券 | シート名の日付 |
+| JPX株価情報 | JPX株価_現在値 | 日付の列（200銘柄まで） |
+| karauri.net・Japannext PTS・TradingView・株探ランキング | 空売り_新規・全銘柄・TradingView・PTS昼／夜の8表 | 前の営業日に取ったものと中身が1つ残らず同じか |
+
+- 一覧の8つのボタンと自動抽出で取ったものだけを見る。ほかのモードは今までと同じ
+- 古かったファイルだけを `stale_retry_min` 分ごと（既定15・下限10）に取り直し、そろったら PTSまとめ・横結合マスターを作り直す
+- やめるとき：その日が終わったら／40回取り直したら／403・429 を受けたら／「取り直しをやめる」を押したら。「停止」で止めた取得は更新待ちに入れない
+- ツールを起動している間だけ動く。ほかの取得が動いている間は待つ。状態は `data/stale_state.json`
+- 日付の無い表は、はじめて取った日には古いかどうか分からない（比べる相手が無いため）
 
 ## 海外指数・ダウ平均（dow モード）
 S&P Global（spglobal.com）の公式APIから、ダウ平均などの海外指数データを取得する一括抽出モード。1レスポンスに十数個の「ホルダー」（構成銘柄・日次推移・リスク指標など）が入り、**それぞれをシート別**にして既存の一括抽出パイプラインでそのまま xlsx/csv/json に出す。**既存の株価DB（prices等）には一切書かない**（出力ファイルのみ）。
@@ -2736,6 +2770,8 @@ core/jaxquote.py    JAXの株式相場表（PDF）の解析。夜間の四本値
 core/watch.py       JPX更新の見張りと更新項目の自動取り直し（watch）
 core/autoget.py     一覧の取得先の更新を見て自動で抽出（autoget）
 core/listbatch.py   ストップ高ストップ安予想 一覧の8つの一括モード
+core/freshness.py   更新されていなかったものを15分ごとに取り直す
+core/errorhelp.py   取れなかったファイルの中身と、代わりのファイル
 core/explore.py     データ目録・銘柄ステータス・項目の束ね・銘柄×日付の横並び（/explore・/stock）
 core/bysite.py      取得先別DB（JPX/Yahoo/unknownに分けて差分追記・履歴保持）
 core/market225.py   市場データ225（nikkei225jp.com）の取り込み・直接取得・JSパース

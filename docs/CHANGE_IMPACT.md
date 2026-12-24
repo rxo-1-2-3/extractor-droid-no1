@@ -4,6 +4,19 @@
 
 変更のたびに1件書く。書き方は [PROJECT_RULES](PROJECT_RULES.md)。
 
+## 2026-12-24 更新待ちの取り直しと、エラーの中身・代わりのファイルの表示を足す
+| 項目 | 内容 |
+|---|---|
+| 変えたもの | 新規：`core/freshness.py`・`core/errorhelp.py`・`static/error-help.js`・テスト2本・`tools/check_errorhelp_ui.py`。変更：`core/runner.py`・`core/autoget.py`・`core/settings.py`・`core/preferences.py`・`app.py`・`templates/index.html`・`templates/fetch_results.html`・`.gitignore`・`tests/conftest.py`・`tests/test_autoget.py`・`tests/test_xls_and_lending.py`・資料 |
+| 使っている所 | `run_job` は全モードが通る。更新の確認は一覧の8つのボタンと自動抽出だけ。失敗の記録は全モード。どちらも、中で失敗してもログに出すだけで取得は続ける |
+| 画面・API・DB・設定・BAT | 画面：一括抽出と「取れなかった項目」に足した。API：1本足し、自動抽出の2本に項目を足した（今までの項目は同じ）。DB：変えていない。設定：2つ足し、`autoget_interval_min` の初期値を20→15（保存済みの値はそのまま）。BAT：変えていない |
+| 出力のファイル名・シート名・列 | 変わらない。取り直しのときは、古かったファイルだけの出力が、新しい時刻の名前で増える |
+| 取得記録（manifest） | 形は同じ。`results` の「失敗」が今までより多く残る（前は残っていなかった失敗も書くため）。取れなかった項目の画面の件数も増えることがある |
+| 取得先への負荷 | 1ホスト1.5秒・並列なしは同じ。取り直しは古かったファイルだけ・15分に1回（下限10分）・1日40回まで。403・429 を受けたら取り直さない |
+| 仲良し君・erume | 読む名前と列は同じ |
+| 確かめたこと | TEST_REPORT（2026-12-24 更新待ち・エラーの中身） |
+| 戻し方 | この PR を戻す。`data/stale_state.json` は残っても害はない |
+
 ## 2026-12-24 KI-34・KI-35・KI-36（原本の版・原本を読んだだけの銘柄の待ち・確かめる道具）を直す
 | 項目 | 内容 |
 |---|---|
