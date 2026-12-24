@@ -214,6 +214,14 @@ details.adv[open] summary::before{content:"− "}
 .runbar{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 10px}
 .runbar .btn{flex:1 1 auto}
 .listbox{margin:4px 0 12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px}
+.rrep{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.rrep h3{font-size:14px;margin:10px 0 6px}
+.rrep .rwrap{overflow:auto;max-height:60vh}
+.rrep table{border-collapse:collapse;font-size:12px;min-width:100%}
+.rrep th,.rrep td{border:1px solid var(--line);padding:4px 6px;vertical-align:top;text-align:left}
+.rrep td.long{min-width:220px;max-width:520px;word-break:break-all}
+.rrep ol{margin:0;padding-left:18px}
+.rrep small{color:var(--muted,#888)}
 #listBtns .btn{flex:0 0 auto}
 .listbox summary{cursor:pointer}
 .agwrap{overflow-x:auto}
@@ -834,6 +842,13 @@ table.mini th{color:var(--muted);font-weight:500}
         </div>
       </details>
       <div class="log" id="log"><div class="empty">まだログはありません。</div></div>
+      {# 終わったら、その回のエラー（ファイル名・サイト名・URL・列・代替え）と、更新されていなかったものを表で出す #}
+      <div class="rrep" id="runReport" hidden>
+        <div id="rrErrors"></div>
+        <div id="rrStale"></div>
+        <div id="rrPlans"></div>
+        <p><small>全部の記録は <a href="/fetch-results" target="_top">取れなかった項目</a> のページにあります。</small></p>
+      </div>
       <p><a href="/errors" target="_top">エラー表示</a> · <a href="/technical" target="_top">テクニカル分析</a></p>
       <div id="recordsBox" hidden style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
@@ -1720,6 +1735,7 @@ async function start(){
   $("download").disabled = $("retry").disabled = true;
   $("start").disabled = true; $("stop").disabled = false;
   localLog = []; hiddenLogCount = 0; paintLog([]); lastFailed = []; setPill("queued");
+  paintReport(null);
   const opts = collectOptions();
   if (mode.startsWith("batch")) {                         // 一括：選択した項目だけ送る
     const all = document.querySelectorAll(".bchk").length;
@@ -1763,6 +1779,51 @@ async function retryFailed(){
 /* ---------- ポーリング ---------- */
 let pendingPoll = null;
 let hiddenLogCount = 0;
+/* ---------- 終わりのまとめ（エラーと代替え・更新されていないもの・取り直しの予定）---------- */
+function _alts(list, fallback){
+  if(!list || !list.length) return esc(fallback || "代わりになる表は見つかりませんでした");
+  return "<ol>" + list.map(a => `<li><b>${esc(a.label)}</b> の「${esc(a.sheet)}」（${esc(a.site)}）${a.curated ? "★" : ""}<br>`
+    + `列の一致 ${a.col_hit}/${a.col_all}（${a.col_rate}%）・${esc(a.value_text)}<br>`
+    + `<small>同じ意味の列：${esc((a.cols || []).join(" / "))}${a.missing && a.missing.length ? "／無い列：" + esc(a.missing.join(" / ")) : ""}</small></li>`).join("") + "</ol>";
+}
+function _hm(t){ return t ? String(t).replace("T", " ").slice(5, 16) : ""; }
+const _escA = v => esc(v).replace(/"/g, "&quot;").replace(/'/g, "&#39;");   // 属性の中に入れる値
+const _link = u => /^https?:\/\//i.test(String(u || "")) ? `<a href="${_escA(u)}" target="_blank" rel="noopener">${esc(u)}</a>` : esc(u || "");
+function paintReport(rep){
+  const box = $("runReport");
+  if(!box) return;
+  const errs = (rep && rep.errors) || [], stale = (rep && rep.stale) || [], plans = (rep && rep.refetch) || [];
+  box.hidden = !(errs.length || stale.length || plans.length);
+  $("rrErrors").innerHTML = !errs.length ? "" : `<h3>取れなかったもの（${errs.length}件）</h3><div class="rwrap"><table>`
+    + "<thead><tr><th>ファイル名</th><th>サイト名</th><th>URL</th><th>理由</th><th>列のデータ内容（左から順）</th><th>代替えのファイル（列の一致・値の一致）</th></tr></thead><tbody>"
+    + errs.map(e => `<tr><td class="long"><b>${esc(e.label)}</b> の「${esc(e.sheet)}」<br><small>${esc(e.file)}</small></td>`
+      + `<td>${esc(e.site)}</td><td class="long">${_link(e.url)}</td>`
+      + `<td class="long">${esc(e.reason || "")}</td>`
+      + `<td class="long"><small>${esc(e.columns_from || "")}</small><br>${esc((e.columns || []).join(" / "))}</td>`
+      + `<td class="long">${_alts(e.alternatives, e.alt_text)}</td></tr>`).join("") + "</tbody></table></div>";
+  $("rrStale").innerHTML = !stale.length ? "" : `<h3>更新されていない・いつもと違う表（${stale.length}件）</h3><div class="rwrap"><table>`
+    + "<thead><tr><th>表</th><th>判定</th><th>中身</th><th>原因</th><th>取り直し</th><th>代替えのファイル</th></tr></thead><tbody>"
+    + stale.map(x => `<tr><td class="long"><b>${esc(x.label)}</b> の「${esc(x.sheet)}」</td><td>${esc(x.kind)}</td>`
+      + `<td class="long">${esc(x.detail || "")}</td><td>${esc(x.cause || "")}</td>`
+      + `<td class="long">${x.retry ? `<b>次 ${esc(_hm(x.next_at))}</b>（${esc(_hm(x.until))} まで）<br>` : ""}${esc(x.text || "")}</td>`
+      + `<td class="long">${x.alternatives ? _alts(x.alternatives, x.alt_text) : ""}</td></tr>`).join("") + "</tbody></table></div>";
+  $("rrPlans").innerHTML = !plans.length ? "" : `<h3>取り直しの予定（${plans.length}件・15分おき）</h3><div class="rwrap"><table>`
+    + "<thead><tr><th>表</th><th>原因</th><th>次</th><th>いつまで</th><th>回数</th><th></th></tr></thead><tbody>"
+    + plans.map(p => `<tr><td class="long"><b>${esc(p.label)}</b> の「${esc(p.sheet)}」</td><td>${esc(p.cause)}</td>`
+      + `<td>${esc(_hm(p.next_at))}</td><td>${esc(_hm(p.until))}</td><td>${esc(String(p.tries || 0))}</td>`
+      + `<td><button class="btn" type="button" data-rfkey="${_escA(p.key)}">やめる</button></td></tr>`).join("")
+    + `</tbody></table></div><p><button class="btn" type="button" data-rfkey="*">取り直しを全部やめる</button></p>`;
+}
+$("runReport") && $("runReport").addEventListener("click", async e => {
+  const b = e.target.closest("[data-rfkey]"); if(!b) return;
+  try{
+    const d = await (await fetch("/api/refetch/cancel", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({key: b.dataset.rfkey})})).json();
+    paintReport({errors: [], stale: [], refetch: d.plans || []});
+    toast(`${d.cancelled || 0} 件の取り直しをやめました`);
+  }catch(err){ toast("やめられませんでした: " + err.message); }
+});
+
 async function poll(){
   const id = jobId;
   if(!id || pendingPoll === id) return;
@@ -1826,6 +1887,8 @@ async function poll(){
   }else{
     localStorage.removeItem(LS_RESUME);
   }
+
+  paintReport(s.report);
 
   const res = $("result"), msg = $("resultMsg");
   res.classList.add("show"); res.classList.toggle("bad", s.state !== "done");

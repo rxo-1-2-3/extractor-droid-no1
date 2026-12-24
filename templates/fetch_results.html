@@ -21,11 +21,15 @@
 </div>
 
 <h2>いまの状態（取れていないものだけ）</h2>
+<p><small>失敗の行には、ファイル名・サイト名・列のデータ内容（前に取れたときの1行目。無ければ取得一覧の列）と、
+  代わりに使える表（代替え）を出します。★は決めてある代替え（同じものを別のサイト・別の配り方で出している表）。
+  列の一致は「この表の列のうち、代替えにも同じ意味の列がある数」、値の一致は「同じ証券コードの行で値が同じだった割合」です。</small></p>
 {% if not res.current %}
 <p>取れていないものはありません。</p>
 {% else %}
 <div class="table-wrap fr-wrap"><table>
-  <thead><tr><th>結果</th><th>モード</th><th>シート</th><th>理由</th><th>HTTP</th><th>日時</th><th>URL</th></tr></thead>
+  <thead><tr><th>結果</th><th>モード</th><th>シート</th><th>理由</th><th>HTTP</th><th>日時</th><th>URL</th>
+    <th>ファイル名</th><th>サイト名</th><th>列のデータ内容（左から順）</th><th>代替えのファイル（列の一致・値の一致）</th></tr></thead>
   <tbody>
   {% for r in res.current %}
   <tr class="fr-{{ r['結果'] }}">
@@ -33,10 +37,43 @@
     <td class="fr-long">{{ r['理由'] }}</td><td>{{ r['HTTP'] }}</td>
     <td class="fr-nowrap">{{ r['日時']|replace('T', ' ') }}</td>
     <td class="fr-long">{% if r['URL'] %}<a href="{{ r['URL'] }}" target="_blank" rel="noopener">{{ r['URL'] }}</a>{% endif %}</td>
+    <td class="fr-long">{{ r.get('ファイル名', '') }}</td>
+    <td class="fr-nowrap">{{ r.get('サイト名', '') }}</td>
+    <td class="fr-long">{% if r.get('列') %}<small>{{ r.get('列の出どころ', '') }}</small><br>{{ r['列']|join(' / ') }}{% endif %}</td>
+    <td class="fr-long">{% if r.get('代替え') %}<ol class="fr-alt">{% for a in r['代替え'] %}
+      <li><b>{{ a.label }}</b> の「{{ a.sheet }}」（{{ a.site }}）{% if a.curated %}★{% endif %}<br>
+        列の一致 {{ a.col_hit }}/{{ a.col_all }}（{{ a.col_rate }}%）・{{ a.value_text }}<br>
+        <small>同じ意味の列：{{ a.cols|join(' / ') }}{% if a.missing %}／無い列：{{ a.missing|join(' / ') }}{% endif %}</small></li>
+      {% endfor %}</ol>{% elif r['結果'] == '失敗' %}{{ r.get('代替えの説明', '') }}{% endif %}</td>
   </tr>
   {% endfor %}
   </tbody>
 </table></div>
+{% endif %}
+
+<h2>取り直しの予定（更新されていなかったデータ・{{ refetch.plans|length }}件）</h2>
+{% if not refetch.plans %}
+<p>待っている取り直しはありません。</p>
+{% else %}
+<div class="table-wrap fr-wrap"><table>
+  <thead><tr><th>モード</th><th>シート</th><th>判定</th><th>原因</th><th>次</th><th>いつまで</th><th>回数</th><th>説明</th></tr></thead>
+  <tbody>
+  {% for p in refetch.plans %}
+  <tr><td>{{ p.label }}</td><td>{{ p.sheet }}</td><td>{{ p.kind }}</td><td>{{ p.cause }}</td>
+    <td class="fr-nowrap">{{ p.next_at|replace('T', ' ') }}</td><td class="fr-nowrap">{{ p.until|replace('T', ' ') }}</td>
+    <td>{{ p.tries }}</td><td class="fr-long">{{ p.text }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endif %}
+{% if refetch.history %}
+<details><summary>終わった取り直し（新しい順 {{ refetch.history|length }}件）</summary>
+<div class="table-wrap fr-wrap"><table>
+  <thead><tr><th>日時</th><th>モード</th><th>シート</th><th>回数</th><th>結果</th></tr></thead>
+  <tbody>{% for h in refetch.history %}
+  <tr><td class="fr-nowrap">{{ h.at|replace('T', ' ') }}</td><td>{{ h.mode }}</td><td>{{ h.sheet }}</td><td>{{ h.tries }}</td><td class="fr-long">{{ h.result }}</td></tr>
+  {% endfor %}</tbody>
+</table></div></details>
 {% endif %}
 
 <h2>これまでの記録（{{ res.history|length }}件・新しい順）</h2>

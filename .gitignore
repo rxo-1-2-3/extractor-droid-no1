@@ -13,6 +13,8 @@ data/by_source/
 # 前回出力した列の記録（実行時データ）
 data/field_catalog.json
 data/autoget_state.json
+data/freshness/
+data/refetch_state.json
 output/*
 !output/.gitkeep
 *.log

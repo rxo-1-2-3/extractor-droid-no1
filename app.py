@@ -216,8 +216,9 @@ def fetch_results_page():
     except ValueError:
         days = 14
     d = fetchresults.load(days=days)
+    from core import refetch
     return render_template("fetch_results.html", page="fetchresults",
-                           appearance=appearance_settings(load_settings()), res=d)
+                           appearance=appearance_settings(load_settings()), res=d, refetch=refetch.status())
 
 
 @app.get("/api/fetch-results")
@@ -2312,6 +2313,50 @@ def _autoget_tick():
     autoget.tick(cfg, datetime.now(), _autoget_start, is_business=is_business_day)
 
 
+# ── 更新されていなかったデータの取り直し（core/refetch.py）──────────────────────
+def _refetch_start(mode, tickers, opts, on_finish):
+    """取り直しを1本始める。ほかの取得が動いていたら始めない（None を返す）。"""
+    if jobmod.CLOSING.is_set() or jobmod.running_job():
+        return None
+    o = {**_build_opts({}), **opts}
+    job = jobmod.create(mode, list(tickers or ["BULK"]), o)
+
+    def _work():
+        try:
+            run_job(job)
+        finally:
+            on_finish(job)
+    threading.Thread(target=_work, daemon=True).start()
+    return job
+
+
+def _refetch_tick():
+    from datetime import datetime
+
+    from core import refetch
+    cfg = load_settings()
+    if not cfg.get("refetch_enabled", True) or jobmod.running_job():
+        return
+    refetch.tick(datetime.now(), _refetch_start, cfg)
+
+
+@app.get("/api/refetch")
+def api_refetch_status():
+    """取り直しの予定（待っているもの）と、終わったもの。"""
+    from core import refetch
+    return jsonify({**refetch.status(), "enabled": bool(load_settings().get("refetch_enabled", True)),
+                    "interval_min": refetch.every_min(load_settings())})
+
+
+@app.post("/api/refetch/cancel")
+def api_refetch_cancel():
+    """取り直しをやめる。body: {"key": "モード|シート"}（省略＝全部）"""
+    from core import refetch
+    body = request.get_json(silent=True) or {}
+    key = str(body.get("key") or "*")
+    return jsonify({"cancelled": refetch.cancel(key), **refetch.status()})
+
+
 @app.get("/api/autoget/status")
 def api_autoget_status():
     """自動抽出がオンか、取得先ごとに最後に見た時刻・最後に取った時刻・結果を返す。"""
@@ -3100,6 +3145,11 @@ def _scheduler_loop():
             _autoget_tick()
         except Exception as e:
             print(f"  [自動抽出] エラー: {e}", flush=True)
+
+        try:                                            # 更新されていなかったデータの取り直し
+            _refetch_tick()
+        except Exception as e:
+            print(f"  [取り直し] エラー: {e}", flush=True)
 
         try:                                            # JPXの更新見張り（規格書2.7）
             cfg = load_settings()

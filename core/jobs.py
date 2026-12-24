@@ -58,6 +58,11 @@ class Job:
         # 子ジョブに切り替わっても全体の時間が分かるようにするため、親が持つ。
         self.steps = []
         self.step_started = None     # いまのステップを始めた時刻（サイト別タイマーの起点）
+        # 更新の確かめ（core/freshness.py）。一括では子の分も親に集める
+        self.freshness = []          # 更新されていない・いつもと違う表
+        self._fetched_sheets = set() # 今回取った表 (モード, シート)
+        self._crashes = []           # 途中で止まったモード（一括の子）
+        self.report = None           # 終わったときの まとめ（core/runreport.py）
 
     # ── 秘密情報の伏せ字 ───────────────────────────────────────────────
     def _secret_patterns(self):
@@ -232,6 +237,7 @@ class Job:
             "note": self.note,
             "logs": self.logs[log_offset:],
             "error_urls": self.error_urls[-200:],
+            "report": self.report if finished else None,
         }
         # 一括抽出は、終わったあとも合計経過時間と各サイトの所要時間を見られるようにする
         if self.steps or self.total and self.mode.startswith("batch"):

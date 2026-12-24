@@ -110,6 +110,8 @@ LABELS = {
     "autoget_enabled": "更新されたら自動で抽出する",
     "autoget_interval_min": "更新を見に行く間隔（分）",
     "autoget_codes": "自動抽出で使う証券コード",
+    "refetch_enabled": "更新されていなかったデータを取り直す",
+    "refetch_interval_min": "取り直す間隔（分）",
     "jpts_wait_until": "Japannext 前営業日分を待つ締め切り（HH:MM）",
     "jpts_wait_every_min": "Japannext 前営業日分を取り直す間隔（分）",
     "manifest_enabled": "取得記録（output/manifest）を残す",
@@ -191,6 +193,11 @@ HELP = {
                        "取引時間中ずっと動く値（PTS・TradingView・JPX株価情報など）は、決まった時刻に取ります。"
                        "このツールを起動している間だけ動きます。",
     "autoget_interval_min": "10分より短くはなりません（相手のサーバーに負担をかけないため）。",
+    "refetch_enabled": "取ったのに前と中身が同じ・表の日付が前の日のまま・いつもと違う（空・行が大きく減った）"
+                       "とき、そのデータだけを取り直します。いつまで取り直すかは原因で決まります"
+                       "（公開の時間帯の終わりまで・いつもと違うときは4回まで・休業日や時間帯を過ぎたら取り直さない）。"
+                       "このツールを起動している間だけ動きます。",
+    "refetch_interval_min": "10分より短くはなりません（相手のサーバーに負担をかけないため）。",
     "autoget_codes": "JPX株価情報・JPX銘柄詳細を自動で取る銘柄です。一括抽出の画面の"
                      "「いまの証券コード欄を自動抽出に使う」で入れられます。空ならこの2つは取りません。",
     "trigger_plan": "時刻ごとに別のモードを自動で動かします。"
@@ -389,7 +396,7 @@ HELP = {
 LIMITS = {
     "ui_font_size": (11, 22), "ui_width": (65, 100), "ui_button_padding": (3, 18),
     "ui_spacing": (8, 36), "ui_table_spacing": (3, 18), "sleep_min": (SLEEP_FLOOR, None),
-    "sleep_max": (SLEEP_FLOOR, None), "watch_interval_min": (10, None), "autoget_interval_min": (10, None), "waf_retry": (0, 3),
+    "sleep_max": (SLEEP_FLOOR, None), "watch_interval_min": (10, None), "autoget_interval_min": (10, None), "refetch_interval_min": (10, None), "waf_retry": (0, 3),
     "jlist_monthly_day": (1, 28), "max_upload_mb": (32, None),
     "ticker_size": (9, 24), "ticker_speed": (10, 300),
     "manual_width": (520, 1400), "manual_font_size": (12, 24), "manual_line_height": (1.3, 2.6),
@@ -437,7 +444,8 @@ GROUPS = {
     "通知・見張り": ["alert_enabled", "alert_webhook", "alert_rules",
                   "change_alert_rules", "change_alert_after_job",
                   "watch_enabled", "watch_interval_min", "watch_url", "watch_autorun"],
-    "更新されたら自動で抽出（一覧）": ["autoget_enabled", "autoget_interval_min", "autoget_codes"],
+    "更新されたら自動で抽出（一覧）": ["autoget_enabled", "autoget_interval_min", "autoget_codes",
+                                 "refetch_enabled", "refetch_interval_min"],
     "APIと認証": sorted(SECRETS - {"alert_webhook"}) + [
         "alphav_requests", "massive_requests", "massive_auth_mode", "massive_pages_max",
         "edinet_days", "estat_queries", "estat_max_pages",

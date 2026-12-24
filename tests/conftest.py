@@ -30,4 +30,8 @@ def _isolate_output(tmp_path, monkeypatch):
     # 本物のデスクトップの T_N_E に写しを置かせない（core/tne.py）
     from core import tne
     monkeypatch.setattr(tne, "_DESKTOPS", (str(tmp_path / "desktop"),), raising=False)
+    # 更新の確かめ（data/freshness）と取り直しの予定（data/refetch_state.json）も本物を書き換えさせない
+    from core import freshness, refetch
+    monkeypatch.setattr(freshness, "STATE_DIR", str(tmp_path / "freshness"), raising=False)
+    monkeypatch.setattr(refetch, "STATE_PATH", str(tmp_path / "refetch_state.json"), raising=False)
     yield

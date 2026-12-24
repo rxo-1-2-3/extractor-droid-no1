@@ -322,6 +322,7 @@ def run_batch(job, fmt):
             child.stop_flag = job.stop_flag  # 親の停止要求を子へ引き継ぐ
             job.child = child               # スナップショットでこの子の進捗を親に映す
             run_job(child)                  # 同期実行（内部ジョブ）
+            _collect_child(job, child)
             results.append({"ステップ": label, "状態": child.state,
                             "行数": child.rows, "ファイル": os.path.basename(child.file or "")})
             lvl = "success" if child.state == "done" else "warn"
@@ -365,6 +366,19 @@ def run_batch(job, fmt):
     ng = [r for r in results if r["状態"] not in ("done",)]
     job.finish("done" if not ng else "blocked",
                "" if not ng else f"{len(ng)} ステップで問題あり（サマリー参照）")
+
+
+def _collect_child(job, child):
+    """子の「更新の確かめ」と、途中で止まったことを親に集める（終わりのまとめで使う）。"""
+    try:
+        job.freshness.extend(getattr(child, "freshness", []) or [])
+        job._fetched_sheets |= set(getattr(child, "_fetched_sheets", set()) or set())
+        if child.state in ("error", "blocked"):
+            urls = [u.get("url", "") for u in (getattr(child, "error_urls", None) or []) if u.get("url")]
+            job._crashes.append({"mode": child.mode, "state": child.state, "note": child.note or "",
+                                 "url": urls[-1] if urls else ""})
+    except Exception:
+        pass
 
 
 def run_catalog(job, fmt):
@@ -484,6 +498,15 @@ def _run_job_tracked(job):
     finally:
         if child:
             manifest.leave_child()
+        else:
+            try:                                  # 終わりのまとめ：エラーと代替え・更新されていないもの
+                from . import runreport
+                runreport.build(job, manifest.active())
+            except Exception as e:
+                try:
+                    job.log("warn", f"終わりのまとめを作れませんでした: {str(e)[:80]}")
+                except Exception:
+                    pass
         path = manifest.finish(job)
         if path:
             try:
@@ -546,6 +569,11 @@ def _run_job_impl(job):
                 twolevel.tidy_payload(job, payload)     # 足した数はこの中で1行にまとめて出す
             except Exception as e:
                 job.log("warn", f"列名の整えをスキップ: {str(e)[:60]}")
+            try:                                   # 更新されているか（前に取った表と比べる）
+                from . import freshness
+                freshness.observe(job, payload or {})
+            except Exception as e:
+                job.log("warn", f"更新の確かめをスキップ: {str(e)[:60]}")
             try:                                   # 規格書2.5：規制・売買停止等の該当を通知
                 from . import alerts
                 alerts.maybe_notify(job, meta["label"], payload or {})

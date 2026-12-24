@@ -715,6 +715,10 @@ DEFAULT_SETTINGS = {
     # 順に見て、変わったものだけ取る。既定オフ。アプリを起動している間だけ動く
     "autoget_enabled": False,
     "autoget_interval_min": 20,          # 更新を見に行く間隔（分）。10分より短くはならない
+    # 取ったのに更新されていなかったデータを取り直す（core/refetch.py）。原因ごとに決まった間だけ。
+    # アプリを起動している間だけ動く
+    "refetch_enabled": True,
+    "refetch_interval_min": 15,          # 取り直す間隔（分）。10分より短くはならない
     "autoget_codes": [],                 # 自動抽出で JPX株価情報・JPX銘柄詳細を取る証券コード
     # J-Quants API（jquants モード）の有効化。既定オフ＝ボタン非表示・実行不可
     "jquants_enabled": False,
