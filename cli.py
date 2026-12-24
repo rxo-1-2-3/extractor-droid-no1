@@ -69,7 +69,10 @@ def cmd_run(args):
         sys.exit(f"未知のモード: {args.mode}")
     meta = MODES[args.mode]
     filt = any(getattr(args, k, None) for k in ("market", "sector", "sector17", "scale", "domestic"))
-    if not meta["tickers"]:
+    # 「ストップ高ストップ安予想 一覧」の一括は、画面の証券コード欄と同じく --tickers などのコードを
+    # 証券コードが要るモード（JPX株価情報など）に渡す。無ければそのモードだけ飛ばす
+    screen = bool(meta.get("batch_screen_tickers"))
+    if not meta["tickers"] and not screen:
         if filt or getattr(args, "all", False):
             print(f"注意: モード「{meta['label']}」は銘柄指定を使いません。絞り込みは無視されます")
         tickers = ["BULK"]
@@ -85,6 +88,8 @@ def cmd_run(args):
         tickers = _tickers_from(args.file) or normalize_list(args.tickers or "")
     if meta["tickers"] and not tickers:
         sys.exit("証券コードが必要です（--file / --tickers / --all / --market 等）")
+    if screen and not tickers:
+        tickers = ["BULK"]
 
     opts = load_settings()
     if args.format:

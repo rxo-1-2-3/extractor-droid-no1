@@ -205,9 +205,12 @@ def batch_child_tickers(job, mode):
     """子モードに渡す証券コード。
 
     コードが要らないモードは ['BULK']（従来どおり）。
-    要るモード（jpxquote など）は MODES[親]['batch_tickers'] の指定に従って
+    要るモード（jpxquote など）は、画面の証券コード欄のコードがあればそれを使う。
+    無ければ MODES[親]['batch_tickers'] の指定に従って
     銘柄マスター(stocks)から作る。domestic=内国株式のみ、all=登録されている全銘柄。
-    マスターが空のときは None を返す。呼び元はそのステップを飛ばす。
+    どちらも無いときは None を返す。呼び元はそのステップを飛ばす
+    （カスタム一括と batch_screen_tickers の一括は batch_tickers を持たないので、
+      画面にコードが無ければ飛ばす）。
     勝手に ['BULK'] を渡すと「BULK」という銘柄を探しに行って必ず失敗するため。
     """
     if not MODES[mode].get("tickers"):
@@ -301,9 +304,10 @@ def run_batch(job, fmt):
             opts.update(extra)
             tickers = batch_child_tickers(job, mode)
             if tickers is None:
-                if custom:
+                if custom or meta.get("batch_screen_tickers"):
                     job.log("warn", f"[一括] {label}: 証券コードが要るモードです。"
-                                    "画面の証券コード欄に入れてから始めてください（今回は飛ばしました）")
+                                    "画面の証券コード欄（コマンドなら --tickers）に入れてから始めてください"
+                                    "（今回は飛ばしました）")
                 else:
                     job.log("warn", f"[一括] {label}: 対象銘柄が無いため飛ばしました。"
                                     f"「JPX 上場銘柄一覧」を先に取得するか、銘柄ファイルを取り込んでください")

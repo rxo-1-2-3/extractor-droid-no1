@@ -895,9 +895,14 @@ const MODE_ITEMS = BOOT.mode_items || {};
 const MODE_FORMATS = BOOT.mode_formats || {};
 const itemState = {};                 // mode -> {項目名: checked}
 // カスタム一括は「証券コードが要るモード」を選んだときだけ証券コード欄を出す
+// 「ストップ高ストップ安予想 一覧」の一括（batch_screen_tickers）は、チェックが入っている
+// 項目に証券コードが要るモード（JPX株価情報など）があるときだけ出す
+const tickerSteps = m => (MODES[m] && MODES[m].batch_screen_tickers && typeof batchOff !== "undefined")
+  ? (MODES[m].batch_modes || []).filter(k => !batchOff.has(k) && MODES[k] && MODES[k].tickers) : [];
 const needsTickers = m => !!(MODES[m] && (MODES[m].tickers
   || (MODES[m].require_include && typeof customOn !== "undefined"
-      && customOn.some(k => MODES[k] && MODES[k].tickers))));
+      && customOn.some(k => MODES[k] && MODES[k].tickers))
+  || tickerSteps(m).length));
 const needsPeriod  = m => !!(MODES[m] && MODES[m].period);
 
 /* ---------- helpers ---------- */
@@ -969,6 +974,8 @@ function gateOn(v){
 }
 const MODE_GROUPS = [
   ["ストップ高安予想 専用", ["batch_stop", "batch_stop_pre"]],
+  ["ストップ高ストップ安予想 一覧（取る時間ごと）", ["batch_yoso_all", "batch_yoso_morning", "batch_yoso_open",
+    "batch_yoso_am_end", "batch_yoso_pm", "batch_yoso_close", "batch_yoso_evening"]],
   ["一括", ["batch", "batch_jpx", "batch_pts", "batch_custom"]],
   ["公式取得（JPX・日証金）", ["jlist", "jquote", "jpx", "jindex", "jfut", "taisyaku", "regional"]],
   ["PTS・代替市場", ["pts", "odx", "jax", "jpts"]],
@@ -1143,7 +1150,11 @@ function refresh(){
     $("start").disabled = false;
     return;
   }
-  const per = (MODES[mode] && MODES[mode].sec_per_item) || 6;
+  // 一覧の一括は、コードが要るモードの1銘柄あたりの秒数を足す（JPX クオート詳細は
+  // 直前の JPX株価情報の原本を読むので通信しないが、ここでは多めに見ておく）
+  const steps = tickerSteps(mode);
+  const per = steps.length ? steps.reduce((a, k) => a + (+MODES[k].sec_per_item || 2), 0)
+    : ((MODES[mode] && MODES[mode].sec_per_item) || 6);
   const every = +$("bevery").value || 0, rest = every > 0 ? Math.floor(list.length/every) * (+$("bsleep").value||0) : 0;
   const mins = Math.ceil((list.length * per + rest) / 60);
   $("planHint").textContent = `対象${list.length}件。所要時間の目安は約${mins}分です。`;
@@ -1530,6 +1541,7 @@ $("batchChildren") && $("batchChildren").addEventListener("change", e => {
     return;
   }
   if(c.checked) batchOff.delete(c.value); else batchOff.add(c.value);
+  $("tickerPanel").hidden = !needsTickers(mode); refresh();     // 一覧の一括：コードが要る項目を外したら欄を隠す
 });
 $("batchAll") && ($("batchAll").onclick = () => {
   if (isCustom()) {
@@ -1539,12 +1551,14 @@ $("batchAll") && ($("batchAll").onclick = () => {
   }
   batchOff.clear();
   document.querySelectorAll(".bchk").forEach(c => c.checked = true);
+  $("tickerPanel").hidden = !needsTickers(mode); refresh();
 });
 $("batchNone") && ($("batchNone").onclick = () => {
   if (isCustom()) { customOn.length = 0;
     document.querySelectorAll(".bchk").forEach(c => c.checked = false); paintCustomCount();
     $("tickerPanel").hidden = !needsTickers(mode); refresh(); return; }
   document.querySelectorAll(".bchk").forEach(c => { c.checked = false; batchOff.add(c.value); });
+  $("tickerPanel").hidden = !needsTickers(mode); refresh();
 });
 
 /* ---------- 開始・停止・再取得 ---------- */

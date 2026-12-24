@@ -357,10 +357,14 @@ def fetch_jquote_detail(job):
     payload, price_n = {}, 0
     failed = {}        # 取れなかった銘柄 → 理由（最後に失敗として残す。KI-28）
     halted = False
+    hits = cache.Counter("JPXクオート詳細")
+    accessed = True    # 直前の銘柄で通信したか。原本を読んだだけなら次の銘柄の前に待たない
 
     def _one(code):
         """1銘柄を取る。何も取れず途中でエラーがあったら、その例外を出す。アクセス制限は RuntimeError。"""
-        nonlocal price_n
+        nonlocal price_n, accessed
+        accessed = True
+        h0 = hits.hits
         before = len(payload)
         errs = []
         # 詳細ページ（index.aspx?f=stock_detail）は見出しだけの器で、値は stock_detail.js が
@@ -368,7 +372,7 @@ def fetch_jquote_detail(job):
         # そのJSON（JPX株価情報と同じもの）を1回取れば、現在値・日足・投資指標がそろう。
         # JSONが取れないときだけ、前のやり方（HTMLの表）で取る。
         try:
-            done, n = _detail_from_json(job, code, opts, payload)
+            done, n = _detail_from_json(job, code, opts, payload, counter=hits)
         except RuntimeError:                                   # 429/403 等：止める（回り道しない）
             raise
         except Exception as e:
@@ -376,8 +380,12 @@ def fetch_jquote_detail(job):
             errs.append(e)
             job.log("warn", f"{code}: 公式JSONを読めませんでした（{str(e)[:60]}）。詳細ページの表で取ります")
         price_n += n
+        if done and not errs and hits.hits > h0:
+            accessed = False          # その日の JPX株価情報の原本を読んだだけ（通信なし）
         if not done:
-            time.sleep(sleep)
+            if hits.hits == h0:       # 通信した直後だけ待つ（原本を読んだだけなら待たない）
+                time.sleep(sleep)
+            accessed = True
             price_n += _detail_from_html(job, code, sleep, payload, errs)
         limit = next((e for e in errs if chunk.is_access_limit(e)), None)
         if limit is not None:
@@ -406,11 +414,13 @@ def fetch_jquote_detail(job):
             job.log("warn", f"{code}: 取得失敗（{str(e)[:60]}）")
         job.done = ci + 1
         job.rows = sum(len(v) for v in payload.values())
-        if ci < len(codes) - 1 and not job.stop_flag.is_set():
-            time.sleep(sleep)
+        if ci < len(codes) - 1 and not job.stop_flag.is_set() and accessed:
+            time.sleep(sleep)        # 理念1：通信したら必ず待つ
 
     # 一時的なエラー（502・503・接続切れ）の銘柄は、最後に1回だけ取り直す。だめなら失敗として残す（KI-28）
     chunk.retry_transient(job, failed, _one, label="JPXクオート詳細", opts=opts, sleep=sleep, halted=halted)
+    if hits.note():
+        job.log("success", hits.note())
     job.rows = sum(len(v) for v in payload.values())
     chunk.record_failures(job, failed, source="JPXクオート詳細", label="JPXクオート詳細",
                           url_of=lambda c: f"{JQUOTE_DETAIL_PAGE}?"
@@ -421,12 +431,13 @@ def fetch_jquote_detail(job):
     return payload
 
 
-def _detail_from_json(job, code, opts, payload):
+def _detail_from_json(job, code, opts, payload, counter=None):
     """公式JSONから <code>_現在値・<code>_時系列・<code>_投資指標 を作る。
-    返り値は（取れたか, prices に入れた日数）。"""
+    返り値は（取れたか, prices に入れた日数）。
+    counter（cache.Counter）を渡すと、その日の原本を読んだだけ（通信なし）かを数える。"""
     from . import jpxquote as jq
     code4 = jq._canon_code(code)
-    rec, raw = jq._fetch_one(code4, opts=opts)
+    rec, raw = jq._fetch_one(code4, opts=opts, counter=counter)
     if rec is None:
         job.log("warn", f"{code}: 公式JSONに該当データがありません")
         return False, 0

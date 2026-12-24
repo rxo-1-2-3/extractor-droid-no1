@@ -4,6 +4,19 @@
 
 変更のたびに1件書く。書き方は [PROJECT_RULES](PROJECT_RULES.md)。
 
+## 2026-12-24 「ストップ高ストップ安予想 一覧」の一括7つ（KI-34・KI-35・KI-36 も直す）
+| 項目 | 内容 |
+|---|---|
+| 変えたもの | `core/settings.py`（モード `batch_yoso_*` を7つ。`batch_screen_tickers`）、`core/runner.py`（飛ばすときの理由）、`app.py`・`cli.py`（一覧の一括に証券コードを渡す）、`templates/index.html`（欄・証券コード欄の出し入れ・目安）、`core/cache.py`（`find`：その日のいちばん新しい版）、`core/bulk.py`（`_save_raw`・`_same_raw`：同じ中身の版を増やさない。`fetch_kabutan_night`：`_included` で絞る）、`core/jpxquote.py`・`core/jquote.py`（原本を読んだだけの銘柄では待たない）、`tools/check_batch_stop_ui.py`（構成を設定から読む）、`tests/test_yoso_buttons.py`・`tools/check_yoso_ui.py`（新規）、資料 |
+| 使っている所 | `cache.find`・`cache.load`：`core/bulk.py`（TOPIX区分）・`core/jaxquote.py`・`core/jpxdetail.py`・`core/jpxquote.py`・`core/jquote.py`・`core/kabutaiw.py`。`_save_raw`：原本を保存する全モード。`fetch_kabutan_night`：`kabutan_night` と一括（`batch`・カスタム一括） |
+| 画面・API・DB・設定・BAT | 画面：モードの欄が1つ増える（ボタン7つ）。API：`/api/start` は `batch_yoso_*` のとき `tickers` を使う（ほかのモードは変わらない）。`cli.py run --mode batch_yoso_* --tickers` を使える。DB・設定のキー・BAT は変わらない |
+| 出力のファイル名・シート名・列 | 変わらない（各モードがそれぞれのファイルを出す。一括のまとめは `抽出roid君1号_batch_<日時>.xlsx`） |
+| 原本 | 同じ日に中身が違えば、今までどおり時刻つきの版で両方残す。読むのはその日のいちばん新しい版（前は最初の版）。同じ中身を保存し直すと、その原本の更新時刻が今になる（新しいファイルは作らない） |
+| 取得先への負荷 | 増えない。通信した銘柄のあとは今までどおり1.5秒以上待つ（JPX株価情報・クオート詳細で待たなくなったのは、通信しなかった銘柄のあとだけ）。株探ランキングは一覧の一括では12種でなく8種だけ見る |
+| 仲良し君・erume | 読む名前と列は同じ。`batch_stop`・`batch_stop_pre` は変えていない |
+| 確かめたこと | TEST_REPORT（2026-12-24） |
+| 戻し方 | この PR を戻す |
+
 ## 2026-12-23 KI-33（取得済みの銘柄でも待っていた）を直す
 | 項目 | 内容 |
 |---|---|

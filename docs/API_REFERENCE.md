@@ -37,7 +37,7 @@
 | `/combine` | GET | なし | シート結合のページ（複数ファイルを1冊にまとめる） |
 | `/ledger` | GET | なし | 予想台帳のページ（ストップ高/安予想の的中率・損益・理由・使った関数/シートを見返す） |
 | `/api/parse-file` | POST | ファイル（A列に証券コード） | `{tickers, count}` |
-| `/api/start` | POST | `{mode, tickers, options}` | `{job_id, count}`。実行中なら 409 |
+| `/api/start` | POST | `{mode, tickers, options}` | `{job_id, count}`。実行中なら 409。一括では `tickers` は使わない（`["BULK"]`）が、カスタム一括（`batch_custom`）と「ストップ高ストップ安予想 一覧」の一括（`batch_yoso_*`・2026-12-24〜）は `tickers` を証券コードの要る子モードに渡す。空なら `["BULK"]` で、そのモードは飛ばす |
 | `/api/trigger` | POST | `{ts, dataset, email, nonce, device, sig}`（member_front/Apps Scriptから。HMAC署名） | `{ok, job_id, accepted, dataset}`。検証失敗は 400/403/409/429。データセット→実モード対応は `core/remote.py` のみが保持・結果はGoogle保存(gsave)でバックグラウンド起動・全経路を`audit`へ記録 |
 | `/api/audit` | GET | `?limit=`（既定200・最大1000） | `{rows:[...]}` 遠隔トリガーの実行履歴（誰・端末・IP・時刻・結果）。S2導入後は管理者限定 |
 | `/api/status/<job_id>` | GET | なし | 進み具合 |

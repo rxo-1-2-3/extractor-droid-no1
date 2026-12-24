@@ -17,7 +17,10 @@
 | 取得の実行 | `core/jobs.py`・`core/runner.py` | 1度に1つ。`busy()` で動いているか分かる。終了の合図 `CLOSING` で新しい取得を受けない |
 | ホスト別の待ち | `core/bulk.py` の `_throttle` | 最後に同じホストへ行った時刻から1.5秒以上 |
 | 取得済みの銘柄では待たない | `core/runner.py` の `_run_browser`・`core/browser.py` の `BrowserSession.visits` | 最新データ・株価時系列・信用残高履歴：ページを1回も開かなかった銘柄では、1銘柄ごとの待ち（`sleep_min`〜`sleep_max`）・`bulk_every` 銘柄ごとの休止・`recycle_every` 銘柄ごとの作り直しをしない。開いた銘柄・失敗した銘柄・数えられないときは今までどおり待つ（KI-33） |
-| 原本の再利用 | `core/cache.py` | 同じ日の同じ原本があれば取りに行かない |
+| 原本の再利用 | `core/cache.py` | 同じ日の同じ原本があれば取りに行かない。同じ日に版が分かれていれば（`<名前>__HHMMSS_<ハッシュ>`）、その日のいちばん新しい版（更新時刻）を読む。時刻が同じなら素の名前（2026-12-24・KI-34） |
+| 原本の保存 | `core/bulk.py` の `_save_raw`・`_same_raw` | 中身が同じなら新しく書かず、その原本の更新時刻を今にする。素の名前だけでなく、同じハッシュの版も見る（2026-12-24。前は読み直した版を保存し直すと同じ中身の版が増えた） |
+| 原本を読んだだけの銘柄では待たない | `core/jpxquote.py` の `fetch_jpxquote`・`core/jquote.py` の `fetch_jquote_detail`（`cache.Counter` で数える） | 通信した銘柄のあとは今までどおり `sleep_min`（1.5秒以上）待つ。通信しなかった銘柄のあとは待たない（2026-12-24・KI-35） |
+| 一括の子モードへの指定 | `core/settings.py` の `batch_modes`・`batch_items`・`batch_opts`・`batch_tickers`・`batch_screen_tickers`、`core/runner.py` の `run_batch`・`batch_child_tickers` | `batch_items` は項目（シート）の名前で絞る（株探ランキングも 2026-12-24 から）。`batch_opts` はモード別の追加指定（例 `reuse_raw = False`）。`batch_screen_tickers` の一括は、画面の証券コード欄（`/api/start` の `tickers`・`cli.py run --tickers`）のコードを、証券コードの要る子モードに渡す。無ければそのモードを飛ばす |
 | 続きから | `core/chunk.py`・`output/resume/` | 止まったところから再開。失敗した銘柄は「済み」にしない |
 | 取れなかった銘柄の記録と取り直し | `core/chunk.py` の `record_failure`・`is_transient`・`wait_before_retry`、まとめた形の `retry_transient`・`record_failures`・`is_access_limit`（2026-12-20） | 一時的なエラー（500・502・503・504・接続の切断・時間切れなど）の銘柄だけ、全銘柄のあとで30秒待って1回取り直す。だめなら `job.fail` と取得記録（`manifest.failed`）に残す。403/429・停止・止めた後は取り直さない（JPX銘柄詳細・JPX株価情報は KI-24。J-Quants・JPXクオート詳細・JPXクオート一括は KI-28 で `retry_transient`・`record_failures` を使う） |
 | 取説の見出しの飛び先 | `tools/build_manual.py` の `gh_slug`・`_Slugger` | 見出しに GitHub と同じ名前の飛び先を付ける（同じ名前の2つ目からは「-1」）。ページの中のリンク（#…）は同じタブで開く（KI-30） |

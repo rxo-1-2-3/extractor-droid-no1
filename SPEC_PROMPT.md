@@ -463,6 +463,7 @@ quant_sniper/
 │   ├── test_watch_rules.py RSS見張り（core/watch.py）の回帰防止。
 │   ├── test_weekly_trigger.py 週次トリガー（曜日を決めて週1回）の判定。
 │   ├── test_xls_and_lending.py 旧Excel（.xls）の読み込みと、日証協の貸借アーカイブの積み方。
+│   ├── test_yoso_buttons.py 「ストップ高ストップ安予想 一覧」の一括7つと、原本の再利用（いちばん新しい版・同じ中身の版を増やさない）・株探ランキングの項目の絞り込み・原本を読んだだけの銘柄では待たない。
 │   └── fixtures/
 │       ├── hyperliquid_meta_xyz.json テスト用の実物：Hyperliquid の xyz の全銘柄の応答（2026-12-17 取得。4銘柄だけ）
 │       ├── jpx_arbitrage_261209.xls テスト用の実物：JPX裁定取引（日次）の .xls
@@ -494,6 +495,7 @@ quant_sniper/
     ├── check_gate_ui.py   設定でオンにしたモードが、一括抽出の画面にちゃんと出るかを実ブラウザで見る。
     ├── check_jpxquote_ui.py JPX株価情報の「日足の日付」パネルを実ブラウザで動かして確かめる。
     ├── check_weekly_ui.py 週次トリガーの画面を実ブラウザで確かめる。
+    ├── check_yoso_ui.py   「ストップ高ストップ安予想 一覧」のボタン7つを実ブラウザで確かめる。
     ├── crawl_diff.py      サイトのクロール結果と、今の取得先を突き合わせる。
     ├── db_quarantine.py   pricesの不正な行（休場日の埋め草・壊れた行・取引日の欠損日）を「scan→判定列で承認→check→--applyでバックアップ後に隔離→restoreで戻す」で片付ける保守ツール（隔離した行は _prices_quarantine 表に全列JSONで残す）
     ├── ewave_vs_pine.py   TradingViewのPine版と core/ewave.py の判定を突き合わせる。
@@ -507,7 +509,7 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **207個**（`app.py`・`cli.py` ほか直下2個、`core/` の93個、`tools/` の25個、`tests/` の87個）。
+Pythonファイルは合計 **209個**（`app.py`・`cli.py` ほか直下2個、`core/` の93個、`tools/` の26個、`tests/` の88個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
@@ -604,6 +606,13 @@ quant_sniper/
 | `catalog` | 日付指定DL | catalog | 不要 | なし | JPX配布ファイル目録(`core/data/jpx_catalog.csv`)を索引に、ほしい日付・期間・種類を選んで実在ファイルを直DL（公式のみ・1.5秒厳守・取得済みスキップ）。専用ページ `/catalog` で操作 |
 | `batch_stop` | ストップ予想 大引け後 | batch | 不要 | なし | ストップ高安予想の材料を大引け後にまとめて取得（jlist→jpx→jindex→jax→tdnet→jpxquote）。jpx・jax は`batch_items` で項目を絞る。jpxquote には内国株式（`batch_tickers: domestic`）を渡す。DB書き出しはしない |
 | `batch_stop_pre` | ストップ予想 予想直前 | batch | 不要 | なし | 翌朝、予想の直前に夜の間に出た値だけを取り直す（jpx→jax→tdnet→jpts）。TDnetは前営業日〜今日、Japannext詳細は前営業日のFSA四本値（夜・昼）が出るまで待つ。DB書き出しはしない |
+| `batch_yoso_all` | 一覧 一括 | batch | 画面の欄 | なし | 利用者の「ストップ高ストップ安予想 一覧」の15モードを全部（taisyaku→pts→odx→jax→jpts→kabutan_night→tvscan→jpxnews→karauri→tdnet→jpxquote→jquote_detail→jpxdetail→merge_pts→merge）。`batch_items` で株探ランキングを PTS の8種に絞る。`batch_opts` で jpxquote は `reuse_raw=False`、jpts は `skip_fetched=False`。`batch_screen_tickers`：証券コードの要る子モード（jpxquote・jquote_detail・jpxdetail）に画面の証券コード欄のコードを渡す。無ければそのモードを飛ばす。`batch_db_export=False` |
+| `batch_yoso_morning` | 一覧 翌朝（6:00〜8:20） | batch | 画面の欄 | なし | kabutan_night（PTS夜 4種）→pts→jpts→jax→taisyaku→tdnet（`tdnet_span=since_prev_business`）→jpxnews→jpxdetail→merge_pts→merge |
+| `batch_yoso_open` | 一覧 前場の始まり（9:15〜） | batch | 画面の欄 | なし | pts→kabutan_night（PTS昼 4種）→tvscan→tdnet→jpxquote（`reuse_raw=False`） |
+| `batch_yoso_am_end` | 一覧 前場の終わり（11:30〜） | batch | 画面の欄 | なし | 前場の始まりと同じ |
+| `batch_yoso_pm` | 一覧 後場（12:30〜15:30） | batch | 画面の欄 | なし | pts→kabutan_night（PTS昼 4種）→tvscan→tdnet→taisyaku→jpxquote（`reuse_raw=False`） |
+| `batch_yoso_close` | 一覧 大引け後（15:45〜） | batch | 画面の欄 | なし | pts→kabutan_night（PTS昼 4種）→tvscan→tdnet→jpxquote（`reuse_raw=False`）→jquote_detail（その原本を読む）→merge_pts→merge |
+| `batch_yoso_evening` | 一覧 夕方（17:30〜20:30） | batch | 画面の欄 | なし | karauri→taisyaku→jpts→jax→odx→pts→kabutan_night（PTS夜 4種）→tdnet→jpxnews→merge_pts→merge |
 | `batch_custom` | カスタム一括 | batch | 不要 | なし | 好きなモードを選び、選んだ順に1つずつ取る（`batch_include` の順）。選べるのは一括・日付指定DL・サイト調査・RSSを探す・フィボナッチ以外の全モード（`CUSTOM_EXCLUDE`）。何も選ばなければ何も取らない（`require_include`）。証券コードが要るモードは、画面の証券コード欄に入れたときだけ取る。組み合わせは取得プリセット（`acquisition_presets`）に名前を付けて保存できる。DB書き出しはしない |
 | `jscc_disclosure` | 参照資料 JSCC 定量開示 | bulk | 不要 | なし | 制度・開示資料の掲載場所を控える（既定オフ）。設定 `jpxref_enabled` |
 | `kabutan_warn` | 株探 株価注意報 | bulk | 不要 | なし | 株探の株価注意報（決算発表予定・信用残の増減ランキング・寄与度など約40種）。名前はトップのリンクから取る。遅延の公開値のみ・既定オフ（株探ランキングと同じ有効化）。設定 `kabutan_enabled` |
@@ -751,6 +760,12 @@ JPX銘柄詳細（`jpxdetail`）と JPX株価（`jpxquote`）では、相手の�
 | F. 元データが消えた／配信終了 | `nikkei225jp.com/.../country_ny_pre.js` | 配信元が公開を止めた | `core/market225.py` で `url_status="verify" / enabled=False` に落として記録のみ |
 
 ログに404が並んでいても、**ほとんどはA〜Cで翌営業日に自然解消**する。DとFが残る場合だけ仕様書の該当表（9-3 JPX取得先一覧、9-4 PTS、9-5 地方取引所、15 市場指数）を手入れする。見張り(9-6)の `_fetch` は同一URLで**既にHTTP 404を受けたものは当日中は再試行しない**（理念1）。
+
+### 7-13 原本の再利用の細則（`core/cache.py`・`bulk._save_raw`）【模擬確認】
+- 同じ日に同じものを取って中身が違えば、`<名前>__HHMMSS_<ハッシュ8桁>.<拡張子>` の版として両方残す（P0-01）。
+- 読むとき（`cache.find`）は、その日の素の名前と版のうち**更新時刻がいちばん新しいもの**を返す。時刻が同じなら素の名前（2026-12-24。前は素の名前＝その日の最初の版を返していた）。
+- 保存するとき（`_save_raw`）は、素の名前と**同じハッシュの版**の中に同じ中身があれば新しく書かず、その原本の更新時刻を今にする（いちばん新しい扱いになる）。
+- JPX株価情報・JPX クオート詳細は、原本を読んだだけ（通信なし）の銘柄のあとでは待たない。通信した銘柄のあとは `sleep_min`（1.5秒以上）待つ（理念1は変わらない）。
 
 ---
 
@@ -1242,7 +1257,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 
 `scan_base`/`scan_js`/`scan_seeds`/`scan_max_pages`/`scan_depth`：サイト調査(`sitescan`)の設定。画面では「サイト調査を有効化」直下のパネル（基点URL=福証/札証/名証/任意、JS描画トグル、ページ上限、深さ）から渡す。`scan_base` 未指定で福証。
 
-`batch_include`：一括モード（`batch`/`batch_jpx`/`batch_pts`/`batch_stop`/`batch_stop_pre`/`batch_custom`）で**実行する子モードを選ぶ**。`batch_custom` は必須で、渡した順に実行する（画面では選んだ順に番号が付く）。実行したいモードキーのリスト（例 `["jpx","taisyaku"]`）を渡すと、そのバッチの構成のうち選ばれたものだけを元の順序で実行する（`core/runner.run_batch`）。未指定または全選択なら従来どおり全項目。画面では実行ログ付近の「一括で取得する項目を選ぶ」のチェックで指定（全チェック時は送らない）。
+`batch_include`：一括モード（`batch`/`batch_jpx`/`batch_pts`/`batch_stop`/`batch_stop_pre`/`batch_custom`/`batch_yoso_*`）で**実行する子モードを選ぶ**。`batch_custom` は必須で、渡した順に実行する（画面では選んだ順に番号が付く）。実行したいモードキーのリスト（例 `["jpx","taisyaku"]`）を渡すと、そのバッチの構成のうち選ばれたものだけを元の順序で実行する（`core/runner.run_batch`）。未指定または全選択なら従来どおり全項目。画面では実行ログ付近の「一括で取得する項目を選ぶ」のチェックで指定（全チェック時は送らない）。
 
 ---
 ## 第11章 コマンド（`cli.py`、サブコマンド10つ）

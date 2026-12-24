@@ -487,6 +487,7 @@ def fetch_jpxquote(job):
         job.current = f"{code4}（{idx}/{len(tickers)}）"
 
         ok = True                 # 失敗した銘柄は「済み」にしない（次回やり直す）
+        hits0 = hits.hits         # 原本を読んだだけ（通信なし）の銘柄では待たない
         try:
             rec, raw = _fetch_one(code4, opts=opts, counter=hits)
             if rec is None:
@@ -530,8 +531,10 @@ def fetch_jpxquote(job):
         # 行数が上限に達していればここでファイルに書き出し、quotes/hist/index_rows を空にする
         if ok:
             sp.done(code4)
-        if idx < len(tickers) and not job.stop_flag.is_set():
-            time.sleep(sleep)                             # 理念1：必ず待つ
+        # 理念1：アクセスしたら必ず待つ。その日の原本を読んだだけの銘柄は通信していないので待たない
+        # （以前はここでも待っていて、ログの「短縮 約N分」は実際には短くなっていなかった）
+        if idx < len(tickers) and not job.stop_flag.is_set() and hits.hits == hits0:
+            time.sleep(sleep)
 
     # 一時的なエラー（502・503・接続切れ）で取れなかった銘柄を、最後に1回だけ取り直す。
     # アクセス制限（403・429）や連続失敗で止めたとき・停止ボタンのときは取り直さない。

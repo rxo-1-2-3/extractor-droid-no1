@@ -363,6 +363,26 @@ def _same_content_warning(job, sheet, digest):
         pass
 
 
+def _same_raw(d, stem, ext, raw, digest):
+    """その日の原本（素の名前と、同じハッシュの版）から、中身が raw と同じものを返す。無ければ None。"""
+    cands = [os.path.join(d, f"{stem}{ext}")]
+    try:
+        cands += sorted(os.path.join(d, n) for n in os.listdir(d)
+                        if n.startswith(stem + "__") and n.endswith(f"_{digest[:8]}{ext}"))
+    except OSError:
+        pass
+    for p in cands:
+        try:
+            if os.path.getsize(p) != len(raw):
+                continue
+            with open(p, "rb") as f:
+                if f.read() == raw:
+                    return p
+        except OSError:
+            continue
+    return None
+
+
 def _save_raw(source, sheet, ext, raw, rows, source_url=None, job=None):
     """原本を保存する。P0-01：既存を上書きしない。
     同一内容なら再利用、内容が異なれば時刻+ハッシュで版を分けて両方残す。
@@ -378,16 +398,20 @@ def _save_raw(source, sheet, ext, raw, rows, source_url=None, job=None):
     stem = clean_file_stem(f"{source}_{safe_sheet_name(sheet)}", ext)
     path = os.path.join(d, f"{stem}{ext}")
     if os.path.exists(path):
-        try:
-            with open(path, "rb") as f:
-                if f.read() == raw:                 # 同一内容＝再取得しただけ。参照のみ更新
-                    store.register_bulk_file(source, sheet, path, rows, on,
-                                             sha256=digest, source_url=source_url)
-                    _manifest.record(path, kind="raw", source=source, sheet=sheet, rows=rows,
-                                     sha256=digest, url=source_url or "", reused=True)
-                    return path
-        except Exception:
-            pass
+        # 同一内容＝再取得しただけ。参照のみ更新。素の名前だけでなく、同じハッシュの版も見る
+        # （cache.find はその日のいちばん新しい版を返すので、読み直して保存し直すと
+        #   同じ中身の版がもう1つ増えていた）。使った版は更新時刻を今にして「いちばん新しい」にする。
+        same = _same_raw(d, stem, ext, raw, digest)
+        if same:
+            try:
+                os.utime(same, None)
+            except OSError:
+                pass
+            store.register_bulk_file(source, sheet, same, rows, on,
+                                     sha256=digest, source_url=source_url)
+            _manifest.record(same, kind="raw", source=source, sheet=sheet, rows=rows,
+                             sha256=digest, url=source_url or "", reused=True)
+            return same
         base, e = os.path.splitext(path)            # 内容が違う＝別版。消さずに併存させる
         path = f"{base}__{time.strftime('%H%M%S')}_{digest[:8]}{e}"
     tmp = path + ".tmp"
@@ -6172,7 +6196,12 @@ def fetch_kabutan_night(job):
     モードキーは互換のため kabutan_night のまま（PTS夜間に加えPTS昼・売買代金・出来高・52週高安も収集）。"""
     payload = {}
     total = 0
+    want = [s for s in KABUTAN_RANKINGS if _included(job, s)]
+    if len(want) < len(KABUTAN_RANKINGS):          # 一括の batch_items で絞ったとき（例：PTSの8種だけ）
+        job.log("info", "株探ランキング：%d 種に絞って取得します（%s）" % (len(want), "・".join(want)))
     for sheet, (base, schema) in KABUTAN_RANKINGS.items():
+        if sheet not in want:
+            continue
         all_rows, seen, stats = [], set(), {}
         last_why = ""
         for page in range(1, KABUTAN_MAX_PAGES + 1):
@@ -6209,7 +6238,7 @@ def fetch_kabutan_night(job):
                                  source="kabutan", url=base)
     job.rows = total
     if total:
-        job.log("success", "株探ランキング（12種）を %d 行取得（遅延の公開値のみ）" % total)
+        job.log("success", "株探ランキング（%d種）を %d 行取得（遅延の公開値のみ）" % (len(want), total))
     else:
         job.log("warn", "株探ランキングにデータがありませんでした")
     return payload

@@ -163,6 +163,91 @@ MODES = {
         },
         "batch_db_export": False,          # 予想の直前。急ぐので書き出しは省く
     },
+    # ── ストップ高ストップ安予想 一覧（2026-12-24）────────────────────────────
+    # 利用者の「ストップ高ストップ安予想 一覧」（15モード・147枚）を取るボタン。
+    # 一括と、取得先の更新の時間に合わせた6つ。証券コードが要るモード（JPX株価情報・
+    # JPX クオート詳細・JPX銘柄詳細）は画面の証券コード欄のコードを使う（入れなければ飛ばす）。
+    # jpxquote を jquote_detail より前に置く。クオート詳細は、その日に JPX株価情報が
+    # 保存した原本（JPX株価_<コード>.json）を読み直すので、同じ所へ2回は行かない。
+    # PTSまとめ・横結合マスターは、その回に取ったものが入るように最後に置く。
+    # 取引時間中の回（前場・後場・大引け後）は、JPX株価情報が朝の原本を使い回さないよう
+    # reuse_raw を切る（その日の新しい値を取りに行く）。
+    "batch_yoso_all": {
+        "label": "一覧 一括",
+        "desc": "「ストップ高ストップ安予想 一覧」の15モードを全部取る。証券コードは画面の欄から（JPX株価情報・"
+                "クオート詳細・銘柄詳細）。PTSまとめ・横結合マスターは最後に作る",
+        "tickers": False, "engine": "batch", "period": False, "sec_per_item": 0,
+        "batch_modes": ["taisyaku", "pts", "odx", "jax", "jpts", "kabutan_night", "tvscan", "jpxnews",
+                        "karauri", "tdnet", "jpxquote", "jquote_detail", "jpxdetail", "merge_pts", "merge"],
+        "batch_items": {"kabutan_night": ["PTS夜_値上がり率", "PTS夜_値下がり率", "PTS夜_出来高", "PTS夜_売買代金",
+                                          "PTS昼_値上がり率", "PTS昼_値下がり率", "PTS昼_出来高", "PTS昼_売買代金"]},
+        "batch_opts": {"jpxquote": {"reuse_raw": False}, "jpts": {"skip_fetched": False}},
+        "batch_screen_tickers": True, "batch_db_export": False,
+    },
+    "batch_yoso_morning": {
+        "label": "一覧 翌朝（6:00〜8:20）",
+        "desc": "夜の間に出たもの：株探の夜間PTS（翌6:00ごろまで更新）・Japannext PTS（夜間）・Japannext 詳細・"
+                "JAX・日証金・TDnet（前営業日〜今日）・JPXニュース・JPX銘柄詳細（毎日1:00ごろ更新）→ PTSまとめ・横結合マスター",
+        "tickers": False, "engine": "batch", "period": False, "sec_per_item": 0,
+        "batch_modes": ["kabutan_night", "pts", "jpts", "jax", "taisyaku", "tdnet", "jpxnews", "jpxdetail",
+                        "merge_pts", "merge"],
+        "batch_items": {"kabutan_night": ["PTS夜_値上がり率", "PTS夜_値下がり率", "PTS夜_出来高", "PTS夜_売買代金"]},
+        "batch_opts": {"tdnet": {"tdnet_span": "since_prev_business"}, "jpts": {"skip_fetched": False}},
+        "batch_screen_tickers": True, "batch_db_export": False,
+    },
+    "batch_yoso_open": {
+        "label": "一覧 前場の始まり（9:15〜）",
+        "desc": "寄り付きのあと：Japannext PTS・株探の日中PTS・TradingView（20分遅れ）・TDnet・"
+                "JPX株価情報（15分遅れの現在値）",
+        "tickers": False, "engine": "batch", "period": False, "sec_per_item": 0,
+        "batch_modes": ["pts", "kabutan_night", "tvscan", "tdnet", "jpxquote"],
+        "batch_items": {"kabutan_night": ["PTS昼_値上がり率", "PTS昼_値下がり率", "PTS昼_出来高", "PTS昼_売買代金"]},
+        "batch_opts": {"jpxquote": {"reuse_raw": False}},
+        "batch_screen_tickers": True, "batch_db_export": False,
+    },
+    "batch_yoso_am_end": {
+        "label": "一覧 前場の終わり（11:30〜）",
+        "desc": "前場の引けのあと：Japannext PTS・株探の日中PTS・TradingView・TDnet・JPX株価情報（前場の値）",
+        "tickers": False, "engine": "batch", "period": False, "sec_per_item": 0,
+        "batch_modes": ["pts", "kabutan_night", "tvscan", "tdnet", "jpxquote"],
+        "batch_items": {"kabutan_night": ["PTS昼_値上がり率", "PTS昼_値下がり率", "PTS昼_出来高", "PTS昼_売買代金"]},
+        "batch_opts": {"jpxquote": {"reuse_raw": False}},
+        "batch_screen_tickers": True, "batch_db_export": False,
+    },
+    "batch_yoso_pm": {
+        "label": "一覧 後場（12:30〜15:30）",
+        "desc": "後場の間：Japannext PTS・株探の日中PTS・TradingView・TDnet・JPX株価情報・"
+                "日証金（逆日歩と証金残の確報は12:00ごろ）",
+        "tickers": False, "engine": "batch", "period": False, "sec_per_item": 0,
+        "batch_modes": ["pts", "kabutan_night", "tvscan", "tdnet", "taisyaku", "jpxquote"],
+        "batch_items": {"kabutan_night": ["PTS昼_値上がり率", "PTS昼_値下がり率", "PTS昼_出来高", "PTS昼_売買代金"]},
+        "batch_opts": {"jpxquote": {"reuse_raw": False}},
+        "batch_screen_tickers": True, "batch_db_export": False,
+    },
+    "batch_yoso_close": {
+        "label": "一覧 大引け後（15:45〜）",
+        "desc": "大引けのあと：Japannext PTS・株探の日中PTS（16:30の分が最後）・TradingView・TDnet（当日）・"
+                "JPX株価情報（引けの値）→ JPX クオート詳細（DBに株価を入れる）→ PTSまとめ・横結合マスター",
+        "tickers": False, "engine": "batch", "period": False, "sec_per_item": 0,
+        "batch_modes": ["pts", "kabutan_night", "tvscan", "tdnet", "jpxquote", "jquote_detail",
+                        "merge_pts", "merge"],
+        "batch_items": {"kabutan_night": ["PTS昼_値上がり率", "PTS昼_値下がり率", "PTS昼_出来高", "PTS昼_売買代金"]},
+        "batch_opts": {"jpxquote": {"reuse_raw": False}},
+        "batch_screen_tickers": True, "batch_db_export": False,
+    },
+    "batch_yoso_evening": {
+        "label": "一覧 夕方（17:30〜20:30）",
+        "desc": "夕方に出るもの：空売り機関（元のJPX空売り残高は17:00目処）・日証金（貸借取引対象は18:30ごろ、"
+                "証金残の速報は20:00ごろ）・Japannext 詳細（昼の四本値は18〜19時台）・JAX（夜間の全銘柄）・"
+                "ODX 日報・Japannext PTS と株探の夜間PTS（夜間の取引は16:30から）・TDnet・JPXニュース → "
+                "PTSまとめ・横結合マスター",
+        "tickers": False, "engine": "batch", "period": False, "sec_per_item": 0,
+        "batch_modes": ["karauri", "taisyaku", "jpts", "jax", "odx", "pts", "kabutan_night", "tdnet",
+                        "jpxnews", "merge_pts", "merge"],
+        "batch_items": {"kabutan_night": ["PTS夜_値上がり率", "PTS夜_値下がり率", "PTS夜_出来高", "PTS夜_売買代金"]},
+        "batch_opts": {"jpts": {"skip_fetched": False}},
+        "batch_screen_tickers": True, "batch_db_export": False,
+    },
     "batch_custom": {
         "label": "カスタム一括",
         "desc": "好きなモードを選んで順に取得（例：JASDEC・JPX制度要綱・JPX規則改正・株券等貸借・株探の2つ）。"
