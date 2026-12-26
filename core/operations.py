@@ -26,7 +26,7 @@ def read_connection():
 
 
 def retry_codes(job, *, failed_only=False):
-    if job is None or job.state not in ("done", "blocked", "error"):
+    if job is None or job.state not in ("done", "partial", "blocked", "error"):
         return []
     if not MODES.get(job.mode, {}).get("tickers"):
         return []

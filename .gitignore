@@ -15,6 +15,7 @@ data/field_catalog.json
 data/autoget_state.json
 data/stale_state.json
 data/shape_state.json
+data/trigger_log.json
 output/*
 !output/.gitkeep
 *.log

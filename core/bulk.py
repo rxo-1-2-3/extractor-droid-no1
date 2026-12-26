@@ -24,7 +24,13 @@ import http.cookiejar
 import pandas as pd
 
 from . import manifest as _manifest
+from . import marketdate as _marketdate
 from . import store
+
+
+def _current_job():
+    from . import jobs
+    return jobs.get_current()
 
 
 def _note_error_url(url, reason, source=None):
@@ -383,12 +389,16 @@ def _same_raw(d, stem, ext, raw, digest):
     return None
 
 
-def _save_raw(source, sheet, ext, raw, rows, source_url=None, job=None):
+def _save_raw(source, sheet, ext, raw, rows, source_url=None, job=None, market_date=""):
     """原本を保存する。P0-01：既存を上書きしない。
     同一内容なら再利用、内容が異なれば時刻+ハッシュで版を分けて両方残す。
     書き込みは tmp→fsync→rename の原子的確定で、途中停止でも壊れた原本を残さない。
-    source_url は取得元URL（P1-01の来歴）。省略可。"""
+    source_url は取得元URL（P1-01の来歴）。省略可。
+    market_date は「何日の相場か」が分かっているときだけ渡す。省略すると中身・名前・URLから決める。"""
     on = date.today().isoformat()
+    day, how = (market_date, "取得するときに指定した日付") if market_date else \
+        _marketdate.find(sheet, url=source_url, raw=raw, ext=ext)
+    _marketdate.note(job or _current_job(), "JPX株価" if source == "JPX株価" else sheet, day)
     d = os.path.join(RAW_DIR, on)
     os.makedirs(d, exist_ok=True)
     digest = hashlib.sha256(raw).hexdigest()        # P1-01：来歴にハッシュを残す
@@ -410,7 +420,8 @@ def _save_raw(source, sheet, ext, raw, rows, source_url=None, job=None):
             store.register_bulk_file(source, sheet, same, rows, on,
                                      sha256=digest, source_url=source_url)
             _manifest.record(same, kind="raw", source=source, sheet=sheet, rows=rows,
-                             sha256=digest, url=source_url or "", reused=True)
+                             sha256=digest, url=source_url or "", reused=True,
+                             market_date=day, market_date_from=how)
             return same
         base, e = os.path.splitext(path)            # 内容が違う＝別版。消さずに併存させる
         path = f"{base}__{time.strftime('%H%M%S')}_{digest[:8]}{e}"
@@ -423,7 +434,7 @@ def _save_raw(source, sheet, ext, raw, rows, source_url=None, job=None):
     store.register_bulk_file(source, sheet, path, rows, on,
                              sha256=digest, source_url=source_url)
     _manifest.record(path, kind="raw", source=source, sheet=sheet, rows=rows,
-                     sha256=digest, url=source_url or "")
+                     sha256=digest, url=source_url or "", market_date=day, market_date_from=how)
     return path
 
 
@@ -456,7 +467,7 @@ def _date_from_name(name):
     return f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else None
 
 
-def _save_parsed_csv(source, sheet, df):
+def _save_parsed_csv(source, sheet, df, market_date=""):
     """解析済みの表（証券コード付き）を、merge が読めるCSVとしても保存・登録する。
     PDF原本は merge が読めないため、横結合マスターに載せたい表はここでCSV化する。"""
     on = date.today().isoformat()
@@ -466,7 +477,12 @@ def _save_parsed_csv(source, sheet, df):
     with open(path, "w", encoding="cp932", errors="replace", newline="") as f:
         df.to_csv(f, index=False)
     store.register_bulk_file(source, sheet, path, len(df), on)
-    _manifest.record(path, kind="parsed", source=source, sheet=sheet, rows=len(df))
+    day, how = (market_date, "元のファイルの日付") if market_date else ("", "")
+    if not day:
+        with open(path, "rb") as f:
+            day, how = _marketdate.find(sheet, raw=f.read(), ext=".csv")
+    _manifest.record(path, kind="parsed", source=source, sheet=sheet, rows=len(df),
+                     market_date=day, market_date_from=how)
     return path
 
 
@@ -1381,7 +1397,7 @@ def _fetch_jpx_files(job, payload, page_cache, targets=None, source="jpx"):
             arb = parse_arbitrage(raw) if sheet == ARB_SHEET else None
             if shortpos is not None and not shortpos.empty:
                 # 原本は名前を変えずそのまま残し、表は整えたものを出す
-                _save_raw(source, sheet, ext, raw, len(shortpos), job=job)
+                _save_raw(source, sheet, ext, raw, len(shortpos), source_url=url, job=job)
                 payload[sheet] = shortpos
                 job.log("success", f"{sheet} — {len(shortpos)} 件・{shortpos['銘柄コード'].nunique()} 銘柄 ({fname})")
                 day = summarize_short_positions(shortpos)
@@ -1390,7 +1406,7 @@ def _fetch_jpx_files(job, payload, page_cache, targets=None, source="jpx"):
                 _shortpos_accumulate(job, payload, shortpos, fname)
             elif arb is not None and not arb[0].empty:
                 daily, firms = arb
-                _save_raw(source, sheet, ext, raw, 1, job=job)
+                _save_raw(source, sheet, ext, raw, 1, source_url=url, job=job)
                 payload[sheet] = daily
                 if not firms.empty:
                     payload[ARB_FIRMS_SHEET] = firms
@@ -1401,9 +1417,13 @@ def _fetch_jpx_files(job, payload, page_cache, targets=None, source="jpx"):
                 on = date.today().isoformat()
                 d = os.path.join(RAW_DIR, on)
                 os.makedirs(d, exist_ok=True)
-                with open(os.path.join(d, f"{source}_{safe_sheet_name(sheet)}_原本{ext}"), "wb") as f:
+                keep = os.path.join(d, f"{source}_{safe_sheet_name(sheet)}_原本{ext}")
+                with open(keep, "wb") as f:
                     f.write(raw)                       # 原本は保存のみ（merge登録はしない）
-                _save_parsed_csv(source, sheet, special)   # 整形CSVを登録 → merge が読む
+                _manifest.record(keep, kind="raw", source=source, sheet=f"{sheet}_原本", url=url,
+                                 market_date=_date_from_name(fname) or "", market_date_from="元のファイルの日付")
+                _save_parsed_csv(source, sheet, special,   # 整形CSVを登録 → merge が読む
+                                 market_date=_date_from_name(fname) or "")
                 payload[sheet] = special
                 # 制度/一般の内訳を「申込日」付きでDB蓄積（時系列マスター用）
                 mdate = _date_from_name(fname)
@@ -1421,7 +1441,7 @@ def _fetch_jpx_files(job, payload, page_cache, targets=None, source="jpx"):
                     job.log("warn", f"{sheet}: 申込日を特定できず、時系列蓄積はスキップ")
                 job.log("success", f"{sheet} — {len(special)} 行（整形）({fname})")
             else:
-                _save_raw(source, sheet, ext, raw, len(df), job=job)
+                _save_raw(source, sheet, ext, raw, len(df), source_url=url, job=job)
                 payload[sheet] = _promote_header(df)       # タイトル・注記行で見出しがずれるのを補正
                 # 見出しが3段以上・空行をはさむ配布Excel（日証協の外国株式信用取引など）は、
                 # 読んだ表からでは上の段が分からない。原本から組み直した版を足す（2026-12-16）
@@ -1434,6 +1454,7 @@ def _fetch_jpx_files(job, payload, page_cache, targets=None, source="jpx"):
                 job.log("success", f"{sheet} — {len(payload[sheet])} 行 ({fname})")
         except Exception as e:
             job.log("error", f"{sheet}: {e}")
+            _manifest.failed(sheet, reason=str(e), url=t.get("url", ""), source=source)
         if job.stop_flag.is_set():
             return
 
@@ -1655,7 +1676,8 @@ def _fetch_jpx_json_files(job, payload, targets=None, source="jpx"):
             ext = os.path.splitext(urllib.parse.urlparse(url).path)[1].lower() or ".dat"
             df = (_df_from_csv_text(_decode_csv(fraw)) if ext == ".csv"
                   else _read_excel_bytes(fraw, ext))
-            _save_raw(source, sheet, ext, fraw, len(df), job=job)
+            _save_raw(source, sheet, ext, fraw, len(df), source_url=url, job=job,
+                      market_date=f"{d[:4]}-{d[4:6]}-{d[6:]}")
             payload[sheet] = _promote_header(df)
             if t.get("head"):
                 _add_official_head(job, payload, sheet, t["head"])
@@ -1663,6 +1685,7 @@ def _fetch_jpx_json_files(job, payload, targets=None, source="jpx"):
                                f"{d[:4]}-{d[4:6]}-{d[6:]} 分・全{len(cands)}日掲載)")
         except Exception as e:
             job.log("error", f"{sheet}: {e}")
+            _manifest.failed(sheet, reason=str(e), url=t.get("json", ""), source=source)
         if job.stop_flag.is_set():
             return
 
@@ -1695,6 +1718,7 @@ def _fetch_jpx_html(job, payload, page_cache, targets=None):
                 _add_pair_rows(job, payload, sheet, html)
         except Exception as e:
             job.log("error", f"{sheet}: {e}")
+            _manifest.failed(sheet, reason=str(e), url=t.get("url", ""), source="jpx")
         if job.stop_flag.is_set():
             return
 
@@ -1744,6 +1768,8 @@ def _fetch_jpx_js(job, payload, targets=None):
         from playwright.sync_api import sync_playwright
     except Exception as e:
         job.log("warn", f"Playwright未導入のためJS描画ページはスキップ（{_short_err(e)}）")
+        for t in tgts:
+            _manifest.skipped(t["sheet"], reason="Playwright が入っていません", url=t["url"], source="jpx")
         return
     from .settings import PAGE_TIMEOUT, SLEEP_FLOOR, WAF_MARKERS
     from .utils import sleep_interruptible
@@ -1757,6 +1783,8 @@ def _fetch_jpx_js(job, payload, targets=None):
             job.log("warn", "ブラウザ(Chromium)が未導入のためJS描画ページはスキップします"
                             "（取得するには `python -m playwright install chromium`）："
                             f"{_short_err(e)}")
+            for t in tgts:
+                _manifest.skipped(t["sheet"], reason="ブラウザ（Chromium）が入っていません", url=t["url"], source="jpx")
             return
         ctx = browser.new_context(locale="ja-JP", user_agent=UA)
         page = ctx.new_page()
@@ -1774,6 +1802,8 @@ def _fetch_jpx_js(job, payload, targets=None):
                     html = page.content()
                     if any(m in html for m in WAF_MARKERS):
                         job.log("error", f"{sheet}: アクセス制限を検知。JS取得を停止します")
+                        for x in tgts[i:]:
+                            _manifest.failed(x["sheet"], reason="アクセス制限を検知して止めました", url=x["url"], source="jpx")
                         break
                     try:
                         tables = pd.read_html(io.StringIO(html), flavor="lxml")
@@ -1785,6 +1815,7 @@ def _fetch_jpx_js(job, payload, targets=None):
                     _store_html_tables(job, payload, sheet, tables, via="（ブラウザ描画）")
                 except Exception as e:
                     job.log("error", f"{sheet}: {_short_err(e)}")
+                    _manifest.failed(sheet, reason=_short_err(e), url=t["url"], source="jpx")
                 if i < len(tgts) - 1 and not job.stop_flag.is_set():
                     sleep_interruptible(wait, job.stop_flag)   # 理念1：必ず待つ
         finally:
@@ -1928,7 +1959,7 @@ def _fetch_jpx_pdf(job, payload, page_cache):
                     job.log("info", f"{sheet}: 代替手法で取得（{method}）")
                 else:
                     job.log("info", f"{sheet} ← {fname}")
-            _save_raw("jpx", sheet, ".pdf", raw, 0, job=job)
+            _save_raw("jpx", sheet, ".pdf", raw, 0, source_url=url, job=job)
             # job を渡すと解析中のページ進捗が画面とログに出る
             df, used = _parse_pdf_best(raw, t["parser"], job=job,
                                        sheet=t.get("sheet", ""))
@@ -1949,7 +1980,7 @@ def _fetch_jpx_pdf(job, payload, page_cache):
             # 横結合マスターに載せられるよう、CSVとしても保存・登録する
             if used == "quotes" and "証券コード" in df.columns:
                 try:
-                    _save_parsed_csv("jpx", sheet, df)
+                    _save_parsed_csv("jpx", sheet, df, market_date=_date_from_name(fname) or "")
                 except Exception as e:
                     job.log("warn", f"{sheet}: CSV保存に失敗（マスター取り込みは次回）: {e}")
             job.log("success", f"{sheet} — {len(df)} 行")
@@ -1958,6 +1989,7 @@ def _fetch_jpx_pdf(job, payload, page_cache):
             return
         except Exception as e:
             job.log("error", f"{sheet}: {e}")
+            _manifest.failed(sheet, reason=str(e), url=t.get("url", ""), source="jpx")
         if job.stop_flag.is_set():
             return
 
@@ -2393,6 +2425,8 @@ def fetch_jax_api_lists(job, payload):
             note = "" if count in (None, len(df)) else f"（サイトの件数は {count}。合っていません）"
             job.log("success" if not note else "warn",
                     f"{name} — {len(df)} 銘柄・{n - 1} ページ{note}")
+            if (note or not len(df)) and not job.stop_flag.is_set():
+                _manifest.failed(name, reason=f"{len(df)} 銘柄だけ取れました{note}", url=url, source="jax")
         except Exception as e:
             why = str(e)
             job.log("error", f"{name}: {why}")
@@ -2474,6 +2508,7 @@ def fetch_jax(job):
     # 項目選択（一括「ストップ予想」は予想側が読む分だけ取る）。指定が無ければ全部
     targets = [t for t in JAX_CSV_TARGETS if _included(job, t[0])]
     files = [t for t in JAX_FILES if _included(job, t[0])]
+    blocked = False
     if len(targets) + len(files) < len(JAX_CSV_TARGETS) + len(JAX_FILES):
         job.log("info", f"JapanAlternativeX: {len(targets) + len(files)} 項目に絞って取得します")
     for i, (name, path, fname) in enumerate(targets):
@@ -2488,14 +2523,27 @@ def fetch_jax(job):
             if text.lstrip()[:1] == "<":              # HTML（制限ページ）が返ったら弾く
                 raise RuntimeError("CSVではなくHTMLが返りました（アクセス制限の可能性）")
             df = _df_from_csv_text(text)
+            if df.empty and name.startswith("JAX_全銘柄"):   # 全銘柄が0件の日は無い
+                raise RuntimeError("0行でした（全銘柄の一覧が空）")
             if df.empty:                              # 0件（売買停止なしの日など）は正常
                 job.log("info", f"{name}: 0件（本日該当なし）")
+                _manifest.none_today(name, reason="0件（本日該当なし）", url=JAX_HOST + path, source="jax")
                 continue
             _save_raw("jax", name, ".csv", raw, len(df), job=job)
             payload[name] = df
             job.log("success", f"{name} — {len(df)} 行")
         except Exception as e:
             job.log("error", f"{name}: {e}")
+            limited = getattr(e, "code", None) in (403, 429)
+            _manifest.failed(name, reason=f"アクセス制限（{e}）" if limited else str(e), url=JAX_HOST + path,
+                             source="jax", status=getattr(e, "code", None))
+            if limited:                               # 断られた。同じサイトの残りも叩かない（理念1）
+                rest = [t[0] for t in targets[i + 1:]] + [f[0] for f in files]
+                job.log("error", f"JapanAlternativeX: アクセス制限（{e.code}）のため、ここで止めます")
+                for other in rest:
+                    _manifest.failed(other, reason=f"アクセス制限（{e.code}）のため取りに行きませんでした", source="jax")
+                files, blocked = [], True
+                break
 
     # 信用残の配布Excel（銘柄別・日々公表・現在高）。日付でさかのぼって最新1本ずつ
     from .merge import _find_header
@@ -2508,12 +2556,13 @@ def fetch_jax(job):
             raw, u = _jax_recent_file(template)
             if raw is None:
                 job.log("warn", f"{name}: 直近の配布ファイルが見つかりません")
+                _manifest.failed(name, reason="直近の配布ファイルが見つかりません", source="jax")
                 continue
             df = read_excel_bytes(raw, "x.xlsx", header=None)
             tidy = _find_header(df)
             if tidy is not None and not tidy.empty:
                 df = tidy
-            _save_raw("jax", name, ".xlsx", raw, len(df), job=job)
+            _save_raw("jax", name, ".xlsx", raw, len(df), source_url=u, job=job)
             payload[name] = df.astype(str)
             add_tidy_sheet(job, payload, name, raw, ".xlsx")
             job.log("success", f"{name} — {len(df)} 行（{u.rsplit('/', 1)[-1]}）")
@@ -2522,11 +2571,11 @@ def fetch_jax(job):
             _manifest.failed(name, reason=str(e), source="jax")
 
     # サイトの裏のAPI（銘柄一覧 デイ・ナイト）
-    if not job.stop_flag.is_set():
+    if not job.stop_flag.is_set() and not blocked:
         fetch_jax_api_lists(job, payload)
 
     # 株式相場表（銘柄別の四本値。夜間の約定値はここにしかない）
-    if not job.stop_flag.is_set():
+    if not job.stop_flag.is_set() and not blocked:
         try:
             from . import jaxquote
             jaxquote.fetch(job, payload)
@@ -2944,10 +2993,13 @@ def fetch_odx(job):
                                 f"（{url.rsplit('/', 1)[-1]}）")
             else:
                 job.log("error", f"日報ファイルを取得できません（{path}）")
+                _manifest.failed("ODX日報_株券", reason="日報ファイルを取得できません", url=path, source="odx")
         else:
             job.log("warn", "日報一覧が空でした")
+            _manifest.failed("ODX日報_株券", reason="日報一覧が空でした", source="odx")
     except Exception as e:
         job.log("error", f"ODX日報の取得に失敗: {e}")
+        _manifest.failed("ODX日報_株券", reason=str(e), source="odx")
 
     opts = getattr(job, "opts", {}) or {}
 
@@ -2961,11 +3013,13 @@ def fetch_odx(job):
             furl, fname, fupd = j.get("url"), j.get("filename"), j.get("updatetime")
             if not furl:
                 job.log("warn", f"{sheet}({code}): ポインタにURLがありません")
+                _manifest.failed(sheet, reason="ポインタにURLがありません", source="odx")
                 continue
             time.sleep(1.5)
             raw, url = _odx_get([furl])
             if raw is None:
                 job.log("error", f"{sheet}({code}): ファイルを取得できません（{furl}）")
+                _manifest.failed(sheet, reason="ファイルを取得できません", url=furl, source="odx")
                 continue
             df, ext = _odx_parse(raw, fname or furl)
             name = f"{sheet}_{fupd}" if fupd else sheet
@@ -2981,6 +3035,7 @@ def fetch_odx(job):
             job.log("success", f"{sheet} — {len(df)} 行（{fname}）{cc}")
         except Exception as e:
             job.log("error", f"{sheet}({code}): {e}")
+            _manifest.failed(sheet, reason=str(e), source="odx")
 
     # 3) contents/table（Tコード）：JSONの表を直接取得。既定は空、設定 odx_table_codes で追加
     for code, sheet in _odx_pairs(ODX_TABLES, opts.get("odx_table_codes")):
@@ -2999,6 +3054,7 @@ def fetch_odx(job):
             job.log("success", f"{sheet} — {len(df)} 行（table {code}）")
         except Exception as e:
             job.log("error", f"{sheet}({code}): {e}")
+            _manifest.failed(sheet, reason=str(e), source="odx")
 
     if not payload:
         job.log("warn", "ODX：取得できたファイルがありません（Referer制限・一時障害の可能性）")
@@ -3463,14 +3519,23 @@ def _jpts_sheet_name(datestr, sheet):
     return f"{head}…{tail}"[:31]
 
 
+_JPTS_DATED = {s for s, _t in JPTS_DATED_CSV} | {s for s, _t in JPTS_DATED_XLSX}
+
+
 def _jpts_store(job, payload, sheet, ext, raw, df, datestr):
     """取った1本を原本保存し、表を payload に入れる。証券コード付きの表は
     pts_Japannext_<日付>_<項目>.csv としても保存する（予想側はこの名前の日付で相場日を確かめる）。"""
-    _save_raw("pts", sheet, ext, raw, 0, job=job)
+    dated = sheet in _JPTS_DATED                    # 日付入りのURLを指定して取ったもの
+    _save_raw("pts", sheet, ext, raw, 0, job=job,
+              market_date=(_marketdate.find(raw=raw, ext=ext)[0] or datestr) if dated else "")
     name = _jpts_sheet_name(datestr, sheet)         # シート名に日付とJapannext
     if df is None or df.empty:
         payload[name] = pd.DataFrame([{"結果": "データなし"}])
         job.log("warn", f"{sheet}: 空（時間帯・休配の可能性）")
+        if sheet in ("FSA四本値_夜", "FSA四本値_昼", "FSA日報_株式"):   # 営業日なら必ず中身がある
+            _manifest.failed(name, reason=f"{datestr} の分が0行でした", source="jpts")
+        else:
+            _manifest.none_today(name, reason="空のファイルでした（時間帯・休配の可能性）", source="jpts")
         return name
     df = df.astype(str)
     inside = _note_internal_date(job, sheet, df)
@@ -3486,7 +3551,7 @@ def _jpts_store(job, payload, sheet, ext, raw, df, datestr):
             out = out.loc[:, ~out.columns.duplicated()]
             out = out[out["証券コード"].notna()]
             try:
-                _save_parsed_csv("pts", name, out)
+                _save_parsed_csv("pts", name, out, market_date=inside or (datestr if dated else ""))
             except Exception:
                 pass
     job.log("success", f"{name} — {len(df)} 行")
@@ -5904,9 +5969,11 @@ def fetch_jpx_listed(job):
             raw = _jlist_open(opener, url, data=data)              # 1.5秒ゲートは内部で厳守
         except RuntimeError as e:                                  # 429/403等＝停止
             job.log("error", f"銘柄一覧：{page}ページ目で停止（{e}）")
+            _manifest.failed("JPX上場銘柄一覧", reason=f"{page}ページ目で停止（{e}）", url=url, source="jlist")
             break
         except Exception as e:
             job.log("warn", f"銘柄一覧：{page}ページ目を飛ばします（{e}）")
+            _manifest.failed("JPX上場銘柄一覧", reason=f"{page}ページ目が取れませんでした（{e}）", url=url, source="jlist")
             continue
         _save_raw("銘柄一覧", f"p{page:03d}", ".html", raw, 0, job=job)     # 理念：生HTMLを必ず残す
         page_html = raw.decode("utf-8", errors="ignore")
@@ -5954,6 +6021,10 @@ def fetch_jpx_listed(job):
     except Exception as e:
         job.log("warn", f"銘柄マスター更新で警告（{e}）")
 
+    if total and codes_seen and len(codes_seen) < total and not job.stop_flag.is_set():
+        why = f"総{total:,}件のうち {len(codes_seen):,}銘柄だけ取れました"
+        job.log("warn", f"銘柄一覧：{why}")
+        _manifest.failed("JPX上場銘柄一覧", reason=why, url=JLIST_URL, source="jlist")
     if not codes_seen and not frames:
         return {"銘柄一覧": pd.DataFrame([{"結果": "取得なし（HTML構造の変化の可能性。生HTMLを確認）"}])}
     job.log("success", f"銘柄一覧：{len(codes_seen):,}銘柄 / 生HTML {job.done}ページを保存しました")

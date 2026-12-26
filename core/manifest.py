@@ -20,7 +20,11 @@
   {"schema", "app", "mode", "label", "job_id", "state", "note",
    "started_at", "finished_at", "out_dir", "warnings": [...],
    "files": [{"path": output/ からの相対パス, "kind": raw|parsed|export, "source", "sheet",
-              "rows", "saved_at", "size", "sha256", "url", "reused", "mode"}]}
+              "rows", "saved_at", "size", "sha256", "url", "reused", "mode",
+              "market_date": 何日の相場か（分からなければ空）, "market_date_from": どこで分かったか}]}
+  state は done（完了）／partial（一部だけ）／error（失敗）／blocked（アクセス制限）。理由は note（core/outcome.py）。
+  取得を始めたときに state="running" で1度書き、終わったら上書きする。途中でツールが閉じると
+  finished_at が空のまま残り、次に起動したとき「途中で終わりました」と書き足す（mark_interrupted）。
   時刻はこの PC の現地時刻（ISO 8601、秒まで）。
 """
 
@@ -83,6 +87,7 @@ def begin(job) -> dict | None:
         "note": "",
         "started_at": _now(),
         "finished_at": None,
+        "pid": os.getpid(),
         "out_dir": _out_dir(),
         "warnings": [],
         "results": [],          # 取れなかったものの記録（失敗／該当なし／見送り）
@@ -91,6 +96,8 @@ def begin(job) -> dict | None:
         "_mode_stack": [job.mode],
     }
     _local.current = rec
+    if _enabled():
+        write(rec)              # 途中でツールが閉じても「始めたこと」が残るように、先に1度書く
     return rec
 
 
@@ -108,7 +115,8 @@ def leave_child() -> None:
 
 
 def record(path, *, kind: str, source: str = "", sheet: str = "", rows=None,
-           sha256: str = "", url: str = "", reused: bool = False) -> None:
+           sha256: str = "", url: str = "", reused: bool = False,
+           market_date: str = "", market_date_from: str = "") -> None:
     """保存したファイルを1件記録する。記録中でなければ何もしない（単体の関数呼び出し・テスト）。"""
     rec = active()
     if rec is None or not path:
@@ -135,6 +143,8 @@ def record(path, *, kind: str, source: str = "", sheet: str = "", rows=None,
             "url": url or "",
             "reused": bool(reused),
             "mode": rec["_mode_stack"][-1],
+            "market_date": market_date or "",
+            "market_date_from": market_date_from or "",
         })
     except Exception:
         pass                                    # 記録は補助。取得そのものは止めない
@@ -171,22 +181,43 @@ def record_result(sheet, outcome, *, source="", url="", reason="", status=None):
     outcome は OUTCOME_FAILED / OUTCOME_NONE / OUTCOME_SKIPPED のどれか。
     「該当なし」は失敗に数えない（福証の空売り規制など、無い日はファイルも無い）。
     """
-    rec = active()
-    if rec is None or not sheet:
+    if not sheet:
         return
-    try:
-        rec.setdefault("results", []).append({
-            "sheet": str(sheet),
-            "outcome": str(outcome),
-            "source": str(source or ""),
-            "url": str(url or ""),
-            "reason": str(reason or "")[:300],
-            "status": int(status) if isinstance(status, int) else None,
-            "at": _now(),
-            "mode": rec["_mode_stack"][-1],
-        })
+    rec = active()
+    row = {
+        "sheet": str(sheet),
+        "outcome": str(outcome),
+        "source": str(source or ""),
+        "url": str(url or ""),
+        "reason": str(reason or "")[:300],
+        "status": int(status) if isinstance(status, int) else None,
+        "at": _now(),
+        "mode": rec["_mode_stack"][-1] if rec is not None else "",
+    }
+    try:                                        # 完了・一部だけ・失敗の判定に使う（core/outcome.py）
+        from . import jobs
+        results = getattr(jobs.get_current(), "results", None)
+        if results is not None:
+            results.append(row)
     except Exception:
         pass
+    if rec is not None:
+        rec.setdefault("results", []).append(row)
+
+
+def forget_failed(mode, sheet):
+    """あとから取り直せた項目の「失敗」を、いまの取得記録から外す。"""
+    rec = active()
+    if rec is not None:
+        rec["results"] = [r for r in rec.get("results") or [] if not (
+            r.get("mode") == mode and r.get("sheet") == sheet and r.get("outcome") == OUTCOME_FAILED)]
+
+
+def coverage(source, **counts):
+    """全銘柄を取る取得の、対象・取れた・該当なし・失敗の銘柄数を残す（全銘柄そろったかを後から確かめるため）。"""
+    rec = active()
+    if rec is not None:
+        rec.setdefault("coverage", {})[str(source)] = counts
 
 
 def failed(sheet, reason="", **kw):
@@ -214,6 +245,12 @@ def finish(job) -> str | None:
     rec["note"] = getattr(job, "note", "") or ""
     rec["finished_at"] = _now()
     path = write(rec) if _enabled() else None
+    try:                                        # フォルダごとの「何日の相場か」の一覧
+        from . import marketdate
+        for e in marketdate.write_all(rec["out_dir"], rec["files"]):
+            job.log("warn", e)
+    except Exception as e:
+        job.log("warn", f"相場日の一覧を書けませんでした: {str(e)[:80]}")
     try:
         from . import tne
         res = tne.mirror(rec)
@@ -246,3 +283,44 @@ def write(rec: dict) -> str | None:
         return path
     except Exception:
         return None
+
+
+def mark_interrupted(directory=None) -> int:
+    """前の起動で始めたまま終わっていない取得記録に、途中で終わったと書く。起動したときに1度だけ呼ぶ。
+
+    finished_at は空のままにする（仲良し君は、終わった時刻の無い記録を「取れた分」に数えない）。
+    """
+    d = directory or os.path.join(_out_dir(), "manifest")
+    n = 0
+    try:
+        names = [x for x in os.listdir(d) if x.endswith(".json")]
+    except OSError:
+        return 0
+    for name in names:
+        path = os.path.join(d, name)
+        try:
+            with open(path, encoding="utf-8") as f:
+                rec = json.load(f)
+            if not isinstance(rec, dict) or rec.get("schema") != SCHEMA or rec.get("state") != "running":
+                continue
+            if _alive(rec.get("pid")):          # コマンド（cli.py）で動いている最中のもの
+                continue
+            rec["state"] = "error"
+            rec["note"] = "途中で終わりました（取得の途中でツールが閉じたか、パソコンが止まりました）"
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(rec, f, ensure_ascii=False, indent=1)
+            os.replace(tmp, path)
+            n += 1
+        except (OSError, ValueError):
+            continue
+    return n
+
+
+def _alive(pid) -> bool:
+    try:
+        import psutil
+        return int(pid or 0) != os.getpid() and psutil.pid_exists(int(pid or 0)) \
+            and "python" in psutil.Process(int(pid)).name().lower()
+    except Exception:
+        return False

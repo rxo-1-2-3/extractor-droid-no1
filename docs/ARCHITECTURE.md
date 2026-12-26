@@ -45,6 +45,8 @@ health_check.bat → tools/launcher.py health（何も変えない・取得先�
 
 いつもと違う中身：`check` の中から `core/oddshape.py` を呼び、`data/shape_state.json` にある前の3日分の行数と列に比べる。違っていれば更新待ちと同じ流れで取り直す（4回まで）。
 
+完了の判定：モードが表を返す → `core/outcome.py` の `judge` が、表の中身と取得記録の「失敗」から done／partial／error と理由を決める → `core/manifest.py` の `finish` が取得記録と `相場日一覧.csv`（`core/marketdate.py`）を書く → T_N_E に写す。
+
 エラーの中身：`core/runner.py` → `core/errorhelp.py` の `capture`（取得記録に失敗を足す）→ 画面が `/api/errors/detail` を読む → `load` が取得記録・抽出先台帳・保存済みの出力から答える（通信しない）。
 
 ## ほかのツールとの関係

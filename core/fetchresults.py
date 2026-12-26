@@ -17,6 +17,8 @@ import json
 import os
 from datetime import datetime, timedelta
 
+from .outcome import LABEL
+
 OUTCOMES = ("失敗", "該当なし", "見送り")
 
 
@@ -47,9 +49,12 @@ def load(days=14, directory=None, now=None):
         recs.append(r)
     recs.sort(key=lambda r: r.get("started_at") or "", reverse=True)
 
-    history, current = [], {}
+    history, current, runs = [], {}, []
     for r in recs:
         mode, when = r.get("mode", ""), r.get("started_at", "")
+        if r.get("state") in ("partial", "error", "blocked"):
+            runs.append({"日時": when, "モード": mode, "名前": r.get("label") or mode,
+                         "結果": LABEL.get(r["state"], r["state"]), "理由": r.get("note") or "", "記録": r["_path"]})
         for x in r.get("results") or []:
             row = {"日時": when, "モード": mode, "シート": x.get("sheet", ""),
                    "結果": x.get("outcome", ""), "理由": x.get("reason", ""),
@@ -68,4 +73,4 @@ def load(days=14, directory=None, now=None):
                      key=lambda v: (OUTCOMES.index(v["結果"]), v["モード"], v["シート"]))
     summary = {k: sum(1 for v in current.values() if v["結果"] == k) for k in OUTCOMES + ("取れた",)}
     return {"ok": True, "days": days, "files": len(recs), "history": history,
-            "current": now_bad, "summary": summary}
+            "current": now_bad, "summary": summary, "runs": runs}

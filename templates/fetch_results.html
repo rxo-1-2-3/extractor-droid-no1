@@ -20,6 +20,40 @@
   <div class="fr-card is-ok"><b>{{ s['取れた'] }}</b><span>取れた</span></div>
 </div>
 
+<h2>自動取得（決まった時刻）</h2>
+<p>{% if not trig.enabled %}<strong>自動取得はオフです。</strong>設定の「自動取得と営業日」でオンにすると、決めた時刻に動きます。
+  {% else %}{% for p in trig.plan %}{{ p.time }} {{ p.label }}{% if not loop.last %}／{% endif %}{% endfor %}
+  {% if trig.next %}（次は {{ trig.next }}）{% endif %}
+  {% if not trig.pre_ready %}<br><strong>朝の「ストップ予想 予想直前」（batch_stop_pre）は、時刻が決まっていません。</strong>{% endif %}{% endif %}</p>
+{% if trig.rows %}
+<div class="table-wrap fr-wrap"><table>
+  <thead><tr><th>日</th><th>時刻</th><th>内容</th><th>動いたか</th><th>結果</th><th>理由</th></tr></thead>
+  <tbody>
+  {% for r in trig.rows %}
+  <tr class="{% if r.result == '動かず' or r.outcome == '失敗' %}fr-失敗{% endif %}">
+    <td class="fr-nowrap">{{ r.day }}</td><td>{{ r.time }}</td><td>{{ r.label }}</td>
+    <td class="fr-out">{{ r.result }}</td><td>{{ r.outcome }}</td><td class="fr-long">{{ r.reason }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% elif trig.enabled %}<p>まだ記録はありません。</p>{% endif %}
+
+{% if res.runs %}
+<h2>「一部だけ」「失敗」で終わった取得</h2>
+<div class="table-wrap fr-wrap"><table>
+  <thead><tr><th>日時</th><th>結果</th><th>内容</th><th>理由</th></tr></thead>
+  <tbody>
+  {% for r in res.runs %}
+  <tr class="{% if r['結果'] == '失敗' %}fr-失敗{% endif %}">
+    <td class="fr-nowrap">{{ r['日時']|replace('T', ' ') }}</td><td class="fr-out">{{ r['結果'] }}</td>
+    <td>{{ r['名前'] }}</td><td class="fr-long">{{ r['理由'] }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endif %}
+
 <h2>いまの状態（取れていないものだけ）</h2>
 {% if not res.current %}
 <p>取れていないものはありません。</p>

@@ -114,12 +114,39 @@ def due_triggers(cfg, now, fired, running=False, is_business=None, mode_ok=None)
         if cfg.get("trigger_holiday_skip", True) and is_business and not is_business(now.date()):
             out.append({"key": key, "mode": mode, "time": hhmm, "skip": "休業日"})
         elif running:
-            out.append({"key": key, "mode": mode, "time": hhmm, "skip": "ほかのジョブが実行中"})
+            # 追いかける時間が残っているうちは wait=True（呼び元は見送りにせず、終わるのを待つ）
+            out.append({"key": key, "mode": mode, "time": hhmm, "skip": "ほかのジョブが実行中",
+                        "wait": late_min < catchup - 1})
         elif mode_ok and not mode_ok(mode):
             out.append({"key": key, "mode": mode, "time": hhmm,
                         "skip": f"モード {mode} は自動実行に対応していません"})
         else:
             out.append({"key": key, "mode": mode, "time": hhmm, "skip": ""})
+    return out
+
+
+def missed_triggers(cfg, now, events, is_business=None, days=1, since=None):
+    """時刻を過ぎたのに、動いた記録も見送った記録も無いもの（ツールが起動していなかった・スリープ中だった）。
+
+    events … 記録してある (日付, 時刻) の集合（core/triggerlog.py）。days … きょうから何日前まで見るか。
+    since  … 自動取得をオンにした・時刻を変えた日時。それより前の時刻は数えない。
+    """
+    out = []
+    if not cfg.get("trigger_enabled"):
+        return out
+    late = timedelta(minutes=_catchup(cfg) + 1)
+    for back in range(days - 1, -1, -1):
+        day = now.date() - timedelta(days=back)
+        if cfg.get("trigger_holiday_skip", True) and is_business and not is_business(day):
+            continue
+        for raw, mode in trigger_entries(cfg):
+            hm = parse_hhmm(raw)
+            if hm is None:
+                continue
+            at = datetime(day.year, day.month, day.day, *hm)
+            hhmm = f"{hm[0]:02d}:{hm[1]:02d}"
+            if at + late < now and (since is None or at >= since) and (day.isoformat(), hhmm) not in events:
+                out.append({"day": day.isoformat(), "time": hhmm, "mode": mode})
     return out
 
 

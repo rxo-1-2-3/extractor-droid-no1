@@ -37,13 +37,14 @@ class Job:
         self.mode = mode
         self.tickers = list(tickers)
         self.opts = dict(opts or {})
-        self.state = "queued"        # queued/running/stopping/done/blocked/error
+        self.state = "queued"        # queued/running/stopping/done/partial/blocked/error
         self.done = 0
         self.total = len(tickers)
         self.current = ""
         self.rows = 0
         self.skipped = 0             # 差分取得でスキップした件数
         self.remaining = list(tickers)
+        self.results = []            # 取れなかった・該当なしの記録（core/manifest.py が足す）
         self.failures = []           # [{"code":..., "reason":...}]
         self.error_urls = []         # [{"url":.., "reason":.., "source":.., "t":..}] 失敗した実URL
         self.logs = []
@@ -219,7 +220,7 @@ class Job:
         done, total, pct = self.progress()
         rate = done / elapsed if elapsed > 0 and done else 0
         eta = int((total - done) / rate) if rate > 0 and total > 1 else None
-        finished = self.state in ("done", "blocked", "error")
+        finished = self.state in ("done", "partial", "blocked", "error")
         s = {
             "id": self.id, "mode": self.mode, "state": self.state,
             "done": done, "total": total, "percent": pct,

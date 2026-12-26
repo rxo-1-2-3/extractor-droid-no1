@@ -260,8 +260,8 @@ def _limited(text):
 def _finish_watch(key, sig, tries, day):
     def done(job):
         text = job.note or ""
-        good = job.state == "done"
-        v = {"result": "取得しました" if good else f"失敗（{text or job.state}）", "job_id": job.id}
+        good = job.state in ("done", "partial")
+        v = {"result": "取得しました" if job.state == "done" else f"一部だけ取れました（{text}）" if good else f"失敗（{text or job.state}）", "job_id": job.id}
         if good or tries >= MAX_TRIES:
             v.update(sig=sig, tries=0)
         else:

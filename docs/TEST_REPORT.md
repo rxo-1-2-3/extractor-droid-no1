@@ -73,6 +73,17 @@
 | 5 | 仕様書とコードの照合 | `python tools/factcheck.py` | 223/223 合格 |
 | 6 | 利用者のパソコンでの取得 | — | NOT TESTED（T-16） |
 
+## 2026-12-26（相場日・完了の判定・全銘柄・朝の自動取得）・Linux
+| # | 内容 | 方法 | 結果 |
+|---|---|---|---|
+| 1 | 新しい動き | `tests/test_marketday_and_outcome.py`（通信しない） | PASS（46件） |
+| 2 | 全テスト | `python -m pytest -q -n 4`（不安定な起動のテスト1件 KI-31 は外した） | 2,094 合格・9 飛ばし・**2 不合格**。不合格は `tests/test_xls_and_lending.py` の `TestLendStore` の2件で、**変える前の main でも同じ2件が落ちる** |
+| 3 | 起動のテスト「同時2回」（KI-31） | main とこの変更で16回ずつ | main 4回・この変更 5回が不合格（前からの不安定。差は無いとみる） |
+| 4 | 仕様書とコードの照合 | `python tools/factcheck.py` | 234/234 合格 |
+| 5 | 仲良し君との約束 | `tests/test_nakayoshi_contract.py` | PASS（テストは変えていない） |
+| 6 | 画面 `/fetch-results` | 見本の記録を入れて実ブラウザ（1280・390px） | PASS（JSエラー無し・横にはみ出さない） |
+| 7 | 本物の JPX・JAX・Japannext、Windows の実機 | — | **BLOCKED**（この環境から取得先につながらない。T-29） |
+
 ## 2026-12-25（いつもと違う中身の見分け・エラーの表の場所）・Linux
 
 利用者の「04｜完全品質検証・総合テスト指示書」の A〜G に分けて書く。取得先は差し替えた。main は #169 が入ったあと（`d135087`）。

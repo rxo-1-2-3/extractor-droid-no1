@@ -61,6 +61,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--muted);box-shadow:0 0 0 1px rgba(0,0,0,.3) inset}
 .pill[data-s="running"] .dot{background:var(--gold-lit);box-shadow:0 0 8px var(--gold-lit);animation:pulse 1.2s infinite}
 .pill[data-s="done"] .dot{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.pill[data-s="partial"] .dot{background:#f59e0b;box-shadow:0 0 8px #f59e0b}
 .pill[data-s="error"] .dot,.pill[data-s="blocked"] .dot{background:var(--err);box-shadow:0 0 8px var(--err)}
 @keyframes pulse{50%{opacity:.25}}
 
@@ -1475,7 +1476,7 @@ $("copyLog").onclick = () => navigator.clipboard
 
 /* ---------- 状態表示 ---------- */
 const PILL = {idle:"待機中", queued:"準備中", running:"取得中", stopping:"停止処理中",
-              done:"完了", error:"エラー", blocked:"アクセス制限"};
+              done:"完了", partial:"一部だけ", error:"エラー", blocked:"アクセス制限"};
 const setPill = s => { $("pill").dataset.s = s; $("pillText").textContent = PILL[s] || s; };
 
 /* ---------- 一括で取得する項目の選択 ---------- */
@@ -1821,13 +1822,13 @@ async function poll(){
     ? `${bpfx}取得中 <b>${esc(s.current)}</b> — <b>${pct}%</b>（${s.done}/${s.total}・残り <b>${s.total - s.done}</b>）`
     : (s.state === "running" ? "接続しています…" : "&nbsp;");
 
-  if(!["done","error","blocked"].includes(s.state)) return;
+  if(!["done","partial","error","blocked"].includes(s.state)) return;
 
   clearInterval(timer); timer = null;
   $("start").disabled = false; $("stop").disabled = true;
   refresh(); loadDb(); loadJobs();
 
-  if(isBatch && s.state === "done" && s.elapsed && !batchBase(s.mode)) saveBatchBase(s.mode, s.elapsed);
+  if(isBatch && ["done","partial"].includes(s.state) && s.elapsed && !batchBase(s.mode)) saveBatchBase(s.mode, s.elapsed);
   archiveRun(s, isBatch);
 
   lastFailed = s.failed || [];
@@ -1848,6 +1849,8 @@ async function poll(){
   res.classList.add("show"); res.classList.toggle("bad", s.state !== "done");
   if(s.state === "blocked"){
     msg.textContent = `アクセス制限を検知したため停止しました。${(s.rows||0).toLocaleString()}行は保存済みです。時間をおいて残りを取得してください。`;
+  }else if(s.state === "partial"){
+    msg.textContent = `一部だけ取れました（${(s.rows||0).toLocaleString()}行）。${s.note || "ログを確認してください。"}`;
   }else if(s.state === "error"){
     msg.textContent = "処理が中断しました。ログを確認してください。" + (s.note ? `（${s.note}）` : "");
   }else{

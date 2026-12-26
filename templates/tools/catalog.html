@@ -519,7 +519,7 @@ function poll(id){
     $("plog").textContent = (j.logs || []).slice(-16).map(e => `[${e.t}] ${e.msg}`).join("\n");
     $("plog").scrollTop = $("plog").scrollHeight;
 
-    if(["done", "blocked", "error"].includes(j.state)){
+    if(["done","partial","blocked","error"].includes(j.state)){
       $("pbar").style.display = "none";
       if(j.state === "done") {
         sound.playSuccess();
