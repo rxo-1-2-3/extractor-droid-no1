@@ -4,6 +4,18 @@
 
 変更のたびに1件書く。書き方は [PROJECT_RULES](PROJECT_RULES.md)。
 
+## 2026-12-27 取得を、画面とコマンドを合わせて1度に1つにする（X-02）
+| 項目 | 内容 |
+|---|---|
+| 変えたもの | 新規：`core/fetchlock.py`・`tests/test_fetchlock.py`。変更：`core/runner.py`・`jobs.py`・`runfile.py`・`settings.py`・`preferences.py`・`app.py`・`cli.py`・`tests/conftest.py`・資料 |
+| 使っている所 | 取得を始める所すべて（画面・コマンド・自動）。一括の子は親の鍵の中で動くので変わらない |
+| 画面・API・DB・設定・BAT | 画面・API：ほかのプロセスが取得中のときも 409（`job_id` は null）。`/api/market/fetch` も、ほかの取得中は 409。CLI：始めなかったら終了コード3。設定：`fetch_lock_enabled` を足した。DB・BAT：変えていない。`run/fetch.lock`・`run/fetch.json` ができる（Git に入らない） |
+| 出力のファイル名・シート名・列 | 変わらない。始めなかったときは取得記録も作らない |
+| 取得先への負荷 | 減る（2つ同時につながらない） |
+| 仲良し君・erume | 影響なし（読むものは同じ）。タスク スケジューラから `cli.py run` を呼んでいる場合、画面の取得と重なった回は動かずに3で終わる |
+| 確かめたこと | TEST_REPORT（2026-12-27） |
+| 戻し方 | 設定 `fetch_lock_enabled` をオフにする。または、この PR を戻す |
+
 ## 2026-12-26 仲良し君からの5つの指摘（相場日・完了の判定・全銘柄・朝の自動取得）
 | 項目 | 内容 |
 |---|---|

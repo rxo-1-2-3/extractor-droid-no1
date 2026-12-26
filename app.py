@@ -369,9 +369,9 @@ def _start_job(body):
         opts["_start_date"] = parse_jp_date(opts.get("start_date") or "")
         opts["_end_date"] = parse_jp_date(opts.get("end_date") or "")
 
-    running = jobmod.running_job()
+    running = jobmod.running_anywhere()
     if running:
-        return jsonify({"error": "ほかのジョブが実行中です", "job_id": running.id}), 409
+        return jsonify({"error": getattr(running, "message", "ほかのジョブが実行中です"), "job_id": running.id}), 409
 
     job = jobmod.create(mode, tickers, opts)
     threading.Thread(target=run_job, args=(job,), daemon=True).start()
@@ -395,7 +395,7 @@ def api_trigger():
         meta = MODES[mode]
         if meta.get("tickers"):                      # ボタンは証券コード入力なし＝tickerless限定
             raise RuntimeError("このデータセットは証券コードが必要なため遠隔ボタンでは実行できません")
-        if jobmod.running_job():
+        if jobmod.running_anywhere():
             raise RuntimeError("ほかのジョブが実行中です")
         opts = _build_opts({"options": {"gsave": True, "gmode": "append"}})  # 結果はGoogleへ
         g = meta.get("gate")
@@ -462,7 +462,7 @@ def api_retry_failed(job_id):
     codes = normalize_list(codes)
     if not codes:
         return jsonify({"error": "再取得する銘柄がありません"}), 400
-    if jobmod.running_job():
+    if jobmod.running_anywhere():
         return jsonify({"error": "ほかのジョブが実行中です"}), 409
     job = jobmod.create(src.mode, codes, src.opts)
     job.log("info", f"ジョブ {src.id} の未取得 {len(codes)} 件を再実行します")
@@ -682,7 +682,7 @@ def api_db_import():
     data = f.read()
     if not data:
         return jsonify({"error": "ファイルが空です"}), 400
-    if jobmod.running_job():
+    if jobmod.running_anywhere():
         return jsonify({"error": "取得ジョブの実行中は注入できません"}), 409
     # 理念3：DBを書き換える前に控えを取る（失敗しても注入自体は止めない）
     backup = store.auto_backup("注入前")
@@ -1117,7 +1117,7 @@ def api_db_restore():
     body = request.get_json(silent=True) or {}
     if body.get("confirm") is not True:
         return jsonify({"error": "復元の確認がありません"}), 400
-    if jobmod.running_job():
+    if jobmod.running_anywhere():
         return jsonify({"error": "取得ジョブの終了後に戻してください"}), 409
     try:
         store.restore_db(str(body.get("name", "")))
@@ -1233,7 +1233,7 @@ def api_health_refill():
                                limit=max(1, min(int(body.get("limit", 200) or 200), 1000)))
     if not codes:
         return jsonify({"error": "取り直す銘柄はありません"}), 400
-    if jobmod.running_job():
+    if jobmod.running_anywhere():
         return jsonify({"error": "ほかの取得が動いています。終わってからにしてください"}), 409
     return _start_job({"mode": "ychart", "tickers": codes})
 
@@ -2192,9 +2192,9 @@ def _watch_fire(mode, manual=False):
     if (not manual and cfg.get("trigger_holiday_skip", True)
             and not is_business_day(datetime.now().date())):
         return False, "", "休業日"
-    running = jobmod.running_job()
+    running = jobmod.running_anywhere()
     if running:
-        return False, running.id, "ほかのジョブが実行中"
+        return False, running.id or "", "ほかのジョブが実行中"
     job = jobmod.create(mode, ["BULK"], _build_opts({}))
     threading.Thread(target=run_job, args=(job,), daemon=True).start()
     return True, job.id, ""
@@ -2288,7 +2288,7 @@ def _auto_tickers(mode):
 
 def _autoget_start(mode, opts, on_finish):
     """自動抽出から1本始める。ほかの取得が動いていたら始めない（None を返す）。"""
-    if jobmod.CLOSING.is_set() or jobmod.running_job():
+    if jobmod.CLOSING.is_set() or jobmod.running_anywhere():
         return None
     o = {**_build_opts({}), **opts}
     if MODES[mode].get("gate"):
@@ -2306,7 +2306,7 @@ def _autoget_start(mode, opts, on_finish):
 
 def _stale_start(mode, opts, codes):
     """更新待ちの取り直しを1本始める。証券コードは、はじめに取ったときのものを使う。"""
-    if jobmod.CLOSING.is_set() or jobmod.running_job():
+    if jobmod.CLOSING.is_set() or jobmod.running_anywhere():
         return None
     job = jobmod.create(mode, list(codes) or ["BULK"], {**_build_opts({}), **opts})
     threading.Thread(target=run_job, args=(job,), daemon=True).start()
@@ -2319,9 +2319,9 @@ def _autoget_tick():
     from core import autoget, freshness
     from core.utils import is_business_day
     cfg = load_settings()
-    if not jobmod.running_job() and freshness.tick(cfg, datetime.now(), _stale_start):
+    if not jobmod.running_anywhere() and freshness.tick(cfg, datetime.now(), _stale_start):
         return
-    if not cfg.get("autoget_enabled") or jobmod.running_job():
+    if not cfg.get("autoget_enabled") or jobmod.running_anywhere():
         return
     autoget.tick(cfg, datetime.now(), _autoget_start, is_business=is_business_day)
 
@@ -2554,6 +2554,25 @@ def api_market_ingest():
                     "skipped": sum(1 for r in results if r.get("skipped"))})
 
 
+class FetchBusy(RuntimeError):
+    """ほかの取得が動いているので始めなかった。"""
+
+
+def _market_fetch(names, logs):
+    """市場データの直接取得。ほかの取得（このツールの画面・コマンド）が動いていれば FetchBusy。"""
+    from core import fetchlock, store, market225 as mk
+    running = jobmod.running_anywhere()
+    if running:
+        raise FetchBusy(getattr(running, "message", fetchlock.MESSAGE))
+    lock = fetchlock.acquire("market", "画面", wait=5)
+    if lock is None:
+        raise FetchBusy(fetchlock.describe(fetchlock.other()))
+    try:
+        return mk.fetch_live(names, logger=lambda lv, m: logs.append(f"[{lv}] {m}"), store=store)
+    finally:
+        lock.release()
+
+
 @app.post("/api/market/fetch")
 def api_market_fetch():
     """確定URLのソースをサイトから直接取得（直列・1.5秒以上・403/429で全停止）。ローカルから実行。"""
@@ -2563,7 +2582,9 @@ def api_market_fetch():
     names = b.get("sources") or None
     logs = []
     try:
-        results = mk.fetch_live(names, logger=lambda lv, m: logs.append(f"[{lv}] {m}"), store=store)
+        results = _market_fetch(names, logs)
+    except FetchBusy as e:
+        return jsonify({"error": str(e), "logs": logs}), 409
     except Exception as e:
         return jsonify({"error": f"取得に失敗（{type(e).__name__}: {e}）", "logs": logs}), 400
     return jsonify({"results": results, "logs": logs,
@@ -2932,9 +2953,9 @@ def api_operations_run_preset(preset_id):
     if gate and not opts.get(gate):
         return jsonify({"error": "このモードは設定でオフです（詳細設定でオンにしてください）"}), 400
 
-    running = jobmod.running_job()
+    running = jobmod.running_anywhere()
     if running:
-        return jsonify({"error": "ほかのジョブが実行中です", "job_id": running.id}), 409
+        return jsonify({"error": getattr(running, "message", "ほかのジョブが実行中です"), "job_id": running.id}), 409
 
     job = jobmod.create(mode, tickers, opts)
     threading.Thread(target=run_job, args=(job,), daemon=True).start()
@@ -2988,7 +3009,7 @@ def api_operations_import():
                 return jsonify({"error": "ファイルまたは蓄積DBの状態が変わりました。もう一度検品してください"}), 409
             if not (report["counts"]["new"] or report["counts"]["update"]):
                 return jsonify({"error": "追加・更新するデータがありません"}), 400
-            if jobmod.running_job():
+            if jobmod.running_anywhere():
                 return jsonify({"error": "取得ジョブの終了後に取り込んでください"}), 409
             # 理念3：DBを書き換える前に控えを取る
             backup = store.auto_backup("検品の取り込み前")
@@ -3018,7 +3039,9 @@ def api_operations_retry_source():
         store.market_register_sources(mk.SOURCES)
         logs = []
         try:
-            results = mk.fetch_live([source], logger=lambda lv, m: logs.append(f"[{lv}] {m}"), store=store)
+            results = _market_fetch([source], logs)
+        except FetchBusy as e:
+            return jsonify({"error": str(e), "logs": logs}), 409
         except Exception as e:
             return jsonify({"error": f"取得に失敗（{type(e).__name__}: {e}）", "logs": logs}), 400
         return jsonify({"results": results, "logs": logs,
@@ -3087,7 +3110,7 @@ def _scheduler_loop():
             # 時刻の判断は core/scheduler.py に出してある（時刻を差し替えて試せるように）。
             # 「ちょうど一致」ではなく「過ぎてから追いかける」方式。見張りの通信で
             # ループが1分以上遅れても取りこぼさない。
-            for d in scheduler.due_triggers(cfg, now, fired, running=bool(jobmod.running_job()),
+            for d in scheduler.due_triggers(cfg, now, fired, running=bool(jobmod.running_anywhere()),
                                             is_business=is_business_day, mode_ok=_mode_ok):
                 if d.get("wait"):                      # ほかの取得が終わるのを、追いかける時間の間は待つ
                     continue
@@ -3110,7 +3133,7 @@ def _scheduler_loop():
             # 週次トリガー：曜日を決めて週1回。日次とは別に動く。
             # 休業日にぶつかったら既定では次の営業日にずらす（週1回しか出ない
             # ものは、飛ばすとその週が丸ごと抜けるため）。
-            for d in scheduler.due_weekly(cfg, now, fired, running=bool(jobmod.running_job()),
+            for d in scheduler.due_weekly(cfg, now, fired, running=bool(jobmod.running_anywhere()),
                                           is_business=is_business_day, mode_ok=_mode_ok):
                 fired.add(d["key"])
                 if d["skip"]:
@@ -3126,7 +3149,7 @@ def _scheduler_loop():
             # 他の集計が古い一覧で走る。
             month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
             d = scheduler.due_monthly(
-                cfg, now, fired, running=bool(jobmod.running_job()),
+                cfg, now, fired, running=bool(jobmod.running_anywhere()),
                 is_business=is_business_day,
                 done_this_month=(cfg.get("jlist_monthly_enabled")
                                  and store.completed_mode_since("jlist", month_start)))

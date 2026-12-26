@@ -4,7 +4,7 @@
 > 2026-12-20：main `b029dda` までの変更（PR #152〜#159）と、この同期で足したテストに合わせて数を直した。
 
 
-配布される（Git で管理している）ファイルは **382個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
+配布される（Git で管理している）ファイルは **384個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
 
 
 - 役割は SPEC_PROMPT.md 4-1 の説明を写したもの。主な処理は、そのファイルのトップレベルの関数・クラス名（`_` で始まる内部用は除く）。関係は import・テンプレート・`url_for` から数えたもの（動的な import は数えていない）。
@@ -82,6 +82,7 @@
 | `core/extract.py` | 表の読み取り。表→JSON→画面 の自動切替と、列の取り違え検出 | `ExtractError`、`map_headers`、`validate`、`from_table`、`embedded_json`、`from_json`、`from_dom`、`Chain` | 使う: `core/utils.py`<br>使われる: `core/runner.py`、`core/scrapers.py`、`tools/factcheck.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/features.py` | 特徴量生成（調整後終値・多期間リターン・ボラ・フラグ・Sharpe評価） | `adjusted_close`、`build_features`、`feature_legend`、`feature_columns`、`coverage`、`prune_sparse`、`code_history`、`sharpe_eval` | 使われる: `core/bulk.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/feedfinder.py` | 組織のサイトからRSSを探す。 | `organizations`、`feed_candidates`、`verify`、`find_for_site`、`sweep`、`found_feeds`、`fetch_feedfind` | 使う: `core/bulk.py`、`core/settings.py`、`core/utils.py`、`core/watch.py`<br>使われる: `app.py`、`core/bulk.py`、`tests/test_feedfinder.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
+| `core/fetchlock.py` | 取得は1度に1つ。画面とコマンドが別のプロセスでも守る（run/fetch.lock の OS の鍵と、表示用の run/fetch.json） | `acquire`、`other`、`describe`、`enabled`、`Lock`、`BUSY_EXIT` | 使う: `core/runfile.py`、`core/settings.py`<br>使われる: `app.py`、`cli.py`、`core/jobs.py`、`core/runner.py`、`tests/test_fetchlock.py` | 終了コード3は外から呼ぶ側が見る。変えない | 使用中 |
 | `core/fetchresults.py` | 取れなかった・該当なし・見送りの記録を、取得記録（manifest）から集めて見せる。 | `load` | 使う: `core/settings.py`<br>使われる: `app.py`、`tests/test_fetchresults.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/fibo.py` | フィボナッチ・リトレースメント抽出。Investing.com保存JSONから各銘柄の水準(既定 23.6/38.2/50/61.8/78.6%、fibo_ratiosで変更可)を計算し、現在値が±許容幅(fibo_tolerance)に乗る銘柄を抽出。スイング範囲は intraday/month/year(fibo_timeframe)。市場区分別に複数JSONを fibo_sources で一括取り込み(JP株/米株/FX/先物/ETF/仮想通貨)。外部通信なし | `parse_ratios`、`extract_quotes`、`quote_inputs`、`fib_levels`、`nearest_level`、`analyze_quote`、`build_sheets`、`parse_sources_spec` ほか2 | 使う: `core/bulk.py`<br>使われる: `app.py`、`core/bulk.py`、`tests/test_market_regressions.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/fields.py` | 抽出する項目（列）を選ぶ。 | `remember`、`catalog`、`pick`、`apply_frames`、`dropped`、`collect_keys`、`keys_frame` | 使う: `core/jpxquote.py`、`core/jquote.py`、`core/settings.py`<br>使われる: `app.py`、`core/jpxdetail.py`、`core/jpxquote.py`、`core/jquote.py`、`tests/conftest.py`、`tests/test_fields.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
@@ -344,6 +345,7 @@
 | `tests/test_feedfinder.py` | RSSの自動探索（core/feedfinder.py）。通信はすべて差し替える。 | `fake`、`TestOrganizations`、`TestCandidates`、`TestVerify`、`TestFindForSite`、`FakeJob`、`TestSweep`、`TestMode` | 使う: `core/bulk.py`、`core/feedfinder.py`、`core/preferences.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_feeds_recommended.py` | おすすめRSSと、JPX公式6本すべてを見ているかの確認。 | `client`、`TestJpxFeeds`、`TestRecommended`、`TestRdfFeeds`、`TestApi`、`TestDateFormats`、`TestCdataTitles`、`TestHostHeaders` | 使う: `app.py`、`core/preferences.py`、`core/watch.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_fetchresults.py` | 取れなかった項目の画面（core/fetchresults.py・/fetch-results）。 | `test_いまの状態はいちばん新しい記録で決める`、`test_古い記録と壊れたファイルは読まない`、`test_画面が開ける` | 使う: `app.py`、`core/fetchresults.py` | テストを変えたら TEST_REPORT | テスト |
+| `tests/test_fetchlock.py` | 取得は1度に1つ（別のプロセスを本当に動かす・通信しない）。 | — | 使う: `app.py`、`cli.py`、`core/fetchlock.py`、`core/jobs.py`、`core/runner.py` | — | 使用中 |
 | `tests/test_fields.py` | 抽出する項目の選択（core/fields.py）。 | `TestPick`、`TestApplyFrames`、`TestCollectKeys`、`TestCatalog` | 使う: `core/fields.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_fields_api.py` | 抽出する項目と途中から再開のAPI（/api/fields・/api/resume）。 | `client`、`TestCleanFields`、`TestFieldsApi`、`TestResumeApi`、`TestIsolation` | 使う: `app.py`、`core/chunk.py`、`core/preferences.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_formats.py` | 原本の形式（PDF・xlsx・xls・CSV・JSON・HTML）での絞り込み。 | `job`、`TestFromText`、`TestCatalog`、`TestChosen`、`TestAllows`、`TestIncluded`、`TestDescribe`、`TestValidate` ほか14 | 使う: `app.py`、`core/bulk.py`、`core/formats.py`、`core/limitexpand.py`、`core/preferences.py`、`core/pricerange.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |

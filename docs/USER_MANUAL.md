@@ -21,7 +21,7 @@
 | エラーのとき | まず `health_check.bat`。記録は `logs/launcher.log`・`logs/server_日付.log`・`logs/setup_日時.log`。症状ごとの対応は [TROUBLESHOOTING](TROUBLESHOOTING.md) |
 
 ほかのツール（仲良し君・erume）を起動する順番の決まりは無い。受け渡しは T_N_E のファイルだけで、同時に動かしてもよい（同時に動かした確かめは未確認）。
-`python cli.py run` を画面の本体と同時に動かしたときの振る舞いは確かめていない（未確認）。
+取得は、画面と `python cli.py run` を合わせて1度に1つだけ動く。取得中にもう1つ始めると、何も取らずに理由を出して終わる（コマンドの終了コードは3）。
 
 ## 1. 入れる（最初の1回）
 1. GitHub の ZIP を展開する。

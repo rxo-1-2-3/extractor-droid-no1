@@ -2052,6 +2052,7 @@ JPXは本邦のLEI付番機関（LOU）で、付番した全法人・全ファ�
 ### 日次トリガーを時刻ごとに別のモードで
 - **時刻ごとに別のモード**（`trigger_plan`）：設定画面「自動取得と営業日」の「時刻ごとのモード」に `[["05:30", "batch_stop_pre"], ["17:30", "batch_stop"]]` のように書く。`trigger_times` の時刻は今までどおり `trigger_mode` で動き、同じ時刻があれば `trigger_plan` が勝つ。ストップ高安予想はこの2行が推奨（翌朝 6:00 に仲良し君が予想を出す前提）。
 - アプリを起動したままにしない場合は、OS のタスク スケジューラから `python cli.py run --mode batch_stop_pre`（平日 5:30）と `python cli.py run --mode batch_stop`（平日 17:30）を呼んでもよい。
+- **取得は1度に1つ**：画面の取得中に `python cli.py run` を呼ぶ（またはその逆）と、2つ目は何も取らずに理由を出して終わる。コマンドの終了コードは3。設定 `fetch_lock_enabled`（既定オン）で切れる。強制終了しても鍵は残らない。
 
 ### 取得記録（output/manifest/）
 実行ごとに、保存したファイルの一覧を `output/manifest/<開始日時>_<モード>.json` に残す（設定 `manifest_enabled`、既定オン）。原本は `output/raw/<保存した瞬間の日付>/` に入るので、夜の取得が0時をまたぐと1回の取得が2つのフォルダに分かれるが、取得記録には1回分がまとめて載る。中身は `mode`・`state`・`started_at`・`finished_at`・`warnings` と、ファイルごとの `path`（`output/` からの相対パス）・`kind`（raw＝原本／parsed＝証券コード付きCSV／export＝表）・`mode`（一括のどの子モードの分か）・`saved_at`・`size`・`sha256`。

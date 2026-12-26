@@ -26,6 +26,7 @@
 | 入れ替えの検知 | `core/version.py` の `source_snapshot`・`changed_since_boot` | 起動したときに `app.py`・`core/*.py` の大きさと更新時刻を控え、取得を始めるたびに比べる。変わっていれば取得を始めない（KI-25） |
 | 画面出力の記録 | `core/consolelog.py` | `logs/server_YYYYMMDD.log`。時刻付き・秘密の値は `***`・14個まで |
 | 起動の管理 | `core/runfile.py` | `run/server.json`（pid・合言葉・開始時刻）、`run/server.lock` |
+| 取得は1度に1つ | `core/fetchlock.py`・`core/runner.py` の `_take_turn` | 取得の間 `run/fetch.lock` に OS の鍵（Windows は `msvcrt`、ほかは `flock`）。中身（pid・モード・どこから・時刻）は `run/fetch.json`。取れなければ始めない（KI-42） |
 | 起動・終了・点検 | `tools/launcher.py` | 標準ライブラリだけで動く。`logs/launcher.log`（1MB・5世代） |
 | T_N_E | `core/tne.py` | 同じドライブならハードリンク、違えば写し。`T_N_E` フォルダがある時だけ |
 

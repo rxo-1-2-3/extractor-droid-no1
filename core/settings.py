@@ -552,6 +552,7 @@ DEFAULT_SETTINGS = {
     # T_N_E（3つのツールの受け渡しフォルダ。core/tne.py）。T_N_E のフォルダがあるときだけ、
     # 原本を T_N_E/抽出ロイド君out/Raw/<日付>原本、表を …/<日付>加工 にも置く
     "tne_enabled": True,
+    "fetch_lock_enabled": True,  # 取得は1度に1つ。画面とコマンドが別のプロセスでも守る（core/fetchlock.py）
     "tne_root": "",            # 空＝デスクトップの T_N_E。別の場所にするときだけ書く
     # JPXクオート一括（jquote モード）
     "jquote_maxdisp": 25,      # 1ページの件数。25超を受け付けるかは未確認（既定は実績値25）
