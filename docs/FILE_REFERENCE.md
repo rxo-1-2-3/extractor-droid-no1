@@ -4,7 +4,7 @@
 > 2026-12-20：main `b029dda` までの変更（PR #152〜#159）と、この同期で足したテストに合わせて数を直した。
 
 
-配布される（Git で管理している）ファイルは **384個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
+配布される（Git で管理している）ファイルは **386個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
 
 
 - 役割は SPEC_PROMPT.md 4-1 の説明を写したもの。主な処理は、そのファイルのトップレベルの関数・クラス名（`_` で始まる内部用は除く）。関係は import・テンプレート・`url_for` から数えたもの（動的な import は数えていない）。
@@ -127,6 +127,7 @@
 | `core/pricerange.py` | 値幅制限（東証公式ルール表・制限値幅/ストップ高安の純計算。低位株のストップ安は0.1円が下限） | `limit_width`、`price_range`、`table_rows` | 使われる: `core/bulk.py`、`core/candidates.py`、`core/ledger.py`、`core/limitexpand.py`、`core/normalize.py`、`tests/test_formats.py`、`tests/test_limitexpand.py`、`tests/test_ticksize.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/remote.py` | 遠隔トリガー(B層)。/api/trigger のHMAC検証・許可リスト・レート・監査・dataset→実モード対応（手法は持たない） | `allow_emails`、`dataset_map`、`verify_and_enqueue` | 使う: `core/store.py`<br>使われる: `app.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/runfile.py` | 動いている本体の管理情報 run/server.json（PID・ポート・フォルダ・起動時刻・終了の合言葉）と、フォルダごとに本体を1つにする鍵 run/server.lock | `run_dir`、`path`、`new_token`、`write`、`read`、`remove`、`acquire_lock` | 使われる: `app.py`、`tests/test_launcher.py`、`tools/launcher.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
+| `core/runticket.py` | 統合運転の札（T_N_E/連携/運転の札.json）を読み、予約の取得を見送るかを決める。書かない | `check`、`path`、`ACTIVE`、`BROKEN`、`OFF` | 使う: `core/tne.py`、`core/utils.py`<br>使われる: `app.py`、`cli.py`、`tests/test_runticket.py` | 札の形は4つのツールで同じ。1つだけ変えない | 使用中 |
 | `core/runner.py` | ジョブを動かす。休憩・制限検知・連続失敗の打ち切り・異常からの復旧。Yahoo の3モードは、ページを開いた銘柄だけで待ち・休憩・作り直しを数える | `batch_child_tickers`、`run_batch`、`run_catalog`、`run_job` | 使う: `core/alerts.py`、`core/browser.py`、`core/bulk.py`、`core/bysite.py`、`core/catalog.py`、`core/change_alerts.py`、`core/ewave.py`、`core/exporter.py` ほか<br>使われる: `app.py`、`cli.py`、`tests/test_batch_clock.py`、`tests/test_batch_stop.py`、`tests/test_custom_batch.py`、`tests/test_progress_display.py`、`tests/test_stop_pipeline.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/scheduler.py` | 自動トリガーと銘柄マスター月次更新の「いま動かすべきか」だけを決める。 | `parse_hhmm`、`trigger_entries`、`due_triggers`、`parse_weekday`、`weekday_jp`、`parse_weekly_rule`、`due_weekly`、`weekly_summary` ほか5 | 使う: `core/settings.py`<br>使われる: `app.py`、`core/preferences.py`、`tests/test_scheduler.py`、`tests/test_stop_pipeline.py`、`tests/test_weekly_trigger.py`、`tools/simulate_trigger.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/scrapers.py` | Yahoo!ファイナンスの3モード。アクセス前スキップ | `scrape_daily`、`scrape_price_history`、`scrape_margin_history`、`to_jp`、`with_names` | 使う: `core/extract.py`、`core/settings.py`、`core/store.py`、`core/utils.py`<br>使われる: `app.py`、`cli.py`、`core/runner.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
@@ -390,6 +391,7 @@
 | `tests/test_progress_display.py` | PowerShell と画面の「進み具合」がずれないこと（2026-12-12 の実行ログ）。 | `TestProgress`、`TestActivity`、`TestSettle`、`TestJpxStops` | 使う: `core/bulk.py`、`core/jobs.py`、`core/runner.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_raw_reuse_newest.py` | 原本の再利用でその日のいちばん新しい版を読む・同じ中身の版を増やさない・JPX株価情報と JPX クオート詳細は原本を読んだだけの銘柄では待たない（KI-34・KI-35）。一覧 大引け（`batch_list_close`）のあとに動かす JPX株価情報も確かめる。 | `TestCacheNewest`、`TestSaveRawSameVersion`、`TestNoIdleWait` ほか2 | 使う: `core/bulk.py`、`core/cache.py`、`core/jobs.py`、`core/jpxquote.py`、`core/jquote.py`、`core/runner.py`、`core/settings.py`、`core/store.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_reuse_resume.py` | 原本の再利用・分割保存・続きからを、実際の抽出ループの中で確かめる。 | `make_job`、`run`、`text`、`rawdir`、`TestReuseRaw`、`TestResume`、`TestChunkInLoop`、`TestFieldsInLoop` | 使う: `core/bulk.py`、`core/cache.py`、`core/chunk.py`、`core/exporter.py`、`core/jpxquote.py` | テストを変えたら TEST_REPORT | テスト |
+| `tests/test_runticket.py` | 統合運転の札がある間、予約の取得を見送る（通信しない）。 | — | 使う: `app.py`、`cli.py`、`core/runticket.py`、`core/triggerlog.py` | — | 使用中 |
 | `tests/test_scheduler.py` | 自動トリガーと銘柄マスター月次更新の判断（core/scheduler.py）。 | `biz`、`due`、`TestParseHhmm`、`TestDueTriggers`、`TestDueMonthly`、`TestPruneFired`、`TestNextRunAt` | 使う: `core/scheduler.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_short_positions.py` | 空売り残高（JPX 公衆縦覧・日次 YYYYMMDD_Short_Positions.xls）の読み方。 | `TestParse`、`TestTarget`、`TestMergeKeepsRows`、`TestSapporoPages`、`TestShortPosDaySummary`、`TestArbitrage` | 使う: `core/bulk.py`、`core/jpxsources.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_short_selling_pdf.py` | JPX 空売り集計（日次）のPDF（実物 2026/12/11 分）。 | `test_市場全体は1行`、`test_業種別は34行`、`test_取得先` | 使う: `core/jpxsources.py`、`core/pdfparse.py` | テストを変えたら TEST_REPORT | テスト |

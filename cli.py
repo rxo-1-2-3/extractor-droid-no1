@@ -354,6 +354,11 @@ def cmd_schedule(args):
         if not is_business_day(date.today()):
             print("営業日ではないためスキップします")
             return
+        from core import runticket
+        held = runticket.check(load_settings())[1]
+        if held:                                   # 統合運転の日は、コントローラーが取得を頼む
+            print(f"見送ります：{held}")
+            return
         for m in modes:
             print(f"--- 自動実行: {m} ---")
             ns = argparse.Namespace(mode=m, file=None, tickers=None, all=False,

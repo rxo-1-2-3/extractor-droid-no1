@@ -229,6 +229,7 @@ quant_sniper/
 │   ├── pricerange.py      値幅制限（東証公式ルール表・制限値幅/ストップ高安の純計算。低位株のストップ安は0.1円が下限）
 │   ├── remote.py          遠隔トリガー(B層)。/api/trigger のHMAC検証・許可リスト・レート・監査・dataset→実モード対応（手法は持たない）
 │   ├── runfile.py         動いている本体の管理情報 run/server.json（PID・ポート・フォルダ・起動時刻・終了の合言葉）と、フォルダごとに本体を1つにする鍵 run/server.lock
+│   ├── runticket.py       統合運転の札を読む（予約の取得を見送るか）
 │   ├── runner.py          ジョブを動かす。休憩・制限検知・連続失敗の打ち切り・異常からの復旧
 │   ├── scheduler.py       自動トリガーと銘柄マスター月次更新の「いま動かすべきか」だけを決める。
 │   ├── scrapers.py        Yahoo!ファイナンスの3モード。アクセス前スキップ
@@ -462,6 +463,7 @@ quant_sniper/
 │   ├── test_progress_display.py PowerShell と画面の「進み具合」がずれないこと（2026-12-12 の実行ログ）。
 │   ├── test_raw_reuse_newest.py 原本の再利用でいちばん新しい版を読む・同じ中身の版を増やさない・原本を読んだだけの銘柄では待たない（KI-34・KI-35）。
 │   ├── test_reuse_resume.py 原本の再利用・分割保存・続きからを、実際の抽出ループの中で確かめる。
+│   ├── test_runticket.py  統合運転の札（core/runticket.py）。
 │   ├── test_scheduler.py  自動トリガーと銘柄マスター月次更新の判断（core/scheduler.py）。
 │   ├── test_short_positions.py 空売り残高（JPX 公衆縦覧・日次 YYYYMMDD_Short_Positions.xls）の読み方。
 │   ├── test_short_selling_pdf.py JPX 空売り集計（日次）のPDF（実物 2026/12/11 分）。
@@ -527,7 +529,7 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **226個**（`app.py`・`cli.py` ほか直下2個、`core/` の102個、`tools/` の27個、`tests/` の95個）。
+Pythonファイルは合計 **228個**（`app.py`・`cli.py` ほか直下2個、`core/` の103個、`tools/` の27個、`tests/` の96個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
@@ -1529,6 +1531,7 @@ python cli.py schedule --at 15:20,16:50 --modes taisyaku,jpx
 | trigger_plan | [] | 時刻トリガーの予定（画面で編集） |
 | jpts_wait_until | 06:15 | Japannext詳細で前営業日のFSA四本値が出るまで待つ最終時刻 |
 | jpts_wait_every_min | 5 | Japannext 前営業日分を取り直す間隔（分）（待つ間に取り直す間隔（分）。2分より短くはならない） |
+| run_ticket_enabled | true | 統合運転の札（T_N_E/連携/運転の札.json）が有効な間、予約の取得を見送る（core/runticket.py） |
 | fetch_lock_enabled | true | 取得は1度に1つ。画面とコマンドが別のプロセスでも守る（core/fetchlock.py） |
 | manifest_enabled | true | 取得記録（output/manifest/）を出す |
 | tne_enabled | true | T_N_E のフォルダがあるとき、原本を T_N_E/抽出ロイド君out/Raw/<日付>原本 に、表を <日付>加工 に写す（output/ は残す） |

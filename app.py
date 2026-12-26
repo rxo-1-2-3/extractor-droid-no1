@@ -2154,7 +2154,7 @@ def _watch_run(cfg, fire=None):
     if fire:
         try:
             retry = [r for r in store.pending_watch(200)
-                     if r.get("retryable") and "実行中" in str(r.get("fired") or "")]
+                     if r.get("retryable") and any(w in str(r.get("fired") or "") for w in ("実行中", "運転の札"))]
         except Exception as exc:                     # 取り直しの調査で本体を止めない
             print(f"  [見張り] 見送り分の確認に失敗: {exc}", flush=True)
     if fire and (new or retry):
@@ -2192,6 +2192,9 @@ def _watch_fire(mode, manual=False):
     if (not manual and cfg.get("trigger_holiday_skip", True)
             and not is_business_day(datetime.now().date())):
         return False, "", "休業日"
+    held = "" if manual else _run_ticket(cfg)
+    if held:                                     # 「実行中」を含む理由なので、あとで自動で取り直す
+        return False, "", held
     running = jobmod.running_anywhere()
     if running:
         return False, running.id or "", "ほかのジョブが実行中"
@@ -2319,6 +2322,8 @@ def _autoget_tick():
     from core import autoget, freshness
     from core.utils import is_business_day
     cfg = load_settings()
+    if _run_ticket(cfg):
+        return
     if not jobmod.running_anywhere() and freshness.tick(cfg, datetime.now(), _stale_start):
         return
     if not cfg.get("autoget_enabled") or jobmod.running_anywhere():
@@ -3078,6 +3083,29 @@ def _quiet_status_logs():
     logging.getLogger("werkzeug").addFilter(_Filter())
 
 
+_ticket_state = {"said": None}
+
+
+def _run_ticket(cfg):
+    """予約の取得を見送る理由。空なら今までどおり動く。変わったときだけ黒い画面に出し、
+    札が壊れていれば通知先（設定済みのとき）にも1回知らせる。"""
+    from core import alerts, runticket
+    state, why = runticket.check(cfg)
+    if _ticket_state["said"] != (state, why):
+        was, _ticket_state["said"] = _ticket_state["said"], (state, why)
+        if why:
+            print(f"  [運転の札] 予約の取得を見送ります：{why}", flush=True)
+        elif was and was[1]:
+            print("  [運転の札] 終わりました。予約の取得を元に戻します", flush=True)
+        url = (cfg.get("alert_webhook") or "").strip()
+        if state == runticket.BROKEN and cfg.get("alert_enabled") and url:
+            try:
+                alerts.post_webhook(url, "【抽出ロイド君1号】統合運転の札が読めないため、予約の取得を止めています")
+            except Exception as e:
+                print(f"  [運転の札] 通知できませんでした: {type(e).__name__}", flush=True)
+    return why
+
+
 def _scheduler_loop():
     """自動トリガー：設定の時刻になったら、営業日だけ指定モードを1本実行する。
     アプリ起動中のみ動く（別ソフト不要）。20秒ごとに時刻を照合、1分につき1回だけ発火。"""
@@ -3107,11 +3135,14 @@ def _scheduler_loop():
         try:
             cfg = load_settings()
             now = datetime.now()
+            held = _run_ticket(cfg)                    # 統合運転の札があれば、予約の取得を見送る理由
             # 時刻の判断は core/scheduler.py に出してある（時刻を差し替えて試せるように）。
             # 「ちょうど一致」ではなく「過ぎてから追いかける」方式。見張りの通信で
             # ループが1分以上遅れても取りこぼさない。
             for d in scheduler.due_triggers(cfg, now, fired, running=bool(jobmod.running_anywhere()),
                                             is_business=is_business_day, mode_ok=_mode_ok):
+                if held:                               # 札は待たずに見送る（同じ仕事はコントローラーがする）
+                    d = {**d, "skip": held, "wait": False}
                 if d.get("wait"):                      # ほかの取得が終わるのを、追いかける時間の間は待つ
                     continue
                 fired.add(d["key"])
@@ -3135,6 +3166,8 @@ def _scheduler_loop():
             # ものは、飛ばすとその週が丸ごと抜けるため）。
             for d in scheduler.due_weekly(cfg, now, fired, running=bool(jobmod.running_anywhere()),
                                           is_business=is_business_day, mode_ok=_mode_ok):
+                if held and not d["skip"]:             # 札が切れたら、追いかける時間の間なら動かす
+                    continue
                 fired.add(d["key"])
                 if d["skip"]:
                     print(f"  [週次] {d['time']} {d['skip']}のためスキップ", flush=True)
@@ -3153,7 +3186,7 @@ def _scheduler_loop():
                 is_business=is_business_day,
                 done_this_month=(cfg.get("jlist_monthly_enabled")
                                  and store.completed_mode_since("jlist", month_start)))
-            if d:
+            if d and not (held and not d["skip"]):
                 fired.add(d["key"])
                 if d["skip"]:
                     print(f"  [月次] 銘柄マスターの更新を見送りました（{d['skip']}）", flush=True)
