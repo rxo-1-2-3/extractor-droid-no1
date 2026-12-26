@@ -525,7 +525,7 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **220個**（`app.py`・`cli.py` ほか直下2個、`core/` の98個、`tools/` の27個、`tests/` の93個）。
+Pythonファイルは合計 **224個**（`app.py`・`cli.py` ほか直下2個、`core/` の101個、`tools/` の27個、`tests/` の94個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
