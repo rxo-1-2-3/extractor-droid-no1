@@ -152,6 +152,18 @@ def place(src: str, dest_dir: str) -> str | None:
     return dst
 
 
+def _index_row(rec: dict, src: str, dst: str, out: str) -> dict:
+    from datetime import datetime
+
+    from . import marketdate
+    name = os.path.basename(dst)
+    with open(src, "rb") as f:
+        day, how = marketdate.find(name=name, raw=f.read())
+    saved = datetime.fromtimestamp(os.path.getmtime(src)).isoformat(timespec="seconds")
+    return {"path": os.path.relpath(dst, out).replace(os.sep, "/"), "kind": "raw", "sheet": "",
+            "saved_at": saved, "mode": rec.get("mode"), "market_date": day, "market_date_from": how}
+
+
 def mirror(rec: dict, cfg: dict | None = None) -> dict | None:
     """1回の実行（取得記録 rec）で保存したファイルを T_N_E に置く。
 
@@ -169,6 +181,7 @@ def mirror(rec: dict, cfg: dict | None = None) -> dict | None:
     out = os.path.join(r, OUT_DIR)
     base = os.path.abspath(str(rec.get("out_dir") or ""))
     placed, files, errors = 0, [], []
+    reused = []                    # 取得記録に載せない写しも、相場日の一覧には載せる
 
     def _src(p: str) -> str:
         return p if os.path.isabs(p) else os.path.join(base, p.replace("/", os.sep))
@@ -195,7 +208,9 @@ def mirror(rec: dict, cfg: dict | None = None) -> dict | None:
         if not dst:
             continue
         placed += 1
-        if not f.get("_reused_only"):
+        if f.get("_reused_only"):
+            reused.append(_index_row(rec, src, dst, out))
+        else:
             g = dict(f)
             g["path"] = os.path.relpath(dst, out).replace(os.sep, "/")
             g["original_path"] = path
@@ -215,6 +230,11 @@ def mirror(rec: dict, cfg: dict | None = None) -> dict | None:
         os.replace(tmp, note)
     except Exception as e:  # noqa: BLE001
         errors.append(f"取得記録: {e}")
+    try:                                        # 「何日の相場か」の一覧も、日付のフォルダごとに置く
+        from . import marketdate
+        errors += marketdate.write_all(out, reused + files)
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"相場日の一覧: {e}")
     return {"root": r, "day": day, "placed": placed,
             "original": os.path.join(out, RAW, f"{day}{ORIGINAL}"),
             "processed": os.path.join(out, RAW, f"{day}{PROCESSED}"),

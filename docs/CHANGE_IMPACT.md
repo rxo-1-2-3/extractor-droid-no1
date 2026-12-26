@@ -4,6 +4,18 @@
 
 変更のたびに1件書く。書き方は [PROJECT_RULES](PROJECT_RULES.md)。
 
+## 2026-12-26 仲良し君からの5つの指摘（相場日・完了の判定・全銘柄・朝の自動取得）
+| 項目 | 内容 |
+|---|---|
+| 変えたもの | 新規：`core/marketdate.py`・`core/outcome.py`・`core/triggerlog.py`・`tests/test_marketday_and_outcome.py`。変更：`core/runner.py`・`bulk.py`・`jpxquote.py`・`tdnet.py`・`manifest.py`・`tne.py`・`jobs.py`・`scheduler.py`・`fetchresults.py`・`autoget.py`・`operations.py`・`operations_history.py`・`store.py`・`app.py`・`cli.py`・`templates/`（index・suite・fetch_results・tools の3つ）・`tests/conftest.py`・`.gitignore`・資料 |
+| 使っている所 | 全モード（`run_job` の終わり方）。一括の判定。時刻で動く自動取得 |
+| 画面・API・DB・設定・BAT | 画面：「一部だけ」の表示、`/fetch-results` に2つの表。API：`state` に `partial` が増える。CLI：`partial` は終了コード0。DB・設定・BAT：変えていない。`data/trigger_log.json` ができる |
+| 出力のファイル名・シート名・列 | **いまあるものは変わらない**。足したもの：`相場日一覧.csv`（原本と T_N_E のフォルダごと）、一括抽出サマリーの最後の列「理由」、取得記録の `market_date`・`market_date_from`・`coverage`・`pid`、`state` の `partial`・`running` |
+| 取得先への負荷 | JAX は 403・429 で残りを叩かなくなる（減る）。大引け後に、大引け前の原本があった銘柄は取り直す（最大で全銘柄1回ぶん）。日報の取り直しは一括の最後に1回だけ |
+| 仲良し君・erume | 仲良し君の `collect` は `started_at` と `finished_at` の両方がある記録だけを読むので、取得中・途中で終わった記録は数えない。`done` でない記録は注意を出して読む（main `f1ce98d` のコードで確認。動かしてはいない）。前は「完了」だった日が「一部だけ」になり、注意が増えることがある |
+| 確かめたこと | TEST_REPORT（2026-12-26） |
+| 戻し方 | この PR を戻す。`相場日一覧.csv`・`data/trigger_log.json` は残っても害はない |
+
 ## 2026-12-25 いつもと違う中身を見つけて取り直す・エラーの表をログの下に移す
 | 項目 | 内容 |
 |---|---|

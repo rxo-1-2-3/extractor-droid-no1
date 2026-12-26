@@ -33,4 +33,7 @@ def _isolate_output(tmp_path, monkeypatch):
     # 更新待ちの記録（data/stale_state.json）
     from core import freshness
     monkeypatch.setattr(freshness, "STATE_PATH", str(tmp_path / "stale_state.json"), raising=False)
+    # 自動取得が動いたか・動かなかったかの記録（data/trigger_log.json）
+    from core import triggerlog
+    monkeypatch.setattr(triggerlog, "PATH", str(tmp_path / "trigger_log.json"), raising=False)
     yield

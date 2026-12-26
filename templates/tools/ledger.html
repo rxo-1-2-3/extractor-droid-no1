@@ -531,7 +531,7 @@ function pollJob(id){
     try{
       const s=await (await fetch("/api/status/"+encodeURIComponent(id))).json();
       $("jd_info").textContent=`株価を取得中… ${s.done||0}/${s.total||0} ${s.current||""}`;
-      if(["done","blocked","error"].includes(s.state)){
+      if(["done","partial","blocked","error"].includes(s.state)){
         jdButtons(false);
         if(s.state!=="done"){ showErr(s.state==="blocked"?"取得が途中で止まりました（相手側の制限）":"取得中にエラー", (s.note||"")+" 取れた分だけで判定し直します。"); }
         await runJudge();                          // 取れた分で自動的に判定し直す

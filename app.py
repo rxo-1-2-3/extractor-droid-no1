@@ -216,8 +216,11 @@ def fetch_results_page():
     except ValueError:
         days = 14
     d = fetchresults.load(days=days)
-    return render_template("fetch_results.html", page="fetchresults",
-                           appearance=appearance_settings(load_settings()), res=d)
+    from core import triggerlog
+    from core.utils import is_business_day
+    cfg = load_settings()
+    return render_template("fetch_results.html", page="fetchresults", appearance=appearance_settings(cfg),
+                           res=d, trig=triggerlog.status(cfg, days=days, is_business=is_business_day))
 
 
 @app.get("/api/fetch-results")
@@ -3058,8 +3061,12 @@ def _scheduler_loop():
     import time as _t
     from datetime import datetime
 
-    from core import scheduler
+    from core import manifest, scheduler, triggerlog
     from core.utils import is_business_day
+
+    n = manifest.mark_interrupted()
+    if n:
+        print(f"  [取得記録] 前に途中で終わった取得が {n} 件ありました（取れなかった項目の画面で見られます）", flush=True)
 
     def _mode_ok(m):
         return m in MODES and not MODES[m]["tickers"]
@@ -3082,13 +3089,23 @@ def _scheduler_loop():
             # ループが1分以上遅れても取りこぼさない。
             for d in scheduler.due_triggers(cfg, now, fired, running=bool(jobmod.running_job()),
                                             is_business=is_business_day, mode_ok=_mode_ok):
+                if d.get("wait"):                      # ほかの取得が終わるのを、追いかける時間の間は待つ
+                    continue
                 fired.add(d["key"])
+                day = now.date().isoformat()
                 if d["skip"]:
                     print(f"  [トリガー] {d['time']} {d['skip']}のためスキップ", flush=True)
+                    triggerlog.add(day, d["time"], d["mode"], triggerlog.SKIPPED, d["skip"], now=now)
                 else:
-                    _start(d["mode"])
+                    job = _start(d["mode"])
+                    triggerlog.add(day, d["time"], d["mode"], triggerlog.RAN, job_id=job.id, now=now)
                     print(f"  [トリガー] {d['time']} {MODES[d['mode']]['label']} を自動実行します",
                           flush=True)
+
+            # 時刻を過ぎたのに動いていないもの（ツールが閉じていた・スリープ中）を記録する
+            for m in triggerlog.note_missed(cfg, now, is_business_day):
+                print(f"  [トリガー] {m['day']} {m['time']} {MODES.get(m['mode'], {}).get('label', m['mode'])} は"
+                      f"動いていません：{triggerlog.WHY_MISSED}", flush=True)
 
             # 週次トリガー：曜日を決めて週1回。日次とは別に動く。
             # 休業日にぶつかったら既定では次の営業日にずらす（週1回しか出ない

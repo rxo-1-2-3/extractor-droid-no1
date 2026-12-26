@@ -27,6 +27,8 @@ from urllib.parse import urljoin
 
 import pandas as pd
 
+from . import manifest
+
 from .utils import safe_sheet_name
 
 # ── 遅延 import ─────────────────────────────────────────────────────────
@@ -304,6 +306,22 @@ def fetch_tdnet(job: Any) -> dict[str, pd.DataFrame]:
     return payload
 
 
+def _record_first_page_error(target_date: str, err: Exception, url: str) -> None:
+    """1ページ目が取れなかった理由を取得記録に残す。休業日のページが無い（404）のは「該当なし」。"""
+    import datetime as _dt
+
+    from .utils import is_business_day
+    try:
+        closed = not is_business_day(_dt.datetime.strptime(target_date, "%Y%m%d").date())
+    except ValueError:
+        closed = False
+    sheet = f"TDnet_{target_date}"
+    if closed and "404" in str(err):
+        manifest.none_today(sheet, source="tdnet", url=url, reason="休業日でページがありません")
+    else:
+        manifest.failed(sheet, source="tdnet", url=url, reason=str(err))
+
+
 def _fetch_day(job: Any, b: Any, opts: dict, target_date: str,
                payload: dict[str, pd.DataFrame]) -> dict[str, Any]:
     """1日分の一覧を取り、payload に TDnet_<公開日> のシートを足す。概要の1行を返す。"""
@@ -317,6 +335,7 @@ def _fetch_day(job: Any, b: Any, opts: dict, target_date: str,
     all_xbrl_links: list[str] = []
     total_count: int | None = None
     kaiji_date = ""
+    broken = False                        # 1ページ目から取れなかった（理由は記録済み）
 
     page_no = 1
     while page_no <= max_pages:
@@ -339,7 +358,12 @@ def _fetch_day(job: Any, b: Any, opts: dict, target_date: str,
                                      f"休日で開示が無いのとは別の原因です")
                 else:
                     _hint_available_dates(job, b, target_date)
+                _record_first_page_error(target_date, e, url)
+                broken = True
                 break
+            if total_count and len(all_rows) < total_count and "404" not in str(e):
+                job.log("warn", f"ページ {page_no} が取れませんでした: {e}")
+                break                                  # 下で「一部だけ」と記録する
             # 2ページ目以降は「ページなし＝全件取得済み」と判断
             job.log("info", f"ページ {page_no} なし（全件取得済み）")
             break
@@ -372,6 +396,14 @@ def _fetch_day(job: Any, b: Any, opts: dict, target_date: str,
             break
 
         page_no += 1
+
+    if not broken and not job.stop_flag.is_set():
+        sheet = f"TDnet_{kaiji_date or target_date}"
+        if total_count and len(all_rows) < total_count:
+            manifest.failed(sheet, source="tdnet", url=LIST_URL.format(page=1, date=target_date),
+                            reason=f"全 {total_count} 件のうち {len(all_rows)} 件だけ取れました")
+        elif not all_rows:
+            manifest.none_today(sheet, source="tdnet", reason="開示が0件の日です")
 
     # ── DataFrame 構築 ──
     if all_rows:

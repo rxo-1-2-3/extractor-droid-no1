@@ -671,7 +671,7 @@ tr:hover td { background: rgba(var(--a1-rgb), 0.06); }
       if (logs.length) {
         JobView.append($("monLog"), logs, logOffset);
       }
-      if (["done", "blocked", "error"].includes(j.state)) {
+      if (["done","partial","blocked","error"].includes(j.state)) {
         if (j.file) {
           $("monActions").innerHTML = `<a class="dl-btn" href="/api/download/${id}">📥 ダウンロード：${esc(j.file)}</a>`;
         }

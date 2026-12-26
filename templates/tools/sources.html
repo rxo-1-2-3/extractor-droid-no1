@@ -223,7 +223,7 @@ function poll(id){
   fetch("/api/status/"+id).then(r=>r.json()).then(j=>{
     $("pstate").textContent=`状態:${j.state} 進捗:${j.done||0}/${j.total||0} 保存:${j.rows||0}`+(j.current?` 処理中:${j.current}`:"");
     $("plog").textContent=(j.logs||[]).slice(-16).map(e=>`[${e.t}] ${e.msg}`).join("\n");$("plog").scrollTop=$("plog").scrollHeight;
-    if(["done","blocked","error"].includes(j.state)){
+    if(["done","partial","blocked","error"].includes(j.state)){
       $("pbar").style.display="none";
       if(j.state==="done"){sound.playSuccess();if(window.confetti)confetti({particleCount:80,spread:60,origin:{y:.6},colors:['#06b6d4','#f59e0b','#10b981']});}
       if(j.file)$("pactions").innerHTML=`<a class="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-1.5" href="/api/download/${id}">📥 取得サマリー：${esc(j.file)}</a>`;

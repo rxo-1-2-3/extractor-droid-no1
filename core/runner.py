@@ -4,7 +4,7 @@
 import time
 import traceback
 
-from . import bulk, merge, store
+from . import bulk, merge, outcome, store
 from .exporter import export
 from . import jobs as jobmod
 from .jobs import BlockedError
@@ -201,6 +201,9 @@ def _add_step(job, label, mode, state, rows):
     return secs
 
 
+DOMESTIC_MIN = 3000         # 内国株（約3,700）を全部取る一括で、対象がこれより少なければおかしい
+
+
 def batch_child_tickers(job, mode):
     """子モードに渡す証券コード。
 
@@ -220,6 +223,34 @@ def batch_child_tickers(job, mode):
         return None
     codes = store.filter_stocks(domestic=(scope == "domestic"))
     return codes or None
+
+
+def _short_target(job, mode, tickers):
+    """内国株を全部取るはずの対象が少なすぎるときの理由（足りていれば空）。
+
+    45銘柄だけになった不具合（KI-32）のように、銘柄マスターが欠けていても黙って進まないため。
+    """
+    given = [t for t in (job.tickers or []) if str(t).strip() not in ("", "BULK")]
+    if given or not tickers or not MODES[mode].get("tickers") or len(tickers) >= DOMESTIC_MIN \
+            or MODES[job.mode].get("batch_tickers") != "domestic":
+        return ""
+    return (f"対象が {len(tickers)} 銘柄しかありません（内国株は約3,700）。銘柄マスターの市場区分が読めていないか、"
+            "「JPX 上場銘柄一覧」が途中までしか取れていません")
+
+
+def _want_day(batch_mode, now=None):
+    """ストップ予想の一括が要る「何日の相場か」。大引け後＝その日、予想直前＝前の営業日。ほかは空（見ない）。"""
+    from datetime import datetime
+
+    from .utils import is_business_day, prev_business_day
+    now = now or datetime.now()
+    today = now.date()
+    if batch_mode == "batch_stop_pre":
+        return prev_business_day(today).isoformat()
+    if batch_mode == "batch_stop":                    # 0時をまたいだ・休業日・大引け前は、前の営業日の分
+        after = is_business_day(today) and (now.hour, now.minute) >= (15, 30)
+        return (today if after else prev_business_day(today)).isoformat()
+    return ""
 
 
 def run_batch(job, fmt):
@@ -266,7 +297,7 @@ def run_batch(job, fmt):
     batch_items = MODES[job.mode].get("batch_items") or {}
     batch_opts = MODES[job.mode].get("batch_opts") or {}
 
-    results = []
+    results, stale = [], {}
     db_export = meta.get("batch_db_export", True)
     steps = len(batch_modes) + (2 if db_export else 0)
     job.total = steps
@@ -299,6 +330,7 @@ def run_batch(job, fmt):
             # モード別の追加指定（例: TDnet は前営業日〜今日、Japannext は前営業日の分を待つ）
             extra = batch_opts.get(mode) or {}
             opts.update(extra)
+            opts["want_day"] = _want_day(job.mode)   # 何日の分が要るか（core/marketdate.check）
             if meta.get("ticker_field"):
                 opts["list_mode"] = job.mode     # 更新されていたかを見る基準（core/freshness.py）
             late = (job.opts.get("fresh_items") or {}).get(mode)
@@ -307,6 +339,9 @@ def run_batch(job, fmt):
                 opts.pop("jpts_require_prev", None)
                 opts.update(freshness.retry_opts(mode, late))
             tickers = batch_child_tickers(job, mode)
+            opts["target_warning"] = _short_target(job, mode, tickers)
+            if opts["target_warning"]:
+                job.log("error", f"[一括] {label}: {opts['target_warning']}")
             if tickers is None:
                 if custom or meta.get("ticker_field"):
                     job.log("warn", f"[一括] {label}: 証券コードが要るモードです。"
@@ -315,7 +350,7 @@ def run_batch(job, fmt):
                     job.log("warn", f"[一括] {label}: 対象銘柄が無いため飛ばしました。"
                                     f"「JPX 上場銘柄一覧」を先に取得するか、銘柄ファイルを取り込んでください")
                 results.append({"ステップ": label, "状態": "skipped", "行数": 0,
-                                "ファイル": "対象銘柄なし"})
+                                "ファイル": "対象銘柄なし", "理由": "対象銘柄なし"})
                 _add_step(job, label, mode, "skipped", 0)
                 job.done += 1
                 continue
@@ -334,10 +369,15 @@ def run_batch(job, fmt):
             job.fresh_ready = {**(getattr(job, "fresh_ready", None) or {}),
                                **(getattr(child, "fresh_ready", None) or {})}
             results.append({"ステップ": label, "状態": child.state,
-                            "行数": child.rows, "ファイル": os.path.basename(child.file or "")})
+                            "行数": child.rows, "ファイル": os.path.basename(child.file or ""),
+                            "理由": getattr(child, "note", "") or "", "_mode": mode})
+            late = [s for s in getattr(child, "stale", None) or [] if s]
+            if late:
+                stale[mode] = {"sheets": late, "at": time.time(), "opts": opts, "tickers": tickers,
+                               "bad": getattr(child, "results", None) or [], "row": results[-1]}
             lvl = "success" if child.state == "done" else "warn"
             secs = _add_step(job, label, mode, child.state, child.rows)
-            job.log(lvl, f"[一括] {label}: {child.state} / {child.rows} 行"
+            job.log(lvl, f"[一括] {label}: {outcome.LABEL.get(child.state, child.state)} / {child.rows} 行"
                          f"（{_hhmmss(secs)}／ここまで合計 {_hhmmss(time.time() - job.started)}）")
         except Exception as e:
             results.append({"ステップ": label, "状態": "error", "行数": 0, "ファイル": str(e)[:80]})
@@ -347,6 +387,8 @@ def run_batch(job, fmt):
             job.child = None
             job.step_started = None
         job.done += 1
+
+    _retry_stale(job, stale)
 
     # 12・13：DBから株価・指標を書き出す（一括抽出・JPX系だけ。ストップ予想・PTS系・
     # カスタムでは、DB全件の書き出しに時間がかかるだけで使わないので省く）
@@ -370,12 +412,55 @@ def run_batch(job, fmt):
         job.done += 1
 
     import pandas as pd
-    df = pd.DataFrame(results)
+    df = pd.DataFrame([{k: r.get(k, "") for k in ("ステップ", "状態", "行数", "ファイル", "理由")} for r in results])
     job.rows = len(df)
     job.file = export("batch", {"一括抽出サマリー": df}, fmt)
-    ng = [r for r in results if r["状態"] not in ("done",)]
-    job.finish("done" if not ng else "blocked",
-               "" if not ng else f"{len(ng)} ステップで問題あり（サマリー参照）")
+    steps_done = [(r["ステップ"], r["状態"], r.get("理由") or ("" if r["状態"] == "done" else r["ファイル"]))
+                  for r in results]
+    state, note = outcome.batch(steps_done)
+    if job.stop_flag.is_set():                       # 途中で止めた一括を「完了」にしない
+        state = outcome.PARTIAL if any(s in ("done", "partial") for _n, s, _w in steps_done) else outcome.ERROR
+        note = "途中で止めました" + (f"／{note}" if note else "")
+    if state != "done":
+        job.log("warn", f"一括の結果：{outcome.LABEL[state]}（{note}）")
+    job.finish(state, note)
+
+
+STALE_WAIT = 30 * 60          # 前に取ってからこれより短いときは、取り直しても同じなので取りに行かない（秒）
+
+
+def _retry_stale(job, stale):
+    """まだ前の営業日の分だった項目を、一括の最後に1回だけ取り直す。
+
+    「大引け後」は日報（夕方以降に出る）を最初に取り、株価の全銘柄（約130分）を最後に取る。
+    取り終わるころには出ていることがあるので、そこでもう1度だけ見る。出ていれば「失敗」の記録を外す。
+    """
+    for mode, st in stale.items():
+        if job.stop_flag.is_set() or time.time() - st["at"] < STALE_WAIT:
+            continue
+        label = MODES[mode]["label"]
+        job.log("info", f"[一括] {label}: まだ出ていなかった {'・'.join(st['sheets'])} を取り直します")
+        try:
+            child = jobmod.create(mode, st["tickers"], {**st["opts"], "include": list(st["sheets"])})
+            child.is_child, child.logs, child.stop_flag = True, job.logs, job.stop_flag
+            job.child = child
+            run_job(child)
+        except Exception as e:
+            job.log("warn", f"[一括] {label}: 取り直せませんでした（{e}）")
+            continue
+        finally:
+            job.child = None
+        if child.state != "done":
+            continue
+        from . import manifest
+        for sheet in st["sheets"]:
+            manifest.forget_failed(mode, sheet)
+        left = [r for r in st["bad"] if r["outcome"] == manifest.OUTCOME_FAILED and r["sheet"] not in st["sheets"]]
+        if not left and st["row"]["状態"] == "partial":
+            st["row"].update({"状態": "done", "理由": ""})
+        elif left:
+            st["row"]["理由"] = "取れなかった項目：" + "、".join(f"{r['sheet']}（{r['reason'][:60]}）" for r in left[:5])
+        job.log("success", f"[一括] {label}: {'・'.join(st['sheets'])} の新しい分が取れました")
 
 
 def run_catalog(job, fmt):
@@ -556,8 +641,9 @@ def _run_job_impl(job):
             # 4504銘柄を処理したのに画面だけ「1 / 1」と出ていた
             _settle_progress(job)
             try:                                   # まだ更新されていない中身なら、あとで取り直す
-                from . import freshness
+                from . import freshness, marketdate
                 freshness.check(job, payload)
+                marketdate.check(job)
             except Exception as e:
                 job.log("warn", f"更新の確認をスキップ: {str(e)[:60]}")
             try:                                   # 取れなかった表を、理由つきで取得記録に残す
@@ -585,12 +671,14 @@ def _run_job_impl(job):
             except Exception as e:
                 job.log("warn", f"変化の判定をスキップ: {str(e)[:50]}")
             # 全シートが失敗している場合は成功扱いにしない
-            ok = [k for k, v in (payload or {}).items()
-                  if getattr(v, "columns", None) is not None and "エラー" not in list(v.columns)]
-            if payload and not ok:
-                job.file = export(job.mode, payload, fmt)
-                job.log("error", "すべての取得に失敗しました。ログを確認してください")
-                job.finish("error", "全件取得失敗")
+            # （「エラー」の列だけを見ていたので、JAX が全部403でも完了になっていた。core/outcome.py）
+            state, note = outcome.judge(job, payload)
+            job.remaining = []
+            if state == outcome.ERROR:
+                if payload:
+                    job.file = export(job.mode, payload, fmt)
+                job.log("error", f"取得に失敗しました：{note}")
+                job.finish(state, note)
                 return
         elif meta["engine"] == "local":
             if job.mode == "ewscan":
@@ -632,8 +720,10 @@ def _run_job_impl(job):
 
         if meta["engine"] != "browser":
             # 一括の取得でも、銘柄ごとの失敗があれば数を出す（黙って抜けない）
-            state = "done"
-            note = f"失敗 {len(job.failures)} 件" if job.failures else ""
+            if meta["engine"] != "bulk":                 # 手元の表の結合など（取得ではない）
+                state, note = "done", ""
+            if state == outcome.PARTIAL:
+                job.log("warn", f"一部だけ取れました：{note}")
         elif aborted:
             state = "error"
             note = f"{len(job.failures)} 銘柄が連続失敗したため打ち切りました"
@@ -641,8 +731,7 @@ def _run_job_impl(job):
             state = "blocked"
             note = f"アクセス制限により中断（失敗 {len(job.failures)} 件）"
         else:
-            state = "done"
-            note = f"失敗 {len(job.failures)} 件" if job.failures else ""
+            state, note = _browser_outcome(job, payload)
         job.finish(state, note)
 
     except Exception as e:
@@ -657,6 +746,19 @@ def _run_job_impl(job):
     finally:
         _write_lineage(job)
         _append_by_source(job)
+
+
+def _browser_outcome(job, payload):
+    """ブラウザで1銘柄ずつ取るモードの（状態, 理由）。"""
+    n = len(payload) if payload is not None else 0
+    if job.failures:
+        why = f"取れなかった銘柄 {len(job.failures)} 件（{str(job.failures[-1].get('reason') or '')[:80]}）"
+        return (outcome.PARTIAL if n or job.skipped else outcome.ERROR), why
+    if job.stop_flag.is_set() and job.remaining:
+        return (outcome.PARTIAL if n or job.skipped else outcome.ERROR), "途中で止めました"
+    if not n and not job.skipped:
+        return outcome.ERROR, "0行でした（理由の記録はありません）"
+    return outcome.DONE, ""
 
 
 def _append_by_source(job):

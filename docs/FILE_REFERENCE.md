@@ -4,7 +4,7 @@
 > 2026-12-20：main `b029dda` までの変更（PR #152〜#159）と、この同期で足したテストに合わせて数を直した。
 
 
-配布される（Git で管理している）ファイルは **378個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
+配布される（Git で管理している）ファイルは **382個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
 
 
 - 役割は SPEC_PROMPT.md 4-1 の説明を写したもの。主な処理は、そのファイルのトップレベルの関数・クラス名（`_` で始まる内部用は除く）。関係は import・テンプレート・`url_for` から数えたもの（動的な import は数えていない）。
@@ -54,6 +54,9 @@
 | `core/errorhelp.py` | 取れなかったファイルの中身（ファイル名・サイト・URL・列と例）と、代わりのファイル・列と値の合う割合を答える。通信しない | `concept`、`pair_columns`、`capture`、`compare_values`、`alternatives`、`load` | 使う: `core/fetchresults.py`、`core/fields.py`、`core/freshness.py`、`core/jpxdetail.py`、`core/jpxquote.py`、`core/manifest.py`、`core/settings.py`、`core/srcledger.py`<br>使われる: `app.py`、`core/runner.py`、`tests/test_errorhelp.py`、`tools/check_errorhelp_ui.py` | シート名を変えたら `FAMILIES` も直す | 使用中 |
 | `core/freshness.py` | 取ったものがまだ更新されていなければ、そのファイルだけを15分ごとに取り直す（更新待ち）。日付で見るファイルは、狙う日の分が出る見込み（`PUBLISH`）で決める（KI-37） | `canon`、`expected`、`published_at`、`reachable`、`check`、`retry_opts`、`register`、`tick`、`cancel`、`status` | 使う: `core/listbatch.py`、`core/settings.py`、`core/utils.py`<br>使われる: `app.py`、`core/errorhelp.py`、`core/runner.py`、`tests/test_freshness.py`、`tools/check_errorhelp_ui.py` | 取得先や表の形を変えたら `CHECKS` と SPEC 第9章 | 使用中 |
 | `core/oddshape.py` | いつもと違う中身（行が急に減った・いつもの列が無い・空）を、前の3日分と比べて見つける。4回取り直しても同じならやめる | `again`、`check`、`given_up` | 使う: `core/bulk.py`、`core/errorhelp.py`、`core/freshness.py`、`core/settings.py`、`core/utils.py`<br>使われる: `core/freshness.py`、`tests/test_oddshape.py` | しきいを変えたら SPEC 9-5d と TEST_REPORT | 使用中 |
+| `core/marketdate.py` | ファイルが何日の相場かを決めて `相場日一覧.csv` に書く。要る日より古い日報・株価を失敗に残す。通信しない | `find`、`write_index`、`write_all`、`check`、`note` | 使う: `core/freshness.py`、`core/manifest.py`<br>使われる: `core/bulk.py`、`core/manifest.py`、`core/runner.py`、`core/tne.py` | 仲良し君が日付を見る。分からない日を取った日で埋めない | 使用中 |
+| `core/outcome.py` | 完了・一部だけ・失敗と、その理由を決める。通信しない | `judge`、`batch`、`LABEL` | 使う: `core/freshness.py`、`core/manifest.py`<br>使われる: `core/runner.py`、`core/fetchresults.py`、`core/triggerlog.py` | 取得記録の `state` が変わる | 使用中 |
+| `core/triggerlog.py` | 時刻で動く自動取得が、動いた・見送った・動かなかったを `data/trigger_log.json` に残す | `add`、`note_missed`、`status` | 使う: `core/scheduler.py`、`core/manifest.py`、`core/outcome.py`<br>使われる: `app.py` |  | 使用中 |
 | `core/automl.py` | ホワイトボックスAutoML（sklearn Pipeline＋重要度） | `run` | 使う: `core/settings.py`<br>使われる: `app.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/autoviz.py` | ルールベース自動グラフ生成（Plotlyダッシュボード） | `profile`、`auto_charts`、`build_dashboard` | 使われる: `app.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/backtest.py` | バックテスト（スクリーナーの条件を過去に当てはめて検証する・通信なし）。 | `run`、`usable_fields` | 使う: `core/screener.py`、`core/store.py`、`core/techind.py`<br>使われる: `app.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
@@ -318,6 +321,7 @@
 | `tests/test_errorhelp.py` | 取れなかったファイルの中身・代わりのファイル・列と値の合う割合・記録のしかた・API（通信しない）。 | `test_error_shows_file_site_url_columns_and_alternative` ほか9 | 使う: `app.py`、`core/errorhelp.py`、`core/fetchresults.py`、`core/manifest.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_freshness.py` | 更新待ちの判断・15分ごとの取り直し・やめる条件（通信しない）。 | `test_retry_every_15_minutes_until_it_arrives_then_rebuild_merges`、`test_whole_flow_from_button_to_retry` ほか11 | 使う: `core/bulk.py`、`core/errorhelp.py`、`core/exporter.py`、`core/freshness.py`、`core/jobs.py`、`core/listbatch.py`、`core/runner.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_oddshape.py` | いつもと違う中身の見分け・取り直しを4回でやめること・見ないもの（通信しない）。 | `test_sudden_drop_and_recovery`、`test_gives_up_after_four_retries_and_accepts_the_new_shape` ほか10 | 使う: `core/bulk.py`、`core/freshness.py`、`core/listbatch.py`、`core/oddshape.py` | テストを変えたら TEST_REPORT | テスト |
+| `tests/test_marketday_and_outcome.py` | 何日の相場か・完了の判定・全銘柄の数・自動取得の記録（通信しない）。 | `TestMarketDate`、`TestJudge`、`TestJax403`、`TestBatch`、`TestCoverage`、`TestTriggerLog` ほか | 使う: `core/marketdate.py`、`core/outcome.py`、`core/triggerlog.py`、`core/runner.py` | テストを変えたら TEST_REPORT | 使用中 |
 | `tests/test_batch_clock.py` | 一括抽出の合計経過時間（サイトが切り替わってもリセットしない）。 | `job`、`TestHhmmss`、`TestAddStep`、`TestBatchProgress`、`TestSnapshotAfterFinish`、`TestRunnerRecordsSteps` | 使う: `core/jobs.py`、`core/runner.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_batch_stop.py` | ストップ高・ストップ安予想専用の一括（batch_stop / batch_stop_pre）。 | `FakeJob`、`run_batch_capture`、`TestComposition`、`TestChildTickers`、`TestRun` | 使う: `core/bulk.py`、`core/runner.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_build_manual.py` | 取説の見出しの飛び先とページの中のリンク（KI-30）。GitHub と同じ名前か、飛び先の無いリンクが無いか、同じタブで開くか。読むだけ | `test_slug_is_the_same_as_github`、`test_every_in_page_link_has_a_target`、`test_readme_toc_links_are_in_the_manual` ほか5 | 使う: `tools/build_manual.py`、`app.py` | README を直して取説を作り直し忘れると落ちる | テスト |

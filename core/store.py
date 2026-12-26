@@ -1166,6 +1166,8 @@ def pending_watch(limit=200):
         elif state in ("error", "blocked"):
             label = "アクセス制限" if state == "blocked" else "失敗"
             why = f"取得{label}（{row.get('job_note') or 'ログを確認してください'}）"
+        elif state == "partial":
+            why = f"一部だけ取れました（{row.get('job_note') or 'ログを確認してください'}）"
         elif state in ("running", "queued", "stopping"):
             continue                       # まだ動いている最中。失敗とは限らない
         elif state == "done" and not (row.get("job_rows") or 0):

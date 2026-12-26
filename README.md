@@ -1922,6 +1922,9 @@ Japannext の **U-Market（DAYU）は制限値幅が東証の約2倍**（同社�
 | `core/autoget.py` | 334 | 一覧の取得先を見て、更新されていたらそこだけを自動で取る |
 | `core/freshness.py` | 381 | 取ったものがまだ更新されていなければ、15分ごとに取り直す（更新待ち） |
 | `core/oddshape.py` | 125 | いつもと違う中身（行が急に減った・列が無い）を見つける |
+| `core/marketdate.py` | 224 | 何日の相場かを決めて `相場日一覧.csv` に書く |
+| `core/outcome.py` | 103 | 完了・一部だけ・失敗と理由を決める |
+| `core/triggerlog.py` | 119 | 自動取得が動いた・動かなかったの記録 |
 | `core/errorhelp.py` | 523 | 取れなかったファイルの中身と、代わりのファイル・合う割合 |
 
 ### その他
@@ -2053,6 +2056,15 @@ JPXは本邦のLEI付番機関（LOU）で、付番した全法人・全ファ�
 ### 取得記録（output/manifest/）
 実行ごとに、保存したファイルの一覧を `output/manifest/<開始日時>_<モード>.json` に残す（設定 `manifest_enabled`、既定オン）。原本は `output/raw/<保存した瞬間の日付>/` に入るので、夜の取得が0時をまたぐと1回の取得が2つのフォルダに分かれるが、取得記録には1回分がまとめて載る。中身は `mode`・`state`・`started_at`・`finished_at`・`warnings` と、ファイルごとの `path`（`output/` からの相対パス）・`kind`（raw＝原本／parsed＝証券コード付きCSV／export＝表）・`mode`（一括のどの子モードの分か）・`saved_at`・`size`・`sha256`。
 予想側（仲良し君）は `python -m stoppred collect --date <予想日>` でこれを読み、予想日のフォルダ `data/raw/<予想日>/` に必要なファイルだけを集めて `_READY` を置く。zip にまとめて渡す手作業は要らない。
+
+### 何日の相場か・一部だけ・全銘柄の数・自動取得の記録（2026-12-26）
+
+- **何日の相場か**：`output/raw/<取った日>/` と T_N_E のフォルダに `相場日一覧.csv` を置く。取得記録では各ファイルの `market_date` と `market_date_from`（どこで分かったか）。決め方は、日付を指定して取ったURL → 中身の日付の列 → シート名・ファイル名 → 取得元のファイル名の順。どれも無ければ「不明」（取った日では埋めない。JAX の CSV は不明になる）
+- **一部だけ・失敗**：取れなかった項目が混じれば `partial`（一部だけ）、1つも取れなければ `error`（失敗）。理由は `note`。その日は該当が無いと分かっている0行は完了のまま
+- **日報が前の日の分だったとき**（`batch_stop`・`batch_stop_pre`）：失敗に残す。30分以上たっていれば、一括の最後に1回だけ取り直す
+- **全銘柄の数**：取得記録の `coverage` に、対象 `target`・取れた `got`・該当なし `none`・失敗 `failed`・未取得 `left`。内国株の対象が3,000未満なら完了にしない
+- **自動取得の記録**：時刻で動く自動取得が、実行・見送り・動かず のどれだったかと理由を `data/trigger_log.json` に残し、`/fetch-results` に出す。ツールを閉じていた・スリープ中だった時刻は、次に起動したときに「動かず」と残る（7日前まで）
+- 取得を始めたときに `state="running"` の取得記録を書き、終わったら書き直す。途中で閉じると `finished_at` が空のまま残る
 
 ## データソース一覧（/sources）
 ヘッダの「データソース一覧」→ `http://127.0.0.1:5000/sources`。サイト名と取得できる情報を一覧表示し、各行の「取得」でその場で取り込める。任意URL欄にURLを入れると、サーバー側が1回GETしてJSON/CSV/HTMLの表を自動判別し、プレビュー＋CSV保存する。
@@ -2784,6 +2796,9 @@ core/autoget.py     一覧の取得先の更新を見て自動で抽出（autoge
 core/listbatch.py   ストップ高ストップ安予想 一覧の8つの一括モード
 core/freshness.py   更新されていなかったものを15分ごとに取り直す
 core/oddshape.py    いつもと違う中身（行が急に減った・列が無い）を見つける
+core/marketdate.py  何日の相場かを決めて 相場日一覧.csv に書く
+core/outcome.py     完了・一部だけ・失敗と理由を決める
+core/triggerlog.py  自動取得が動いた・動かなかったの記録
 core/errorhelp.py   取れなかったファイルの中身と、代わりのファイル
 core/explore.py     データ目録・銘柄ステータス・項目の束ね・銘柄×日付の横並び（/explore・/stock）
 core/bysite.py      取得先別DB（JPX/Yahoo/unknownに分けて差分追記・履歴保持）

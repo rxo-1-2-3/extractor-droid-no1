@@ -122,7 +122,10 @@ def _run_and_print(mode, tickers, opts):
         time.sleep(0.3)
     t.join()
     print(f"\n状態: {job.state} / {job.rows} 行 / 出力: {job.file}")
-    return 0 if job.state == "done" else 1
+    if job.note:
+        print(f"理由: {job.note}")
+    # 一部だけのときも 0。仲良し君は 0 のときだけ、取れた分を集め直す（足りない分は取得記録の state・note で分かる）
+    return 0 if job.state in ("done", "partial") else 1
 
 
 def cmd_export(args):

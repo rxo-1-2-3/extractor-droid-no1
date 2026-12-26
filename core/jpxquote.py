@@ -304,13 +304,34 @@ def _fill_market(row: dict[str, str], rec: dict[str, Any]) -> None:
         row["市場区分"] = unicodedata.normalize("NFKC", raw).strip()
 
 
+CLOSE_READY = (15, 50)       # 大引け（15:30）の値が出そろう時刻（配信は約15分遅れ＋余裕5分）
+
+
+def _before_close(code4, opts, now=None) -> bool:
+    """きょうの原本が、大引けの値の出る前に取ったものか（いまはもう出ているのに）。
+
+    同じ日の原本は使い回すが、朝や場中に取った原本を大引け後に読むと、前の日や場中の値を
+    「大引け後の株価」として出してしまう。そのときは使わずに取り直す。
+    """
+    from datetime import datetime
+
+    from .utils import is_business_day
+    now = now or datetime.now()
+    ready = now.replace(hour=CLOSE_READY[0], minute=CLOSE_READY[1], second=0, microsecond=0)
+    if now < ready or not is_business_day(now.date()):
+        return False
+    path = cache.find("JPX株価", safe_sheet_name(code4), ".json", opts=opts)
+    return bool(path) and os.path.getmtime(path) < ready.timestamp()
+
+
 def _fetch_one(code4: str, opts=None, counter=None) -> tuple[dict[str, Any] | None, bytes]:
     """1銘柄ぶんのJSONを取得して (レコード, 生バイト) を返す。
 
     理念4：同じ日に取った原本が output/raw に残っていれば、それを読んで通信しない。
     """
     if opts is not None:
-        cached = cache.load("JPX株価", safe_sheet_name(code4), ".json", opts=opts)
+        cached = None if _before_close(code4, opts) else \
+            cache.load("JPX株価", safe_sheet_name(code4), ".json", opts=opts)
         if cached:
             try:
                 payload = _loads(cached)
@@ -376,6 +397,22 @@ def _check_notice(job, code4: str) -> str:
     return message
 
 
+def _record_coverage(job, opts, target, got, none, failed):
+    """対象の何銘柄が取れたかをログと取得記録に残す。全銘柄そろっていなければ「一部だけ」になる。"""
+    from . import manifest
+    left = target - got - none - failed
+    manifest.coverage("JPX株価", target=target, got=got, none=none, failed=failed, left=max(left, 0))
+    job.log("info", f"JPX株価情報：対象 {target:,} 銘柄のうち {got:,} 銘柄を取得"
+                    f"（該当なし {none:,}／失敗 {failed:,}／未取得 {max(left, 0):,}）")
+    if opts.get("target_warning"):                       # 対象そのものが少なすぎる（core/runner.py）
+        manifest.failed("JPX株価_対象銘柄", reason=opts["target_warning"], source="jpxquote")
+    if left > 0 and not job.stop_flag.is_set():
+        manifest.failed("JPX株価_未取得", reason=f"途中で止まり {left:,} 銘柄が残っています", source="jpxquote")
+    if none > max(20, target * 0.1):                     # 上場廃止で数銘柄は出る。1割を超えるのはおかしい
+        manifest.failed("JPX株価_該当なし", source="jpxquote",
+                        reason=f"該当なしが {none:,} 銘柄あります（コードの書式か配信の形が変わった可能性）")
+
+
 def fetch_jpxquote(job):
     """JPX株価情報（公式JSON）から現在値・日足・投資指標を取得する。
 
@@ -415,15 +452,19 @@ def fetch_jpxquote(job):
         job.log("warn", "JPX株価情報：ほしい日付が空欄なので、取得できる日付のすべてにしました")
 
     # 続きから（前回が途中で終わっていれば、済みの銘柄を飛ばす）
+    # ストップ予想の一括では「何日の分か」も条件に入れる。前の日に途中で終わった続きにすると、
+    # 済みの銘柄だけ前の日の株価のまま「全銘柄取れた」になってしまうため。
+    day = {"day": opts["want_day"]} if opts.get("want_day") else {}
     sp = chunk.Splitter("jpxquote", job, opts, tickers,
                         extra={"range": rmode, "from": dfrom, "to": dto,
-                               "fields": (opts.get("fields") or {}).get("jpxquote")},
+                               "fields": (opts.get("fields") or {}).get("jpxquote"), **day},
                         label="JPX株価情報")
     all_n = len(tickers)
     tickers = sp.start(tickers)
     if not tickers:
         job.log("success", "JPX株価情報：前回でぜんぶ取り終わっています（取る銘柄がありません）")
         sp.finish(complete=True)
+        _record_coverage(job, opts, all_n, all_n, 0, 0)
         return {"JPX株価情報": pd.DataFrame([{"結果": f"前回で{all_n}銘柄すべて取得済み"}])}
 
     hits = cache.Counter("JPX株価情報")
@@ -450,7 +491,7 @@ def fetch_jpxquote(job):
     SH_H = safe_sheet_name("JPX株価_日足")
     SH_I = safe_sheet_name("JPX株価_投資指標")
     sp.add({SH_Q: quotes, SH_H: hist, SH_I: index_rows})
-    miss = fail = 0
+    miss = fail = taken = 0
     avail_from = avail_to = ""      # 取得できた日付の全体の幅（絞り込み前）
     dropped = 0                     # 絞り込みで出力から外した行数
     empty_codes: list[str] = []     # 指定日に1行も無かった銘柄
@@ -459,7 +500,8 @@ def fetch_jpxquote(job):
 
     def _take(code4, rec, raw):
         """取れた1銘柄ぶんを表に足す（本番の1周目と、最後の取り直しで同じ処理）。"""
-        nonlocal avail_from, avail_to, dropped
+        nonlocal avail_from, avail_to, dropped, taken
+        taken += 1
         b._save_raw("JPX株価", safe_sheet_name(code4), ".json", raw, 1,
                     source_url=QUOTE_JSON_URL % code4)
         row = {"証券コード": code4}
@@ -585,6 +627,7 @@ def fetch_jpxquote(job):
                     got_back += 1
                     failed.pop(code4, None)
                     if rec is None:
+                        miss += 1
                         b._save_raw("JPX株価_該当なし", safe_sheet_name(code4), ".json", raw, 0,
                                     source_url=QUOTE_JSON_URL % code4)
                         job.log("warn", f"  {code4}：該当データなし")
@@ -602,6 +645,8 @@ def fetch_jpxquote(job):
         job.log("warn", f"JPX株価情報：取れなかった銘柄 {len(failed)} 件"
                         f"（{'・'.join(list(failed)[:10])}{' ほか' if len(failed) > 10 else ''}）。"
                         "「失敗した銘柄だけ再実行」で取り直せます")
+
+    _record_coverage(job, opts, all_n, sp.skipped + taken, miss, len(failed))
 
     stopped = job.stop_flag.is_set() or job.done < len(tickers)
     sp.finish(complete=not stopped)

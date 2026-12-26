@@ -109,7 +109,7 @@ def daily_workbook(day):
     market_totals = Counter(source["status"] for source in state["sources"])
     market_status = {"ok": "取得済み", "empty": "0件", "duplicate": "同一内容", "failed": "失敗",
                      "pending": "未実行", "earlier": "過去の取得のみ", "unavailable": "直接取得対象外"}
-    jobs_status = {"done": "完了", "error": "失敗", "blocked": "アクセス制限", "running": "実行中",
+    jobs_status = {"done": "完了", "partial": "一部だけ", "error": "失敗", "blocked": "アクセス制限", "running": "実行中",
                    "stopping": "停止処理中", "queued": "待機中", "unknown": "当日時点の結果不明"}
     wb = Workbook()
     wb.remove(wb.active)

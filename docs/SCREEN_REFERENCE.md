@@ -21,7 +21,7 @@
 | `/settings` | `templates/settings.html` | 設定のページ |
 | `/operations` | `templates/operations.html` | 運用のページ（取得状況・取得プリセット・履歴） |
 | `/source-ledger` | `templates/source_ledger.html` | 抽出先台帳。どこから何を取っているかを1行1シートで見る。 |
-| `/fetch-results` | `templates/fetch_results.html` | 取れなかった・該当なし・見送りの記録（取得記録 manifest の results）。上に「エラーの中身と、代わりのファイル」（2026-12-24） |
+| `/fetch-results` | `templates/fetch_results.html` | 取れなかった・該当なし・見送りの記録（取得記録 manifest の results）。上に「エラーの中身と、代わりのファイル」（2026-12-24）。自動取得が動いたかの表と、「一部だけ」「失敗」で終わった取得の表（2026-12-26） |
 | `/catalog-dl` | `templates/tools/catalog.html` | 日付指定DLの動的アニメ版（catalog_dl.html。ポータルのカタログタブに埋め込み） |
 | `/sources-dl` | `templates/tools/sources.html` | データソース一覧の動的アニメ版（sources_dl.html。ポータルのSourcesタブに埋め込み） |
 | `/convert-dl` | `templates/tools/convert.html` | PDF解析投入の動的アニメ版（convert_dl.html。ポータルのConvertタブに埋め込み） |
