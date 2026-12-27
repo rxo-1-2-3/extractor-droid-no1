@@ -71,6 +71,7 @@ GROUPS = {
     "kabutan_info":  {"mode": "kabutan_info",  "desc": "株探 情報系"},
     "kabutan_warn":  {"mode": "kabutan_warn",  "desc": "株探 株価注意報（約40種）"},
     "tvscan":     {"mode": "tvscan",     "desc": "TradingView スクリーナー"},
+    "tvfx":       {"mode": "tvfx",       "desc": "TradingView 為替（1ペア1行）"},
     "hyperliquid": {"mode": "hyperliquid", "desc": "Hyperliquid 無期限先物の値（読むだけ・キー不要）"},
 }
 # all には入れない追加のグループ（--group extra でまとめて走る）。
@@ -1078,6 +1079,7 @@ _MODE_SITE = {
     "jquote": "JPX 日本取引所グループ（quote.jpx.co.jp）",
     "offexch": "off-exchange.jp（立会外取引）",
     "tvscan": "TradingView（scanner.tradingview.com）",
+    "tvfx": "TradingView（scanner.tradingview.com）",
     "edinet": "金融庁 EDINET（api.edinet-fsa.go.jp）",
     "estat": "e-Stat 政府統計の総合窓口（api.e-stat.go.jp）",
     "hyperliquid": "Hyperliquid（api.hyperliquid.xyz）",

@@ -336,6 +336,11 @@ MODES = {
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
         "gate": "tvscan_enabled",
     },
+    "tvfx": {
+        "label": "TradingView 為替", "desc": "選んだ通貨ペア（ドル円など）の現在値・始値・高値・安値・前日の終値・買値・売値などを、1ペア1行で取得（公開値）。キー不要・既定オフ",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "gate": "tvfx_enabled",
+    },
     "merge": {
         "label": "横結合マスター", "desc": "証券コードで全データを1枚に（最新値）",
         "tickers": False, "engine": "local", "period": False, "sec_per_item": 0,
@@ -653,6 +658,10 @@ DEFAULT_SETTINGS = {
     "tvscan_columns": "",
     # tvscan 取得上限件数（0＝全件／上限1万）
     "tvscan_limit": 0,
+    # TradingView 為替（tvfx モード）の有効化。既定オフ＝ボタン非表示・実行不可
+    "tvfx_enabled": False,
+    # tvfx 取る通貨ペア（カンマ区切り。USDJPY・USD/JPY・ドル円 のどれでもよい）
+    "tvfx_pairs": "USDJPY,EURJPY,GBPJPY,AUDJPY,EURUSD",
     # Japannext 詳細（jpts モード）の有効化。既定オフ＝ボタン非表示・実行不可
     "jpts_enabled": False,
     # 地方取引所（regional モード）の有効化。既定オフ＝ボタン非表示・実行不可

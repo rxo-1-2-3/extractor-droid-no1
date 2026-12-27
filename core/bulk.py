@@ -390,14 +390,15 @@ def _same_raw(d, stem, ext, raw, digest):
     return None
 
 
-def _save_raw(source, sheet, ext, raw, rows, source_url=None, job=None, market_date=""):
+def _save_raw(source, sheet, ext, raw, rows, source_url=None, job=None, market_date="", market_date_from=""):
     """原本を保存する。P0-01：既存を上書きしない。
     同一内容なら再利用、内容が異なれば時刻+ハッシュで版を分けて両方残す。
     書き込みは tmp→fsync→rename の原子的確定で、途中停止でも壊れた原本を残さない。
     source_url は取得元URL（P1-01の来歴）。省略可。
-    market_date は「何日の相場か」が分かっているときだけ渡す。省略すると中身・名前・URLから決める。"""
+    market_date は「何日の相場か」が分かっているときだけ渡す。省略すると中身・名前・URLから決める。
+    market_date_from はその日付がどこで分かったか（相場日一覧の「日付の出どころ」）。"""
     on = date.today().isoformat()
-    day, how = (market_date, "取得するときに指定した日付") if market_date else \
+    day, how = (market_date, market_date_from or "取得するときに指定した日付") if market_date else \
         _marketdate.find(sheet, url=source_url, raw=raw, ext=ext)
     _marketdate.note(job or _current_job(), "JPX株価" if source == "JPX株価" else sheet, day)
     d = os.path.join(RAW_DIR, on)
@@ -6074,6 +6075,12 @@ def fetch_hyperliquid(job):
     return hyperliquid.fetch_hyperliquid(job)
 
 
+def fetch_tvfx(job):
+    """TradingView の為替（core/tvfx.py）。遅延importで循環を避ける。"""
+    from . import tvfx
+    return tvfx.fetch_tvfx(job)
+
+
 def fetch_tvscan(job):
     """TradingView スクリーナー（core/tvscan.py）。遅延importで循環を避ける。"""
     from . import tvscan
@@ -6941,7 +6948,7 @@ BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "kabutan_warn": fetch_kabutan_warn,
         "jpxquote": fetch_jpxquote,
         "kabutan_chart": fetch_kabutan_chart,
-        "alphav": fetch_alphav, "massive": fetch_massive, "tvscan": fetch_tvscan,
+        "alphav": fetch_alphav, "massive": fetch_massive, "tvscan": fetch_tvscan, "tvfx": fetch_tvfx,
         "edinet": fetch_edinet, "estat": fetch_estat, "hyperliquid": fetch_hyperliquid,
         "karauri": fetch_karauri, "jasdec_fol": fetch_jasdec_fol,
         **{mode: _fetch_jpx_reference for mode in JPX_REFERENCE_SOURCES},
