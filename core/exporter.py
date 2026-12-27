@@ -4,7 +4,8 @@
 import json
 import os
 import zipfile
-from datetime import datetime
+from datetime import date, datetime, timedelta
+from datetime import time as dtime
 
 import pandas as pd
 
@@ -13,6 +14,7 @@ from .utils import safe_sheet_name
 
 
 XL_MAX_ROWS, XL_MAX_COLS = 1048576, 16384          # Excel(.xlsx)の上限
+MANY_SHEETS = 100                                  # これより多い表は _write_many_sheets で書く
 
 
 def _autofit(ws):
@@ -115,6 +117,72 @@ def _split_rows(name, df):
     return out
 
 
+def _cell(v):
+    """Excel に書ける値にする。空は空セル。書けない制御文字は落とす（1文字で表ごと失わないように）。"""
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+    if isinstance(v, str):
+        return ILLEGAL_CHARACTERS_RE.sub("", v)
+    if v is None:
+        return None
+    if hasattr(v, "to_pydatetime"):                    # Timestamp。NaT は下の isna で空にする
+        return None if pd.isna(v) else v.to_pydatetime().replace(tzinfo=None)
+    if hasattr(v, "item") and getattr(v, "ndim", 1) == 0:
+        v = v.item()                                   # numpy の数
+    if isinstance(v, float) and (v != v or v in (float("inf"), float("-inf"))):
+        return None if v != v else ("inf" if v > 0 else "-inf")
+    if isinstance(v, (bool, int, float, datetime, date, dtime, timedelta)):
+        return None if v is pd.NaT else v
+    if v is pd.NA or v is pd.NaT:
+        return None
+    return ILLEGAL_CHARACTERS_RE.sub("", str(v))
+
+
+def _write_many_sheets(path, frames):
+    """シートが多いときの書き出し。シート名・列・値・見出しの固定・列幅は、ふつうの書き出しと同じ。
+
+    pandas の書き出しは、1枚書くたびにブックの全シートを並べ直すので、枚数が増えると急に遅くなる
+    （JPXクオート詳細は1銘柄3枚。400銘柄で108秒、4,525銘柄では終わらず 0 バイトのままになった）。
+    全部のセルをメモリに持つので、メモリも足りなくなる。ここでは1行ずつ書いて、すぐ手放す。
+    """
+    from openpyxl import Workbook
+    from openpyxl.cell import WriteOnlyCell
+    from openpyxl.styles import Font
+    from openpyxl.utils import get_column_letter
+
+    wb = Workbook(write_only=True)
+    bold = Font(bold=int(pd.__version__.split(".")[0]) < 3)   # pandas 3 から見出しは太字でない
+    used = set()
+
+    def put(name, df):
+        df = _fit_excel(df)
+        ws = wb.create_sheet(safe_sheet_name(name, used))
+        ws.freeze_panes = "A2"
+        if len(df.columns) <= 512:                     # _autofit と同じ決まり（先頭2,000行で決める）
+            for i, col in enumerate(df.columns):
+                vals = (_cell(v) for v in df.iloc[:1999, i])
+                w = max([len(str(col))] + [len(str(v)) for v in vals if v is not None])
+                ws.column_dimensions[get_column_letter(i + 1)].width = min(max(w + 2, 8), 40)
+        head = []
+        for col in df.columns:
+            c = WriteOnlyCell(ws, value=_cell(col))
+            c.font = bold
+            head.append(c)
+        ws.append(head)
+        for row in df.itertuples(index=False, name=None):
+            ws.append([_cell(v) for v in row])
+
+    for name, df in frames.items():
+        try:
+            split = _split_by_period(df)
+            for sname, sdf in (list(split.items()) if split else [(name, df)]):
+                for pname, pdf in _split_rows(sname, sdf):
+                    put(pname, pdf)
+        except Exception as e:                         # 1シートの失敗で全体を落とさない
+            put(f"{name}_err", pd.DataFrame([{"シート": str(name), "書き出しエラー": str(e)[:300]}]))
+    wb.save(path)
+    return path
+
+
 def _prefix():
     """出力ファイル名の接頭辞。設定が空なら既定（抽出roid君1号）。"""
     try:
@@ -170,6 +238,8 @@ def _export(mode, payload, fmt="xlsx"):
         return d
 
     path = base + ".xlsx"
+    if len(frames) > MANY_SHEETS:
+        return _write_many_sheets(path, frames)
     used = set()
     wrote = 0
     with pd.ExcelWriter(path, engine="openpyxl") as xw:

@@ -4,6 +4,17 @@
 
 **結果の書き方**：PASS（実行して合格）／FAIL（実行して不合格）／NOT TESTED（実行していない）／BLOCKED（この環境では実行できない）。コードを読んだだけで PASS にしない。
 
+## 2026-12-28（抽出まわりの残り3件：KI-04・KI-44・KI-45）・Linux
+
+| # | 試したこと | 方法 | 結果 |
+|---|---|---|---|
+| 1 | 100枚を超えるシートを1行ずつ書く（名前・値・枠の固定・列幅が前の書き方と同じ）・該当なしが20続いたら止める・見出しの空欄を「None」にしない | `tests/test_exporter_limits.py`・`tests/test_jpxquote.py`・`tests/test_xls_and_lending.py`（pandas 3.1.2・3.0.5・2.2.3） | PASS |
+| 2 | 書き出しの時間（作り物の表。1銘柄3シート） | 使い捨ての確認 | PASS（400銘柄 108秒→16秒、4,525銘柄 259秒・メモリ最大 608MB。前の書き方の4,525銘柄は測っていない） |
+| 3 | 全テスト（Python 3.13・pandas 3.1.2。3つ同時に流し、起動の通しテストは別に単独） | `python -m pytest -q -n 3 --dist loadfile`・`tests/test_launcher_e2e.py` | 2,136 passed・9 skipped・5 failed。失敗は `test_launcher.py` の4件と `test_operations.py` の1件で、この2ファイルだけで流し直すと全部合格（42 passed）。起動の通しテストは 9 passed |
+| 4 | 仕様書とコードの照合・自己点検 | `python tools/factcheck.py`・`python tools/selfcheck.py` | PASS（236/236・NG なし） |
+| 5 | 本物の JPX から取る（途中で止まる動き・JPXクオート詳細の全銘柄） | — | BLOCKED（この環境から www.jpx.co.jp に届かない） |
+| 6 | Windows の実機 | — | NOT TESTED |
+
 ## 2026-12-27（指定した銘柄の1分足）・Linux
 
 | # | 試したこと | 方法 | 結果 |
