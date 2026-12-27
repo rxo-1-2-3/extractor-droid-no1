@@ -101,18 +101,21 @@ class TestFetchPageRecorded:
         assert raw is None and "405" in why
         assert rec["results"][0]["status"] == 405
 
-    def test_405では取り直さない(self, rec, monkeypatch):
+    @pytest.mark.parametrize("why", ["アクセス制限(403)。Retry-After=不明", "HTTP 405",
+                                     "アクセス制限(429)。Retry-After=60"])
+    def test_断られたら取り直さない(self, rec, monkeypatch, why):
         """先方が断っているものを押し通さない。"""
         from core import bulk
         calls = []
 
         def boom(*a, **k):
             calls.append(1)
-            raise RuntimeError("HTTP 405")
+            raise RuntimeError(why)
 
         monkeypatch.setattr(bulk, "fetch_public_url", boom)
+        monkeypatch.setattr(bulk.time, "sleep", lambda s: None)
         bulk.fetch_page_recorded("https://example.com/x", job(), "テスト")
-        assert len(calls) == 1, "405 で取り直している"
+        assert len(calls) == 1, f"{why} で取り直している"
 
     def test_混雑なら1回だけ待ち直す(self, rec, monkeypatch):
         from core import bulk

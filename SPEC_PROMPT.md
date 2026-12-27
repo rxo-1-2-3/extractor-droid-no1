@@ -442,6 +442,7 @@ quant_sniper/
 │   ├── test_jscc_sections.py JSCCの統計Excelの区分ごとの2段見出しをほどく・表紙の文書を表にしない。
 │   ├── test_kabutaiw.py   株券等貸借取引状況（週間）の取得（core/kabutaiw.py）。通信は差し替える。
 │   ├── test_kabutan_layout.py 株探の表で列がずれないこと（2026-12-12 利用者のPCでの実行結果から）。
+│   ├── test_kabutan_refused.py 株探に断られたら（403・405・429）残りを取りに行かずに止まる。
 │   ├── test_kabutan_warn.py 株探の株価注意報（/warning/?mode=X・kabutan_warn モード）。
 │   ├── test_launcher.py   起動・終了・点検の部品（ライブラリの判定・ログの回し方・管理情報・/api/shutdown・BATの形）。
 │   ├── test_launcher_e2e.py 本体を一時フォルダで本当に起動して、起動・二重起動・点検・終了・取得中の終了・ポート使用中・起動失敗・子プロセスの片付け・同時2回・別フォルダを確かめる。
@@ -532,7 +533,7 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **231個**（`app.py`・`cli.py` ほか直下2個、`core/` の104個、`tools/` の27個、`tests/` の98個）。
+Pythonファイルは合計 **232個**（`app.py`・`cli.py` ほか直下2個、`core/` の104個、`tools/` の27個、`tests/` の99個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
@@ -617,8 +618,8 @@ quant_sniper/
 | `offexch` | 立会外取引 | bulk | 不要 | なし | JSDA（off-exchange.jp）の立会外取引 月間報告。`findMonthReportEnter`のフォーム項目を読み取り（年月・`_OSIAToken`等は継承）、`inDto.transactionTime`を全19時間帯で差し替えて`monthReportSearch`へPOST→各結果表を解析→改ページ(POST)も追って1枚に連結（`fetch_offexch`）。公式のみ・1.5秒待ち。`opts.offexch_fields`でフォーム項目を上書き（銘柄コード指定時は時間帯スイープせず1回）、`offexch_times`/`offexch_max_pages`。既定オフ。設定 `offexch_enabled` |
 | `features` | 特徴量生成 | bulk | 不要 | なし | DBの株価（`prices`）だけから `core/features.py` で調整後終値・多期間リターン(1/5/20/60日)・対数リターン・ボラ(20/60)・移動平均乖離・出来高比・売買代金・日中値幅・ギャップ・監理/権利落ちフラグ・翌日リターン(目的変数)・日内ランクを計算し、AutoML用の表＋説明＋参考Sharpeを出力。ネット不要。既定オフ。設定 `features_enabled` |
 | `odx` | ODX 日報 | bulk | 不要 | なし | 大阪デジタルエクスチェンジ(PTS)の公式配布を直DL：日報＋信用残高/日々公表/信用現在高＋品貸料率（既定オフ。設定 `odx_enabled`） |
-| `kabutan_night` | 株探ランキング | bulk | 不要 | なし | 株探(kabutan.jp)の `/warning/` 公開ランキング12種（売買代金・出来高・52週高値/安値更新・PTS昼/夜の値上がり率/値下がり率/売買代金/出来高）を `fetch_public_url`（ホスト別1.5秒・429/403停止・受信上限）で全ページ巡回し取得。各ランキングを1シートに出力。PTS 8表（昼/夜×値上がり率/値下がり率/売買代金/出来高）は前日比が絶対値＋%の2セル＋2段ヘッダーでズレるため**確認済み固定スキーマ**で位置対応（通常取引終値/PTS株価/前日比/前日比(%)/出来高or売買代金/PER/PBR/利回り）。非PTS/52週表は`<th>`からの**動的対応付けに自動フォールバック**。先頭2列（証券コード/銘柄名）は常に固定。**遅延の公開値のみ**（ログイン/リアルタイムには触れない）。確認済みスラッグのみ使用（未確認ランキングは推測追加しない）。既存テーブルには書かず出力のみ・生CSV保存。既定オフ。設定 `kabutan_enabled` |
-| `kabutan_info` | 株探 情報系 | bulk | 不要 | なし | 株探(kabutan.jp)の情報系3種を取得し各1シートに出力：適時開示 `/disclosures/`（証券コード/会社名/市場/情報種別/タイトル/開示日時＋PDF）、決算速報 `/news/`（日時/種別/見出し＋記事リンク）、日本の大株主 `/holder/`（カテゴリ別の投資家・大株主名ディレクトリ）。`fetch_public_url`（ホスト別1.5秒・429/403停止・受信上限）で各1ページ取得。**公開値のみ**（ログイン/リアルタイム非接触）。既存テーブルには書かず出力のみ・生CSV保存。既定オフ。設定 `kabutan_info_enabled` |
+| `kabutan_night` | 株探ランキング | bulk | 不要 | なし | 株探(kabutan.jp)の `/warning/` 公開ランキング12種（売買代金・出来高・52週高値/安値更新・PTS昼/夜の値上がり率/値下がり率/売買代金/出来高）を `fetch_public_url`（ホスト別1.5秒・403/405/429で残りも止める・受信上限）で全ページ巡回し取得。各ランキングを1シートに出力。PTS 8表（昼/夜×値上がり率/値下がり率/売買代金/出来高）は前日比が絶対値＋%の2セル＋2段ヘッダーでズレるため**確認済み固定スキーマ**で位置対応（通常取引終値/PTS株価/前日比/前日比(%)/出来高or売買代金/PER/PBR/利回り）。非PTS/52週表は`<th>`からの**動的対応付けに自動フォールバック**。先頭2列（証券コード/銘柄名）は常に固定。**遅延の公開値のみ**（ログイン/リアルタイムには触れない）。確認済みスラッグのみ使用（未確認ランキングは推測追加しない）。既存テーブルには書かず出力のみ・生CSV保存。既定オフ。設定 `kabutan_enabled` |
+| `kabutan_info` | 株探 情報系 | bulk | 不要 | なし | 株探(kabutan.jp)の情報系3種を取得し各1シートに出力：適時開示 `/disclosures/`（証券コード/会社名/市場/情報種別/タイトル/開示日時＋PDF）、決算速報 `/news/`（日時/種別/見出し＋記事リンク）、日本の大株主 `/holder/`（カテゴリ別の投資家・大株主名ディレクトリ）。`fetch_public_url`（ホスト別1.5秒・403/405/429で残りも止める・受信上限）で各1ページ取得。**公開値のみ**（ログイン/リアルタイム非接触）。既存テーブルには書かず出力のみ・生CSV保存。既定オフ。設定 `kabutan_info_enabled` |
 | `jpxquote` | JPX株価情報 | bulk | 必要 | なし | JPX公式(quote.jpx.co.jp)の株価JSONを銘柄ごとに取得。現在値・日足約360営業日・PER/PBR/ROE/配当。日足は「すべて／ほしい日付／最新だけ」で絞れる。既定オン。`--jpx-latest`（CLI）で最新1日だけにできる。設定 `jpxquote_enabled` |
 | `kabutan_chart` | 株探チャートAPI(未検証) | bulk | 不要 | なし | **機能枠のみ・未検証**。`funit.api.kabutan.jp/jp/chart` のパラメータ/スキーマ未確認のため、`chart_codes`（カンマ区切り）の各コードで GET し生レスポンス(JSON想定)を生保存するのみ（整形はスキーマ確認後）。既定オフ。設定 `kabutan_chart_enabled`・`chart_codes` |
 | `alphav` | Alpha Vantage API | bulk | 不要 | なし | `alphavantage.co` の統一クエリAPIを function 名を変えて叩き130+データを取得。`alphav_requests`（1行1件 `ラベル=function=XXX&param=...`、apikey/datatype自動付与、#コメント）。時系列/GLOBAL_QUOTE/テクニカル/TOP_GAINERS_LOSERS(3分割)/NEWS feed/SYMBOL_SEARCH/経済data/MARKET_STATUS/ファンダの9系統を自動DataFrame化。Note/Information/Error Message検知で即停止。原本JSON保存・1.5秒ゲート・429/403停止。要APIキー `alphavantage_api_key`。既定オフ。設定 `alphav_enabled`・`alphavantage_api_key`・`alphav_requests` |
