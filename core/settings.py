@@ -552,6 +552,7 @@ DEFAULT_SETTINGS = {
     # T_N_E（3つのツールの受け渡しフォルダ。core/tne.py）。T_N_E のフォルダがあるときだけ、
     # 原本を T_N_E/抽出ロイド君out/Raw/<日付>原本、表を …/<日付>加工 にも置く
     "tne_enabled": True,
+    "run_ticket_enabled": True,  # 統合運転の札（T_N_E/連携/運転の札.json）が有効な間、予約の取得を見送る（core/runticket.py）
     "fetch_lock_enabled": True,  # 取得は1度に1つ。画面とコマンドが別のプロセスでも守る（core/fetchlock.py）
     "tne_root": "",            # 空＝デスクトップの T_N_E。別の場所にするときだけ書く
     # JPXクオート一括（jquote モード）

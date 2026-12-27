@@ -115,6 +115,7 @@ LABELS = {
     "jpts_wait_until": "Japannext 前営業日分を待つ締め切り（HH:MM）",
     "jpts_wait_every_min": "Japannext 前営業日分を取り直す間隔（分）",
     "manifest_enabled": "取得記録（output/manifest）を残す",
+    "run_ticket_enabled": "統合運転の間は、予約の取得を見送る",
     "fetch_lock_enabled": "取得を1度に1つにする（画面とコマンドの両方）",
     "tne_enabled": "T_N_E に保存する（原本と加工）", "tne_root": "T_N_E の場所（空＝デスクトップの T_N_E）",
     "alert_enabled": "条件に一致したらWebhookへ通知", "alert_webhook": "通知のWebhook URL",
@@ -207,6 +208,9 @@ HELP = {
                        "前営業日分が出るまで待つ締め切りです。夜の分は翌日の未明以降に出るため、"
                        "早く取ると前々営業日の分になります。空にすると待ちません。",
     "jpts_wait_every_min": "前営業日分を待つ間、何分おきに取り直すかです（2分より短くはなりません）。",
+    "run_ticket_enabled": "統合コントローラーが T_N_E/連携/運転の札.json を置いている間（今日の日付で期限内）、"
+                          "時刻の自動取得・見張り・更新待ちの取り直しを見送ります。札が無い日は今までどおり動きます。"
+                          "札が壊れているときも見送って知らせます。画面とコマンドからの取得は止めません。",
     "fetch_lock_enabled": "オンにすると、画面で取得中にコマンド（cli.py）から始めたり、その逆をしたりしても、"
                           "2つ目は始めずに理由を出して終わります（コマンドの終了コードは3）。"
                           "同じ取得先に2つ同時につながないためです。オフにすると、画面の中だけを確かめます。",
@@ -439,7 +443,7 @@ GROUPS = {
                        "weekly_enabled", "weekly_rules", "weekly_holiday",
                        "jlist_monthly_enabled", "jlist_monthly_day",
                        "holidays", "schedule", "schedule_modes",
-                       "jpts_wait_until", "jpts_wait_every_min", "fetch_lock_enabled", "manifest_enabled"],
+                       "jpts_wait_until", "jpts_wait_every_min", "run_ticket_enabled", "fetch_lock_enabled", "manifest_enabled"],
     "T_N_E（3つのツールの受け渡しフォルダ）": ["tne_enabled", "tne_root"],
     "出力・PDF・保存先": ["output_prefix", "export_format", "pdf_autoconvert", "auto_download", "desktop_notify",
                       "gsave", "gmode", "job_ttl_hours", "max_upload_mb"],

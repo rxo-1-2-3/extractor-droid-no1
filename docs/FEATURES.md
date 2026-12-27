@@ -11,6 +11,7 @@
 |---|---|---|---|
 | 一括抽出（モードを選んで取得→DB→表） | `/extract`・`cli.py run` | 実装済み | テスト合格。実取得は未確認（このモードによる） |
 | 取得は1度に1つ（画面とコマンドの両方。2つ目は始めずに理由を出す・終了コード3） | `core/fetchlock.py`・設定 `fetch_lock_enabled` | 実装済み | テスト合格（2026-12-27・Linux）。**Windows 実機は未確認** |
+| 統合運転の札がある間は、予約の取得を見送る | `core/runticket.py`・設定 `run_ticket_enabled` | 実装済み | テスト合格（2026-12-27・Linux）。**コントローラーとつないだ確認は未確認** |
 | 統合ポータル（10機能） | `/` | 実装済み | 画面41個すべて 200・JSエラー無し（2026-12-13） |
 | 一括起動・終了・点検 | `setup.bat`・`start_all.bat`・`stop_all.bat`・`health_check.bat` | 実装済み | Linux で確認。**Windows 実機は未確認** |
 | 受け渡しフォルダ T_N_E（原本・加工の写し、セット） | 設定・`/api/tne`・`cli.py tne-setup` | 実装済み（PR #137） | テスト合格。Windows 実機は未確認 |

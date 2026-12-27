@@ -4,6 +4,18 @@
 
 変更のたびに1件書く。書き方は [PROJECT_RULES](PROJECT_RULES.md)。
 
+## 2026-12-27 統合運転の札がある間は、予約の取得を見送る（X-06）
+| 項目 | 内容 |
+|---|---|
+| 変えたもの | 新規：`core/runticket.py`・`tests/test_runticket.py`。変更：`app.py`（予約のくり返し・見張り・自動抽出）・`cli.py`（`schedule`）・`core/settings.py`・`preferences.py`・資料 |
+| 使っている所 | 予約で動くものだけ。画面と `cli.py run` は変わらない |
+| 画面・API・DB・設定・BAT | 設定：`run_ticket_enabled` を足した。`/fetch-results` の「自動取得」に見送りの理由が出る。API・DB・BAT：変えていない |
+| 出力のファイル名・シート名・列 | 変わらない |
+| 取得先への負荷 | 増えない（統合運転の日に2回取らない） |
+| 仲良し君・erume | 札の場所と形は4つのツールで同じ（`core/runticket.py` の先頭）。このツールは読むだけで、書かない |
+| 確かめたこと | TEST_REPORT（2026-12-27） |
+| 戻し方 | 札を消す。または設定 `run_ticket_enabled` をオフにする |
+
 ## 2026-12-27 取得を、画面とコマンドを合わせて1度に1つにする（X-02）
 | 項目 | 内容 |
 |---|---|
