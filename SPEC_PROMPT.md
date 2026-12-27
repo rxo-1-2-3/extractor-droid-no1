@@ -467,6 +467,7 @@ quant_sniper/
 │   ├── test_result_json.py 結果の1行・取得記録の版と sha256。
 │   ├── test_yminute.py    Yahoo 1分足と cli.py minute（通信しない）。
 │   ├── test_runticket.py  統合運転の札（core/runticket.py）。
+│   ├── test_stop_plan_button.py 仲良し君用の自動取得のボタンと、朝の追いかけ。
 │   ├── test_scheduler.py  自動トリガーと銘柄マスター月次更新の判断（core/scheduler.py）。
 │   ├── test_short_positions.py 空売り残高（JPX 公衆縦覧・日次 YYYYMMDD_Short_Positions.xls）の読み方。
 │   ├── test_short_selling_pdf.py JPX 空売り集計（日次）のPDF（実物 2026/12/11 分）。
@@ -532,7 +533,7 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **231個**（`app.py`・`cli.py` ほか直下2個、`core/` の104個、`tools/` の27個、`tests/` の98個）。
+Pythonファイルは合計 **232個**（`app.py`・`cli.py` ほか直下2個、`core/` の104個、`tools/` の27個、`tests/` の99個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
@@ -1218,7 +1219,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 
 ---
 
-## 第10章 API一覧（`app.py`、全147本）
+## 第10章 API一覧（`app.py`、全148本）
 
 | パス | 方法 | 送るもの | 返るもの |
 |---|---|---|---|
@@ -1337,6 +1338,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 | `/api/screener/fields` | GET | なし | 条件に使える項目と演算子の一覧。 |
 | `/api/screener/run` | POST | JSON（本文） | 条件をすべて満たす銘柄を返す（AND）。 |
 | `/api/settings/backup` | GET | なし | 設定（settings.json）をファイルで持ち出す |
+| `/api/stop-plan` | POST | なし | 「仲良し君用の自動取得を入れる」。朝5:30の `batch_stop_pre` と夕方17:30の `batch_stop` を `trigger_plan` に入れ、自動トリガーをオンにし、`batch`（一括抽出）の時刻を外す。ほかの予定は残す |
 | `/api/tne` | GET | なし | 受け渡しフォルダ T_N_E の場所（`root`）・あるか（`exists`）・保存するか（`enabled`）・抽出ロイド君out の場所（`out`） |
 | `/api/tne/setup` | POST | なし | 「セット」。T_N_E と 抽出ロイド君in・抽出ロイド君out/Raw を作る（あるものは触らない）。作れなければ 400 |
 | `/api/settings/migrate` | POST | JSON（本文） | 古い設定を今の形に移す |

@@ -4,7 +4,7 @@
 > 2026-12-20：main `b029dda` までの変更（PR #152〜#159）と、この同期で足したテストに合わせて数を直した。
 
 
-配布される（Git で管理している）ファイルは **389個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
+配布される（Git で管理している）ファイルは **390個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
 
 
 - 役割は SPEC_PROMPT.md 4-1 の説明を写したもの。主な処理は、そのファイルのトップレベルの関数・クラス名（`_` で始まる内部用は除く）。関係は import・テンプレート・`url_for` から数えたもの（動的な import は数えていない）。
@@ -395,6 +395,7 @@
 | `tests/test_result_json.py` | 結果の1行（--result-json）と、取得記録の版・sha256（通信しない）。 | — | 使う: `cli.py`、`core/manifest.py`、`core/runner.py`、`core/version.py` | — | 使用中 |
 | `tests/test_yminute.py` | Yahoo 1分足と cli.py minute（通信しない）。 | — | 使う: `cli.py`、`core/yminute.py`、`core/ychart.py` | — | 使用中 |
 | `tests/test_runticket.py` | 統合運転の札がある間、予約の取得を見送る（通信しない）。 | — | 使う: `app.py`、`cli.py`、`core/runticket.py`、`core/triggerlog.py` | — | 使用中 |
+| `tests/test_stop_plan_button.py` | 「仲良し君用の自動取得を入れる」と、朝の予定を 8:15 まで追いかける動き（通信しない）。 | — | 使う: `app.py`、`core/scheduler.py`、`core/settings.py`、`core/triggerlog.py` | — | 使用中 |
 | `tests/test_scheduler.py` | 自動トリガーと銘柄マスター月次更新の判断（core/scheduler.py）。 | `biz`、`due`、`TestParseHhmm`、`TestDueTriggers`、`TestDueMonthly`、`TestPruneFired`、`TestNextRunAt` | 使う: `core/scheduler.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_short_positions.py` | 空売り残高（JPX 公衆縦覧・日次 YYYYMMDD_Short_Positions.xls）の読み方。 | `TestParse`、`TestTarget`、`TestMergeKeepsRows`、`TestSapporoPages`、`TestShortPosDaySummary`、`TestArbitrage` | 使う: `core/bulk.py`、`core/jpxsources.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_short_selling_pdf.py` | JPX 空売り集計（日次）のPDF（実物 2026/12/11 分）。 | `test_市場全体は1行`、`test_業種別は34行`、`test_取得先` | 使う: `core/jpxsources.py`、`core/pdfparse.py` | テストを変えたら TEST_REPORT | テスト |

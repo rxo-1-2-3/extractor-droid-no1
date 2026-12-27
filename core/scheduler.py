@@ -15,6 +15,9 @@ trigger_catchup_min 分までは追いかけて動かす」ようにしている
 from datetime import date, datetime, timedelta
 
 CATCHUP_MIN = 10          # 既定の追いかけ時間（分）。設定 trigger_catchup_min で変えられる
+# 朝の「予想直前」を追いかける終わりの時刻。取得は7分ほどかかり（2026-12-25 の実績）、
+# 仲良し君が当日の予想に使えるのは 8:30 までに終わった取得なので、その15分前にする
+PRE_CHASE_UNTIL = (8, 15)
 MONTHLY_DAY_MAX = 28      # 月末のずれを避けるため28日までに丸める
 
 
@@ -44,6 +47,45 @@ def _catchup(cfg):
     if v <= 0:
         v = CATCHUP_MIN          # 0や負は書き間違い。既定に戻す（1分にすると取りこぼす）
     return min(v, 180)
+
+
+def _catchup_for(cfg, mode, hm):
+    """その予定を追いかける時間（分）。
+
+    朝の「ストップ予想 予想直前」だけは PRE_CHASE_UNTIL まで追いかける。PCの起動が遅れた朝も、
+    予想に間に合ううちは取るため。ほかの予定は trigger_catchup_min のまま。
+    """
+    base = _catchup(cfg)
+    if mode != "batch_stop_pre":
+        return base
+    return max(base, PRE_CHASE_UNTIL[0] * 60 + PRE_CHASE_UNTIL[1] - (hm[0] * 60 + hm[1]))
+
+
+# 仲良し君（ストップ高・安の予想）が読む2本。画面の「仲良し君用の自動取得を入れる」が入れる。
+STOP_PLAN = [["05:30", "batch_stop_pre"], ["17:30", "batch_stop"]]
+
+
+def stop_plan_patch(cfg):
+    """仲良し君用の自動取得を入れるための設定の差分。
+
+    ほかのモードの予定は残す。外すのは「一括抽出」（batch）の実行時刻だけ
+    （何時間もかかり、その間はほかの取得を始められないため）。
+    """
+    stop_modes = {m for _t, m in STOP_PLAN}
+    stop_times = {t for t, _m in STOP_PLAN}
+    keep = []
+    for row in (cfg.get("trigger_plan") or []):
+        if not (isinstance(row, (list, tuple)) and len(row) == 2):
+            continue
+        hm = parse_hhmm(row[0])
+        if hm is None or row[1] in stop_modes or row[1] == "batch" or "%02d:%02d" % hm in stop_times:
+            continue
+        keep.append(["%02d:%02d" % hm, row[1]])
+    times = list(cfg.get("trigger_times") or [])
+    if str(cfg.get("trigger_mode") or "batch") == "batch":
+        times = []
+    return {"trigger_enabled": True, "trigger_times": times,
+            "trigger_plan": sorted([list(r) for r in STOP_PLAN] + keep)}
 
 
 def trigger_entries(cfg):
@@ -94,7 +136,6 @@ def due_triggers(cfg, now, fired, running=False, is_business=None, mode_ok=None)
     out = []
     if not cfg.get("trigger_enabled"):
         return out
-    catchup = _catchup(cfg)
     for raw, mode in trigger_entries(cfg):
         hm = parse_hhmm(raw)
         if hm is None:
@@ -105,6 +146,7 @@ def due_triggers(cfg, now, fired, running=False, is_business=None, mode_ok=None)
             continue
         sched = now.replace(hour=hm[0], minute=hm[1], second=0, microsecond=0)
         late_min = (now - sched).total_seconds() / 60.0
+        catchup = _catchup_for(cfg, mode, hm)
         if late_min < 0 or late_min > catchup:
             continue                       # まだ来ていない／追いかける時間を過ぎた
         key = f"{now:%Y-%m-%d} {hm[0]:02d}:{hm[1]:02d}"
@@ -134,7 +176,6 @@ def missed_triggers(cfg, now, events, is_business=None, days=1, since=None):
     out = []
     if not cfg.get("trigger_enabled"):
         return out
-    late = timedelta(minutes=_catchup(cfg) + 1)
     for back in range(days - 1, -1, -1):
         day = now.date() - timedelta(days=back)
         if cfg.get("trigger_holiday_skip", True) and is_business and not is_business(day):
@@ -144,6 +185,7 @@ def missed_triggers(cfg, now, events, is_business=None, days=1, since=None):
             if hm is None:
                 continue
             at = datetime(day.year, day.month, day.day, *hm)
+            late = timedelta(minutes=_catchup_for(cfg, mode, hm) + 1)
             hhmm = f"{hm[0]:02d}:{hm[1]:02d}"
             if at + late < now and (since is None or at >= since) and (day.isoformat(), hhmm) not in events:
                 out.append({"day": day.isoformat(), "time": hhmm, "mode": mode})
