@@ -233,6 +233,13 @@ MODES = {
         "tickers": True, "engine": "bulk", "period": False, "sec_per_item": 2.0,
         "gate": "ychart_enabled",
     },
+    # Yahooチャート直叩きの1分足。指定した銘柄の1日分だけ（仲良し君が☆の解除時刻に使う）。スイッチは日足と同じ
+    "yminute": {
+        "label": "Yahoo 1分足(指定銘柄)",
+        "desc": "Yahooチャート直JSONで、指定した銘柄の1日分の1分足を取得(直近30日ほど・自宅IP向け)。要・証券コード。DBには入れない。既定オフ",
+        "tickers": True, "engine": "bulk", "period": False, "sec_per_item": 2.0,
+        "gate": "ychart_enabled",
+    },
     # J-Quants(JPX公式API)日足。認証(リフレッシュトークン or メール+パス)が必要。既定オフ
     "jquants": {
         "label": "J-Quants 日足",

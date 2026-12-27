@@ -167,7 +167,7 @@
 
 ## コマンド（cli.py）
 
-SPEC_PROMPT.md 第11章を参照（サブコマンド10個：run・export・stocks・import・refill・market・bysite・backup・schedule・tne-setup）。
+SPEC_PROMPT.md 第11章を参照（サブコマンド11個：run・export・stocks・import・refill・minute・market・bysite・backup・schedule・tne-setup）。
 
 
 ## ほかのツールとの約束（ファイル）
