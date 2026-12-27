@@ -397,6 +397,9 @@ def _check_notice(job, code4: str) -> str:
     return message
 
 
+NONE_STREAK_STOP = 20             # 「該当なし」がこれだけ続いたら、断られたとみなして止める
+
+
 def _record_coverage(job, opts, target, got, none, failed):
     """対象の何銘柄が取れたかをログと取得記録に残す。全銘柄そろっていなければ「一部だけ」になる。"""
     from . import manifest
@@ -497,6 +500,7 @@ def fetch_jpxquote(job):
     empty_codes: list[str] = []     # 指定日に1行も無かった銘柄
     failed: dict[str, Exception] = {}   # 取れなかった銘柄 → 最後のエラー（取り直しのあとで記録する）
     halted = False                      # アクセス制限・連続失敗で止めた（取り直さない）
+    none_run: list[str] = []            # いま続いている「該当なし」の銘柄（続きすぎたら断りとみなす）
 
     def _take(code4, rec, raw):
         """取れた1銘柄ぶんを表に足す（本番の1周目と、最後の取り直しで同じ処理）。"""
@@ -554,14 +558,24 @@ def fetch_jpxquote(job):
                 # 該当なし。捨てずに残して、何が返ったか後から追えるようにする。
                 miss += 1
                 fail = 0
+                none_run.append(code4)
                 b._save_raw("JPX株価_該当なし", safe_sheet_name(code4), ".json", raw, 0,
                             source_url=QUOTE_JSON_URL % code4)
                 job.log("warn", f"  {code4}：該当データなし")
-                if not quotes and miss == 20:
-                    job.log("error", "JPX株価情報：20銘柄続けて該当なし。"
-                                     "コードの書式かJSONの仕様が変わった可能性があります"
-                                     f"（いま送っているコード例: {code4}）")
+                if len(none_run) >= NONE_STREAK_STOP:
+                    # 相手の断り（リファラーなど）も「該当なし」の形で返る。全銘柄を回り続けない（KI-04）
+                    miss -= len(none_run)
+                    why = (f"{len(none_run)}銘柄続けて該当なしだったため止めました。相手に断られているか、"
+                           f"コードの書式・JSONの形が変わった可能性があります（{none_run[0]}〜{code4}）")
+                    job.log("error", f"JPX株価情報：{why}。原本 JPX株価_該当なし を見てください")
+                    from . import manifest
+                    manifest.failed("JPX株価_連続該当なし", reason=why, source="jpxquote")
+                    halted = True
+                    break
             else:
+                for c in none_run:       # 後ろの銘柄が取れたので、本当に該当なしだった
+                    sp.done(c)
+                none_run.clear()
                 _take(code4, rec, raw)
                 fail = 0
 
@@ -589,12 +603,17 @@ def fetch_jpxquote(job):
                             f"（現在値{len(quotes)} / 日足{len(hist)} / "
                             f"指標{len(index_rows)}行）")
         # 行数が上限に達していればここでファイルに書き出し、quotes/hist/index_rows を空にする
-        if ok:
+        # 「該当なし」は、断りでないと分かるまで済みにしない（止めたとき、次回にやり直せるように）
+        if ok and not none_run:
             sp.done(code4)
         # 理念1：アクセスしたら必ず待つ。その日の原本を読んだだけの銘柄は通信していないので待たない
         # （以前はここでも待っていて、ログの「短縮 約N分」は実際には短くなっていなかった）
         if idx < len(tickers) and not job.stop_flag.is_set() and hits.hits == hits0:
             time.sleep(sleep)
+
+    if not halted:
+        for c in none_run:
+            sp.done(c)
 
     # 一時的なエラー（502・503・接続切れ）で取れなかった銘柄を、最後に1回だけ取り直す。
     # アクセス制限（403・429）や連続失敗で止めたとき・停止ボタンのときは取り直さない。
