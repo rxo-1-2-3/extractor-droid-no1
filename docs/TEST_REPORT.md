@@ -11,7 +11,7 @@
 | 1 | その日の分だけを時刻順に読む・1分足以外は断る・1銘柄1リクエスト・原本の名前・429 で全部止める・日足の表に書かない・スイッチがオフでもコマンドは動く | `tests/test_yminute.py` | PASS |
 | 2 | 仲良し君から `cli.py minute` を本当に起動し、Yahoo の代わりの手元のサーバーから取り、取得記録と原本を読む（取れる2銘柄・データの無い1銘柄・429 の1銘柄） | 使い捨ての確認（手元のサーバー） | PASS |
 | 3 | 全テスト | `python -m pytest -q` | 2,140 passed・9 skipped・2 failed。失敗の2件は、この変更の無い main でも落ちる（`test_confirm_rejects_changed_database…` は main の全テストでも FAIL・単体なら PASS。`test_同時に2回起動しても1つ` は変更を外しても4回に1回 FAIL） |
-| 4 | 本物の Yahoo から取る | — | BLOCKED（開発環境から query1.finance.yahoo.com につながらない） |
+| 4 | 本物の Yahoo から取る | 12/18・12/21〜12/23 に☆だった13銘柄（のべ）を `cli.py minute` で取る。日報の高値・安値と比べる | PASS（全部取れ、ストップに触れた側の値は日報と一致。寄り付き・引けの約定が抜ける銘柄が4つあり、反対側の安値・終値が日報と少し違う） |
 | 5 | Windows の実機 | — | NOT TESTED |
 
 ## 2026-12-13（main `e2a0b50` ＋ SPEC_PROMPT.md の資料修正のみ）・Linux（調査用の環境）
