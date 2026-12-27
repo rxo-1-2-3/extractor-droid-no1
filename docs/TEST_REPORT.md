@@ -4,6 +4,16 @@
 
 **結果の書き方**：PASS（実行して合格）／FAIL（実行して不合格）／NOT TESTED（実行していない）／BLOCKED（この環境では実行できない）。コードを読んだだけで PASS にしない。
 
+## 2026-12-28（株探に断られたら止める：KI-46）・Linux
+
+| # | 試したこと | 方法 | 結果 |
+|---|---|---|---|
+| 1 | 403・405・429 なら1回で止まる（3つの取得とも）・取れた分は残る・残りの表に理由を書く・500番台は1回だけ待ち直して次へ進む・404 は断りとみなさない | `tests/test_kabutan_refused.py`・`tests/test_manifest_results.py`・`tests/test_kabutan_warn.py`（通信は差し替え） | PASS |
+| 2 | 全テスト（Python 3.13・pandas 3.1.2。起動まわりの3本は分けて流した） | `python -m pytest -q` | PASS（2,117＋42＋9 passed・9 skipped・0 failed） |
+| 3 | 仕様書とコードの照合・自己点検 | `python tools/factcheck.py`・`python tools/selfcheck.py` | PASS（236/236・NG なし） |
+| 4 | 本物の株探 | — | BLOCKED（この環境には HTTP 405） |
+| 5 | Windows の実機 | — | NOT TESTED |
+
 ## 2026-12-28（抽出まわりの残り3件：KI-04・KI-44・KI-45）・Linux
 
 | # | 試したこと | 方法 | 結果 |
