@@ -4,6 +4,18 @@
 
 変更のたびに1件書く。書き方は [PROJECT_RULES](PROJECT_RULES.md)。
 
+## 2026-12-27 結果の1行・取得記録の版と sha256（X-01・X-03・X-04）
+| 項目 | 内容 |
+|---|---|
+| 変えたもの | 新規：`tests/test_result_json.py`。変更：`core/manifest.py`・`version.py`・`settings.py`・`preferences.py`・`cli.py`・資料 |
+| 使っている所 | 全モードの取得記録。`cli.py run`（引数を付けたときだけ） |
+| 画面・API・DB・設定・BAT | CLI：`--result-json` を足した。設定：`manifest_hash_enabled` を足した。画面・API・DB・BAT：変えていない |
+| 出力のファイル名・シート名・列 | 変わらない。取得記録は `app_version`・`app_commit` が増え、空だった `sha256` が入る。形の版は `extractor-manifest/1` のまま |
+| 時間 | 1,000ファイル・合計1GBで約1秒（Linux・速いディスク）。遅いディスク（毎秒100MB）なら約10秒の計算。原本の sha256 は前から保存のときに計算している |
+| 仲良し君・erume | 仲良し君の `collect` は知らない項目を読まないので、そのまま動く（コードで確認）。古い取得記録もそのまま読める |
+| 確かめたこと | TEST_REPORT（2026-12-27） |
+| 戻し方 | この PR を戻す。sha256 だけなら設定をオフにする |
+
 ## 2026-12-27 統合運転の札がある間は、予約の取得を見送る（X-06）
 | 項目 | 内容 |
 |---|---|

@@ -463,6 +463,7 @@ quant_sniper/
 │   ├── test_progress_display.py PowerShell と画面の「進み具合」がずれないこと（2026-12-12 の実行ログ）。
 │   ├── test_raw_reuse_newest.py 原本の再利用でいちばん新しい版を読む・同じ中身の版を増やさない・原本を読んだだけの銘柄では待たない（KI-34・KI-35）。
 │   ├── test_reuse_resume.py 原本の再利用・分割保存・続きからを、実際の抽出ループの中で確かめる。
+│   ├── test_result_json.py 結果の1行・取得記録の版と sha256。
 │   ├── test_runticket.py  統合運転の札（core/runticket.py）。
 │   ├── test_scheduler.py  自動トリガーと銘柄マスター月次更新の判断（core/scheduler.py）。
 │   ├── test_short_positions.py 空売り残高（JPX 公衆縦覧・日次 YYYYMMDD_Short_Positions.xls）の読み方。
@@ -529,7 +530,7 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **228個**（`app.py`・`cli.py` ほか直下2個、`core/` の103個、`tools/` の27個、`tests/` の96個）。
+Pythonファイルは合計 **229個**（`app.py`・`cli.py` ほか直下2個、`core/` の103個、`tools/` の27個、`tests/` の97個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
@@ -1381,7 +1382,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 
 | サブコマンド | 主なオプション |
 |---|---|
-| `run` | `--mode`（必須）、`--file`、`--tickers`、`--all`、`--market`、`--sector`、`--sector17`、`--scale`、`--domestic`、`--format`、`--start`、`--end`、`--as-of`、`--jpx-latest`（jpxquote：日足を最新1日だけにする） |
+| `run` | `--mode`（必須）、`--file`、`--tickers`、`--all`、`--market`、`--sector`、`--sector17`、`--scale`、`--domestic`、`--format`、`--start`、`--end`、`--as-of`、`--jpx-latest`（jpxquote：日足を最新1日だけにする）、`--result-json`（最後の1行に結果を JSON で出す） |
 | `export` | `--what`（prices/margins/indicators）、`--tickers`、`--start`、`--end`、`--format` |
 | `stocks` | `--file`、`--sectors` |
 | `import` | ファイル（複数可）、`--policy`（skip/overwrite） |
@@ -1393,6 +1394,8 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 | `tne-setup` | `--root`（T_N_E の場所。この回だけ。保存するなら設定 `tne_root`） |
 
 `run`・`refill`・`market --fetch` は、画面か別のコマンドが取得中なら、始めずに理由を出して**終了コード3**で終わる（`core/fetchlock.py`。設定 `fetch_lock_enabled`）。0＝完了・一部だけ、1＝失敗は変わらない。
+
+`run --result-json` の1行（`extractor-result/1`・半角文字だけ）：`mode`、`state`（done／partial／error／blocked。始めなかったときは not_started）、`manifest`（output/ からの取得記録の場所。無ければ null）、`started_at`、`finished_at`、`files`（ファイル数）、`market_date`（いちばん新しい相場日。分からなければ null）、`market_dates`（全部）、`missing`（失敗の数。「該当なし」は数えない）、`note`。値は取得記録と同じ。
 
 `refill`：株価が止まっている銘柄（最新日が「今あるはずの最新日」より`--days`日以上古い銘柄。銘柄マスター基準）を探し、Yahoo日足(ychart)で取り直す。取得期間は抜けている日数から1銘柄1リクエストで済む最小の期間（1mo/3mo/6mo/1y）を自動で選ぶ。`--dry-run`で対象・止まっている日・見込み時間だけ表示。ychartの設定がオフでも、このコマンドではオンにして実行する。
 
@@ -1534,6 +1537,7 @@ python cli.py schedule --at 15:20,16:50 --modes taisyaku,jpx
 | run_ticket_enabled | true | 統合運転の札（T_N_E/連携/運転の札.json）が有効な間、予約の取得を見送る（core/runticket.py） |
 | fetch_lock_enabled | true | 取得は1度に1つ。画面とコマンドが別のプロセスでも守る（core/fetchlock.py） |
 | manifest_enabled | true | 取得記録（output/manifest/）を出す |
+| manifest_hash_enabled | true | 取得記録の全ファイルに sha256 を付ける（オフなら原本だけ） |
 | tne_enabled | true | T_N_E のフォルダがあるとき、原本を T_N_E/抽出ロイド君out/Raw/<日付>原本 に、表を <日付>加工 に写す（output/ は残す） |
 | tne_root |  | T_N_E の場所。空ならデスクトップの T_N_E |
 | jpxref_enabled | false | 「参照資料 JSCC 定量開示」モードを使う（オンで画面に出て、実行できる） |

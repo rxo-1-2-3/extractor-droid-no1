@@ -548,6 +548,7 @@ DEFAULT_SETTINGS = {
     "jpts_wait_every_min": 5,          # 待つ間に取り直す間隔（分）。2分より短くはならない
     # 取得記録（output/manifest/）。1回の実行で保存したファイルの一覧を JSON で残す。
     # 予想側（仲良し君の stoppred collect）はこれを読んで、予想日のフォルダに必要な分を集める
+    "manifest_hash_enabled": True,  # 取得記録の各ファイルに sha256 を付ける（終わるときに計算する）
     "manifest_enabled": True,
     # T_N_E（3つのツールの受け渡しフォルダ。core/tne.py）。T_N_E のフォルダがあるときだけ、
     # 原本を T_N_E/抽出ロイド君out/Raw/<日付>原本、表を …/<日付>加工 にも置く

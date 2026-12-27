@@ -115,6 +115,7 @@ LABELS = {
     "jpts_wait_until": "Japannext 前営業日分を待つ締め切り（HH:MM）",
     "jpts_wait_every_min": "Japannext 前営業日分を取り直す間隔（分）",
     "manifest_enabled": "取得記録（output/manifest）を残す",
+    "manifest_hash_enabled": "取得記録の全ファイルに照合用の値（sha256）を付ける",
     "run_ticket_enabled": "統合運転の間は、予約の取得を見送る",
     "fetch_lock_enabled": "取得を1度に1つにする（画面とコマンドの両方）",
     "tne_enabled": "T_N_E に保存する（原本と加工）", "tne_root": "T_N_E の場所（空＝デスクトップの T_N_E）",
@@ -219,6 +220,9 @@ HELP = {
                    "output の中身は今までどおり残ります。T_N_E が無ければ何もしません（「セット」で作れます）。",
     "tne_root": "T_N_E を別の場所にしたいときだけ書きます（例 D:/T_N_E）。空ならデスクトップの T_N_E です。"
                 "3つのツール（抽出ロイド君・仲良し君・erume）で同じ場所にそろえてください。",
+    "manifest_hash_enabled": "取得が終わるときに、取得記録に載る各ファイルの sha256 を計算して書きます。"
+                             "受け取った側が、途中で壊れたり入れ替わったりしていないかを確かめるためのものです。"
+                             "オフにすると、原本だけに付きます（前の動き）。",
     "manifest_enabled": "実行ごとに、保存したファイルの一覧を output/manifest/ に JSON で残します。"
                         "予想側（仲良し君）はこれを読んで予想日のフォルダにファイルを集めます。",
     "kabutaiw_weeks": "日本証券業協会の株券等貸借取引状況（週間）を、直近何週分取るかです。"
@@ -443,7 +447,7 @@ GROUPS = {
                        "weekly_enabled", "weekly_rules", "weekly_holiday",
                        "jlist_monthly_enabled", "jlist_monthly_day",
                        "holidays", "schedule", "schedule_modes",
-                       "jpts_wait_until", "jpts_wait_every_min", "run_ticket_enabled", "fetch_lock_enabled", "manifest_enabled"],
+                       "jpts_wait_until", "jpts_wait_every_min", "run_ticket_enabled", "fetch_lock_enabled", "manifest_enabled", "manifest_hash_enabled"],
     "T_N_E（3つのツールの受け渡しフォルダ）": ["tne_enabled", "tne_root"],
     "出力・PDF・保存先": ["output_prefix", "export_format", "pdf_autoconvert", "auto_download", "desktop_notify",
                       "gsave", "gmode", "job_ttl_hours", "max_upload_mb"],

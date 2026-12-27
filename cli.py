@@ -106,26 +106,39 @@ def cmd_run(args):
         opts["_start_date"] = parse_jp_date(opts.get("start_date") or "")
         opts["_end_date"] = parse_jp_date(opts.get("end_date") or "")
 
-    return _run_and_print(args.mode, tickers, opts)
+    return _run_and_print(args.mode, tickers, opts, result_json=getattr(args, "result_json", False))
 
 
-def _run_and_print(mode, tickers, opts):
+def _print_result(body):
+    """最後の1行。文字化けしないよう、日本語は \\uXXXX にして出す（Windows では出力の文字コードが環境で変わる）。"""
+    import json
+    print(json.dumps(body, ensure_ascii=True, separators=(",", ":")), flush=True)
+
+
+def _run_and_print(mode, tickers, opts, result_json=False):
     from core import fetchlock
     try:
         lock = fetchlock.acquire(mode, "コマンド")
+        why = "" if lock else fetchlock.describe(fetchlock.other())
+        code = fetchlock.BUSY_EXIT
     except OSError as e:
-        print(f"取得を始められません（run/{fetchlock.LOCK_NAME} を作れません: {e}）")
-        return 1
+        lock, code = None, 1
+        why = f"取得を始められません（run/{fetchlock.LOCK_NAME} を作れません: {e}）"
     if lock is None:                    # 画面か別のコマンドが取得中。何も取らず、履歴にも残さない
-        print(f"{fetchlock.describe(fetchlock.other())}。終わってからもう一度実行してください（終了コード {fetchlock.BUSY_EXIT}）")
-        return fetchlock.BUSY_EXIT
+        print(why + (f"。終わってからもう一度実行してください（終了コード {code}）" if code == fetchlock.BUSY_EXIT else ""))
+        if result_json:
+            from core.manifest import RESULT_SCHEMA
+            _print_result({"schema": RESULT_SCHEMA, "mode": mode, "state": "not_started", "manifest": None,
+                           "started_at": None, "finished_at": None, "files": 0, "market_date": None,
+                           "market_dates": [], "missing": 0, "note": why})
+        return code
     try:
-        return _run_with_lock(mode, tickers, opts)
+        return _run_with_lock(mode, tickers, opts, result_json)
     finally:
         lock.release()
 
 
-def _run_with_lock(mode, tickers, opts):
+def _run_with_lock(mode, tickers, opts, result_json=False):
     job = jobmod.create(mode, tickers, opts)
     job.lock_held = True                # 鍵はこのコマンドが持っている
     seen = 0
@@ -141,6 +154,9 @@ def _run_with_lock(mode, tickers, opts):
     print(f"\n状態: {job.state} / {job.rows} 行 / 出力: {job.file}")
     if job.note:
         print(f"理由: {job.note}")
+    if result_json:
+        from core import manifest
+        _print_result(manifest.result(job))
     # 一部だけのときも 0。仲良し君は 0 のときだけ、取れた分を集め直す（足りない分は取得記録の state・note で分かる）
     return 0 if job.state in ("done", "partial") else 1
 
@@ -406,6 +422,8 @@ def main():
     r = sub.add_parser("run", help="1回だけ実行")
     r.add_argument("--mode", required=True, choices=list(MODES))
     r.add_argument("--file", help="証券コードのCSV/Excel（A列）")
+    r.add_argument("--result-json", action="store_true",
+                   help="最後の1行に結果を JSON で出す（ほかのツールから呼ぶとき用）")
     r.add_argument("--tickers", help="カンマ区切りの証券コード")
     r.add_argument("--all", action="store_true", help="銘柄マスターの全銘柄を対象にする")
     r.add_argument("--market", action="append", help="市場区分で絞る（複数可）")

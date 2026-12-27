@@ -73,6 +73,18 @@
 | 5 | 仕様書とコードの照合 | `python tools/factcheck.py` | 223/223 合格 |
 | 6 | 利用者のパソコンでの取得 | — | NOT TESTED（T-16） |
 
+## 2026-12-27（結果の1行・取得記録の版と sha256・X-01/X-03/X-04）・Linux
+
+| # | 内容 | 方法 | 結果 |
+|---|---|---|---|
+| 1 | done・partial・error・blocked で、1行と取得記録の値が同じ | `tests/test_result_json.py` | PASS |
+| 2 | 付けなければ表示は前のまま・始めなかったとき・取得記録を切ったとき | 同上 | PASS |
+| 3 | 版・コミット（分からなければ null）・sha256 | 同上 | PASS |
+| 4 | 仲良し君との取り決め・T_N_E への写し | `tests/test_nakayoshi_contract.py`・`test_tne.py` | PASS |
+| 5 | sha256 にかかる時間 | 1MB×1,000ファイルで計測 | 0.96秒（30秒を超えないので、初めからオン） |
+| 6 | 全テスト | `python -m pytest -q` | 2,136 合格・9 飛ばし・1 不合格（変更前からある KI-43） |
+| 7 | Windows の実機・本物の `batch_stop` での時間 | — | NOT TESTED |
+
 ## 2026-12-27（統合運転の札・X-06）・Linux
 
 | # | 内容 | 方法 | 結果 |

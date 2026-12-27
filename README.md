@@ -2056,7 +2056,8 @@ JPXは本邦のLEI付番機関（LOU）で、付番した全法人・全ファ�
 - **統合運転の札**：統合コントローラーが `T_N_E/連携/運転の札.json` を置いている間（今日の日付で期限内）は、時刻の自動取得・週次・月次・更新されたら自動で抽出・更新待ち・見張りの自動実行と `cli.py schedule` を見送る。画面と `cli.py run` は止めない。札が無い日は今までどおり。設定 `run_ticket_enabled`（既定オン）。
 
 ### 取得記録（output/manifest/）
-実行ごとに、保存したファイルの一覧を `output/manifest/<開始日時>_<モード>.json` に残す（設定 `manifest_enabled`、既定オン）。原本は `output/raw/<保存した瞬間の日付>/` に入るので、夜の取得が0時をまたぐと1回の取得が2つのフォルダに分かれるが、取得記録には1回分がまとめて載る。中身は `mode`・`state`・`started_at`・`finished_at`・`warnings` と、ファイルごとの `path`（`output/` からの相対パス）・`kind`（raw＝原本／parsed＝証券コード付きCSV／export＝表）・`mode`（一括のどの子モードの分か）・`saved_at`・`size`・`sha256`。
+実行ごとに、保存したファイルの一覧を `output/manifest/<開始日時>_<モード>.json` に残す（設定 `manifest_enabled`、既定オン）。原本は `output/raw/<保存した瞬間の日付>/` に入るので、夜の取得が0時をまたぐと1回の取得が2つのフォルダに分かれるが、取得記録には1回分がまとめて載る。中身は `mode`・`state`・`started_at`・`finished_at`・`warnings` と、ファイルごとの `path`（`output/` からの相対パス）・`kind`（raw＝原本／parsed＝証券コード付きCSV／export＝表）・`mode`（一括のどの子モードの分か）・`saved_at`・`size`・`sha256`（設定 `manifest_hash_enabled`。オフなら原本だけ）。どの版で取ったかは `app_version`・`app_commit`（ZIP で入れたときは null）。
+ほかのツールから呼ぶときは `python cli.py run --mode … --result-json` を付けると、最後の1行に結果（取得記録の場所・`state`・ファイル数・相場日・欠けた数・理由）が JSON で出る。
 予想側（仲良し君）は `python -m stoppred collect --date <予想日>` でこれを読み、予想日のフォルダ `data/raw/<予想日>/` に必要なファイルだけを集めて `_READY` を置く。zip にまとめて渡す手作業は要らない。
 
 ### 何日の相場か・一部だけ・全銘柄の数・自動取得の記録（2026-12-26）

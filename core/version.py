@@ -16,6 +16,7 @@ import os
 import subprocess
 import time
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 
 APP_NAME = "抽出ロイド君1号"
@@ -32,6 +33,12 @@ def _git(*args):
     except (OSError, subprocess.SubprocessError):
         return ""
     return out.stdout.strip() if out.returncode == 0 else ""
+
+
+@lru_cache(maxsize=1)
+def running_commit():
+    """動いているコードのコミット（全部の桁）。ZIP で入れたとき・Git が無いときは None。"""
+    return _git("rev-parse", "HEAD") or None
 
 
 def _source_mtime():

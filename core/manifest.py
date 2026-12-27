@@ -22,6 +22,8 @@
    "files": [{"path": output/ からの相対パス, "kind": raw|parsed|export, "source", "sheet",
               "rows", "saved_at", "size", "sha256", "url", "reused", "mode",
               "market_date": 何日の相場か（分からなければ空）, "market_date_from": どこで分かったか}]}
+  このほかに app_version（版）・app_commit（コミット。分からなければ null）。
+  sha256 は、終わるときに空のものを埋める（設定 manifest_hash_enabled。記録したときに分かっていたものはそのまま）。
   state は done（完了）／partial（一部だけ）／error（失敗）／blocked（アクセス制限）。理由は note（core/outcome.py）。
   取得を始めたときに state="running" で1度書き、終わったら上書きする。途中でツールが閉じると
   finished_at が空のまま残り、次に起動したとき「途中で終わりました」と書き足す（mark_interrupted）。
@@ -77,9 +79,12 @@ def begin(job) -> dict | None:
     if not _enabled() and not _tne_on():
         return None
     from .settings import MODES
+    from .version import APP_VERSION, running_commit
     rec = {
         "schema": SCHEMA,
         "app": "extractor-droid-no1",
+        "app_version": APP_VERSION,
+        "app_commit": running_commit(),
         "mode": job.mode,
         "label": MODES.get(job.mode, {}).get("label", job.mode),
         "job_id": getattr(job, "id", ""),
@@ -235,6 +240,54 @@ def skipped(sheet, reason="", **kw):
     record_result(sheet, OUTCOME_SKIPPED, reason=reason, **kw)
 
 
+def _fill_hashes(rec) -> None:
+    """sha256 が空のファイル（主に、解析後の CSV と表）を、終わったときの中身で埋める。"""
+    import hashlib
+
+    from .settings import load_settings
+    if not load_settings().get("manifest_hash_enabled", True):
+        return
+    done = {}
+    for f in rec["files"]:
+        if f.get("sha256"):
+            continue
+        p = os.path.join(rec["out_dir"], f["path"])      # 絶対パスのものは、そのまま使われる
+        if p not in done:
+            try:
+                h = hashlib.sha256()
+                with open(p, "rb") as fh:
+                    for block in iter(lambda: fh.read(1 << 20), b""):
+                        h.update(block)
+                done[p] = h.hexdigest(), os.path.getsize(p)
+            except OSError:
+                done[p] = "", f.get("size")
+        f["sha256"], f["size"] = done[p]
+
+
+RESULT_SCHEMA = "extractor-result/1"
+
+
+def result(job) -> dict:
+    """1回の取得の結果を短くまとめる（cli.py run --result-json）。取得記録があれば、その値をそのまま使う。"""
+    rec = getattr(job, "record", None) or {}
+    path = getattr(job, "record_path", None)
+    days = sorted({f["market_date"] for f in rec.get("files") or [] if f.get("market_date")})
+    iso = lambda t: datetime.fromtimestamp(t).isoformat(timespec="seconds") if t else None
+    return {
+        "schema": RESULT_SCHEMA,
+        "mode": job.mode,
+        "state": rec.get("state") or job.state,
+        "manifest": os.path.relpath(path, rec["out_dir"]).replace(os.sep, "/") if path else None,
+        "started_at": rec.get("started_at") or iso(job.started),
+        "finished_at": rec.get("finished_at") or iso(job.finished),
+        "files": len(rec.get("files") or []),
+        "market_date": days[-1] if days else None,       # いちばん新しい相場日
+        "market_dates": days,
+        "missing": sum(r.get("outcome") == OUTCOME_FAILED for r in rec.get("results") or []),
+        "note": rec.get("note") or job.note or "",
+    }
+
+
 def finish(job) -> str | None:
     """記録を閉じて JSON を書く。begin したジョブ以外（子ジョブ）からは何もしない。"""
     rec = active()
@@ -244,7 +297,12 @@ def finish(job) -> str | None:
     rec["state"] = getattr(job, "state", "") or ""
     rec["note"] = getattr(job, "note", "") or ""
     rec["finished_at"] = _now()
+    try:
+        _fill_hashes(rec)
+    except Exception as e:                      # 印は補助。取得の結果は変えない
+        job.log("warn", f"ファイルの sha256 を計算できませんでした: {str(e)[:80]}")
     path = write(rec) if _enabled() else None
+    job.record, job.record_path = rec, path     # 終わったあとにコマンドが結果を出すため（result）
     try:                                        # フォルダごとの「何日の相場か」の一覧
         from . import marketdate
         for e in marketdate.write_all(rec["out_dir"], rec["files"]):
