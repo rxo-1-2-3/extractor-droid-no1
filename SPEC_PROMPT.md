@@ -156,6 +156,7 @@ quant_sniper/
 │   ├── freshness.py       取ったものがまだ更新されていなければ、15分ごとに取り直す（更新待ち）
 │   ├── oddshape.py        いつもと違う中身（行が急に減った・列が無い）を見つける。freshness.py から使う
 │   ├── marketdate.py      ファイルが何日の相場かを決めて、フォルダごとの 相場日一覧.csv に書く
+│   ├── fetchlock.py       取得は1度に1つ（画面とコマンドの両方。run/fetch.lock）
 │   ├── outcome.py         完了・一部だけ・失敗と理由を決める
 │   ├── triggerlog.py      時刻で動く自動取得が、動いた・動かなかったの記録
 │   ├── alphav.py          Alpha Vantage API（alphav）。統一クエリAPIをfunction名で叩き9系統レスポンスを自動DataFrame化。Note/Information/Error検知で停止。要APIキー
@@ -416,6 +417,7 @@ quant_sniper/
 │   ├── test_feedfinder.py RSSの自動探索（core/feedfinder.py）。通信はすべて差し替える。
 │   ├── test_feeds_recommended.py おすすめRSSと、JPX公式6本すべてを見ているかの確認。
 │   ├── test_fetchresults.py 取れなかった項目の画面（core/fetchresults.py・/fetch-results）。
+│   ├── test_fetchlock.py  取得は1度に1つ（core/fetchlock.py）。
 │   ├── test_fields.py     抽出する項目の選択（core/fields.py）。
 │   ├── test_fields_api.py 抽出する項目と途中から再開のAPI（/api/fields・/api/resume）。
 │   ├── test_formats.py    原本の形式（PDF・xlsx・xls・CSV・JSON・HTML）での絞り込み。
@@ -525,7 +527,7 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **224個**（`app.py`・`cli.py` ほか直下2個、`core/` の101個、`tools/` の27個、`tests/` の94個）。
+Pythonファイルは合計 **226個**（`app.py`・`cli.py` ほか直下2個、`core/` の102個、`tools/` の27個、`tests/` の95個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
@@ -1388,6 +1390,8 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 | `backup` | `--list`、`--restore`（控えからDBを戻す。戻す前に今のDBも控える）、`--keep`（残す世代数。既定10） |
 | `tne-setup` | `--root`（T_N_E の場所。この回だけ。保存するなら設定 `tne_root`） |
 
+`run`・`refill`・`market --fetch` は、画面か別のコマンドが取得中なら、始めずに理由を出して**終了コード3**で終わる（`core/fetchlock.py`。設定 `fetch_lock_enabled`）。0＝完了・一部だけ、1＝失敗は変わらない。
+
 `refill`：株価が止まっている銘柄（最新日が「今あるはずの最新日」より`--days`日以上古い銘柄。銘柄マスター基準）を探し、Yahoo日足(ychart)で取り直す。取得期間は抜けている日数から1銘柄1リクエストで済む最小の期間（1mo/3mo/6mo/1y）を自動で選ぶ。`--dry-run`で対象・止まっている日・見込み時間だけ表示。ychartの設定がオフでも、このコマンドではオンにして実行する。
 
 `market`：nikkei225jp.com の市場データ（第三者サイト＝独立ソース）を扱う。`--list`で登録ソース（確定URL10本＋URL要検証。2026-11-17にUS系4本＋data_updが404となりverify降格）と取り込み状況、`--ingest`で保存済み原本（Console点検JSON か `<ソース名>.js/.json` のフォルダ）を取り込み、`--fetch`でライブ取得（`core.bulk._throttle`で直列1.5秒・403/429/401で全停止・原本を先に保存）、`--export`で取り込み済み市場データを xlsx 書き出し（ソース別シート。`--all`で全取得ぶん）。解析は原本JSをevalせず括弧深度走査で配列/オブジェクトを切り出す。保存先は `market_source/market_fetch/market_raw/market_record` だけで、**既存の prices/margins/indicators には書かない**。同一内容（source×SHA-256）は再保存しない（理念4）。意味未確定の列は c00.. / payload(JSON) で持ち、安易に命名しない。
@@ -1525,6 +1529,7 @@ python cli.py schedule --at 15:20,16:50 --modes taisyaku,jpx
 | trigger_plan | [] | 時刻トリガーの予定（画面で編集） |
 | jpts_wait_until | 06:15 | Japannext詳細で前営業日のFSA四本値が出るまで待つ最終時刻 |
 | jpts_wait_every_min | 5 | Japannext 前営業日分を取り直す間隔（分）（待つ間に取り直す間隔（分）。2分より短くはならない） |
+| fetch_lock_enabled | true | 取得は1度に1つ。画面とコマンドが別のプロセスでも守る（core/fetchlock.py） |
 | manifest_enabled | true | 取得記録（output/manifest/）を出す |
 | tne_enabled | true | T_N_E のフォルダがあるとき、原本を T_N_E/抽出ロイド君out/Raw/<日付>原本 に、表を <日付>加工 に写す（output/ は残す） |
 | tne_root |  | T_N_E の場所。空ならデスクトップの T_N_E |

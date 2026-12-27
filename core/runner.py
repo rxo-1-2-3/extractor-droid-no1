@@ -561,10 +561,35 @@ def _settle_progress(job):
 def run_job(job):
     # 終了処理（stop_all.bat）は、ここを抜けるまで本体を止めない（jobs.busy）
     jobmod.run_begin(job)
+    lock = None
     try:
+        # 1度に1つ。画面とコマンドが別のプロセスでも守る（一括の子は親の鍵の中で動く）
+        if not getattr(job, "is_child", False) and not getattr(job, "lock_held", False):
+            lock = _take_turn(job)
+            if lock is None:
+                return None
         return _run_job_tracked(job)
     finally:
+        if lock is not None:
+            lock.release()
         jobmod.run_end(job)
+
+
+WRAP_UP_WAIT = 120               # 前の取得の片付け（取得記録・写し）を待つ秒数の上限
+
+
+def _take_turn(job):
+    """取得の鍵を取る。取れなければ何も取得せずに「失敗」で終える（取得記録も作らない）。"""
+    from . import fetchlock
+    try:
+        lock = fetchlock.acquire(job.mode, "画面", wait=WRAP_UP_WAIT)
+        why = "" if lock else fetchlock.describe(fetchlock.other())
+    except OSError as e:
+        lock, why = None, f"取得の鍵（run/{fetchlock.LOCK_NAME}）を作れません: {e}"
+    if lock is None:
+        job.log("error", f"{why}。終わってからもう一度始めてください")
+        job.finish("error", why)
+    return lock
 
 
 def _run_job_tracked(job):

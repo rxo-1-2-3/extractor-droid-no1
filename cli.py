@@ -110,7 +110,24 @@ def cmd_run(args):
 
 
 def _run_and_print(mode, tickers, opts):
+    from core import fetchlock
+    try:
+        lock = fetchlock.acquire(mode, "コマンド")
+    except OSError as e:
+        print(f"取得を始められません（run/{fetchlock.LOCK_NAME} を作れません: {e}）")
+        return 1
+    if lock is None:                    # 画面か別のコマンドが取得中。何も取らず、履歴にも残さない
+        print(f"{fetchlock.describe(fetchlock.other())}。終わってからもう一度実行してください（終了コード {fetchlock.BUSY_EXIT}）")
+        return fetchlock.BUSY_EXIT
+    try:
+        return _run_with_lock(mode, tickers, opts)
+    finally:
+        lock.release()
+
+
+def _run_with_lock(mode, tickers, opts):
     job = jobmod.create(mode, tickers, opts)
+    job.lock_held = True                # 鍵はこのコマンドが持っている
     seen = 0
     import threading
     t = threading.Thread(target=run_job, args=(job,))
@@ -302,8 +319,16 @@ def cmd_market(args):
         return 0
     if args.fetch is not None:
         names = normalize_list(args.fetch) or None
+        from core import fetchlock
+        lock = fetchlock.acquire("market", "コマンド")
+        if lock is None:
+            print(f"{fetchlock.describe(fetchlock.other())}。終わってからもう一度実行してください（終了コード {fetchlock.BUSY_EXIT}）")
+            return fetchlock.BUSY_EXIT
         print("ライブ取得（直列・1.5秒以上の間隔・403/429で全停止）…")
-        results = mk.fetch_live(names, logger=lambda lv, m: print(f"  [{lv}] {m}"), store=store)
+        try:
+            results = mk.fetch_live(names, logger=lambda lv, m: print(f"  [{lv}] {m}"), store=store)
+        finally:
+            lock.release()
         print(f"完了: {sum(1 for r in results if r.get('rows'))}ソース取得")
         return 0
     if args.export:

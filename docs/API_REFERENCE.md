@@ -37,7 +37,7 @@
 | `/combine` | GET | なし | シート結合のページ（複数ファイルを1冊にまとめる） |
 | `/ledger` | GET | なし | 予想台帳のページ（ストップ高/安予想の的中率・損益・理由・使った関数/シートを見返す） |
 | `/api/parse-file` | POST | ファイル（A列に証券コード） | `{tickers, count}` |
-| `/api/start` | POST | `{mode, tickers, options}` | `{job_id, count}`。実行中なら 409 |
+| `/api/start` | POST | `{mode, tickers, options}` | `{job_id, count}`。実行中なら 409（コマンドなど、ほかのプロセスが取得中のときも。そのとき `job_id` は null） |
 | `/api/trigger` | POST | `{ts, dataset, email, nonce, device, sig}`（member_front/Apps Scriptから。HMAC署名） | `{ok, job_id, accepted, dataset}`。検証失敗は 400/403/409/429。データセット→実モード対応は `core/remote.py` のみが保持・結果はGoogle保存(gsave)でバックグラウンド起動・全経路を`audit`へ記録 |
 | `/api/audit` | GET | `?limit=`（既定200・最大1000） | `{rows:[...]}` 遠隔トリガーの実行履歴（誰・端末・IP・時刻・結果）。S2導入後は管理者限定 |
 | `/api/autoget` | POST | `{"enabled": true/false, "codes": ["7203", ...], "cancel_pending": true}`（どれも省略できる） | 「更新されたら自動で抽出」の入り切りと、使う銘柄を保存する。`cancel_pending` で更新待ちの取り直しを全部やめる。返るのは status と同じ形。コードの形をしていないものは捨てる。`enabled` が true・false でなければ 400 |

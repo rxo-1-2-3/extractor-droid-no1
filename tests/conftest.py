@@ -36,4 +36,7 @@ def _isolate_output(tmp_path, monkeypatch):
     # 自動取得が動いたか・動かなかったかの記録（data/trigger_log.json）
     from core import triggerlog
     monkeypatch.setattr(triggerlog, "PATH", str(tmp_path / "trigger_log.json"), raising=False)
+    # 取得の鍵（run/fetch.lock）。動いている本物のツールとぶつからないように
+    from core import fetchlock
+    monkeypatch.setattr(fetchlock, "ROOT", str(tmp_path), raising=False)
     yield

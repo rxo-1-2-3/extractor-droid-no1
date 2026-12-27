@@ -280,6 +280,27 @@ def running_job():
     return None
 
 
+class _Elsewhere:
+    """ほかのプロセス（コマンド・画面）で動いている取得。このプロセスには無いので、番号は無い。"""
+
+    id = None
+
+    def __init__(self, info):
+        from .fetchlock import describe
+        self.mode = info.get("mode") or ""
+        self.message = describe(info)
+
+
+def running_anywhere():
+    """新しい取得を始めてよいかの確認。このプロセスのジョブか、ほかのプロセスの取得。無ければ None。"""
+    from . import fetchlock
+    job = running_job()
+    if job:
+        return job
+    info = fetchlock.other()
+    return None if info is None else _Elsewhere(info)
+
+
 _IN_RUN = set()                         # run_job の中にいるジョブ（後始末・取得記録の書き出しも含む）
 
 

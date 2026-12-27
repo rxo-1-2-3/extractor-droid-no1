@@ -94,15 +94,15 @@ def remove(root=None, pid=None):
         return False
 
 
-def acquire_lock(root=None):
+def acquire_lock(root=None, name=LOCK_NAME):
     """このフォルダで本体を1つだけにするための鍵を取る。取れたら開いたファイルを返す
     （本体が終わるまで持っておく）。ほかの本体が持っていれば None。
 
     ポートの確認だけだと、start_all.bat を素早く2回押したときに両方が「空いている」と
     見てしまう。OSのファイルロックは本体が落ちれば（ウィンドウを閉じても）OSが外すので、
-    残りっぱなしにならない。"""
+    残りっぱなしにならない。取得の鍵（core/fetchlock.py）も name を変えて同じ作りを使う。"""
     os.makedirs(run_dir(root), exist_ok=True)
-    fh = open(os.path.join(run_dir(root), LOCK_NAME), "a+")
+    fh = open(os.path.join(run_dir(root), name), "a+")
     try:
         if os.name == "nt":
             import msvcrt
