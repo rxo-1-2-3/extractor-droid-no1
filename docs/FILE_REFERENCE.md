@@ -4,7 +4,7 @@
 > 2026-12-20：main `b029dda` までの変更（PR #152〜#159）と、この同期で足したテストに合わせて数を直した。
 
 
-配布される（Git で管理している）ファイルは **387個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
+配布される（Git で管理している）ファイルは **389個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
 
 
 - 役割は SPEC_PROMPT.md 4-1 の説明を写したもの。主な処理は、そのファイルのトップレベルの関数・クラス名（`_` で始まる内部用は除く）。関係は import・テンプレート・`url_for` から数えたもの（動的な import は数えていない）。
@@ -149,6 +149,7 @@
 | `core/version.py` | いま動いているコードがいつのものかを示す。 | `build_info`、`stale_hint`、`source_snapshot`、`changed_since_boot`、`mixed_code_message`、`running_instance` ほか2 | 使われる: `app.py`、`cli.py`、`core/runner.py`、`tests/test_version.py`、`tools/selfcheck.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/watch.py` | JPXの更新見張り（サイト更新情報HTML／RSSを読み、更新された項目のモードだけ取り直す。同じ更新では二度実行しない・下限10分） | `moved`、`recommended_feeds`、`parse_updates`、`entry_key`、`match_rule`、`fetch`、`job_options`、`check` ほか2 | 使う: `core/settings.py`<br>使われる: `app.py`、`core/feedfinder.py`、`core/jpx_limit_news.py`、`tests/test_feeds_recommended.py`、`tests/test_jscc.py`、`tests/test_market_regressions.py`、`tests/test_watch_rules.py`、`tools/check_feeds_ui.py` ほか2 | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/ychart.py` | Yahooチャート直JSONの軽量日足取得（Playwright不要。prices Y印。2y以上・maxは約1年ずつ分割取得、maxの起点は2000-01-01以降。JST基準。返却周期が1d以外／約1か月間隔の連続は保存拒否。東証の休場日の行（Yahooの埋め草）は保存しない） | `fetch_ychart` | 使う: `core/bulk.py`、`core/jpcal.py`、`core/settings.py`、`core/store.py`、`core/utils.py`<br>使われる: `core/bulk.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
+| `core/yminute.py` | Yahooチャート直JSONの1分足（指定した銘柄・指定した1日だけ。1銘柄1リクエスト。DBには書かない） | `fetch_yminute`、`read_bars`、`raw_name` | 使う: `core/ychart.py`（_fetch）、`core/bulk.py`（_save_raw）、`core/utils.py` ／ 使われる: `core/bulk.py`、仲良し君の stoppred/release_times.py（`cli.py minute` と原本の名前） | 原本の名前 `Yahoo1分足_<日付>_<コード>` を変えるときは、先に仲良し君へ知らせる | 使用中 |
 
 ## tools/（27個）
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
@@ -392,6 +393,7 @@
 | `tests/test_raw_reuse_newest.py` | 原本の再利用でその日のいちばん新しい版を読む・同じ中身の版を増やさない・JPX株価情報と JPX クオート詳細は原本を読んだだけの銘柄では待たない（KI-34・KI-35）。一覧 大引け（`batch_list_close`）のあとに動かす JPX株価情報も確かめる。 | `TestCacheNewest`、`TestSaveRawSameVersion`、`TestNoIdleWait` ほか2 | 使う: `core/bulk.py`、`core/cache.py`、`core/jobs.py`、`core/jpxquote.py`、`core/jquote.py`、`core/runner.py`、`core/settings.py`、`core/store.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_reuse_resume.py` | 原本の再利用・分割保存・続きからを、実際の抽出ループの中で確かめる。 | `make_job`、`run`、`text`、`rawdir`、`TestReuseRaw`、`TestResume`、`TestChunkInLoop`、`TestFieldsInLoop` | 使う: `core/bulk.py`、`core/cache.py`、`core/chunk.py`、`core/exporter.py`、`core/jpxquote.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_result_json.py` | 結果の1行（--result-json）と、取得記録の版・sha256（通信しない）。 | — | 使う: `cli.py`、`core/manifest.py`、`core/runner.py`、`core/version.py` | — | 使用中 |
+| `tests/test_yminute.py` | Yahoo 1分足と cli.py minute（通信しない）。 | — | 使う: `cli.py`、`core/yminute.py`、`core/ychart.py` | — | 使用中 |
 | `tests/test_runticket.py` | 統合運転の札がある間、予約の取得を見送る（通信しない）。 | — | 使う: `app.py`、`cli.py`、`core/runticket.py`、`core/triggerlog.py` | — | 使用中 |
 | `tests/test_scheduler.py` | 自動トリガーと銘柄マスター月次更新の判断（core/scheduler.py）。 | `biz`、`due`、`TestParseHhmm`、`TestDueTriggers`、`TestDueMonthly`、`TestPruneFired`、`TestNextRunAt` | 使う: `core/scheduler.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_short_positions.py` | 空売り残高（JPX 公衆縦覧・日次 YYYYMMDD_Short_Positions.xls）の読み方。 | `TestParse`、`TestTarget`、`TestMergeKeepsRows`、`TestSapporoPages`、`TestShortPosDaySummary`、`TestArbitrage` | 使う: `core/bulk.py`、`core/jpxsources.py` | テストを変えたら TEST_REPORT | テスト |

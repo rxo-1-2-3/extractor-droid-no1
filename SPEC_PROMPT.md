@@ -251,6 +251,7 @@ quant_sniper/
 │   ├── version.py         いま動いているコードがいつのものかを示す。
 │   ├── watch.py           JPXの更新見張り（サイト更新情報HTML／RSSを読み、更新された項目のモードだけ取り直す。同じ更新では二度実行しない・下限10分）
 │   ├── ychart.py          Yahooチャート直JSONの軽量日足取得（Playwright不要。prices Y印。2y以上・maxは約1年ずつ分割取得、maxの起点は2000-01-01以降。JST基準。返却周期が1d以外／約1か月間隔の連続は保存拒否。東証の休場日の行（Yahooの埋め草）は保存しない）
+│   ├── yminute.py         Yahooチャート直JSONの1分足（指定した銘柄・指定した1日だけ。待ち・停止は ychart の _fetch。pricesには書かない）
 │   └── data/
 │       └── jpx_catalog.csv JPX配布ファイルの目録（日付指定DLの索引。公式URL・更新日時・内容説明）
 ├── data/
@@ -464,6 +465,7 @@ quant_sniper/
 │   ├── test_raw_reuse_newest.py 原本の再利用でいちばん新しい版を読む・同じ中身の版を増やさない・原本を読んだだけの銘柄では待たない（KI-34・KI-35）。
 │   ├── test_reuse_resume.py 原本の再利用・分割保存・続きからを、実際の抽出ループの中で確かめる。
 │   ├── test_result_json.py 結果の1行・取得記録の版と sha256。
+│   ├── test_yminute.py    Yahoo 1分足と cli.py minute（通信しない）。
 │   ├── test_runticket.py  統合運転の札（core/runticket.py）。
 │   ├── test_scheduler.py  自動トリガーと銘柄マスター月次更新の判断（core/scheduler.py）。
 │   ├── test_short_positions.py 空売り残高（JPX 公衆縦覧・日次 YYYYMMDD_Short_Positions.xls）の読み方。
@@ -530,7 +532,7 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **229個**（`app.py`・`cli.py` ほか直下2個、`core/` の103個、`tools/` の27個、`tests/` の97個）。
+Pythonファイルは合計 **231個**（`app.py`・`cli.py` ほか直下2個、`core/` の104個、`tools/` の27個、`tests/` の98個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
@@ -596,6 +598,7 @@ quant_sniper/
 | `jquote_detail` | JPX クオート詳細 | bulk | 必要 | なし | 指定銘柄のJPX公式詳細（現在値・時系列OHLC・投資指標）。詳細ページが値を入れるのに使う公式JSON（JPX株価情報と同じ）から取り、シートは `<コード>_現在値`・`<コード>_時系列`・`<コード>_投資指標`。JSONが無い銘柄だけ詳細ページのHTMLの表（`<コード>_詳細N`）。時系列は prices へ JPX印(source=J)で格納し同日はJPX優先 |
 | `jlist` | JPX 上場銘柄一覧 | bulk | 不要 | なし | 公式検索(JJK010020)から全上場銘柄一覧（コード・銘柄名・市場区分・業種）を取得し銘柄マスター(stocks)を更新。標準UA・ホスト別1.5秒・429/403停止・ログイン無し（匿名セッションのみ）・生HTMLを全ページ保存 |
 | `ychart` | Yahoo日足(軽量) | bulk | 必要 | なし | Yahooチャート直JSON(query1.finance.yahoo.com/v8)で日足OHLCを取得（Playwright不要・自宅IP向け）。prices(Y印)。標準UA・1.5秒・429停止・生JSON保存。既定オフ（設定 `ychart_enabled`） |
+| `yminute` | Yahoo 1分足(指定銘柄) | bulk | 必要 | なし | Yahooチャート直JSONで、指定した銘柄の1日分の1分足を取得(直近30日ほど・自宅IP向け)。要・証券コード。DBには入れない。既定オフ。1銘柄1リクエスト・429停止・生JSON保存。原本の名前は `Yahoo1分足_<日付>_<コード>`（仲良し君が読む）。ゲートは `ychart_enabled` |
 | `jquants` | J-Quants 日足 | bulk | 必要 | なし | JPX公式 J-Quants API(api.jquants.com)で日足OHLC。認証(リフレッシュトークン or メール+パスワード)が必要でUIから入力。prices(J印＝公式優先)。1.5秒・429停止・生JSON保存。既定オフ（設定 `jquants_enabled`） |
 | `jindex` | JPX 指数値 | bulk | 不要 | なし | JPX公式配信JSONからTOPIX等の指数の準リアルタイム値（1回のみ取得。既定オフ。設定 `jindex_enabled`） |
 | `jfut` | JPX 先物 | bulk | 不要 | なし | JPX先物ポータルの公式JSONから日経225/TOPIX等の先物を限月別に（日中/ナイト。デリバティブ＝証券コードなし。既定オフ。設定 `jfut_enabled`） |
@@ -1378,7 +1381,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 `batch_include`：一括モード（`batch`/`batch_jpx`/`batch_pts`/`batch_stop`/`batch_stop_pre`/`batch_list` で始まる8つ/`batch_custom`）で**実行する子モードを選ぶ**。`batch_custom` は必須で、渡した順に実行する（画面では選んだ順に番号が付く）。実行したいモードキーのリスト（例 `["jpx","taisyaku"]`）を渡すと、そのバッチの構成のうち選ばれたものだけを元の順序で実行する（`core/runner.run_batch`）。未指定または全選択なら従来どおり全項目。画面では実行ログ付近の「一括で取得する項目を選ぶ」のチェックで指定（全チェック時は送らない）。
 
 ---
-## 第11章 コマンド（`cli.py`、サブコマンド10つ）
+## 第11章 コマンド（`cli.py`、サブコマンド11つ）
 
 | サブコマンド | 主なオプション |
 |---|---|
@@ -1387,13 +1390,14 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 | `stocks` | `--file`、`--sectors` |
 | `import` | ファイル（複数可）、`--policy`（skip/overwrite） |
 | `refill` | `--days`（既定3）、`--range`（省略時は抜けている日数から自動）、`--include-missing`、`--dry-run` |
+| `minute` | `--tickers`（必須）、`--date`（省略時は今日）、`--result-json` |
 | `market` | `--list`、`--ingest` <点検JSON｜フォルダ>、`--fetch` [ソース名,...]、`--export`、`--all` |
 | `bysite` | `--rebuild`（追記ではなく今の姿を作り直す）、`--sources`（`--rebuild`時のみ。カンマ区切り） |
 | `schedule` | `--at`、`--modes` |
 | `backup` | `--list`、`--restore`（控えからDBを戻す。戻す前に今のDBも控える）、`--keep`（残す世代数。既定10） |
 | `tne-setup` | `--root`（T_N_E の場所。この回だけ。保存するなら設定 `tne_root`） |
 
-`run`・`refill`・`market --fetch` は、画面か別のコマンドが取得中なら、始めずに理由を出して**終了コード3**で終わる（`core/fetchlock.py`。設定 `fetch_lock_enabled`）。0＝完了・一部だけ、1＝失敗は変わらない。
+`run`・`refill`・`minute`・`market --fetch` は、画面か別のコマンドが取得中なら、始めずに理由を出して**終了コード3**で終わる（`core/fetchlock.py`。設定 `fetch_lock_enabled`）。0＝完了・一部だけ、1＝失敗は変わらない。
 
 `run --result-json` の1行（`extractor-result/1`・半角文字だけ）：`mode`、`state`（done／partial／error／blocked。始めなかったときは not_started）、`manifest`（output/ からの取得記録の場所。無ければ null）、`started_at`、`finished_at`、`files`（ファイル数）、`market_date`（いちばん新しい相場日。分からなければ null）、`market_dates`（全部）、`missing`（失敗の数。「該当なし」は数えない）、`note`。値は取得記録と同じ。
 

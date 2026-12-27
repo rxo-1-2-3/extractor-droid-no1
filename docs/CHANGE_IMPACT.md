@@ -4,6 +4,17 @@
 
 変更のたびに1件書く。書き方は [PROJECT_RULES](PROJECT_RULES.md)。
 
+## 2026-12-27 指定した銘柄の1分足（yminute・cli.py minute）
+
+| 項目 | 内容 |
+|---|---|
+| 変えたもの | 新規：`core/yminute.py`・`tests/test_yminute.py`。変更：`core/bulk.py`（振り分け表）・`core/settings.py`（モード1つ）・`cli.py`（minute）・`templates/index.html`（モードの並び）・資料 |
+| DB | 構造は変えない。1分足は `prices` に書かない（原本の登録 `bulk_files` と実行の記録だけ、ほかのモードと同じ） |
+| 設定 | 足していない（スイッチは `ychart_enabled` と共用） |
+| 仲良し君 | 新しい原本 `Yahoo1分足_<日付>_<コード>` と `cli.py minute --result-json` を読む。いまあるファイル・列は同じ |
+| 取得先 | Yahoo に、頼まれた銘柄の数だけ（1銘柄1回・1.5秒以上あける・403/429 で全部止める） |
+| 一括 | 決まった一括には入れていない。「カスタム一括」で選べるだけ |
+
 ## 2026-12-27 結果の1行・取得記録の版と sha256（X-01・X-03・X-04）
 | 項目 | 内容 |
 |---|---|

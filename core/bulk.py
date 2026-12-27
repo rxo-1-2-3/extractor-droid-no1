@@ -45,6 +45,7 @@ def _note_error_url(url, reason, source=None):
 
 from .jquote import fetch_jquote, fetch_jquote_detail
 from .ychart import fetch_ychart
+from .yminute import fetch_yminute
 from .jquants import fetch_jquants
 from .settings import RAW_DIR, UA
 from .utils import clean_file_stem, safe_sheet_name, to_num
@@ -6933,7 +6934,7 @@ BULK = {"taisyaku": fetch_taisyaku, "jpx": fetch_jpx, "pts": fetch_pts,
         "exstats": fetch_exstats, "features": fetch_features,
         "sitescan": fetch_sitescan, "jpxnews": fetch_jpxnews,
         "offexch": fetch_offexch, "jlist": fetch_jpx_listed,
-        "ychart": fetch_ychart, "jquants": fetch_jquants,
+        "ychart": fetch_ychart, "yminute": fetch_yminute, "jquants": fetch_jquants,
         "dow": fetch_dow, "fibo": fetch_fibo,
         "kabutan_night": fetch_kabutan_night,
         "kabutan_info": fetch_kabutan_info,

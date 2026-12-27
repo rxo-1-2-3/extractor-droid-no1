@@ -413,7 +413,7 @@ T_N_E/
 JPXクオートは `quote.jpx.co.jp` の公式JSON APIで全約4,400銘柄を1系統取得し指標DB(indicators)へ保存。画面の金色ボタン「JPXクオート一括を取得（ワンクリック）」でも実行できる。
 
 ## 全モード詳細リファレンス
-取得モードは全67個（一覧は [FEATURES](docs/FEATURES.md)）。この節に無いもの（統合マスター・EDINET・e-Stat・Hyperliquid など）は、それぞれの節を見る。各モードは「取得モード」の選択と、画面のチェック項目・設定で動く。**要コード**＝証券コードの入力/ファイルが要る。**既定オフ**＝詳細設定のスイッチを入れると選べる。出力は特記なければ `output/` に xlsx（設定で CSV/JSON/Parquet も可）。
+取得モードは全68個（一覧は [FEATURES](docs/FEATURES.md)）。この節に無いもの（統合マスター・EDINET・e-Stat・Hyperliquid など）は、それぞれの節を見る。各モードは「取得モード」の選択と、画面のチェック項目・設定で動く。**要コード**＝証券コードの入力/ファイルが要る。**既定オフ**＝詳細設定のスイッチを入れると選べる。出力は特記なければ `output/` に xlsx（設定で CSV/JSON/Parquet も可）。
 
 ### 一括（自動連鎖）
 - **一括抽出（batch）**：公式・PTS・地方・HTML統計・ニュース・立会外・値幅・まとめ・特徴量まで、オンになっている取得先を順に全部取り、まとめとDB書き出しまで自動。項目はチェックで選べる。
@@ -450,6 +450,7 @@ JPXクオートは `quote.jpx.co.jp` の公式JSON APIで全約4,400銘柄を1�
 - **株価時系列（price_history）※Yahoo有効化・期間指定**：四本値・出来高を期間で。
 - **信用残高履歴（margin_history）※Yahoo有効化・期間指定**：週次の売残・買残を期間で。
 - **Yahoo日足（軽量）（ychart）※既定オフ**：チャートAPI直JSONで日足OHLC（Playwright不要・自宅IP向け）。prices（Y印）。設定 `ychart_range`（1y/2y/5y/6mo/max）。
+- **Yahoo 1分足（指定銘柄）（yminute）※既定オフ**：指定した銘柄の1日分の1分足。1銘柄1リクエスト、DBには入れない。スイッチは日足と同じ `ychart_enabled`。仲良し君が、場中に一度ストップになった銘柄の解除時刻を出すのに `python cli.py minute` で使う（スイッチがオフでも動く）。Yahooが返すのは直近30日ほど。
 - **J-Quants 日足（jquants）※既定オフ**：JPX公式 J-Quants API で日足OHLC（公式・J印でDB格納）。認証（リフレッシュトークン、またはメール＋パスワード）を画面で入力。取れなかった銘柄は最後に1回だけ取り直し、だめなら「失敗」として画面の失敗の数と取得記録に残す。403・429 で止める（2026-12-20〜・KI-28）。
 
 ### PTS・代替市場
@@ -1890,6 +1891,7 @@ Japannext の **U-Market（DAYU）は制限値幅が東証の約2倍**（同社�
 | `core/estat.py` | 239 | e-Stat の統計データ（estat モード） |
 | `core/hyperliquid.py` | 224 | Hyperliquid の無期限先物の値（hyperliquid モード） |
 | `core/ychart.py` | 314 | Yahoo Finance chart API 日本株日足取得（長期履歴は1年ごとに分割） |
+| `core/yminute.py` | 105 | Yahoo Finance chart API の1分足（指定した銘柄・指定した1日だけ） |
 
 ### 分析・加工
 
@@ -2627,6 +2629,7 @@ python cli.py export --what prices --format parquet
 python cli.py schedule --at 15:20,16:50 --modes taisyaku,jpx
 python cli.py bysite                        # 取得先別DBを差分追記（--rebuild で作り直し）
 python cli.py refill --dry-run              # 止まった銘柄を一覧（--range 1y で過去分も埋め直し）
+python cli.py minute --tickers 7203 --date 2026-12-25   # 指定した銘柄の1日分の1分足（Yahoo）
 python cli.py market --list                 # 市場データ225のソース一覧
 python cli.py market --ingest 点検JSON      # 点検JSONを取り込む（通信なし）
 python cli.py market --fetch                # 確定URLをサイトから直接取得
@@ -2639,6 +2642,7 @@ python tools/db_quarantine.py scan          # 休場日/壊れた行/欠損日�
 - **stocks** `--file <銘柄一覧>`：銘柄マスターを取り込み・更新。`--sectors` で業種も。
 - **import** `<ファイル…>`：手持ちデータを注入。`--policy` で既存との突き合わせ方。
 - **refill** `--days N`／`--range 1y`：止まった銘柄をYahoo日足で取り直し。`--include-missing`（欠損日も）／`--dry-run`（対象と見込み時間だけ）。
+- **minute** `--tickers 7203,6758`／`--date 2026-12-25`（省略時は今日）：指定した銘柄の1日分の1分足をYahooから取る（直近30日ほど）。`--result-json`（最後の1行に結果）。
 - **market** `--list`／`--ingest <点検JSON|フォルダ>`／`--fetch [ソース名]`／`--export`／`--all`：市場データ225。
 - **bysite** `--rebuild`（今の姿を作り直す）／`--sources <J,Y,…>`（対象の取得先）。既定は差分追記。
 - **schedule** `--at 15:20,16:50`／`--modes taisyaku,jpx`：OSのタスクに登録する時刻・モード。
@@ -2783,6 +2787,7 @@ core/browser.py     待ち方の自動切替・定期作り直し・通信の横
 core/extract.py     表→JSON→DOMの自動切替と列の取り違え検出
 core/clean.py       HTML由来の統計表を機械可読に整形（取引所HTML統計・JPX HTML表で共用）
 core/ychart.py      Yahooチャート直JSONの日足取得（軽量・長期は1年ごと分割、ychartモード）
+core/yminute.py     Yahooチャート直JSONの1分足（指定した銘柄・1日分だけ、yminuteモード）
 core/jquants.py     J-Quants（JPX公式API）日足の取得（jquantsモード・認証要）
 core/features.py    特徴量生成（調整後終値・多期間リターン・ボラ等）＋Sharpe評価（AutoML用）
 core/stqbar.py      JPX日報「株式相場表」PDFを予想判定の公式株価元にする

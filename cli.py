@@ -238,6 +238,22 @@ def cmd_refill(args):
     return _run_and_print("ychart", targets, opts)
 
 
+def cmd_minute(args):
+    """指定した銘柄の、1日分の1分足を取る（Yahoo。仲良し君が☆の解除時刻に使う）。"""
+    from datetime import date
+    tickers = normalize_list(args.tickers or "")
+    if not tickers:
+        sys.exit("証券コードが必要です（--tickers 7203,6758）")
+    opts = load_settings()
+    if args.date:
+        try:
+            opts["yminute_date"] = date.fromisoformat(args.date).isoformat()
+        except ValueError:
+            sys.exit(f"日付は YYYY-MM-DD で指定してください: {args.date}")
+    opts["ychart_enabled"] = True
+    return _run_and_print("yminute", tickers, opts, result_json=args.result_json)
+
+
 def cmd_backup(args):
     """蓄積DBの控えを取る／一覧／戻す。"""
     def _show():
@@ -461,6 +477,12 @@ def main():
     rf.add_argument("--include-missing", action="store_true", help="銘柄マスターにあって株価が1日も無い銘柄も対象にする")
     rf.add_argument("--dry-run", action="store_true", help="対象と見込み時間を出すだけで取得しない")
     rf.set_defaults(func=cmd_refill)
+
+    mi = sub.add_parser("minute", help="指定した銘柄の、1日分の1分足をYahooから取る（直近30日ほど）")
+    mi.add_argument("--tickers", required=True, help="証券コード（カンマ区切り）")
+    mi.add_argument("--date", help="取る日 YYYY-MM-DD（省略時は今日）")
+    mi.add_argument("--result-json", action="store_true", help="最後の1行に結果を JSON で出す")
+    mi.set_defaults(func=cmd_minute)
 
     mk = sub.add_parser("market", help="nikkei225jp.com の市場データ（独立ソース）取得・取り込み・一覧。既存DBは触らない")
     mk.add_argument("--list", action="store_true", help="登録ソースと取り込み状況を一覧")
