@@ -6226,13 +6226,33 @@ def _kabutan_parse_page(html, schema=None, stats=None):
 _STATUS_RE = re.compile(r"\b([45]\d\d)\b")
 
 
+# 相手が「取りに来ないで」と返した番号。待っても、ヘッダーを変えても、取りに行かない（SECURITY）
+_REFUSED = ("403", "405", "429")
+
+
+def _refused(why):
+    """取れなかった理由が、相手に断られたもの（403・405・429）か。"""
+    return any(c in _REFUSED for c in _STATUS_RE.findall(why or ""))
+
+
+def _kabutan_not_tried(payload, sheets, why, job):
+    """株探に断られたあとの残りの表。取りに行かず、その理由を表と取得記録に残す。"""
+    if sheets:
+        job.log("warn", f"株探に断られたので、残り {len(sheets)} 件は取りに行きません（{why}）")
+    for sheet in sheets:
+        text = f"先に断られたので、取りに行っていません：{why}"
+        payload[sheet] = pd.DataFrame([{"Message": f"取得できませんでした（{text}）"}])
+        _manifest.skipped(sheet, reason=text, source="kabutan")
+
+
 def fetch_page_recorded(url, job=None, sheet="", timeout=30, retry_wait=6.0):
-    """公開ページを取る。取れなければ理由と状態コードを記録して次へ進む。
+    """公開ページ（いまは株探だけが使う）を取る。取れなければ理由と状態コードを記録して None を返す。
+    断られた（`_refused`）ときに残りのページへ行かないのは、呼ぶ側の役目。
 
     **サーバーが断っているものを押し通さない。** 405/403 が返るのは先方の判断なので、
     ヘッダを取り替えて通そうとはしない（それは迂回で、理念1に反する）。
-    やるのは「混んでいただけかもしれない」ぶんの素直な待ち直し1回だけで、
-    送るものは普段と同じ。それでも駄目なら状態コードを添えて記録し、次へ行く。
+    やるのは「混んでいただけかもしれない」（500番台・つながらない）ぶんの素直な待ち直し1回だけで、
+    送るものは普段と同じ。429 は断りなので待ち直さない。それでも駄目なら状態コードを添えて記録する。
 
     株探の405はこの開発環境の出口IPに対するもので、プロキシ経由だと200だった。
     つまりヘッダではなく接続元の問題なので、ヘッダを変えても直らない。
@@ -6245,7 +6265,7 @@ def fetch_page_recorded(url, job=None, sheet="", timeout=30, retry_wait=6.0):
         first = str(e)
     m = _STATUS_RE.search(first)
     status = int(m.group(1)) if m else None
-    if status in (429, 500, 502, 503, 504) or status is None:
+    if status in (500, 502, 503, 504) or status is None:
         # 混雑・一時的な不調らしいときだけ、間隔を空けて1回だけ待ち直す
         if job:
             job.log("info", f"{sheet or url}: {first}。{retry_wait:.0f}秒待ってもう一度だけ試します")
@@ -6276,9 +6296,9 @@ def fetch_kabutan_night(job):
     payload = {}
     total = 0
     want = set((getattr(job, "opts", {}) or {}).get("kabutan_items") or KABUTAN_RANKINGS)
-    for sheet, (base, schema) in KABUTAN_RANKINGS.items():
-        if sheet not in want:                          # 一括（一覧）は要る表だけ取る
-            continue
+    todo = [k for k in KABUTAN_RANKINGS if k in want]   # 一括（一覧）は要る表だけ取る
+    for i, sheet in enumerate(todo):
+        base, schema = KABUTAN_RANKINGS[sheet]
         all_rows, seen, stats = [], set(), {}
         last_why = ""
         for page in range(1, KABUTAN_MAX_PAGES + 1):
@@ -6313,6 +6333,9 @@ def fetch_kabutan_night(job):
                 [{"Message": "データなし（取引時間外か休場の可能性）"}])
             _manifest.none_today(sheet, reason="1行も取れなかった（中身が無い）",
                                  source="kabutan", url=base)
+        if _refused(last_why):                         # 断られたら、残りのランキングも叩かない
+            _kabutan_not_tried(payload, todo[i + 1:], last_why, job)
+            break
     job.rows = total
     if total:
         job.log("success", "株探ランキング（%d種）を %d 行取得（遅延の公開値のみ）" % (len(payload), total))
@@ -6380,7 +6403,7 @@ def fetch_kabutan_warn(job):
     pages = max(1, min(int(opts.get("kabutan_warn_pages", 1) or 1), KABUTAN_MAX_PAGES))
     payload, total = {}, 0
     raw, why = fetch_page_recorded(KABUTAN_WARN_TOP, job, KABUTAN_WARN_LIST_SHEET)
-    if raw is None and any(c in why for c in ("403", "429")):
+    if raw is None and _refused(why):
         payload[KABUTAN_WARN_LIST_SHEET] = pd.DataFrame([{"Message": f"取得できませんでした（{why}）"}])
         return payload                                # 断られたら mode のページも叩かない
     menu = kabutan_warn_menu(raw.decode("utf-8", "ignore")) if raw else {}
@@ -6389,7 +6412,7 @@ def fetch_kabutan_warn(job):
         [{"mode": m, "名前": menu.get(m) or KABUTAN_WARN_KNOWN.get(m, ""),
           "URL": f"{KABUTAN_WARN_TOP}?mode={m}"} for m in modes])
     job.log("info", f"株価注意報: {len(modes)} 種を取ります（1種あたり {pages} ページまで）")
-    for mode in modes:
+    for i, mode in enumerate(modes):
         if job.stop_flag.is_set():
             break
         base = f"{KABUTAN_WARN_TOP}?mode={mode}"
@@ -6420,12 +6443,13 @@ def fetch_kabutan_warn(job):
             _kabutan_warn_layout(job, sheet, stats, len(df))
         elif last_why:
             payload[sheet] = pd.DataFrame([{"Message": f"取得できませんでした（{last_why}）"}])
-            if any(c in last_why for c in ("403", "429")):
-                job.log("warn", "株価注意報: 断られたので残りの mode は取りません")
-                break
         else:
             payload[sheet] = pd.DataFrame([{"Message": "該当なし（表に銘柄がありません）"}])
             _manifest.none_today(sheet, reason="表に銘柄が無い", source="kabutan", url=base)
+        if _refused(last_why):                         # 2ページ目から断られたときも、ここで止める
+            _kabutan_not_tried(payload, [kabutan_warn_sheet(m, menu.get(m, "")) for m in modes[i + 1:]],
+                               last_why, job)
+            break
     job.rows = total
     return payload
 
@@ -6520,9 +6544,12 @@ def fetch_kabutan_info(job):
     jobs = [("適時開示", KABUTAN_DISCLOSURES_URL, _kabutan_parse_disclosures),
             ("決算速報", KABUTAN_NEWS_URL, _kabutan_parse_news),
             ("大株主ディレクトリ", KABUTAN_HOLDER_URL, _kabutan_parse_holder)]
-    for sheet, url, parser in jobs:
-        why = ""
+    for i, (sheet, url, parser) in enumerate(jobs):
         raw, why = fetch_page_recorded(url, job, sheet)
+        if raw is None and _refused(why):              # 断られたら、残りのページも叩かない
+            payload[sheet] = pd.DataFrame([{"Message": f"取得できませんでした（{why}）"}])
+            _kabutan_not_tried(payload, [j[0] for j in jobs[i + 1:]], why, job)
+            break
         rows = []
         if raw is not None:
             try:

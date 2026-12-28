@@ -13,8 +13,8 @@
 | 取得モード | 69個（[FEATURES](FEATURES.md)） |
 | 画面の口・API | 画面41・API 147本（[SCREEN_REFERENCE](SCREEN_REFERENCE.md)・[API_REFERENCE](API_REFERENCE.md)） |
 | 設定 | 194項目（[CONFIGURATION](CONFIGURATION.md)） |
-| ファイル | 配布391個（Python 233個。docs/ の40個を含む）（[FILE_REFERENCE](FILE_REFERENCE.md)） |
-| テスト | 2026-12-28（TradingView の列と為替）：2,163 合格・8 飛ばし・1 不合格（変更前からあるもの：KI-31。[TEST_REPORT](TEST_REPORT.md)） |
+| ファイル | 配布392個（Python 234個。docs/ の40個を含む）（[FILE_REFERENCE](FILE_REFERENCE.md)） |
+| テスト | 2026-12-28（TradingView の列と為替・PR 181 までを取り込んだあと）：2,190 合格・8 飛ばし・不合格なし（[TEST_REPORT](TEST_REPORT.md)） |
 | 照合（factcheck） | 2026-12-24：234/234 合格 |
 | Windows 実機 | この調査では確かめられない（BLOCKED）。利用者の報告では、2026-12-13 に「JPX株価情報・JPXクオート一括・JPXクオート詳細が動いた」 |
 

@@ -8,7 +8,7 @@
   output/ の直下に日時入りで並ぶだけで、原本との対応も無い。
   そこで、実行ごとに「いつ・どのモードで・どのファイルを・どこに保存したか」を
   output/manifest/<開始日時>_<モード>.json に書く。予想側（仲良し君 nakayoshikun の
-  `python -m stoppred collect`）はこれを読み、予想日のフォルダに必要な分だけを集めて _READY を置く。
+  `python -m stoppred collect`）はこれを読み、予想日のフォルダに必要な分だけを集める。
 
 使い方（runner.run_job が自動で呼ぶ。ほかのモジュールは record だけ呼べばよい）
   begin(job) … 一番外側のジョブの開始時。一括の子ジョブは同じスレッドで動くので親の記録に入る

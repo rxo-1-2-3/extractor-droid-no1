@@ -83,5 +83,71 @@ class TestExportWritesEverything(unittest.TestCase):
         self.assertEqual(got, {"現在値": 5})
 
 
+class TestManySheets(unittest.TestCase):
+    """シートが多い表（JPXクオート詳細は1銘柄3枚）。ふつうの書き出しと同じ中身を、固まらずに書く。"""
+
+    def _both(self, frames):
+        out = []
+        for many in (10 ** 9, 0):              # ふつうの書き出し → 多いときの書き出し
+            with tempfile.TemporaryDirectory() as d, \
+                 mock.patch.object(exporter, "OUT_DIR", d), \
+                 mock.patch.object(exporter, "MANY_SHEETS", many):
+                path = exporter.export("test", frames, "xlsx")
+                wb = load_workbook(path)
+                out.append({ws.title: (
+                    [[None if c == "" else c for c in r] for r in ws.iter_rows(values_only=True)],
+                    ws.freeze_panes, ws["A1"].font.b,
+                    {k: v.width for k, v in ws.column_dimensions.items()}) for ws in wb.worksheets})
+                wb.close()
+        return out
+
+    def test_ふつうの書き出しと中身が同じ(self):
+        import numpy as np
+        frames = {
+            "1301_現在値": pd.DataFrame([{"証券コード": "1301", "値": 1.5, "数": np.int64(3), "空": None}]),
+            "1301_時系列": pd.DataFrame({"日付": ["2026/12/04", "2026/12/05"], "終値": ["1,234", ""],
+                                      "売買高": [np.nan, 7.0]}),
+            "日時": pd.DataFrame({"d": pd.to_datetime(["2026-12-04 15:30", None]), "真": [True, False]}),
+            "長い名前" * 10: pd.DataFrame({"a": [1]}),
+            "長い名前" * 10 + "b": pd.DataFrame({"a": [2]}),
+            "行の列": [],
+            "=式": pd.DataFrame({"a": ["あ" * 60]}),
+        }
+        normal, many = self._both(frames)
+        self.assertEqual(list(normal), list(many))
+        for name in normal:
+            with self.subTest(name):
+                self.assertEqual(normal[name], many[name])
+
+    def test_年ごとと続きのシートも同じ(self):
+        df = pd.DataFrame({"日付": ["2025/01/01"] * 6 + ["2026/01/01"] * 3, "v": range(9)})
+        with mock.patch.object(exporter, "XL_MAX_ROWS", 5), \
+             mock.patch.object(exporter, "_split_by_period",
+                               lambda d, f=exporter._split_by_period: f(d, threshold=5)):
+            normal, many = self._both({"日足": df})
+        self.assertEqual(normal, many)
+        self.assertEqual(list(many), ["2025年", "2025年_続き2", "2026年"])
+
+    def test_書けない文字があっても残りの表を失わない(self):
+        with tempfile.TemporaryDirectory() as d, \
+             mock.patch.object(exporter, "OUT_DIR", d), mock.patch.object(exporter, "MANY_SHEETS", 0):
+            path = exporter.export("test", {"a": pd.DataFrame({"x": ["1\x002", "3"]}),
+                                            "b": pd.DataFrame({"x": [4]})}, "xlsx")
+            got = pd.read_excel(path, sheet_name=None)
+        self.assertEqual([str(v) for v in got["a"]["x"]], ["12", "3"])
+        self.assertEqual(list(got["b"]["x"]), [4])
+
+    def test_300銘柄900枚を全部書く(self):
+        """前の書き方では1分近くかかり、銘柄が増えると終わらなかった。"""
+        frames = {f"{1300 + i}_{k}": pd.DataFrame({"日付": ["2026/12/04"], "値": [i]})
+                  for i in range(300) for k in ("現在値", "時系列", "投資指標")}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(exporter, "OUT_DIR", d), \
+             mock.patch.object(exporter.pd, "ExcelWriter", side_effect=AssertionError("遅い書き出しを使った")):
+            wb = load_workbook(exporter.export("jquote_detail", frames, "xlsx"), read_only=True)
+            names = wb.sheetnames
+            wb.close()
+        self.assertEqual(names, list(frames))
+
+
 if __name__ == "__main__":
     unittest.main()

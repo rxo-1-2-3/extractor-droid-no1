@@ -12,9 +12,30 @@
 | 2 | 本物の TradingView から株を取る | `fetch_tvscan`（japan） | PASS：4,438行。月曜の朝に取り、相場日は金曜の 2026-12-25 |
 | 3 | 本物の TradingView から為替を取る | `fetch_tvfx`（既定の5ペア） | PASS：5ペアとも全部の列に値（配信元は OANDA） |
 | 4 | 肥し（tamete PR 16）で、2と3の Excel を読む | PR 16 の `extract_files`・`extract_glossary` に渡す（DBなし） | PASS：始値・高値・安値は値段として読む。相場日は値は読めるが、説明は「不明」と出る。株価(日足)には入らない |
-| 5 | 全テスト | 4つに分けて同時に実行 | 2,163 passed・8 skipped・1 failed。失敗は `test_同時に2回起動しても1つ`（KI-31・時々落ちる）。単体で3回動かして3回 PASS |
+| 5 | 全テスト | 4つに分けて同時に実行 | 2,163 passed・8 skipped・1 failed。失敗は `test_同時に2回起動しても1つ`（KI-31・時々落ちる）。単体で3回動かして3回 PASS。main（PR 181 まで）を取り込んだあと流し直して 2,190 passed・8 skipped・失敗なし |
 | 6 | 画面（`/extract`）でスイッチを入れるとボタンが出て、押すと5ペアの Excel ができる。スイッチを入れる前はボタンが無い | 起動してブラウザ（Chromium）で操作 | PASS |
 | 7 | Windows の実機 | — | NOT TESTED |
+
+## 2026-12-28（株探に断られたら止める：KI-46）・Linux
+
+| # | 試したこと | 方法 | 結果 |
+|---|---|---|---|
+| 1 | 403・405・429 なら1回で止まる（3つの取得とも）・取れた分は残る・残りの表に理由を書く・500番台は1回だけ待ち直して次へ進む・404 は断りとみなさない | `tests/test_kabutan_refused.py`・`tests/test_manifest_results.py`・`tests/test_kabutan_warn.py`（通信は差し替え） | PASS |
+| 2 | 全テスト（Python 3.13・pandas 3.1.2。起動まわりの3本は分けて流した） | `python -m pytest -q` | PASS（2,117＋42＋9 passed・9 skipped・0 failed） |
+| 3 | 仕様書とコードの照合・自己点検 | `python tools/factcheck.py`・`python tools/selfcheck.py` | PASS（236/236・NG なし） |
+| 4 | 本物の株探 | — | BLOCKED（この環境には HTTP 405） |
+| 5 | Windows の実機 | — | NOT TESTED |
+
+## 2026-12-28（抽出まわりの残り3件：KI-04・KI-44・KI-45）・Linux
+
+| # | 試したこと | 方法 | 結果 |
+|---|---|---|---|
+| 1 | 100枚を超えるシートを1行ずつ書く（名前・値・枠の固定・列幅が前の書き方と同じ）・該当なしが20続いたら止める・見出しの空欄を「None」にしない | `tests/test_exporter_limits.py`・`tests/test_jpxquote.py`・`tests/test_xls_and_lending.py`（pandas 3.1.2・3.0.5・2.2.3） | PASS |
+| 2 | 書き出しの時間（作り物の表。1銘柄3シート） | 使い捨ての確認 | PASS（400銘柄 108秒→16秒、4,525銘柄 259秒・メモリ最大 608MB。前の書き方の4,525銘柄は測っていない） |
+| 3 | 全テスト（Python 3.13・pandas 3.1.2。3つ同時に流し、起動の通しテストは別に単独） | `python -m pytest -q -n 3 --dist loadfile`・`tests/test_launcher_e2e.py` | 2,136 passed・9 skipped・5 failed。失敗は `test_launcher.py` の4件と `test_operations.py` の1件で、この2ファイルだけで流し直すと全部合格（42 passed）。起動の通しテストは 9 passed |
+| 4 | 仕様書とコードの照合・自己点検 | `python tools/factcheck.py`・`python tools/selfcheck.py` | PASS（236/236・NG なし） |
+| 5 | 本物の JPX から取る（途中で止まる動き・JPXクオート詳細の全銘柄） | — | BLOCKED（この環境から www.jpx.co.jp に届かない） |
+| 6 | Windows の実機 | — | NOT TESTED |
 
 ## 2026-12-27（指定した銘柄の1分足）・Linux
 
