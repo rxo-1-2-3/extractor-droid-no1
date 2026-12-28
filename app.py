@@ -738,6 +738,17 @@ def api_post_settings():
     return _settings_response(save_settings(patch))
 
 
+@app.post("/api/stop-plan")
+def api_stop_plan():
+    """「仲良し君用の自動取得を入れる」。朝と夕方の予定を入れ、一括抽出の時刻を外す。"""
+    from core import scheduler
+    before = load_settings()
+    saved = save_settings(validate_preferences(scheduler.stop_plan_patch(before)))
+    return jsonify({"plan": scheduler.plan_summary(saved), "before": scheduler.plan_summary(before),
+                    "settings": {k: saved.get(k) for k in ("trigger_enabled", "trigger_mode",
+                                                           "trigger_times", "trigger_plan")}})
+
+
 # ── T_N_E（3つのツールの受け渡しフォルダ）──────────────────────────────
 @app.get("/api/tne")
 def api_tne_status():

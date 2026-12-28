@@ -699,6 +699,8 @@ table.mini th{color:var(--muted);font-weight:500}
       <div><label class="f" for="trigHolidays">休業日（YYYY-MM-DD・カンマ区切り）</label><input id="trigHolidays" placeholder="2026-01-01, 2026-01-02"></div>
       <button class="btn wide" id="trigSave" style="margin-top:10px">自動トリガーを保存</button>
       <p class="hint" id="trigStatus"></p>
+      <button class="btn wide" id="stopPlan" style="margin-top:10px">仲良し君用の自動取得を入れる</button>
+      <p class="hint">朝5:30と夕方17:30に、ストップ高・安の予想に要る分だけを取ります。「一括抽出」の時刻は外れます。パソコンの起動が遅れた朝も、8:15までなら追いかけて取ります。やめるときは、上の「自動トリガーを有効にする」を外して保存します。</p>
 
       <h3 style="margin-top:18px">週次トリガー（曜日を決めて週1回）</h3>
       <p class="hint">週1回しか公表されないもの（株券等貸借の週間など）用です。上の毎日のトリガーとは別で、両方いっしょに使えます。</p>
@@ -1344,6 +1346,19 @@ $("trigSave").onclick = async () => {
       : "保存しました（自動トリガーはオフ）。";
     toast("自動トリガーを保存しました");
   }catch(e){ $("trigStatus").textContent = "保存できませんでした: " + e; }
+};
+
+$("stopPlan").onclick = async () => {
+  try{
+    const r = await fetch("/api/stop-plan", {method:"POST"});
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status);
+    Object.assign(SAVED, j.settings);
+    initTrigger();
+    $("trigStatus").textContent = `入れました。営業日に動く予定: ${j.plan}`
+      + (j.before && j.before !== j.plan ? `（前の予定: ${j.before}）` : "");
+    toast("仲良し君用の自動取得を入れました");
+  }catch(e){ $("trigStatus").textContent = "入れられませんでした: " + e.message; }
 };
 
 /* ---------- 週次トリガー（曜日を決めて週1回） ---------- */

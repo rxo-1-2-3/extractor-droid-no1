@@ -88,7 +88,7 @@ class TestComposition(unittest.TestCase):
         for mode in ("jpx", "jax", "jpts"):
             for name in items[mode]:
                 self.assertIn(name, MODE_ITEMS[mode], f"{mode}: {name}")
-        self.assertEqual(items["jpts"], ["FSA四本値_夜", "FSA四本値_昼"])
+        self.assertEqual(items["jpts"], ["相場情報_夜", "FSA四本値_夜", "FSA四本値_昼"])
 
     def test_pre_waits_for_previous_business_day(self):
         extra = MODES["batch_stop_pre"]["batch_opts"]
