@@ -3,7 +3,7 @@
 > 基準: main `f9b8a62`（2026-12-13 時点）。この資料は、コードと SPEC_PROMPT.md から機械的に作った一覧です。
 
 
-設定は `settings.json`（無ければ初期値）。画面はヘッダーの「設定」（`/settings`）。項目は **194個**。
+設定は `settings.json`（無ければ初期値）。画面はヘッダーの「設定」（`/settings`）。項目は **196個**。
 秘密（APIキー・パスワード・Webhook・Cookie）は画面に値を出さず、この資料にも載せない。
 
 
@@ -36,7 +36,7 @@
 | `extract_switch_after` | 抽出方式を変える連続失敗回数 | `3` | 読み取り方式が何回続けて失敗したら次の方式を優先するか |
 | `max_pages` | 1モードあたりの最大ページ数 | `60` | 1銘柄で最大何ページまで遡るか |
 
-## 取得モード（40個）
+## 取得モード（42個）
 
 | キー | 日本語名 | 初期値 | 説明 |
 |---|---|---|---|
@@ -58,6 +58,7 @@
 | `massive_enabled` |  | `False` | Massive のAPIを使えるようにします。別途 massive_api_key が要ります。 |
 | `tvscan_enabled` |  | `False` | TradingViewのスクリーナーを使えるようにします。 |
 | `tvfx_enabled` |  | `False` | TradingViewから為替（ドル円など）の値を取るモードを使えるようにします。株のスクリーナーとは別のファイルに出します。 |
+| `tvall_enabled` |  | `False` | TradingView 全ジャンルを、一括抽出の画面のボタンにも出します。内容は「TradingView」の画面で選びます。その画面はここがオフでも使えます。 |
 | `edinet_enabled` |  | `False` | 金融庁EDINETの書類一覧（大量保有・TOB・自社株買いなど）を使えるようにします。別途 edinet_api_key が要ります（EDINET の API 利用登録で無料）。 |
 | `estat_enabled` |  | `False` | e-Stat（政府統計の総合窓口）のAPIを使えるようにします。別途 estat_app_id が要ります（e-Stat の API 利用登録で無料）。 |
 | `hyperliquid_enabled` |  | `False` | Hyperliquid の公開APIで、夜間・土日も動く無期限先物の値を見ます。値を見るだけで、売買はしません。キーは要りません。 |
@@ -82,7 +83,7 @@
 | `dow_enabled` | ダウ平均の取得を使う | `False` | ダウ平均（dowモード）を使えるようにします。切ると画面にボタンが出ません。 |
 | `ychart_enabled` |  | `False` | Yahooのチャートデータを使えるようにします。 |
 
-## 画面に出ない内部の設定（38個）
+## 画面に出ない内部の設定（40個）
 
 | キー | 日本語名 | 初期値 | 説明 |
 |---|---|---|---|
@@ -125,6 +126,7 @@
 | `jpxdata_catalog_path` | JPxData 銘柄情報カタログの保存JSONパス | `（空）` | JPxDataの銘柄情報カタログを保存したJSONの置き場所。パソコン内のパスを入れます。通信はしません。 |
 | `ui_start_migrated` |  | `False` | 旧既定(extract)を一度だけ統合ポータルへ寄せた印 |
 | `ui_migrated` |  | `False` | 古い外観設定を今の形に移した印（内部用） |
+| `tvall_select` |  | `{}` | TradingView 全ジャンルで取る内容。「TradingView」の画面（`/tradingview`）で選ぶ |
 
 ## 大量抽出（分割保存と続きから）（2個）
 
@@ -147,7 +149,7 @@
 | `gmode` | Googleへの書き込み方式 | `"append"` | Googleへ送るときの入れ方。append=末尾に足す / replace=入れ替える。 |
 | `max_upload_mb` | アップロードの上限（MB） | `512` | 画面から投入できるファイルの上限（MB）。大きくすると重い原本も読めますが、そのぶんメモリを使います。 |
 
-## 自動取得と営業日（16個）
+## 自動取得と営業日（19個）
 
 | キー | 日本語名 | 初期値 | 説明 |
 |---|---|---|---|

@@ -51,12 +51,17 @@ _JP = {
 _SCAN_MAX_BYTES = 40 * 1024 * 1024  # スクリーナーJSONは大きいので上限を広めに
 
 
+class ScanHTTPError(RuntimeError):
+    """scanner が 400 以上を返した。status で見分ける（400＝その市場に無い項目を頼んだ など）。"""
+
+    def __init__(self, status):
+        super().__init__(f"HTTP {status}")
+        self.status = status
+
+
 def _scan(market, columns, rng_max, timeout=40, names=None):
     """scannerへJSON POST。SSRF検証・1.5秒ゲートを通し、生bytesを返す。
     names を渡すと、その名前（USDJPY など）のものだけに絞る。"""
-    url = SCAN_URL % urllib.parse.quote(market.strip() or "japan")
-    bulk._assert_public_url(url)          # SSRF検証（既存ガードを再利用）
-    _throttle(url)
     query = {
         "columns": columns,
         "range": [0, int(rng_max)],
@@ -65,6 +70,14 @@ def _scan(market, columns, rng_max, timeout=40, names=None):
     }
     if names:
         query["filter"] = [{"left": "name", "operation": "in_range", "right": list(names)}]
+    return post_scan(market, query, timeout)
+
+
+def post_scan(market, query, timeout=40):
+    """query をそのまま POST する。SSRF検証・1.5秒ゲート・403/429 停止・受信上限はここで守る。"""
+    url = SCAN_URL % urllib.parse.quote(market.strip() or "japan")
+    bulk._assert_public_url(url)          # SSRF検証（既存ガードを再利用）
+    _throttle(url)
     body = json.dumps(query).encode("utf-8")
     parts = urllib.parse.urlsplit(url)
     ctx = ssl.create_default_context()
@@ -79,7 +92,7 @@ def _scan(market, columns, rng_max, timeout=40, names=None):
         if resp.status in (403, 429):
             raise RuntimeError(f"HTTP {resp.status}（レート制限/拒否）→停止")
         if resp.status >= 400:
-            raise RuntimeError(f"HTTP {resp.status}")
+            raise ScanHTTPError(resp.status)
         raw = resp.read(_SCAN_MAX_BYTES + 1)
         if len(raw) > _SCAN_MAX_BYTES:
             raise RuntimeError("応答が上限超過")

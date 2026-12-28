@@ -4,7 +4,7 @@
 
 画面は Flask のテンプレート（`templates/`）と `static/` の JavaScript。ヘッダーから各画面へ行く。最初の画面（`/`）は統合ポータルで、ほかの画面を中に埋め込む（`?embed=1`）。
 
-- 画面の口：41個（転送8個を含む）。2026-12-13 に、隔離した写しで41個すべて開き、HTTP 200・JavaScript のエラー無しを確認。
+- 画面の口：42個（転送8個を含む）。2026-12-13 に、隔離した写しで41個すべて開き、HTTP 200・JavaScript のエラー無しを確認。
 - そのとき、外のサイトへ取りに行くものを2つ見つけた（`cdn.jsdelivr.net` の紙吹雪・`fonts.googleapis.com` の字体）。オフラインでは読めないだけで、画面は動く（KNOWN_ISSUES KI-07）。
 - 操作の手順は README（取説）。ここは「どの画面に何があるか」の一覧。
 
@@ -36,6 +36,7 @@
 | `/health` | `templates/health.html` | どのデータが抜けているか・止まっているかを見る。通信しない。 |
 | `/watchlist` | `templates/watchlist.html` | 登録した銘柄の株価・信用残・指標を1画面に並べる。通信しない。 |
 | `/screener` | `templates/screener.html` | 自前DBに数値条件をかけて銘柄を絞る。通信しない。 |
+| `/tradingview` | `templates/tradingview.html` | TradingView の10ジャンルから、取る項目を選んで抽出する。 |
 | `/scrape-test` | `templates/scrape_test.html` | 自作コードを書く前の下調べ用。URLを叩いてセレクタと表の当たりを見る。 |
 | `/convert` | → `/convert-dl` へ転送 | PDF解析投入のページ（PDFを入れると自動で表→xlsxに変換） |
 | `/viz` | → `/viz-dl` へ転送 | 自動グラフ（ダッシュボード生成）のページ |
@@ -110,6 +111,11 @@
 ### `templates/suite.html`
 
 - ボタン：閉じる ×／取得／×
+
+### `templates/tradingview.html`
+
+- ボタン：おすすめ／ジャンル／カスタム／一括オン／一括オフ／選んだ内容で抽出する／全ての内容で抽出する／停止／ファイルを受け取る
+- 入力・選択：おすすめ5つ／ジャンル10個／カスタム1〜3・おすすめを写す・項目を探す・項目のチェック／株とファンドの国／オプションのもとになる銘柄
 
 ### `templates/technical.html`
 

@@ -343,6 +343,11 @@ MODES = {
         "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
         "gate": "tvfx_enabled",
     },
+    "tvall": {
+        "label": "TradingView 全ジャンル", "desc": "株・ファンド・為替・先物・暗号通貨・コイン・指数・国債・経済指標・オプションから、専用の画面（/tradingview）で選んだ項目を取得（公開値）。キー不要・既定オフ",
+        "tickers": False, "engine": "bulk", "period": False, "sec_per_item": 0,
+        "gate": "tvall_enabled",
+    },
     "merge": {
         "label": "横結合マスター", "desc": "証券コードで全データを1枚に（最新値）",
         "tickers": False, "engine": "local", "period": False, "sec_per_item": 0,
@@ -662,6 +667,10 @@ DEFAULT_SETTINGS = {
     "tvscan_limit": 0,
     # TradingView 為替（tvfx モード）の有効化。既定オフ＝ボタン非表示・実行不可
     "tvfx_enabled": False,
+    # TradingView 全ジャンル（tvall モード）を /extract のボタンにも出すか。専用の画面（/tradingview）はオフでも使える
+    "tvall_enabled": False,
+    # tvall 取る内容（専用の画面で選ぶ。形は core/tvall.py の clean）。空＝おすすめ1
+    "tvall_select": {},
     # tvfx 取る通貨ペア（カンマ区切り。USDJPY・USD/JPY・ドル円 のどれでもよい）
     "tvfx_pairs": "USDJPY,EURJPY,GBPJPY,AUDJPY,EURUSD",
     # Japannext 詳細（jpts モード）の有効化。既定オフ＝ボタン非表示・実行不可

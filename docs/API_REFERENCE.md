@@ -3,7 +3,7 @@
 > 基準: main `f9b8a62`（2026-12-13 時点）。この資料は、コードと SPEC_PROMPT.md から機械的に作った一覧です。
 
 
-本体（`app.py`、Flask）の口は **148本**。すべて `http://127.0.0.1:5000`（この端末だけ）で受ける。認証は無い（理念：ローカル専用）。
+本体（`app.py`、Flask）の口は **150本**。すべて `http://127.0.0.1:5000`（この端末だけ）で受ける。認証は無い（理念：ローカル専用）。
 
 
 - 返事は JSON（画面は HTML）。失敗は `{"error": "…"}` と 4xx。
@@ -140,6 +140,7 @@
 | `/api/source-ledger.csv` | GET | なし | 台帳をCSVで落とす。Excelで開けるようBOM付きにする。 |
 | `/api/technical/elliott` | GET | なし | エリオット波動分析API。証券コードと反転率を受け取りJSON結果を返す。 |
 | `/api/technical/ewave` | GET | なし | 詳しいエリオット波動API。ダイアゴナル・フラット・トライアングル・複合波まで見る。 |
+| `/api/tradingview` | POST | JSON（本文） | TradingView の取得内容の選択を保存する（設定 tvall_select）。 |
 | `/api/version` | GET | なし | いま動いているコードがいつのものか。`pid`・`port`・`closing`（終了処理中か）も返す（stop_all.bat・health_check.bat が本体を確かめるのに使う） |
 | `/api/watch/pending` | GET | なし | RSSで見つけたのに取れていない更新の一覧。 |
 | `/api/watch/retry` | POST | JSON（本文） | 取れていない更新を取り直す。body: {"key": "<更新のキー>"} |
@@ -162,6 +163,7 @@
 | `/stock` | GET | なし | 銘柄別ステータスのページ |
 | `/suite` | GET | なし | 画面（`/` と同じ。統合ポータル） |
 | `/suite.html` | GET | なし | 画面（`/` と同じ。統合ポータル） |
+| `/tradingview` | GET | なし | TradingView の10ジャンルから、取る項目を選んで抽出する。 |
 | `/technical` | GET | なし | 旧テクニカル分析ページ（後方互換）。suite.html 内のタブから使う。 |
 | `/watch-log` | GET | なし | RSS見張りの状態と記録。「データの状態」の見方のひとつ。 |
 | `/watchlist` | GET | なし | 登録した銘柄の株価・信用残・指標を1画面に並べる。通信しない。 |

@@ -596,6 +596,7 @@ table.mini th{color:var(--muted);font-weight:500}
           <label class="codein">取得上限件数（0＝全件／上限1万）<input type="number" id="tvscanLimit" min="0" max="10000" value="0"></label>
           <label class="switch"><input type="checkbox" id="tvfxEnabled">TradingView 為替を有効化（ドル円などの現在値・始値・高値・安値・前日の終値。公開値・キー不要）</label>
           <label class="codein">取る通貨ペア（カンマ区切り・例 USDJPY,EUR/JPY,ポンド円）<input type="text" id="tvfxPairs" placeholder="空＝USDJPY,EURJPY,GBPJPY,AUDJPY,EURUSD"></label>
+          <label class="switch"><input type="checkbox" id="tvallEnabled">TradingView 全ジャンルを有効化（内容は「TradingView」の画面で選ぶ。公開値・キー不要）</label>
         </div>
 
         <div class="optgrp">
@@ -1018,6 +1019,7 @@ const MODE_GROUPS = [
   ["公式API日足（要・証券コード）", ["jquants"]],
   ["開示・国の統計・夜間の先物（API）", ["edinet", "estat", "hyperliquid"]],
   ["為替", ["tvfx"]],
+  ["TradingView 全ジャンル", ["tvall"]],
   ["まとめ・加工", ["merge", "merge_ts", "merge_margin", "merge_pts"]],
 ];
 function _modeBtn(k, v){
@@ -1228,7 +1230,7 @@ document.querySelectorAll(".chip").forEach(c => c.onclick = () => {
 
 /* ---------- 設定の保持 ---------- */
 const NUM_IDS = ["smin","smax","bevery","bsleep","waf"];
-const CHK_IDS = ["incremental","headless","autodl","notify","jpxOptional","jaxEnabled","jindexEnabled","odxEnabled","jfutEnabled","jptsEnabled","regionalEnabled","pricerangeEnabled","exstatsEnabled","featuresEnabled","yahooEnabled","jpxnewsEnabled","offexchEnabled","sitescanEnabled","ychartEnabled","jquantsEnabled","kabutanEnabled","kabutanInfoEnabled","jpxquoteEnabled","kabutanChartEnabled","alphavEnabled","massiveEnabled","tvscanEnabled","tvfxEnabled","skipFetched","tdnetEnabled","jpxRulesEnabled","jpxRegsEnabled","jsccEnabled","jpxdetailEnabled"];
+const CHK_IDS = ["incremental","headless","autodl","notify","jpxOptional","jaxEnabled","jindexEnabled","odxEnabled","jfutEnabled","jptsEnabled","regionalEnabled","pricerangeEnabled","exstatsEnabled","featuresEnabled","yahooEnabled","jpxnewsEnabled","offexchEnabled","sitescanEnabled","ychartEnabled","jquantsEnabled","kabutanEnabled","kabutanInfoEnabled","jpxquoteEnabled","kabutanChartEnabled","alphavEnabled","massiveEnabled","tvscanEnabled","tvfxEnabled","tvallEnabled","skipFetched","tdnetEnabled","jpxRulesEnabled","jpxRegsEnabled","jsccEnabled","jpxdetailEnabled"];
 const TXT_IDS = ["jqRefresh","jqMail","jqPass","ychartRange","jpxqRange","jpxqFrom","jpxqTo","dowIndex","dowJson","dowCookie","fiboLiveSrc","chartCodes","alphavantageApiKey","alphavRequests","massiveApiKey","massiveRequests","massiveAuthMode","massivePagesMax","tvscanMarket","tvscanColumns","tvscanLimit","tvfxPairs"];   // APIキー・リクエスト等（localStorageに保持）
 function saveCfg(){
   const o = {mode, tickers:$("tickers").value, from:$("from").value, to:$("to").value, fmt:$("fmt").value};
@@ -1285,6 +1287,7 @@ $("alphavEnabled").addEventListener("change", () => { buildModes(); applyMode();
 $("massiveEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("tvscanEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("tvfxEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
+$("tvallEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("jptsEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("ychartEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
 $("jquantsEnabled").addEventListener("change", () => { buildModes(); applyMode(); });
@@ -1706,6 +1709,7 @@ function collectOptions(){
     tvscan_columns: $("tvscanColumns") ? $("tvscanColumns").value : "",
     tvscan_limit: $("tvscanLimit") ? Number($("tvscanLimit").value) : 0,
     tvfx_enabled: $("tvfxEnabled").checked,
+    tvall_enabled: $("tvallEnabled").checked,
     tvfx_pairs: $("tvfxPairs") ? $("tvfxPairs").value : "",
     jfut_enabled: $("jfutEnabled").checked,
     jpts_enabled: $("jptsEnabled").checked,

@@ -732,7 +732,8 @@ def _run_job_impl(job):
             if job.skipped:
                 job.log("info", f"{job.skipped} 銘柄は取得済みのためスキップしました")
 
-        job.file = export(job.mode, payload, fmt)
+        if not job.file:                               # 大きすぎる表は、取るときに自分でファイルへ書いてある（tvall）
+            job.file = export(job.mode, payload, fmt)
         job.log("success", f"{job.rows} 行を保存しました → {job.file}")
 
         if job.opts.get("gsave") and payload:          # S1: Google(Apps Script)へ任意シート送信

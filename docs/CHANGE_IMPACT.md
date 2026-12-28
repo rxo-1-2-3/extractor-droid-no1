@@ -4,6 +4,20 @@
 
 変更のたびに1件書く。書き方は [PROJECT_RULES](PROJECT_RULES.md)。
 
+## 2026-12-28 TradingView の取得内容を選ぶ画面（tvall）
+| 項目 | 内容 |
+|---|---|
+| 変えたもの | 新規：`core/tvall.py`・`core/data/tv_fields.json`・`templates/tradingview.html`・`static/tradingview.js`・`static/tradingview.css`・`tests/test_tvall.py`。変更：`core/tvscan.py`（POST の部分を `post_scan` に分けた。`tvscan`・`tvfx` の動きは同じ）・`core/runner.py`（モードが自分でファイルを書いたときは、もう一度書かない）・`app.py`・`core/bulk.py`・`core/settings.py`・`core/preferences.py`・`core/pageguide.py`・`templates/_header.html`・`templates/index.html`・`tools/audit_sources.py`・資料 |
+| 画面・API | `/tradingview`・`POST /api/tradingview` を足した。メニューの「集める」に1つ増える |
+| 設定 | `tvall_enabled`（既定オフ）・`tvall_select` を足した |
+| DB | 変えていない。取った値は貯めない |
+| 出力 | 新しいファイル `抽出roid君1号_tvall_<日時>`（.xlsx か .zip）だけ。いまあるファイルは同じ |
+| 原本 | JSON は残さない。CSV と同じ中身で、全部だと数GBになるため |
+| 取得先への負荷 | 押したときだけ。1.5秒の間隔と、403・429 で止まる動きは今までと同じ |
+| 仲良し君・erume・肥し | 今読んでいるファイルは変わらない。新しいファイルを読むかは未確認 |
+| 一括 | 決まった一括には入れていない |
+| 戻し方 | この PR を戻す |
+
 ## 2026-12-28 大きい表のExcelを1行ずつ書く（KI-49）
 | 項目 | 内容 |
 |---|---|

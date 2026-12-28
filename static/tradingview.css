@@ -1,0 +1,30 @@
+/* TradingView の取得内容（/tradingview） */
+.box [hidden] { display: none !important; }
+.tv-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; }
+.tv-seg, .tv-all { display: flex; flex-wrap: wrap; gap: .4rem; }
+.tv-seg button { min-width: 6.5rem; }
+.tv-seg button[aria-pressed=true], .tv-slots button[aria-pressed=true], .tv-tabs button[aria-pressed=true] {
+  background: var(--accent); color: #141008; font-weight: 700; }
+.tv-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: .75rem; }
+.tv-card { display: grid; gap: .3rem; align-content: start; text-align: left; padding: .8rem; border-radius: .6rem; }
+.tv-card strong { font-size: 1.05rem; }
+.tv-card small, .tv-item small { color: var(--muted); }
+.tv-card[aria-pressed=true] { border-color: var(--accent); outline: 2px solid var(--accent); }
+.tv-slots, .tv-tabs { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .75rem; }
+.tv-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: .75rem; }
+.tv-tools input[type=search] { flex: 1 1 14rem; }
+.tv-cat { border-top: 1px solid var(--stroke); }
+.tv-cat summary { display: flex; align-items: center; gap: .6rem; padding: .5rem 0; cursor: pointer; font-weight: 700; }
+.tv-cat summary::before { content: "＋"; width: 1.2em; color: var(--muted); }
+.tv-cat[open] summary::before { content: "－"; }
+.tv-cat summary span { margin-left: auto; font-weight: 400; color: var(--muted); }
+.tv-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(19rem, 100%), 1fr)); gap: .1rem 1rem; padding-bottom: .75rem; }
+.tv-item { display: flex; gap: .5rem; align-items: baseline; padding: .2rem 0; min-width: 0; cursor: pointer; }
+.tv-item span { min-width: 0; overflow-wrap: anywhere; }
+.tv-item small { display: block; }
+.tv-confirm { display: grid; gap: .6rem; padding: .8rem; margin-bottom: 1rem; border: 1px solid var(--accent); border-radius: .6rem; }
+.tv-confirm p { margin: 0; }
+.tv-run progress { width: 100%; }
+.tv-log { max-height: 14rem; overflow: auto; white-space: pre-wrap; font-size: .85rem; margin: 0; }
+#tv-msg:empty { display: none; }
+#tv-msg { color: #ff8b8b; }

@@ -268,6 +268,7 @@ APIキーなどの値は出さない（本体のログは設定の値を `***` �
 | | データソース一覧 `/sources-dl` | 取引所・日証金・PTS・Yahoo・任意URLを1クリック取得 |
 | | 市場データ225 `/market` | nikkei225jp.com の日本・米国市場データ |
 | | スクレイプテスト `/scrape-test` | URLを叩いてセレクタと表の当たりを見る |
+| | TradingView `/tradingview` | TradingView の10ジャンルから、取る内容を選んで抽出 |
 | 確かめる | データの状態 `/operations` | 取れているかの確認。下の3つの見方を切り替える |
 | | データ目録 `/explore` | 全ファイル名・シート名・項目を選んで期間指定で抽出 |
 | | 銘柄ステータス `/stock` | 1銘柄のDB全情報＋原本の該当行をまとめて表示 |
@@ -405,6 +406,7 @@ T_N_E/
 | 統合マスター | DB内 | 全銘柄×全期間を正準スキーマ1枚に統合。JPX最優先・JPX印・年別シート（下記） |
 | TradingViewスクリーナー | scanner.tradingview.com | 対象市場の全銘柄×任意指標を公開スクリーナーから一括JSON取得。キー不要（下記） |
 | TradingView 為替 | scanner.tradingview.com | ドル円などの現在値・始値・高値・安値・前日の終値・買値・売値を1ペア1行で。キー不要（下記） |
+| TradingView 全ジャンル | scanner.tradingview.com | 株・ファンド・為替・先物・暗号通貨・コイン・指数・国債・経済指標・オプションから、画面で選んだ項目を。キー不要（下記） |
 | EDINET（大量保有・TOB・自社株買い） | api.edinet-fsa.go.jp | 金融庁の書類一覧API。大量保有・公開買付・自己株券買付状況報告書を日付ごとに一覧。要APIキー（無料・下記） |
 | e-Stat（国の統計） | api.e-stat.go.jp | 政府統計の総合窓口のAPI。指定した統計表（既定：消費者物価指数）を表に。要アプリケーションID（無料・下記） |
 | Hyperliquid（夜間・土日の先物の値） | api.hyperliquid.xyz | 日経225・キオクシアなどの無期限先物（ドル建て・24時間）の値と足。値を見るだけ・キー不要（下記） |
@@ -414,7 +416,7 @@ T_N_E/
 JPXクオートは `quote.jpx.co.jp` の公式JSON APIで全約4,400銘柄を1系統取得し指標DB(indicators)へ保存。画面の金色ボタン「JPXクオート一括を取得（ワンクリック）」でも実行できる。
 
 ## 全モード詳細リファレンス
-取得モードは全69個（一覧は [FEATURES](docs/FEATURES.md)）。この節に無いもの（統合マスター・EDINET・e-Stat・Hyperliquid・TradingView 為替 など）は、それぞれの節を見る。各モードは「取得モード」の選択と、画面のチェック項目・設定で動く。**要コード**＝証券コードの入力/ファイルが要る。**既定オフ**＝詳細設定のスイッチを入れると選べる。出力は特記なければ `output/` に xlsx（設定で CSV/JSON/Parquet も可）。
+取得モードは全70個（一覧は [FEATURES](docs/FEATURES.md)）。この節に無いもの（統合マスター・EDINET・e-Stat・Hyperliquid・TradingView 為替・TradingView 全ジャンル など）は、それぞれの節を見る。各モードは「取得モード」の選択と、画面のチェック項目・設定で動く。**要コード**＝証券コードの入力/ファイルが要る。**既定オフ**＝詳細設定のスイッチを入れると選べる。出力は特記なければ `output/` に xlsx（設定で CSV/JSON/Parquet も可）。
 
 ### 一括（自動連鎖）
 - **一括抽出（batch）**：公式・PTS・地方・HTML統計・ニュース・立会外・値幅・まとめ・特徴量まで、オンになっている取得先を順に全部取り、まとめとDB書き出しまで自動。項目はチェックで選べる。
@@ -512,6 +514,7 @@ JPXクオートは `quote.jpx.co.jp` の公式JSON APIで全約4,400銘柄を1�
 - **e-Stat（estat）※既定オフ・要アプリケーションID**：政府統計の総合窓口の API から、設定に書いた統計表を取る。詳細は[e-Statの節](#e-statestat)。
 - **Hyperliquid（hyperliquid）※既定オフ・キー不要**：日経225・キオクシアなどの無期限先物（ドル建て・24時間）の値と足を見るだけ。詳細は[Hyperliquidの節](#hyperliquidhyperliquid)。
 - **TradingView 為替（tvfx）※既定オフ・キー不要**：ドル円などの現在値・始値・高値・安値・前日の終値・買値・売値を1ペア1行で。詳細は[TradingView 為替の節](#tradingview-為替tvfx)。
+- **TradingView 全ジャンル（tvall）※キー不要**：10ジャンル・1,270種類の項目から、`/tradingview` の画面で選んで取る。詳細は[TradingView 全ジャンルの節](#tradingview-全ジャンルtvall)。
 
 ## 統合マスター（master_unified）
 集めた全ソースを**意味の同じ項目は1列に統合**した正準スキーマ（約74列。証券コード/銘柄コード/code→「銘柄コード」のように同義語を1本化）で、**全銘柄×全期間を1枚**に埋める。出力は**Excelブック（年ごとにシートタブ）**。DBを**読むだけ**で既存テーブルは一切書き換えず、外部送信もしない。
@@ -537,6 +540,16 @@ JPXクオートは `quote.jpx.co.jp` の公式JSON APIで全約4,400銘柄を1�
 - **シート**：`TradingView_為替`。ペア・日本語名・現在値・始値・高値・安値・前日の終値・前日比・前日比(%)・買値・売値・出来高・配信元・更新時刻(日本時間)・相場日・取得時刻。
 - **配信元**：同じペアを30社ほどが配信していて値が少しずつ違う。1ペアにつき、項目がいちばんそろう配信元を1つ選び（同じなら OANDA）、`配信元` の列に出す。出来高はその配信元だけの数。
 - **株とは別**：ファイルも別で、統合マスター・`tv_screener` には入れない。決まった一括にも入れていない。
+
+## TradingView 全ジャンル（tvall）
+10ジャンル・1,270種類の項目から、取る内容を画面で選んで抽出する。画面は「集める」→「TradingView」（`/tradingview`）。キー不要。
+- **切換え**：`おすすめ`（日本株の基本／急騰・急落さがし／決算とアナリスト／世界の相場／全ジャンルの値段）、`ジャンル`（ジャンルごとにオン・オフ）、`カスタム`（1項目ずつ。3つまで覚える）。`一括オン`・`一括オフ` で全部をまとめて切り換える。
+- **全ての内容で抽出する**：選んだ内容に関係なく、10ジャンルの全部の項目を取る。株とファンドを日本だけにするか全ての国にするかを、押したあとに選ぶ。
+- **株とファンドの国**：日本・アメリカ・日本とアメリカ・全ての国。同じ会社は、主な上場先の1行だけ。
+- **ほかのジャンルの範囲**：為替は1ペアに1つの配信元（`tvfx` と同じ選び方）。先物は、いちばん近い限月をつないだもの。オプションは、もとになる銘柄を画面で指定する（既定 `SP:SPX,NASDAQ:NDX`）。社債は、まとめて取る方法が無いので入っていない。
+- **ファイル**：300万マスまでは Excel 1冊（`まとめ`・`項目の説明`・`TradingView_<ジャンル>`）。それより多いときは、ジャンルごとの CSV を入れた zip（`抽出roid君1号_tvall_<日時>.zip`）。
+- **止まったとき**：アクセス制限・停止ボタンでは、そこから先を取りに行かず、取れた分を書き出す。どこまで取れたかは `まとめ` に出る。
+- **貯める先には入れない**：`tv_screener`・統合マスターには入れない。原本の JSON も残さない（同じ中身で数GBになるため）。
 
 ## EDINET（edinet）
 金融庁 EDINET の**書類一覧API v2**（`api.edinet-fsa.go.jp/api/v2/documents.json`）で、その日に出た全書類を取る。既定オフ・要APIキー。
@@ -1850,11 +1863,11 @@ Japannext の **U-Market（DAYU）は制限値幅が東証の約2倍**（同社�
 | `core/jobs.py` | 235 | ジョブ管理。状態・ログ・進捗・失敗銘柄の保持 |
 | `core/jpcal.py` | 122 | 東京証券取引所の休場日カレンダー（外部ライブラリなし・ネット通信なし） |
 | `core/nextstep.py` | 118 | いまのDBの中身から「次にやること」を決める |
-| `core/pageguide.py` | 360 | 各ページの使い方説明。共通ヘッダーが page キーで引いて画面上部に出す |
-| `core/preferences.py` | 772 | Settings form schema, validation and safe values for client-side rendering |
-| `core/runner.py` | 702 | ジョブ実行。モードに応じて bulk / browser / local を振り分ける |
+| `core/pageguide.py` | 379 | 各ページの使い方説明。共通ヘッダーが page キーで引いて画面上部に出す |
+| `core/preferences.py` | 796 | Settings form schema, validation and safe values for client-side rendering |
+| `core/runner.py` | 832 | ジョブ実行。モードに応じて bulk / browser / local を振り分ける |
 | `core/listbatch.py` | 104 | 「ストップ高ストップ安予想 一覧」の8つの一括モードの定義 |
-| `core/settings.py` | 827 | Quant Sniper Engine PRO  /  設定・モード定義 |
+| `core/settings.py` | 857 | Quant Sniper Engine PRO  /  設定・モード定義 |
 | `core/store.py` | 1229 | SQLite 永続化層。理念3(データを失わない)と理念4(二度取りしない)の実体 |
 | `core/utils.py` | 361 | 共通ユーティリティ。正規化・数値変換・日付・待機制御 |
 | `core/version.py` | 179 | いま動いているコードがいつのものかを示す |
@@ -1864,7 +1877,7 @@ Japannext の **U-Market（DAYU）は制限値幅が東証の約2倍**（同社�
 | ファイル | 行 | 何をするか |
 |---|---:|---|
 | `core/browser.py` | 245 | Playwright のブラウザを1か所で管理する |
-| `core/bulk.py` | 6880 | 一括ダウンロード系。理念2：公式が配布しているファイルはスクレイピングせず直接取る |
+| `core/bulk.py` | 6992 | 一括ダウンロード系。理念2：公式が配布しているファイルはスクレイピングせず直接取る |
 | `core/cache.py` | 159 | 原本キャッシュ。理念4（同じものを二度取らない）を全モードで効かせる |
 | `core/chunk.py` | 420 | 大量抽出の分割保存と「続きから」 |
 | `core/extract.py` | 370 | 時系列表の抽出。読み込み済みの同じページに対して、3つの方法を順に試す |
@@ -1898,7 +1911,8 @@ Japannext の **U-Market（DAYU）は制限値幅が東証の約2倍**（同社�
 | `core/pdfparse.py` | 823 | JPX の相場表PDFを表に変換する |
 | `core/tdnet.py` | 394 | TDnet（適時開示情報閲覧サービス）自動取得モジュール |
 | `core/tvfx.py` | 156 | TradingView の為替（tvfx モード） |
-| `core/tvscan.py` | 192 | TradingView スクリーナー（tvscan モード） |
+| `core/tvall.py` | 419 | TradingView 全ジャンル（tvall モード。選んだ項目を取る） |
+| `core/tvscan.py` | 205 | TradingView スクリーナー（tvscan モード） |
 | `core/edinet.py` | 279 | EDINET の書類一覧（edinet モード） |
 | `core/estat.py` | 239 | e-Stat の統計データ（estat モード） |
 | `core/hyperliquid.py` | 224 | Hyperliquid の無期限先物の値（hyperliquid モード） |
@@ -2677,6 +2691,7 @@ python tools/db_quarantine.py scan          # 休場日/壊れた行/欠損日�
 | `tvscan_limit` | TradingView 取得上限件数 | 0で全件（上限1万） |
 | `tvfx_enabled` | TradingView 為替 | TradingView 為替モードを使えるようにする |
 | `tvfx_pairs` | TradingView 為替の通貨ペア | カンマ区切り。例 `USDJPY,EUR/JPY,ポンド円` |
+| `tvall_enabled` | TradingView 全ジャンル | 一括抽出の画面のボタンにも出す（`/tradingview` の画面はオフでも使える） |
 | `edinet_enabled` | EDINET（大量保有・TOB・自社株買い） | EDINET モードを使えるようにする |
 | `edinet_api_key` | EDINET APIキー | EDINET の API 利用登録で無料。記録に残さない |
 | `edinet_days` | EDINET 何日ぶん取るか | 今日を含む日数。既定3 |
@@ -2724,7 +2739,7 @@ python tools/db_quarantine.py scan          # 休場日/壊れた行/欠損日�
 ## API一覧（開発者向け）
 すべて `127.0.0.1:5000`・認証なし・ローカル専用。画面（HTML）を返すGETと、JSONで動くAPIがある。
 
-**画面**：`/`（＝統合ポータル。`/suite` も同じ）、`/extract`、ツール各ページ `/catalog-dl`・`/sources-dl`・`/convert-dl`・`/combine-dl`・`/assoc-dl`・`/viz-dl`・`/ml-dl`・`/ledger-dl`・`/explore`・`/stock`・`/market`、`/scrape-test`、`/fibonacci`、`/technical`、`/backtest`、`/screener`、`/watchlist`、`/errors`、`/operations`、`/health`、`/watch-log`、`/settings`、`/manual`。
+**画面**：`/`（＝統合ポータル。`/suite` も同じ）、`/extract`、`/tradingview`、ツール各ページ `/catalog-dl`・`/sources-dl`・`/convert-dl`・`/combine-dl`・`/assoc-dl`・`/viz-dl`・`/ml-dl`・`/ledger-dl`・`/explore`・`/stock`・`/market`、`/scrape-test`、`/fibonacci`、`/technical`、`/backtest`、`/screener`、`/watchlist`、`/errors`、`/operations`、`/health`、`/watch-log`、`/settings`、`/manual`。
 
 **取得・ジョブ**：`POST /api/parse-file`（銘柄ファイル解釈）、`POST /api/start`（取得開始・`options` で各モードのオプションを渡す）、`GET /api/status/<job_id>`（進捗・ログ・失敗URL）、`POST /api/stop/<job_id>`、`POST /api/retry-failed/<job_id>`、`GET /api/download/<job_id>`、`GET /api/jobs`（履歴）、`POST /api/trigger`／`GET /api/audit`（遠隔トリガーと監査）。
 

@@ -1,0 +1,46 @@
+{% extends "workspace_page.html" %}
+{% set page = "tradingview" %}{% block title %}TradingView{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='tradingview.css') }}">
+<h1>TradingView の取得内容</h1>
+
+<section class="box">
+  <div class="tv-bar">
+    <div class="tv-seg" role="group" aria-label="切換え">
+      <button type="button" data-view="preset">おすすめ</button>
+      <button type="button" data-view="genre">ジャンル</button>
+      <button type="button" data-view="custom">カスタム</button>
+    </div>
+    <div class="tv-all">
+      <button type="button" id="tv-all-on">一括オン</button>
+      <button type="button" id="tv-all-off">一括オフ</button>
+    </div>
+  </div>
+  <div id="tv-panel"></div>
+</section>
+
+<section class="box tv-run">
+  <div class="fields">
+    <label>株とファンドの国 <select id="tv-scope"></select></label>
+    <label id="tv-option-box">オプションのもとになる銘柄（カンマ区切り）
+      <input id="tv-options" spellcheck="false"></label>
+  </div>
+  <p id="tv-sum" role="status"></p>
+  <div class="actions">
+    <button type="button" class="primary" id="tv-start">選んだ内容で抽出する</button>
+    <button type="button" id="tv-start-all">全ての内容で抽出する</button>
+    <button type="button" id="tv-stop" hidden>停止</button>
+    <a class="button" id="tv-file" hidden>ファイルを受け取る</a>
+  </div>
+  <div id="tv-confirm" class="tv-confirm" hidden></div>
+  <div id="tv-progress" hidden>
+    <progress id="tv-bar" max="1" value="0"></progress>
+    <p id="tv-now"></p>
+    <pre id="tv-log" class="tv-log"></pre>
+  </div>
+  <p id="tv-msg" role="alert"></p>
+</section>
+
+<script type="application/json" id="tv-data">{{ data | tojson }}</script>
+<script src="{{ url_for('static', filename='tradingview.js') }}" defer></script>
+{% endblock %}
