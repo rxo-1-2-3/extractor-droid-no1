@@ -315,9 +315,11 @@ class TestTriggerLog:
         assert not triggerlog.status(off, is_business=biz)["enabled"]
 
     def test_ほかの取得中は追いかける時間の間は待つ(self):
-        def due(minute):
-            return scheduler.due_triggers(CFG, datetime(2026, 12, 25, 5, minute), set(), running=True, is_business=biz)[0]
-        assert due(31)["wait"] and not due(40)["wait"]
+        def due(hour, minute):
+            return scheduler.due_triggers(CFG, datetime(2026, 12, 25, hour, minute), set(), running=True,
+                                          is_business=biz)[0]
+        assert due(17, 31)["wait"] and not due(17, 40)["wait"]
+        assert due(5, 40)["wait"] and not due(8, 15)["wait"]        # 朝の「予想直前」は 8:15 まで
 
 
 class TestInterrupted:

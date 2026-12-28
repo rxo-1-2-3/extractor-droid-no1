@@ -12,9 +12,20 @@
 | 2 | 本物の TradingView から株を取る | `fetch_tvscan`（japan） | PASS：4,438行。月曜の朝に取り、相場日は金曜の 2026-12-25 |
 | 3 | 本物の TradingView から為替を取る | `fetch_tvfx`（既定の5ペア） | PASS：5ペアとも全部の列に値（配信元は OANDA） |
 | 4 | 肥し（tamete PR 16）で、2と3の Excel を読む | PR 16 の `extract_files`・`extract_glossary` に渡す（DBなし） | PASS：始値・高値・安値は値段として読む。相場日は値は読めるが、説明は「不明」と出る。株価(日足)には入らない |
-| 5 | 全テスト | 4つに分けて同時に実行 | 2,163 passed・8 skipped・1 failed。失敗は `test_同時に2回起動しても1つ`（KI-31・時々落ちる）。単体で3回動かして3回 PASS。main（PR 181 まで）を取り込んだあと流し直して 2,190 passed・8 skipped・失敗なし |
+| 5 | 全テスト | 4つに分けて同時に実行 | 2,163 passed・8 skipped・1 failed。失敗は `test_同時に2回起動しても1つ`（KI-31・時々落ちる）。単体で3回動かして3回 PASS。main（PR 178・181 まで）を取り込んだあと流し直して 2,202 passed・8 skipped・失敗なし |
 | 6 | 画面（`/extract`）でスイッチを入れるとボタンが出て、押すと5ペアの Excel ができる。スイッチを入れる前はボタンが無い | 起動してブラウザ（Chromium）で操作 | PASS |
 | 7 | Windows の実機 | — | NOT TESTED |
+
+## 2026-12-28（仲良し君用の自動取得のボタン・朝の追いかけ・KI-47）・Linux
+
+| # | 内容 | 方法 | 結果 |
+|---|---|---|---|
+| 1 | ボタンで入る予定・外れる予定・残る予定・朝 8:15 までの追いかけ | `tests/test_stop_plan_button.py` | PASS |
+| 2 | 画面（幅1280・390）で押して、予定と時刻の欄が変わる | Chromium。設定は一時ファイル | PASS（画面のエラー・横のはみ出しなし） |
+| 3 | 仲良し君との取り決め | `tests/test_nakayoshi_contract.py`（変えていない） | PASS |
+| 4 | 仕様書とコードの照合 | `tools/factcheck.py` | PASS（236/236） |
+| 5 | 全テスト | `python -m pytest -q -n 4`。起動の試験（`test_launcher_e2e.py`）は別に流した | 2,171 合格・9 飛ばし・不合格なし（PR #181 までの main と合わせたあと）。起動の試験も合格 |
+| 6 | Windows の実機・本物の取得先 | — | NOT TESTED（T-29） |
 
 ## 2026-12-28（株探に断られたら止める：KI-46）・Linux
 

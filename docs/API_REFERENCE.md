@@ -3,7 +3,7 @@
 > 基準: main `f9b8a62`（2026-12-13 時点）。この資料は、コードと SPEC_PROMPT.md から機械的に作った一覧です。
 
 
-本体（`app.py`、Flask）の口は **147本**。すべて `http://127.0.0.1:5000`（この端末だけ）で受ける。認証は無い（理念：ローカル専用）。
+本体（`app.py`、Flask）の口は **148本**。すべて `http://127.0.0.1:5000`（この端末だけ）で受ける。認証は無い（理念：ローカル専用）。
 
 
 - 返事は JSON（画面は HTML）。失敗は `{"error": "…"}` と 4xx。
@@ -130,6 +130,7 @@
 | `/api/screener/fields` | GET | なし | 条件に使える項目と演算子の一覧。 |
 | `/api/screener/run` | POST | JSON（本文） | 条件をすべて満たす銘柄を返す（AND）。 |
 | `/api/settings/backup` | GET | なし | 設定（settings.json）をファイルで持ち出す |
+| `/api/stop-plan` | POST | なし | 「仲良し君用の自動取得を入れる」。朝5:30の `batch_stop_pre` と夕方17:30の `batch_stop` を `trigger_plan` に入れ、自動トリガーをオンにし、`batch`（一括抽出）の時刻を外す。ほかの予定は残す |
 | `/api/tne` | GET | なし | 受け渡しフォルダ T_N_E の場所（`root`）・あるか（`exists`）・保存するか（`enabled`）・抽出ロイド君out の場所（`out`） |
 | `/api/tne/setup` | POST | なし | 「セット」。T_N_E と 抽出ロイド君in・抽出ロイド君out/Raw を作る（あるものは触らない）。作れなければ 400 |
 | `/api/settings/migrate` | POST | JSON（本文） | 古い設定を今の形に移す |
