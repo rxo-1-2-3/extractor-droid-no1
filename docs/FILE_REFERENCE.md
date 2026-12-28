@@ -4,7 +4,7 @@
 > 2026-12-20：main `b029dda` までの変更（PR #152〜#159）と、この同期で足したテストに合わせて数を直した。
 
 
-配布される（Git で管理している）ファイルは **391個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
+配布される（Git で管理している）ファイルは **393個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
 
 
 - 役割は SPEC_PROMPT.md 4-1 の説明を写したもの。主な処理は、そのファイルのトップレベルの関数・クラス名（`_` で始まる内部用は除く）。関係は import・テンプレート・`url_for` から数えたもの（動的な import は数えていない）。
@@ -143,6 +143,7 @@
 | `core/ticksize.py` | 呼値の単位（ティックサイズ）と、ストップ値段の丸め。 | `tick`、`round_up`、`round_down`、`is_on_tick`、`parse_topix_weight`、`kind_of`、`fetch_segments` | 使う: `core/bulk.py`<br>使われる: `core/bulk.py`、`core/limitexpand.py`、`tests/test_ticksize.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/tne.py` | 受け渡しフォルダ T_N_E（3つのツール共通）への保存。原本を T_N_E/抽出ロイド君out/Raw/<日付>原本、表を <日付>加工 に写す（output/ は残す。同じドライブならハードリンク）。セット（フォルダ作成） | `desktop`、`root`、`enabled`、`active`、`out_root`、`day_dir`、`setup`、`place` ほか1 | 使う: `core/settings.py`<br>使われる: `app.py`、`cli.py`、`core/manifest.py`、`tests/conftest.py`、`tests/test_tne.py` | 出力のファイル名・シート名・列名は仲良し君が読む。変えない（足すときは別名で） | 使用中 |
 | `core/tvscan.py` | TradingViewスクリーナー（tvscan）。scanner.tradingview.com/<市場>/scan にJSON POSTし全銘柄×任意指標を取得。TSE:コードを分解し列を日本語化。SSRF検証・1.5秒ゲート・429/403停止。キー不要 | `fetch_tvscan` | 使う: `core/bulk.py`、`core/store.py`<br>使われる: `core/bulk.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
+| `core/tvfx.py` | TradingView の為替（tvfx）。選んだ通貨ペアの今の値を1ペア1行で。配信元は項目がいちばんそろうものを選ぶ。DBには書かない | `fetch_tvfx`、`parse_pairs`、`choose` | 使う: `core/bulk.py`、`core/manifest.py`、`core/tvscan.py`<br>使われる: `core/bulk.py`、`tests/test_tradingview.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/twolevel.py` | 2段見出しの配布Excelを、1行の列名にほどく。 | `clean_label`、`find_header_rows`、`build_names`、`unfold`、`is_code_column`、`tidy_name`、`to_number`、`numeric_columns` ほか5 | 使う: `core/utils.py`<br>使われる: `core/bulk.py`、`core/jpxpairrows.py`、`core/merge.py`、`core/runner.py`、`tests/test_jpx_pair_rows.py`、`tests/test_kabutan_layout.py`、`tests/test_log_fixes_20261212.py`、`tests/test_nakayoshi_contract.py` ほか2 | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/unified.py` | 統合マスター。全ソースを正準スキーマ(約74列・同義語統合)1枚に突き合わせ。固定信用度優先表で機械裁定しJPX由来は上書き保護・JPX印セル着色。Excel年別シート出力。DB読取のみ・既存DB不変 | `build_rows`、`run` | 使う: `core/settings.py`、`core/store.py`<br>使われる: `core/runner.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/utils.py` | コード整形・数値変換・日付・営業日・待ち時間・シート名 | `excel_kind`、`read_excel_frames`、`read_excel_bytes`、`normalize_ticker`、`normalize_list`、`bare_code`、`to_num`、`parse_jp_date` ほか17 | 使う: `core/settings.py`<br>使われる: `app.py`、`cli.py`、`core/acquisition_presets.py`、`core/browser.py`、`core/bulk.py`、`core/bysite.py`、`core/cache.py`、`core/catalog.py` ほか36 | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
@@ -395,6 +396,7 @@
 | `tests/test_reuse_resume.py` | 原本の再利用・分割保存・続きからを、実際の抽出ループの中で確かめる。 | `make_job`、`run`、`text`、`rawdir`、`TestReuseRaw`、`TestResume`、`TestChunkInLoop`、`TestFieldsInLoop` | 使う: `core/bulk.py`、`core/cache.py`、`core/chunk.py`、`core/exporter.py`、`core/jpxquote.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_result_json.py` | 結果の1行（--result-json）と、取得記録の版・sha256（通信しない）。 | — | 使う: `cli.py`、`core/manifest.py`、`core/runner.py`、`core/version.py` | — | 使用中 |
 | `tests/test_yminute.py` | Yahoo 1分足と cli.py minute（通信しない）。 | — | 使う: `cli.py`、`core/yminute.py`、`core/ychart.py` | — | 使用中 |
+| `tests/test_tradingview.py` | TradingView の株（列の並び・相場日・貯める日付）と為替（ペアの読み方・配信元の選び方・失敗の記録）。通信しない。 | — | 使う: `core/tvscan.py`、`core/tvfx.py`、`core/bulk.py`、`core/jobs.py`、`core/manifest.py`、`core/store.py` | — | 使用中 |
 | `tests/test_runticket.py` | 統合運転の札がある間、予約の取得を見送る（通信しない）。 | — | 使う: `app.py`、`cli.py`、`core/runticket.py`、`core/triggerlog.py` | — | 使用中 |
 | `tests/test_stop_plan_button.py` | 「仲良し君用の自動取得を入れる」と、朝の予定を 8:15 まで追いかける動き（通信しない）。 | — | 使う: `app.py`、`core/scheduler.py`、`core/settings.py`、`core/triggerlog.py` | — | 使用中 |
 | `tests/test_scheduler.py` | 自動トリガーと銘柄マスター月次更新の判断（core/scheduler.py）。 | `biz`、`due`、`TestParseHhmm`、`TestDueTriggers`、`TestDueMonthly`、`TestPruneFired`、`TestNextRunAt` | 使う: `core/scheduler.py` | テストを変えたら TEST_REPORT | テスト |

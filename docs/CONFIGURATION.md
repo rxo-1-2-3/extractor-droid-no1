@@ -3,7 +3,7 @@
 > 基準: main `f9b8a62`（2026-12-13 時点）。この資料は、コードと SPEC_PROMPT.md から機械的に作った一覧です。
 
 
-設定は `settings.json`（無ければ初期値）。画面はヘッダーの「設定」（`/settings`）。項目は **192個**。
+設定は `settings.json`（無ければ初期値）。画面はヘッダーの「設定」（`/settings`）。項目は **194個**。
 秘密（APIキー・パスワード・Webhook・Cookie）は画面に値を出さず、この資料にも載せない。
 
 
@@ -57,6 +57,7 @@
 | `alphav_enabled` |  | `False` | Alpha Vantage のAPIを使えるようにします。別途 alphavantage_api_key が要ります。 |
 | `massive_enabled` |  | `False` | Massive のAPIを使えるようにします。別途 massive_api_key が要ります。 |
 | `tvscan_enabled` |  | `False` | TradingViewのスクリーナーを使えるようにします。 |
+| `tvfx_enabled` |  | `False` | TradingViewから為替（ドル円など）の値を取るモードを使えるようにします。株のスクリーナーとは別のファイルに出します。 |
 | `edinet_enabled` |  | `False` | 金融庁EDINETの書類一覧（大量保有・TOB・自社株買いなど）を使えるようにします。別途 edinet_api_key が要ります（EDINET の API 利用登録で無料）。 |
 | `estat_enabled` |  | `False` | e-Stat（政府統計の総合窓口）のAPIを使えるようにします。別途 estat_app_id が要ります（e-Stat の API 利用登録で無料）。 |
 | `hyperliquid_enabled` |  | `False` | Hyperliquid の公開APIで、夜間・土日も動く無期限先物の値を見ます。値を見るだけで、売買はしません。キーは要りません。 |
@@ -104,6 +105,7 @@
 | `tvscan_market` | TradingView 対象市場 | `"japan"` | TradingViewのスクリーナーで見る市場。japan、america など、scanner.tradingview.com の市場スラッグを入れます。 |
 | `tvscan_columns` | TradingView 取得する列 | `（空）` | 取得する列をカンマ区切りで指定します。空なら既定の列。列名はTradingViewのスクリーナーの呼び名に合わせます。 |
 | `tvscan_limit` | TradingView 取得上限件数 | `0` | 何件まで取るか。0 で全件（上限1万件）。 |
+| `tvfx_pairs` | TradingView 為替の通貨ペア | `"USDJPY,EURJPY,GBPJPY,AUDJPY,EURUSD"` | 取る通貨ペアをカンマ区切りで。USDJPY・USD/JPY・ドル円 のどれでも書けます。 |
 | `jpx_extra_files` | JPXで追加取得する配布ファイル | `[]` | JPXのページから追加で落としたい配布ファイル。[["シート名","ページURL","ファイル名の形"], …] の形で書きます。 |
 | `jpx_extra_html` | JPXで追加取得するHTML表 | `[]` | JPXのページに表として載っているものを追加で取ります。[["シート名","ページURL"], …] の形です。 |
 | `jpx_browser_pages` | JS描画のJPXページも取る | `True` | JavaScriptで描かれるJPXのページ（売買代金ランキングなど）を、ブラウザを起動して取ります。切ると取れない表があります。 |

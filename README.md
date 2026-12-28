@@ -404,6 +404,7 @@ T_N_E/
 | PTSまとめ | DB内 | 各PTSの取得データを1枚に（Japannext/ODX/JapanAlternativeX） |
 | 統合マスター | DB内 | 全銘柄×全期間を正準スキーマ1枚に統合。JPX最優先・JPX印・年別シート（下記） |
 | TradingViewスクリーナー | scanner.tradingview.com | 対象市場の全銘柄×任意指標を公開スクリーナーから一括JSON取得。キー不要（下記） |
+| TradingView 為替 | scanner.tradingview.com | ドル円などの現在値・始値・高値・安値・前日の終値・買値・売値を1ペア1行で。キー不要（下記） |
 | EDINET（大量保有・TOB・自社株買い） | api.edinet-fsa.go.jp | 金融庁の書類一覧API。大量保有・公開買付・自己株券買付状況報告書を日付ごとに一覧。要APIキー（無料・下記） |
 | e-Stat（国の統計） | api.e-stat.go.jp | 政府統計の総合窓口のAPI。指定した統計表（既定：消費者物価指数）を表に。要アプリケーションID（無料・下記） |
 | Hyperliquid（夜間・土日の先物の値） | api.hyperliquid.xyz | 日経225・キオクシアなどの無期限先物（ドル建て・24時間）の値と足。値を見るだけ・キー不要（下記） |
@@ -413,7 +414,7 @@ T_N_E/
 JPXクオートは `quote.jpx.co.jp` の公式JSON APIで全約4,400銘柄を1系統取得し指標DB(indicators)へ保存。画面の金色ボタン「JPXクオート一括を取得（ワンクリック）」でも実行できる。
 
 ## 全モード詳細リファレンス
-取得モードは全68個（一覧は [FEATURES](docs/FEATURES.md)）。この節に無いもの（統合マスター・EDINET・e-Stat・Hyperliquid など）は、それぞれの節を見る。各モードは「取得モード」の選択と、画面のチェック項目・設定で動く。**要コード**＝証券コードの入力/ファイルが要る。**既定オフ**＝詳細設定のスイッチを入れると選べる。出力は特記なければ `output/` に xlsx（設定で CSV/JSON/Parquet も可）。
+取得モードは全69個（一覧は [FEATURES](docs/FEATURES.md)）。この節に無いもの（統合マスター・EDINET・e-Stat・Hyperliquid・TradingView 為替 など）は、それぞれの節を見る。各モードは「取得モード」の選択と、画面のチェック項目・設定で動く。**要コード**＝証券コードの入力/ファイルが要る。**既定オフ**＝詳細設定のスイッチを入れると選べる。出力は特記なければ `output/` に xlsx（設定で CSV/JSON/Parquet も可）。
 
 ### 一括（自動連鎖）
 - **一括抽出（batch）**：公式・PTS・地方・HTML統計・ニュース・立会外・値幅・まとめ・特徴量まで、オンになっている取得先を順に全部取り、まとめとDB書き出しまで自動。項目はチェックで選べる。
@@ -510,6 +511,7 @@ JPXクオートは `quote.jpx.co.jp` の公式JSON APIで全約4,400銘柄を1�
 - **EDINET（edinet）※既定オフ・要APIキー**：金融庁 EDINET の書類一覧API。大量保有・公開買付・自己株買付の書類を日付ごとに一覧。詳細は[EDINETの節](#edinetedinet)。
 - **e-Stat（estat）※既定オフ・要アプリケーションID**：政府統計の総合窓口の API から、設定に書いた統計表を取る。詳細は[e-Statの節](#e-statestat)。
 - **Hyperliquid（hyperliquid）※既定オフ・キー不要**：日経225・キオクシアなどの無期限先物（ドル建て・24時間）の値と足を見るだけ。詳細は[Hyperliquidの節](#hyperliquidhyperliquid)。
+- **TradingView 為替（tvfx）※既定オフ・キー不要**：ドル円などの現在値・始値・高値・安値・前日の終値・買値・売値を1ペア1行で。詳細は[TradingView 為替の節](#tradingview-為替tvfx)。
 
 ## 統合マスター（master_unified）
 集めた全ソースを**意味の同じ項目は1列に統合**した正準スキーマ（約74列。証券コード/銘柄コード/code→「銘柄コード」のように同義語を1本化）で、**全銘柄×全期間を1枚**に埋める。出力は**Excelブック（年ごとにシートタブ）**。DBを**読むだけ**で既存テーブルは一切書き換えず、外部送信もしない。
@@ -523,10 +525,18 @@ JPXクオートは `quote.jpx.co.jp` の公式JSON APIで全約4,400銘柄を1�
 ## TradingViewスクリーナー（tvscan）
 `scanner.tradingview.com/<市場>/scan` の**公開スクリーナーAPI**にJSON POSTし、対象市場の**全銘柄×任意指標**を一括取得する。キー不要・遅延/公開値のみ。
 - **リクエスト**：`{columns, range:[0,上限], sort}` を送信。レスポンス `{"data":[{"s":"TSE:7203","d":[列値...]}],"totalCount":N}` を列と位置対応で表化。
-- **列は自由**：`tvscan_columns`（カンマ区切り）でTradingViewのスクリーナー列名を指定。空なら既定13列（`name,description,close,change,change_abs,volume,market_cap_basic,price_earnings_ttm,price_book_fq,earnings_per_share_basic_ttm,dividends_yield_current,sector,industry`）で日本語ヘッダ付き。
+- **列は自由**：`tvscan_columns`（カンマ区切り）でTradingViewのスクリーナー列名を指定。空なら既定16列（`name,description,close,change,change_abs,volume,market_cap_basic,price_earnings_ttm,price_book_fq,earnings_per_share_basic_ttm,dividends_yield_current,sector,industry,open,high,low`）で日本語ヘッダ付き。列を足すときは最後に足し、今の列の名前と順番は変えない。
+- **相場日**：いちばん右の列に、銘柄ごとの相場の日（`time_business_day`）を付ける。`tv_screener` に貯める日付も、取った日ではなくこの相場日（土日に取っても金曜の値は金曜の日付）。商いが無かった銘柄は、最後に値が付いた日になる。
 - **市場**：`tvscan_market`（既定 `japan`。`america` 等に変更可）。`TSE:`接頭辞は証券コード/市場に自動分解。
 - **上限**：`tvscan_limit`（0＝全件・上限1万）。SSRF検証・ホスト別1.5秒ゲート・429/403停止・原本JSON保存。
 - 列名が不正だと全体が空になるため、空結果時は列指定を見直す。
+
+## TradingView 為替（tvfx）
+株のスクリーナーと同じ公開APIの**為替**（`scanner.tradingview.com/forex/scan`）から、選んだ通貨ペアの値を1ペア1行で取る。既定オフ・キー不要。通信は1回。
+- **ペア**：`tvfx_pairs`（既定 `USDJPY,EURJPY,GBPJPY,AUDJPY,EURUSD`）。`USDJPY`・`USD/JPY`・`ドル円` のどれでも書ける。見つからないペアは「失敗」として記録に残す。
+- **シート**：`TradingView_為替`。ペア・日本語名・現在値・始値・高値・安値・前日の終値・前日比・前日比(%)・買値・売値・出来高・配信元・更新時刻(日本時間)・相場日・取得時刻。
+- **配信元**：同じペアを30社ほどが配信していて値が少しずつ違う。1ペアにつき、項目がいちばんそろう配信元を1つ選び（同じなら OANDA）、`配信元` の列に出す。出来高はその配信元だけの数。
+- **株とは別**：ファイルも別で、統合マスター・`tv_screener` には入れない。決まった一括にも入れていない。
 
 ## EDINET（edinet）
 金融庁 EDINET の**書類一覧API v2**（`api.edinet-fsa.go.jp/api/v2/documents.json`）で、その日に出た全書類を取る。既定オフ・要APIキー。
@@ -1887,7 +1897,8 @@ Japannext の **U-Market（DAYU）は制限値幅が東証の約2倍**（同社�
 | `core/pdfconvert.py` | 477 | PDF を自動で表に変換する（スプレッドシート／Excel 化） |
 | `core/pdfparse.py` | 823 | JPX の相場表PDFを表に変換する |
 | `core/tdnet.py` | 394 | TDnet（適時開示情報閲覧サービス）自動取得モジュール |
-| `core/tvscan.py` | 155 | TradingView スクリーナー（tvscan モード） |
+| `core/tvfx.py` | 156 | TradingView の為替（tvfx モード） |
+| `core/tvscan.py` | 192 | TradingView スクリーナー（tvscan モード） |
 | `core/edinet.py` | 279 | EDINET の書類一覧（edinet モード） |
 | `core/estat.py` | 239 | e-Stat の統計データ（estat モード） |
 | `core/hyperliquid.py` | 224 | Hyperliquid の無期限先物の値（hyperliquid モード） |
@@ -2664,6 +2675,8 @@ python tools/db_quarantine.py scan          # 休場日/壊れた行/欠損日�
 | `tvscan_market` | TradingView 対象市場 | `japan`、`america` など市場スラッグ |
 | `tvscan_columns` | TradingView 取得する列 | カンマ区切り。空なら既定の列 |
 | `tvscan_limit` | TradingView 取得上限件数 | 0で全件（上限1万） |
+| `tvfx_enabled` | TradingView 為替 | TradingView 為替モードを使えるようにする |
+| `tvfx_pairs` | TradingView 為替の通貨ペア | カンマ区切り。例 `USDJPY,EUR/JPY,ポンド円` |
 | `edinet_enabled` | EDINET（大量保有・TOB・自社株買い） | EDINET モードを使えるようにする |
 | `edinet_api_key` | EDINET APIキー | EDINET の API 利用登録で無料。記録に残さない |
 | `edinet_days` | EDINET 何日ぶん取るか | 今日を含む日数。既定3 |

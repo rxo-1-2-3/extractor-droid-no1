@@ -146,6 +146,7 @@ LABELS = {
     "tvscan_market": "TradingView 対象市場",
     "tvscan_columns": "TradingView 取得する列",
     "tvscan_limit": "TradingView 取得上限件数",
+    "tvfx_pairs": "TradingView 為替の通貨ペア",
     "jpx_extra_files": "JPXで追加取得する配布ファイル",
     "jpx_extra_html": "JPXで追加取得するHTML表",
     "jpx_browser_pages": "JS描画のJPXページも取る",
@@ -305,6 +306,9 @@ HELP = {
                       "別途 alphavantage_api_key が要ります。",
     "massive_enabled": "Massive のAPIを使えるようにします。別途 massive_api_key が要ります。",
     "tvscan_enabled": "TradingViewのスクリーナーを使えるようにします。",
+    "tvfx_enabled": "TradingViewから為替（ドル円など）の値を取るモードを使えるようにします。"
+                    "株のスクリーナーとは別のファイルに出します。",
+    "tvfx_pairs": "取る通貨ペアをカンマ区切りで。USDJPY・USD/JPY・ドル円 のどれでも書けます。",
     "edinet_enabled": "金融庁EDINETの書類一覧（大量保有・TOB・自社株買いなど）を使えるようにします。"
                       "別途 edinet_api_key が要ります（EDINET の API 利用登録で無料）。",
     "edinet_api_key": "EDINET の API 利用登録で取れるキー（無料）。ログ・取得記録には残しません。",

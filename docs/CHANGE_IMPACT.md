@@ -4,6 +4,18 @@
 
 変更のたびに1件書く。書き方は [PROJECT_RULES](PROJECT_RULES.md)。
 
+## 2026-12-28 TradingView の始値・高値・安値と相場日、為替（tvfx）
+
+| 項目 | 内容 |
+|---|---|
+| 変えたもの | 新規：`core/tvfx.py`・`tests/test_tradingview.py`。変更：`core/tvscan.py`・`core/bulk.py`（振り分け表と `_save_raw` の引数1つ）・`core/settings.py`・`core/preferences.py`・`templates/index.html`・`tools/audit_sources.py`・資料 |
+| DB | 構造は変えない。`tv_screener` の `date` が、取った日から銘柄ごとの相場日になる。前に貯めた行は直さない・消さない。為替はDBに入れない |
+| 設定 | `tvfx_enabled`（既定オフ）・`tvfx_pairs` を足した |
+| 仲良し君・erume | TradingView のシートは読んでいない（2026-12-28 にコードで確認） |
+| 肥し | シート `TradingView` の右に4列増える。列は名前で読むので、今の列の読み方は同じ |
+| 取得先 | 株は1回のまま。為替は押したときに1回だけ |
+| 一括 | 為替は決まった一括に入れていない。「カスタム一括」で選べるだけ |
+
 ## 2026-12-28 仲良し君用の自動取得のボタンと、朝の追いかけ（KI-47）
 | 項目 | 内容 |
 |---|---|

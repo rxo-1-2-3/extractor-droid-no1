@@ -10,11 +10,11 @@
 | 版 | 1.0.0（`core/version.py`）。資料の管理は 2026-12-13 から（初期ベースライン） |
 | main | PR #171 まで（2026-12-26。一覧のボタンと自動抽出は PR #165、更新待ちの取り直しとエラーの中身の表示は PR #168、その見込みの時刻の直しは PR #169。いつもと違う中身の見分けは PR #170。資料の基準は `e2a0b50`、#152 以降の分は 2026-12-20・12-23・12-24 に反映） |
 | 開いている PR | #134「Feat/remote contract v2」・#63「feat(jasdec): 外国人保有制限銘柄(JASDEC)モードを追加（既定オフ）」・#62「統合画面の修正と設定・フィボナッチの分離」（どれも未マージ・中身は未確認。2026-12-20 に GitHub で確認） |
-| 取得モード | 68個（[FEATURES](FEATURES.md)） |
+| 取得モード | 69個（[FEATURES](FEATURES.md)） |
 | 画面の口・API | 画面41・API 148本（[SCREEN_REFERENCE](SCREEN_REFERENCE.md)・[API_REFERENCE](API_REFERENCE.md)） |
-| 設定 | 192項目（[CONFIGURATION](CONFIGURATION.md)） |
-| ファイル | 配布391個（Python 233個。docs/ の40個を含む）（[FILE_REFERENCE](FILE_REFERENCE.md)） |
-| テスト | 2026-12-28（株探に断られたら止める）：2,168 合格・9 飛ばし・不合格なし（起動まわりの3本は分けて流した。[TEST_REPORT](TEST_REPORT.md)） |
+| 設定 | 194項目（[CONFIGURATION](CONFIGURATION.md)） |
+| ファイル | 配布393個（Python 235個。docs/ の40個を含む）（[FILE_REFERENCE](FILE_REFERENCE.md)） |
+| テスト | 2026-12-28（TradingView の列と為替・PR 178・181 までを取り込んだあと）：2,202 合格・8 飛ばし・不合格なし（[TEST_REPORT](TEST_REPORT.md)） |
 | 照合（factcheck） | 2026-12-24：234/234 合格 |
 | Windows 実機 | この調査では確かめられない（BLOCKED）。利用者の報告では、2026-12-13 に「JPX株価情報・JPXクオート一括・JPXクオート詳細が動いた」 |
 
