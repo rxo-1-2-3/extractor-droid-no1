@@ -15,9 +15,11 @@ trigger_catchup_min 分までは追いかけて動かす」ようにしている
 from datetime import date, datetime, timedelta
 
 CATCHUP_MIN = 10          # 既定の追いかけ時間（分）。設定 trigger_catchup_min で変えられる
-# 朝の「予想直前」を追いかける終わりの時刻。取得は7分ほどかかり（2026-12-25 の実績）、
-# 仲良し君が当日の予想に使えるのは 8:30 までに終わった取得なので、その15分前にする
-PRE_CHASE_UNTIL = (8, 15)
+# 仲良し君用の2本を追いかける終わりの時刻（trigger_catchup_min より長く追いかける）。
+#   朝  … 取得は7分ほど（2026-12-25 の実績）。当日の予想に使えるのは 8:30 までに終わった分
+#   夕方 … 取得は2時間10分ほど。仲良し君の答え合わせは 22:20 まで待つ。15:50 に始まる
+#          「一覧 大引け」（更新されたら自動で抽出）が 17:30 にまだ動いていることがあるため
+CHASE_UNTIL = {"batch_stop_pre": (8, 15), "batch_stop": (20, 0)}
 MONTHLY_DAY_MAX = 28      # 月末のずれを避けるため28日までに丸める
 
 
@@ -52,13 +54,11 @@ def _catchup(cfg):
 def _catchup_for(cfg, mode, hm):
     """その予定を追いかける時間（分）。
 
-    朝の「ストップ予想 予想直前」だけは PRE_CHASE_UNTIL まで追いかける。PCの起動が遅れた朝も、
-    予想に間に合ううちは取るため。ほかの予定は trigger_catchup_min のまま。
+    仲良し君用の2本だけは CHASE_UNTIL まで追いかける。PCの起動が遅れた・ほかの取得が長引いた日も、
+    間に合ううちは取るため。ほかの予定は trigger_catchup_min のまま。
     """
-    base = _catchup(cfg)
-    if mode != "batch_stop_pre":
-        return base
-    return max(base, PRE_CHASE_UNTIL[0] * 60 + PRE_CHASE_UNTIL[1] - (hm[0] * 60 + hm[1]))
+    base, until = _catchup(cfg), CHASE_UNTIL.get(mode)
+    return max(base, until[0] * 60 + until[1] - (hm[0] * 60 + hm[1])) if until else base
 
 
 # 仲良し君（ストップ高・安の予想）が読む2本。画面の「仲良し君用の自動取得を入れる」が入れる。
