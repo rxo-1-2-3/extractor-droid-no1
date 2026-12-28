@@ -16,7 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from core import bulk, jpxquote
+from core import bulk, chunk, jpxquote, manifest
 
 FIXTURE = (Path(__file__).parent / "fixtures" / "jpx_quote_1301.json").read_text(encoding="utf-8")
 
@@ -300,6 +300,62 @@ class TestOddResponses(unittest.TestCase):
             jpxquote.fetch_jpxquote(job)
         self.assertTrue(any("で停止" in m for _l, m in job.logs))
         self.assertLessEqual(job.done, 1)
+
+
+class TestNoneStreak(unittest.TestCase):
+    """断りも「該当なし」の形で返る。続いたら止め、次回にやり直せるようにする（KI-04）。"""
+
+    NONE = json.dumps({"section1": {"data": {}, "hitcount": 0, "status": 0}, "status": 0})
+
+    def _run(self, tickers, none_codes):
+        """none_codes の銘柄だけ該当なしを返す。(シート, ジョブ, 取りに行った数, 済みにした銘柄, 失敗の記録)"""
+        calls, done, failed = [], [], []
+
+        def fake_fetch(url, timeout=30, max_hops=4, headers=None):
+            if "alertmessage.aspx" in url:
+                return b'{"status":0,"message":""}'
+            code = url.split("qcode=")[1][:4]
+            calls.append(code)
+            return (self.NONE if code in none_codes else FIXTURE).encode("utf-8")
+
+        real_done = chunk.Splitter.done
+        with patch.object(bulk, "fetch_public_url", fake_fetch), \
+             patch.object(bulk, "_save_raw", lambda *a, **k: ""), \
+             patch.object(chunk.Splitter, "done",
+                          lambda sp, code, buffers=None: done.append(code) or real_done(sp, code, buffers)), \
+             patch.object(manifest, "failed", lambda sheet, **k: failed.append(sheet)), \
+             patch("time.sleep", lambda s: None):
+            job = make_job(tickers, resume_enabled=False)
+            sheets = jpxquote.fetch_jpxquote(job)
+        return sheets, job, calls, done, failed
+
+    def test_最初から断られたら20銘柄で止める(self):
+        codes = [str(c) for c in range(1301, 1401)]
+        _s, job, calls, done, failed = self._run(codes, set(codes))
+        self.assertEqual(len(calls), 20)
+        self.assertEqual(done, [])                       # 次回にやり直せる
+        self.assertIn("JPX株価_連続該当なし", failed)
+        self.assertTrue(any(lv == "error" and "続けて該当なし" in m for lv, m in job.logs))
+
+    def test_途中から断られても止まり取れた分は残る(self):
+        codes = [str(c) for c in range(1301, 1401)]
+        sheets, _j, calls, done, _f = self._run(codes, set(codes[30:]))
+        self.assertEqual(len(calls), 50)
+        self.assertEqual(done, codes[:30])
+        self.assertEqual(len(sheets["JPX株価_現在値"]), 30)
+
+    def test_ばらばらの該当なしでは止まらない(self):
+        codes = [str(c) for c in range(1301, 1361)]
+        none = set(codes[5:24]) | set(codes[40:59])      # 19銘柄ずつ
+        sheets, _j, calls, done, failed = self._run(codes, none)
+        self.assertEqual(len(calls), 60)
+        self.assertEqual(sorted(done), codes)
+        self.assertEqual(len(sheets["JPX株価_現在値"]), 22)
+        self.assertNotIn("JPX株価_連続該当なし", failed)
+
+    def test_最後が該当なしで終わっても済みにする(self):
+        _s, _j, _c, done, _f = self._run(["1301", "1302", "1303"], {"1302", "1303"})
+        self.assertEqual(done, ["1301", "1302", "1303"])
 
 
 class TestDateFilter(unittest.TestCase):

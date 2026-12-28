@@ -235,9 +235,10 @@ def tidy(df):
     if hi is None:
         return df
 
-    top = [str(v).strip() for v in df.iloc[hi].tolist()]
+    # 空欄は None のことも NaN のこともある（pandas の版で違う）。None を "None" という列名にしない
+    top = ["" if pd.isna(v) else str(v).strip() for v in df.iloc[hi].tolist()]
     sub_row = hi + 1
-    sub = ([str(v).strip() for v in df.iloc[sub_row].tolist()]
+    sub = (["" if pd.isna(v) else str(v).strip() for v in df.iloc[sub_row].tolist()]
            if sub_row < len(df) else [])
     # 下段が内訳かどうか：「数量」「金額」「前週比」が並んでいるか
     is_sub = sum(1 for v in sub if v in ("数量", "金額", "前週比", "前週比(%)")) >= 3

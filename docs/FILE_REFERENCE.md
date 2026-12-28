@@ -4,7 +4,7 @@
 > 2026-12-20：main `b029dda` までの変更（PR #152〜#159）と、この同期で足したテストに合わせて数を直した。
 
 
-配布される（Git で管理している）ファイルは **390個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
+配布される（Git で管理している）ファイルは **391個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
 
 
 - 役割は SPEC_PROMPT.md 4-1 の説明を写したもの。主な処理は、そのファイルのトップレベルの関数・クラス名（`_` で始まる内部用は除く）。関係は import・テンプレート・`url_for` から数えたもの（動的な import は数えていない）。
@@ -342,7 +342,7 @@
 | `tests/test_ewave.py` | エリオット波動＋マーケットストラクチャの判定（core/ewave.py）。 | `bars`、`textbook_impulse`、`TestZigzag`、`TestDow`、`TestRatios`、`TestImpulseRules`、`TestTruncation`、`TestCorrective` ほか10 | 使う: `core/elliott.py`、`core/ewave.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_ewave_vs_pine.py` | Pine版との突き合わせ道具。 | `TestLoad`、`TestColumns`、`TestConfig`、`TestCompare`、`TestMain` | 使う: `tools/ewave_vs_pine.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_exdaily.py` | 福証・札証の日報の相場表、札証の月間相場表、SQ履歴の詰まった見出し、大きく離した字の見出し、札証の日報の索引でいちばん新しい日を選ぶこと（見本のPDFはテストの中で作る）。 | `test_日報の相場表を1銘柄1行で読む` ほか5 | 使う: `core/exdaily.py`、`core/pdflayout.py`、`core/bulk.py` | テストを変えたら TEST_REPORT | テスト |
-| `tests/test_exporter_limits.py` | Excelの行上限を超えたときに行を落とさないこと。 | `TestSplitRows`、`TestExportWritesEverything` | 使う: `core/exporter.py` | テストを変えたら TEST_REPORT | テスト |
+| `tests/test_exporter_limits.py` | Excelの行上限を超えたときに行を落とさないこと。 | `TestSplitRows`、`TestExportWritesEverything`、`TestManySheets` | 使う: `core/exporter.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_exstats_pdf.py` | 表が無いページは、中身をPDFで配っている。 | `job`、`TestFilesOnPage`、`TestExstatsFiles`、`TestExstatsPdf`、`TestPageNothing` | 使う: `core/bulk.py`、`core/manifest.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_feedfinder.py` | RSSの自動探索（core/feedfinder.py）。通信はすべて差し替える。 | `fake`、`TestOrganizations`、`TestCandidates`、`TestVerify`、`TestFindForSite`、`FakeJob`、`TestSweep`、`TestMode` | 使う: `core/bulk.py`、`core/feedfinder.py`、`core/preferences.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_feeds_recommended.py` | おすすめRSSと、JPX公式6本すべてを見ているかの確認。 | `client`、`TestJpxFeeds`、`TestRecommended`、`TestRdfFeeds`、`TestApi`、`TestDateFormats`、`TestCdataTitles`、`TestHostHeaders` | 使う: `app.py`、`core/preferences.py`、`core/watch.py` | テストを変えたら TEST_REPORT | テスト |
@@ -370,6 +370,7 @@
 | `tests/test_jscc_sections.py` | JSCCの統計Excel（区分ごとの2段見出し）をほどく・表紙の文書を表にしない。 | `test_区分ごとの2段見出しを1枚にする` ほか2 | 使う: `core/jscc.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_kabutaiw.py` | 株券等貸借取引状況（週間）の取得（core/kabutaiw.py）。通信は差し替える。 | `make_xlsx`、`TestParseIndex`、`TestSheetName`、`TestTidy`、`TestWeeks`、`FakeJob`、`net`、`TestFetch` ほか5 | 使う: `core/bulk.py`、`core/cache.py`、`core/formats.py`、`core/jpxsources.py`、`core/kabutaiw.py`、`core/preferences.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_kabutan_layout.py` | 株探の表で列がずれないこと（2026-12-12 利用者のPCでの実行結果から）。 | `TestPts`、`TestDynamic`、`TestTidyName` | 使う: `core/bulk.py`、`core/twolevel.py` | テストを変えたら TEST_REPORT | テスト |
+| `tests/test_kabutan_refused.py` | 株探に断られたら（403・405・429）、残りの表を取りに行かずに止まること。 | `run`、`test_最初に断られたら1回で止まる`、`test_取れた分は残し_一部だけになる`、`test_待ち直しで断られたら止まる` ほか | 使う: `core/bulk.py`、`core/manifest.py`、`core/outcome.py`、`core/jobs.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_kabutan_warn.py` | 株探の株価注意報（/warning/?mode=X・kabutan_warn モード）。 | `page`、`test_トップのリンクから名前を取る`、`test_題とシート名`、`test_トップにある種類を全部取る`、`test_設定で種類を絞る`、`test_断られたらそこで止める`、`test_モードとして登録されている` | 使う: `core/bulk.py`、`core/jobs.py`、`core/settings.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_launcher.py` | 起動・終了・点検の部品（ライブラリの判定・ログの回し方・管理情報・/api/shutdown・BATの形）。 | `TestRequirements`、`TestLogs`、`TestRunfile`、`client`、`TestShutdownApi`、`TestBusy`、`TestFixedNameErrors`、`TestScripts` ほか1 | 使う: `app.py`、`core/consolelog.py`、`core/health.py`、`core/jobs.py`、`core/runfile.py`、`core/settings.py`、`core/store.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_launcher_e2e.py` | 本体を一時フォルダで本当に起動して、起動・二重起動・点検・終了・取得中の終了・ポート使用中・起動失敗・子プロセスの片付け・同時2回・別フォルダを確かめる。 | `Site`、`make_site`、`test_一巡`、`test_取得中は聞いてから保存を待って止める`、`test_ポートを別のソフトが使っている`、`test_読み込みで落ちたら原因を見せる`、`test_起動直後に落ちたら知らせる`、`test_ウィンドウを閉じた後` ほか3 | — | テストを変えたら TEST_REPORT | テスト |
