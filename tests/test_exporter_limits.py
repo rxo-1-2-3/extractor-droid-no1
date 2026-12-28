@@ -7,6 +7,7 @@ _fit_excel は上限超過分を黙って捨てる（列は _切詰 列で知ら
 import os
 import tempfile
 import unittest
+from datetime import date
 from unittest import mock
 
 import pandas as pd
@@ -97,6 +98,7 @@ class TestManySheets(unittest.TestCase):
                 out.append({ws.title: (
                     [[None if c == "" else c for c in r] for r in ws.iter_rows(values_only=True)],
                     ws.freeze_panes, ws["A1"].font.b,
+                    [[c.number_format for c in r if c.value not in (None, "")] for r in ws.iter_rows()],
                     {k: v.width for k, v in ws.column_dimensions.items()}) for ws in wb.worksheets})
                 wb.close()
         return out
@@ -108,6 +110,7 @@ class TestManySheets(unittest.TestCase):
             "1301_時系列": pd.DataFrame({"日付": ["2026/12/04", "2026/12/05"], "終値": ["1,234", ""],
                                       "売買高": [np.nan, 7.0]}),
             "日時": pd.DataFrame({"d": pd.to_datetime(["2026-12-04 15:30", None]), "真": [True, False]}),
+            "日付だけ": pd.DataFrame({"d": [date(2026, 12, 4)]}),
             "長い名前" * 10: pd.DataFrame({"a": [1]}),
             "長い名前" * 10 + "b": pd.DataFrame({"a": [2]}),
             "行の列": [],
@@ -136,6 +139,31 @@ class TestManySheets(unittest.TestCase):
             got = pd.read_excel(path, sheet_name=None)
         self.assertEqual([str(v) for v in got["a"]["x"]], ["12", "3"])
         self.assertEqual(list(got["b"]["x"]), [4])
+
+    def test_シートが少なくても大きい表は一行ずつ書く(self):
+        """時系列マスター（157万行×69列）は表が2枚なので、全部をメモリに持つ書き方に入り、
+        30GBを超えて PC が固まった（KI-49）。表の大きさでも書き方を選ぶ。"""
+        frames = {"時系列マスター": pd.DataFrame({"日付": ["2026/12/04"] * 30, "a": range(30), "b": [None] * 30}),
+                  "品質レポート": pd.DataFrame({"種別": ["OK"]})}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(exporter, "OUT_DIR", d), \
+             mock.patch.object(exporter, "MANY_CELLS", 90), \
+             mock.patch.object(exporter.pd, "ExcelWriter", side_effect=AssertionError("全部をメモリに持つ書き出しを使った")):
+            got = pd.read_excel(exporter.export("merge_ts", frames, "xlsx"), sheet_name=None)
+        self.assertEqual({k: v.shape for k, v in got.items()}, {"時系列マスター": (30, 3), "品質レポート": (1, 1)})
+
+    def test_小さい表は今までの書き方のまま(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(exporter, "OUT_DIR", d), \
+             mock.patch.object(exporter, "_write_many_sheets", side_effect=AssertionError("書き方が変わった")):
+            exporter.export("test", {"a": pd.DataFrame({"x": range(100)})}, "xlsx")
+
+    def test_表の大きさも書いておく(self):
+        """読み取り専用で開く読み手が、行数と列数を知るのに使う。"""
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(exporter, "OUT_DIR", d), \
+             mock.patch.object(exporter, "MANY_CELLS", 0):
+            wb = load_workbook(exporter.export("test", {"a": pd.DataFrame({"x": range(5), "y": range(5)})}, "xlsx"),
+                               read_only=True)
+            self.assertEqual((wb["a"].max_row, wb["a"].max_column), (6, 2))
+            wb.close()
 
     def test_300銘柄900枚を全部書く(self):
         """前の書き方では1分近くかかり、銘柄が増えると終わらなかった。"""

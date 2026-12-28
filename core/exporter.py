@@ -15,6 +15,7 @@ from .utils import safe_sheet_name
 
 XL_MAX_ROWS, XL_MAX_COLS = 1048576, 16384          # Excel(.xlsx)の上限
 MANY_SHEETS = 100                                  # これより多い表は _write_many_sheets で書く
+MANY_CELLS = 2_000_000                             # 行×列の合計がこれより多いときも同じ（KI-49）
 
 
 def _autofit(ws):
@@ -143,6 +144,9 @@ def _write_many_sheets(path, frames):
     pandas の書き出しは、1枚書くたびにブックの全シートを並べ直すので、枚数が増えると急に遅くなる
     （JPXクオート詳細は1銘柄3枚。400銘柄で108秒、4,525銘柄では終わらず 0 バイトのままになった）。
     全部のセルをメモリに持つので、メモリも足りなくなる。ここでは1行ずつ書いて、すぐ手放す。
+
+    シートが少なくても、大きい表（株価の全履歴を横に並べた時系列マスターなど）は同じ理由で
+    ここを通す。1マス約300バイトなので、157万行×69列では30GBを超えて PC が固まった（KI-49）。
     """
     from openpyxl import Workbook
     from openpyxl.cell import WriteOnlyCell
@@ -153,10 +157,18 @@ def _write_many_sheets(path, frames):
     bold = Font(bold=int(pd.__version__.split(".")[0]) < 3)   # pandas 3 から見出しは太字でない
     used = set()
 
+    def styled(ws, v):                                 # 日付の見せ方も pandas の書き出しと同じにする
+        c = WriteOnlyCell(ws, value=v)
+        c.number_format = "YYYY-MM-DD HH:MM:SS" if isinstance(v, datetime) else "YYYY-MM-DD"
+        return c
+
     def put(name, df):
         df = _fit_excel(df)
         ws = wb.create_sheet(safe_sheet_name(name, used))
         ws.freeze_panes = "A2"
+        # 表の大きさ（dimension）も、ふつうの書き出しと同じく書いておく（行数を見る読み手のため）
+        size = f"A1:{get_column_letter(max(len(df.columns), 1))}{len(df) + 1}"
+        ws.calculate_dimension = lambda: size
         if len(df.columns) <= 512:                     # _autofit と同じ決まり（先頭2,000行で決める）
             for i, col in enumerate(df.columns):
                 vals = (_cell(v) for v in df.iloc[:1999, i])
@@ -169,7 +181,7 @@ def _write_many_sheets(path, frames):
             head.append(c)
         ws.append(head)
         for row in df.itertuples(index=False, name=None):
-            ws.append([_cell(v) for v in row])
+            ws.append([styled(ws, v) if isinstance(v, date) else v for v in map(_cell, row)])
 
     for name, df in frames.items():
         try:
@@ -238,7 +250,7 @@ def _export(mode, payload, fmt="xlsx"):
         return d
 
     path = base + ".xlsx"
-    if len(frames) > MANY_SHEETS:
+    if len(frames) > MANY_SHEETS or sum(df.size for df in frames.values()) > MANY_CELLS:
         return _write_many_sheets(path, frames)
     used = set()
     wrote = 0
