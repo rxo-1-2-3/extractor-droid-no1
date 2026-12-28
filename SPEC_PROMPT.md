@@ -246,6 +246,8 @@ quant_sniper/
 │   ├── tne.py             受け渡しフォルダ T_N_E（3つのツール共通）への保存。原本を T_N_E/抽出ロイド君out/Raw/<日付>原本、表を <日付>加工 に写す（output/ は残す。同じドライブならハードリンク）。セット（フォルダ作成）
 │   ├── tvscan.py          TradingViewスクリーナー（tvscan）。scanner.tradingview.com/<市場>/scan にJSON POSTし全銘柄×任意指標を取得。TSE:コードを分解し列を日本語化。SSRF検証・1.5秒ゲート・429/403停止。キー不要
 │   ├── tvfx.py            TradingView の為替（tvfx）。scanner の forex を1回で読み、選んだ通貨ペアを1ペア1行で。配信元は項目がいちばんそろうもの（同じなら OANDA）。tv_screener・統合マスターには入れない
+│   ├── tvall.py           TradingView の10ジャンルから選んだ項目を取る（tvall）。選び方（おすすめ・ジャンル・カスタム・全部）の解釈もここ。300万マスを超えたら CSV の zip を自分で書く
+│   ├── data/tv_fields.json TradingView の項目の一覧（10ジャンル・1,270種類の日本語名と分類）
 │   ├── twolevel.py        2段見出しの配布Excelを、1行の列名にほどく。
 │   ├── unified.py         統合マスター。全ソースを正準スキーマ(約74列・同義語統合)1枚に突き合わせ。固定信用度優先表で機械裁定しJPX由来は上書き保護・JPX印セル着色。Excel年別シート出力。DB読取のみ・既存DB不変
 │   ├── utils.py           コード整形・数値変換・日付・営業日・待ち時間・シート名
@@ -341,6 +343,8 @@ quant_sniper/
 │   ├── screener.js        スクリーナー画面の動き
 │   ├── settings-legacy.js 旧設定画面の動き（後方互換）
 │   ├── site-header.css    全ページ共通のヘッダーの見た目
+│   ├── tradingview.css    TradingView の取得内容の画面の見た目
+│   ├── tradingview.js     TradingView の取得内容の画面の動き
 │   ├── watch-log.js       RSS見張りの記録画面の動き
 │   ├── watchlist.js       ウォッチリスト画面の動き
 │   ├── workspace-page.css 作業ページの見た目
@@ -370,6 +374,7 @@ quant_sniper/
 │   ├── scrape_test.html   スクレイプの下調べ（/scrape-test）
 │   ├── screener.html      スクリーナー（/screener）
 │   ├── settings.html      設定（/settings）
+│   ├── tradingview.html   TradingView の取得内容を選ぶ（/tradingview）
 │   ├── source_ledger.html 抽出先台帳（/source-ledger）
 │   ├── suite.html         11機能統合ポータル（各機能をタブで切替。中央枠の幅は右端の取っ手をドラッグで可変＝localStorage保存。クライアントサイドで各APIを呼ぶ）
 │   ├── technical.html     旧テクニカル分析（後方互換）
@@ -469,6 +474,7 @@ quant_sniper/
 │   ├── test_result_json.py 結果の1行・取得記録の版と sha256。
 │   ├── test_yminute.py    Yahoo 1分足と cli.py minute（通信しない）。
 │   ├── test_tradingview.py TradingView の株（列の並び・相場日・貯める日付）と為替（ペアの読み方・配信元の選び方・失敗の記録）。通信しない。
+│   ├── test_tvall.py      TradingView 全ジャンル（選び方・取り方・zip・画面の保存）。通信しない。
 │   ├── test_runticket.py  統合運転の札（core/runticket.py）。
 │   ├── test_stop_plan_button.py 仲良し君用の自動取得のボタンと、朝の追いかけ。
 │   ├── test_scheduler.py  自動トリガーと銘柄マスター月次更新の判断（core/scheduler.py）。
@@ -536,7 +542,7 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **235個**（`app.py`・`cli.py` ほか直下2個、`core/` の105個、`tools/` の27個、`tests/` の101個）。
+Pythonファイルは合計 **237個**（`app.py`・`cli.py` ほか直下2個、`core/` の106個、`tools/` の27個、`tests/` の102個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
@@ -628,6 +634,7 @@ quant_sniper/
 | `alphav` | Alpha Vantage API | bulk | 不要 | なし | `alphavantage.co` の統一クエリAPIを function 名を変えて叩き130+データを取得。`alphav_requests`（1行1件 `ラベル=function=XXX&param=...`、apikey/datatype自動付与、#コメント）。時系列/GLOBAL_QUOTE/テクニカル/TOP_GAINERS_LOSERS(3分割)/NEWS feed/SYMBOL_SEARCH/経済data/MARKET_STATUS/ファンダの9系統を自動DataFrame化。Note/Information/Error Message検知で即停止。原本JSON保存・1.5秒ゲート・429/403停止。要APIキー `alphavantage_api_key`。既定オフ。設定 `alphav_enabled`・`alphavantage_api_key`・`alphav_requests` |
 | `tvscan` | TradingViewスクリーナー | bulk | 不要 | なし | `scanner.tradingview.com/<市場>/scan` の公開スクリーナーAPIにJSON POST（`{columns,range,sort}`）し、対象市場の全銘柄×任意指標を一括取得。レスポンス `{"data":[{"s":"TSE:7203","d":[列値...]}],"totalCount":N}` を列と位置対応で表化し、`TSE:`接頭辞を証券コード/市場に分解、既定16列（最後の3列は始値・高値・安値）は日本語ヘッダ化。右端に銘柄ごとの相場日（`time_business_day`）を付け、`tv_screener` の日付にも使う。`tvscan_market`(既定japan)・`tvscan_columns`(空＝既定列・カンマ区切り)・`tvscan_limit`(0＝全件/上限1万)。SSRF検証・1.5秒ゲート・429/403停止・原本JSON保存。遅延/公開値のみ・キー不要・既定オフ。設定 `tvscan_enabled`・`tvscan_market`・`tvscan_columns`・`tvscan_limit` |
 | `tvfx` | TradingView 為替 | bulk | 不要 | なし | `scanner.tradingview.com/forex/scan` に JSON POST（`filter` で名前を絞る・通信1回）し、`tvfx_pairs` の通貨ペアを1ペア1行で。シート `TradingView_為替`（ペア / 日本語名 / 現在値 / 始値 / 高値 / 安値 / 前日の終値 / 前日比 / 前日比(%) / 買値 / 売値 / 出来高 / 配信元 / 更新時刻(日本時間) / 相場日 / 取得時刻）。1ペアに約30の配信元があるので、項目がいちばんそろうものを1つ選ぶ（同じなら OANDA、FX_IDC の順）。いちばん新しい配信元より4日を超えて古いものは使わない。見つからないペアは失敗として記録。DBには入れない。既定オフ（設定 `tvfx_enabled`） |
+| `tvall` | TradingView 全ジャンル | bulk | 不要 | なし | `scanner.tradingview.com/<入口>/scan` に JSON POST。ジャンルごとに記号の一覧を1回で取り、値を1,000記号×400項目ずつ（`symbols.tickers`）取って記号で突き合わせる。オプションだけは記号で絞れないので `range` で取る。その入口に無い項目があると 400 になるので、半分ずつに分けて見つけ、空にする。項目は `tvall_select`。シート `まとめ`・`項目の説明`・`TradingView_<ジャンル>`。300万マス超は CSV の zip。貯める先（DB）には入れない |
 | `edinet` | EDINET（大量保有・TOB・自社株買い） | bulk | 不要 | なし | 金融庁 EDINET の書類一覧API v2（`api.edinet-fsa.go.jp/api/v2/documents.json?date=…&type=2`）を今日から `edinet_days` 日ぶん（既定3）1日1回取り、全書類を `EDINET_書類一覧` に。書類種別コードで `EDINET_大量保有`（350・360）・`EDINET_公開買付`（240〜340）・`EDINET_自己株買付`（220・230）に分ける。EDINETコードリスト（`Edinetcode.zip`・キー不要）で発行会社・対象会社の証券コードを付け、`証券コード` 列は大量保有＝発行会社・TOB＝対象会社・それ以外＝提出者。要APIキー `edinet_api_key`（無料登録）。キーはログ・取得記録・原本の来歴に残さない。401 と 403/429 で止める。0件の日は「該当なし」。既定オフ。設定 `edinet_enabled`・`edinet_api_key`・`edinet_days` |
 | `estat` | e-Stat（国の統計） | bulk | 不要 | なし | e-Stat の統計データ取得API 3.0（`api.e-stat.go.jp/rest/3.0/app/json/getStatsData`）。`estat_queries`（1行1件 `名前=statsDataId=統計表ID&絞り込み…`、既定は 2025年基準 消費者物価指数 `0004052037` の全国）を `NEXT_KEY` でページ送り（1ページ10万件・`estat_max_pages` 既定5で打ち切り、打ち切りは取得記録に残す）。`CLASS_INF` でコードに名前を付け、次元ごとに「コード」「名前」の2列・単位・値・値の記号（NOTE）の縦持ちに。`e-Stat_統計表` に統計名・表題・更新日・件数。STATUS 1＝該当なし、100以上＝失敗。要アプリケーションID `estat_app_id`（無料登録）。IDは記録に残さない。既定オフ。設定 `estat_enabled`・`estat_app_id`・`estat_queries`・`estat_max_pages` |
 | `hyperliquid` | Hyperliquid（夜間・土日の先物の値） | bulk | 不要 | なし | Hyperliquid の公開 info API（`api.hyperliquid.xyz/info` に JSON POST・キー不要・読むだけ）。`perpDexs` で市場の作り手（本体と HIP-3 の xyz・km など）を並べ、`metaAndAssetCtxs` で全銘柄の現在値・オラクル価格・前日の値・24時間の売買代金・建玉・資金調達率を `Hyperliquid_全銘柄` に。`hyperliquid_watch`（既定 xyz:JP225・km:JPN225・xyz:KIOXIA・xyz:SOFTBANK など）を `Hyperliquid_見る銘柄` に抜き出し、`candleSnapshot` でその足（`hyperliquid_interval` 既定1h・`hyperliquid_days` 既定7日）を `Hyperliquid_足_<間隔>` に。値はドル建て（USDC）の無期限先物で、株そのものではない。注文のAPIは使わない。1.5秒ゲート・429/403停止。既定オフ。設定 `hyperliquid_enabled`・`hyperliquid_watch`・`hyperliquid_interval`・`hyperliquid_days` |
@@ -1227,7 +1234,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 
 ---
 
-## 第10章 API一覧（`app.py`、全148本）
+## 第10章 API一覧（`app.py`、全150本）
 
 | パス | 方法 | 送るもの | 返るもの |
 |---|---|---|---|
@@ -1356,6 +1363,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 | `/api/source-ledger.csv` | GET | なし | 台帳をCSVで落とす。Excelで開けるようBOM付きにする。 |
 | `/api/technical/elliott` | GET | なし | エリオット波動分析API。証券コードと反転率を受け取りJSON結果を返す。 |
 | `/api/technical/ewave` | GET | なし | 詳しいエリオット波動API。ダイアゴナル・フラット・トライアングル・複合波まで見る。 |
+| `/api/tradingview` | POST | JSON（本文） | TradingView の取得内容の選択を保存する（設定 tvall_select）。 |
 | `/api/version` | GET | なし | いま動いているコードがいつのものか。`pid`・`port`・`closing`（終了処理中か）も返す（stop_all.bat・health_check.bat が本体を確かめるのに使う） |
 | `/api/watch/pending` | GET | なし | RSSで見つけたのに取れていない更新の一覧。 |
 | `/api/watch/retry` | POST | JSON（本文） | 取れていない更新を取り直す。body: {"key": "<更新のキー>"} |
@@ -1378,6 +1386,7 @@ mdata[ 1 ] = [ "1301", "", "", "", "4705.5", "4733.0", "4658.0", "4709.5", "3600
 | `/stock` | GET | なし | 銘柄別ステータスのページ |
 | `/suite` | GET | なし | 画面（`/` と同じ。統合ポータル） |
 | `/suite.html` | GET | なし | 画面（`/` と同じ。統合ポータル） |
+| `/tradingview` | GET | なし | TradingView の10ジャンルから、取る項目を選んで抽出する。 |
 | `/technical` | GET | なし | 旧テクニカル分析ページ（後方互換）。suite.html 内のタブから使う。 |
 | `/watch-log` | GET | なし | RSS見張りの状態と記録。「データの状態」の見方のひとつ。 |
 | `/watchlist` | GET | なし | 登録した銘柄の株価・信用残・指標を1画面に並べる。通信しない。 |
@@ -1488,6 +1497,8 @@ python cli.py schedule --at 15:20,16:50 --modes taisyaku,jpx
 | tvscan_limit | 0 | tvscan 取得上限件数（0＝全件／上限1万） |
 | tvfx_enabled | false | TradingView 為替モードを有効化するか（オフ＝ボタン非表示・実行不可） |
 | tvfx_pairs | USDJPY,EURJPY,GBPJPY,AUDJPY,EURUSD | TradingView 為替の通貨ペア（カンマ区切り。USDJPY・USD/JPY・ドル円 のどれでも） |
+| tvall_enabled | false | TradingView 全ジャンルを一括抽出の画面のボタンにも出すか（`/tradingview` はオフでも使える） |
+| tvall_select | {} | tvall で取る内容（`/tradingview` で選ぶ。空＝おすすめ1） |
 | edinet_enabled | false | EDINET モードを有効化するか（オフ＝ボタン非表示・実行不可） |
 | edinet_api_key |  | EDINET の APIキー（EDINET の API 利用登録で無料。ログ・取得記録には残さない） |
 | edinet_days | 3 | EDINET 何日ぶんの書類一覧を取るか（今日を含む） |

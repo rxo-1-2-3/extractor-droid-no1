@@ -16,6 +16,7 @@ TABS = {
     "extract": "一括抽出", "catalog": "日付指定DL", "sources": "データソース一覧",
     "convert": "PDF解析変換", "combine": "シート結合", "assoc": "3色連想",
     "viz": "自動グラフ", "ml": "AutoML", "ledger": "予想台帳",
+    "tradingview": "TradingView",
     "explore": "データ目録", "stock": "銘柄ステータス", "market": "市場データ225",
     "screener": "スクリーナー", "watchlist": "ウォッチリスト", "health": "データ健康診断",
     "backtest": "バックテスト", "scrapetest": "スクレイプテスト",
@@ -26,7 +27,7 @@ TABS = {
 #   確かめる … 取得・検品／健康診断／エラーURL は目的が同じなので
 #              「データの状態」1つにまとめ、中でサブタブ切り替えにしている。
 TAB_GROUPS = {
-    "集める":   ["extract", "catalog", "sources", "market", "scrapetest"],
+    "集める":   ["extract", "tradingview", "catalog", "sources", "market", "scrapetest"],
     "確かめる": ["operations", "explore", "stock"],
     "探す":     ["screener", "watchlist"],
     "調べる":   ["technical", "fibonacci", "backtest", "viz", "assoc", "ml"],
@@ -41,6 +42,7 @@ TAB_LINKS = {
     "extract": "/extract", "catalog": "/catalog-dl", "sources": "/sources-dl",
     "convert": "/convert-dl", "combine": "/combine-dl", "assoc": "/assoc-dl",
     "viz": "/viz-dl", "ml": "/ml-dl", "ledger": "/ledger-dl",
+    "tradingview": "/tradingview",
     "explore": "/explore", "stock": "/stock", "market": "/market",
     "screener": "/screener", "watchlist": "/watchlist", "health": "/health",
     "backtest": "/backtest", "scrapetest": "/scrape-test",
@@ -308,6 +310,8 @@ HELP = {
     "tvscan_enabled": "TradingViewのスクリーナーを使えるようにします。",
     "tvfx_enabled": "TradingViewから為替（ドル円など）の値を取るモードを使えるようにします。"
                     "株のスクリーナーとは別のファイルに出します。",
+    "tvall_enabled": "TradingView 全ジャンルを、一括抽出の画面のボタンにも出します。"
+                     "内容は「TradingView」の画面で選びます。その画面はここがオフでも使えます。",
     "tvfx_pairs": "取る通貨ペアをカンマ区切りで。USDJPY・USD/JPY・ドル円 のどれでも書けます。",
     "edinet_enabled": "金融庁EDINETの書類一覧（大量保有・TOB・自社株買いなど）を使えるようにします。"
                       "別途 edinet_api_key が要ります（EDINET の API 利用登録で無料）。",
@@ -430,6 +434,7 @@ ADVANCED = {
 
 # 画面に出さない内部の印（設定項目ではない）
 INTERNAL = {"ui_migrated", "ui_start_migrated",
+            "tvall_select",    # 専用の画面（/tradingview）で選ぶ
             "fields",          # 専用の画面（抽出する項目を選ぶ）で設定する
             "formats"}         # 同じ画面の「形式でまとめて選ぶ」で設定する
 
@@ -571,6 +576,9 @@ def validate_preferences(patch):
             value = _clean_change_rules(value)
         if key == "fields":
             value = _clean_fields(value)
+        if key == "tvall_select":
+            from .tvall import clean as _clean_tv
+            value = _clean_tv(value)
         if key == "formats":
             from .formats import validate as _vf
             value = _vf(value)

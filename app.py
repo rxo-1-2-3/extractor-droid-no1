@@ -1300,6 +1300,28 @@ def api_watchlist_remove(code):
     return jsonify({"ok": True})
 
 
+# ── TradingView の取得内容を選ぶ ─────────────────────────────────────────
+@app.get("/tradingview")
+def tradingview_page():
+    """TradingView の10ジャンルから、取る項目を選んで抽出する。"""
+    from core import tvall
+    return render_template("tradingview.html", page="tradingview",
+                           data={**tvall.for_ui(), "selected": tvall.clean(load_settings().get("tvall_select") or {})})
+
+
+@app.post("/api/tradingview")
+def api_tradingview_save():
+    """選んだ内容を保存する（設定 tvall_select）。"""
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or not isinstance(body.get("selected"), dict):
+        return jsonify({"error": "選んだ内容は {\"selected\": {...}} で指定してください"}), 400
+    try:
+        patch = validate_preferences({"tvall_select": body["selected"]})
+    except (TypeError, ValueError, OverflowError) as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"selected": save_settings(patch).get("tvall_select") or {}})
+
+
 # ── 銘柄スクリーナー ──────────────────────────────────────────────────────
 @app.get("/screener")
 def screener_page():
