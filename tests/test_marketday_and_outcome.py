@@ -318,7 +318,7 @@ class TestTriggerLog:
         def due(hour, minute):
             return scheduler.due_triggers(CFG, datetime(2026, 12, 25, hour, minute), set(), running=True,
                                           is_business=biz)[0]
-        assert due(17, 31)["wait"] and not due(17, 40)["wait"]
+        assert due(17, 40)["wait"] and not due(20, 0)["wait"]         # 夕方の「大引け後」は 20:00 まで
         assert due(5, 40)["wait"] and not due(8, 15)["wait"]        # 朝の「予想直前」は 8:15 まで
 
 

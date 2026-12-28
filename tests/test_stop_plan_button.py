@@ -45,9 +45,17 @@ def test_morning_is_chased_until_the_deadline(h, m, n):
     assert [d["mode"] for d in _due(cfg, h, m)] == ["batch_stop_pre"] * n
 
 
-def test_evening_keeps_the_usual_catchup():
+def test_evening_is_chased_until_eight():
+    """15:50 の「一覧 大引け」が 17:30 にまだ動いていても、終わってから始める。"""
     cfg = {**OLD, **scheduler.stop_plan_patch(OLD)}
-    assert len(_due(cfg, 17, 40)) == 1 and _due(cfg, 17, 41) == []
+    assert _due(cfg, 18, 30, running=True)[0]["wait"] is True
+    assert [d["mode"] for d in _due(cfg, 18, 31)] == ["batch_stop"]
+    assert len(_due(cfg, 20, 0)) == 1 and _due(cfg, 20, 1) == []
+
+
+def test_other_plans_keep_the_usual_catchup():
+    cfg = {**OLD, "trigger_plan": [["12:00", "taisyaku"]]}
+    assert len(_due(cfg, 12, 10)) == 1 and _due(cfg, 12, 11) == []
 
 
 def test_morning_waits_for_a_running_job_until_the_deadline():
