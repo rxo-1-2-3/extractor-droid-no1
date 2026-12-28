@@ -4,6 +4,11 @@
 
 変更のたびに1件書く。書き方は [PROJECT_RULES](PROJECT_RULES.md)。
 
+## 2026-12-28 取得一覧の書き足し（資料だけ）
+
+- 直したもの：docs/取得一覧.md（「一覧」の8つ・値幅制限のシート）、docs/PROJECT_STATUS.md（main と開いている PR の行）、docs/CHANGELOG.md
+- プログラム・設定・出力のファイル名・シート名・列は変えていない。仲良し君・erume・T_N_E への影響なし
+
 ## 2026-12-28 TradingView の始値・高値・安値と相場日、為替（tvfx）
 
 | 項目 | 内容 |
