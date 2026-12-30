@@ -13,7 +13,7 @@
 | 取得モード | 70個（[FEATURES](FEATURES.md)） |
 | 画面の口・API | 画面42・API 150本（[SCREEN_REFERENCE](SCREEN_REFERENCE.md)・[API_REFERENCE](API_REFERENCE.md)） |
 | 設定 | 196項目（[CONFIGURATION](CONFIGURATION.md)） |
-| ファイル | 配布399個（Python 237個。docs/ の40個を含む）（[FILE_REFERENCE](FILE_REFERENCE.md)） |
+| ファイル | 配布400個（Python 238個。docs/ の40個を含む）（[FILE_REFERENCE](FILE_REFERENCE.md)） |
 | テスト | 2026-12-28（TradingView の取得内容を選ぶ画面）：2,230 合格・8 飛ばし・1 不合格（KI-31 の時々落ちるもの。変更前の main でも落ちる）（[TEST_REPORT](TEST_REPORT.md)） |
 | 照合（factcheck） | 2026-12-24：234/234 合格 |
 | Windows 実機 | この調査では確かめられない（BLOCKED）。利用者の報告では、2026-12-13 に「JPX株価情報・JPXクオート一括・JPXクオート詳細が動いた」 |

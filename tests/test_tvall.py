@@ -7,7 +7,7 @@ import zipfile
 
 import pytest
 
-from core import exporter, manifest, tvall, tvscan
+from core import exporter, manifest, tvall, tvfind, tvscan
 from core.jobs import Job
 from core.settings import DEFAULT_SETTINGS, LIST_MODES, MODES
 
@@ -226,3 +226,36 @@ def test_画面と保存(monkeypatch):
     assert r.status_code == 200 and saved["tvall_select"]["custom"]["2"] == {"stock": ["close"]}
     for bad in ({}, {"selected": 1}, {"selected": {"view": "x"}}):
         assert c.post("/api/tradingview", json=bad).status_code == 400
+
+
+# ── 書いた銘柄だけ取る ───────────────────────────────────────────────
+ROWS = [("OANDA:USDJPY", "USDJPY", ["USD/JPY", None], None), ("TSE:7203", "7203", ["Toyota Motor Corp.", "トヨタ自動車"], None),
+        ("TSE:3116", "3116", ["Toyota Boshoku", "トヨタ紡織"], None), ("CRYPTO:BTCUSD", "BTCUSD", ["Bitcoin", None], "XTVCBTC"),
+        ("BITFLYER:BTCJPY", "BTCJPY", ["Bitcoin / Yen", None], "XTVCBTC"), ("X:BTCUSDT", "BTCUSDT", ["Big Coin", None], "XTVCBIG")]
+
+
+@pytest.mark.parametrize("genre, word, want", [
+    ("forex", "ドル円", ["OANDA:USDJPY"]), ("forex", "usd/jpy", ["OANDA:USDJPY"]), ("forex", "ｏａｎｄａ：ＵＳＤＪＰＹ", ["OANDA:USDJPY"]),
+    ("stock", "7203", ["TSE:7203"]), ("stock", "トヨタ", ["TSE:7203", "TSE:3116"]), ("stock", "トヨタ自動車", ["TSE:7203"]),
+    ("crypto", "ビットコイン", ["CRYPTO:BTCUSD", "BITFLYER:BTCJPY"]), ("crypto", "btcjpy", ["BITFLYER:BTCJPY"]),
+    ("stock", "ビットコイン", []), ("stock", "7", [])])
+def test_言葉から銘柄を選ぶ(genre, word, want):
+    assert tvfind.match(genre, [word], ROWS) == (want, {word} if want else set())
+
+
+def test_書いた銘柄だけ取り無い言葉は知らせる(net):
+    net.values = {"name": None, "description": None, "local_description": None, "base_currency_id": None}
+    out = _run({**_custom(stock=["close"]), "symbols": "TSE:130A、だめ"})[1]
+    assert list(out["TradingView_株価"]["シンボル"]) == ["TSE:130A"]
+    assert list(out["まとめ"]["ジャンル"]) == ["株価", "銘柄「だめ」"] and out["まとめ"]["結果"][1] == "見つからない"
+    assert net.asked[-1][1]["symbols"]["tickers"] == ["TSE:130A"]        # 値は書いた銘柄だけ頼む
+
+
+def test_書いた銘柄が1つも無ければ全部を取らずに知らせる(net):
+    out = _run({**_custom(stock=["close"], option=["bid"]), "symbols": "だめ"})[1]
+    assert "だめ" in out["TradingView"]["エラー"][0] and len(net.asked) == 1
+
+
+def test_書いた銘柄は整えて覚え空なら全部():
+    assert tvall.clean({"symbols": " ドル円, ビットコイン\nドル円 "})["symbols"] == "ドル円、ビットコイン"
+    assert tvall.clean({})["symbols"] == ""

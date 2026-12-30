@@ -30,3 +30,5 @@
 #tv-msg { color: #ff8b8b; }
 .tv-card b { font-size: 1.15rem; color: var(--accent); }
 .tv-count { margin: .75rem 0; color: var(--muted); }
+.tv-symbols { display: grid; gap: .35rem; }
+.tv-symbols input { width: 100%; box-sizing: border-box; }
