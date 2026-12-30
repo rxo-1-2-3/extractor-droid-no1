@@ -11,6 +11,7 @@ from core import exporter, manifest, tvall, tvscan
 from core.jobs import Job
 from core.settings import DEFAULT_SETTINGS, LIST_MODES, MODES
 
+MORE_JAPAN = tvall._more_japan
 GENRES = {g["id"]: g for g in tvall.catalog()["genres"]}
 
 
@@ -42,6 +43,7 @@ def net(monkeypatch, tmp_path):
     n = Net()
     monkeypatch.setattr(tvscan, "post_scan", n)
     monkeypatch.setattr(exporter, "OUT_DIR", str(tmp_path))
+    monkeypatch.setattr(tvall, "_more_japan", lambda job, genre, have: [])
     n.records = []
     monkeypatch.setattr(manifest, "record", lambda *a, **k: n.records.append(("record", a, k)))
     monkeypatch.setattr(manifest, "failed", lambda *a, **k: n.records.append(("failed", a, k)))
@@ -121,6 +123,29 @@ def test_列は日本語で値は記号で突き合わせる(net, monkeypatch):
 def test_国の切換えで入口が変わる(net):
     _run(_custom("japan_us", stock=["close"]))
     assert [m for m, _ in net.asked] == ["japan", "america", "japan", "america"]
+
+
+def test_日本は一覧に出てこない銘柄も名指しで取る(net, monkeypatch):
+    """主な上場先が海外の株・優先株・その日に取引の無い PRO Market が抜けていた（2026-12-30 に東証の一覧と比べて見つけた）。"""
+    monkeypatch.setattr(tvall, "_more_japan", MORE_JAPAN)
+    monkeypatch.setattr(tvall.store, "all_stock_codes", lambda: ["7203", "131A", "1557"])
+    asked = []
+
+    def post(job, market, query):
+        asked.append((market, query))
+        named = query.get("symbols", {}).get("tickers")
+        rows = {"TSE:131A": "stock", "TSE:1557": "fund"} if named else {"NAG:7203": "stock", "TSE:25935": "stock"}
+        return {"data": [{"s": s, "d": [t]} for s, t in rows.items()]}
+    monkeypatch.setattr(tvall, "_post", post)
+    job = Job("tvall", ["BULK"], {})
+    assert tvall._more_japan(job, "stock", ["TSE:7203", "NASDAQ:131A"]) == ["TSE:25935", "TSE:131A"]
+    assert asked[1] == ("japan", {"symbols": {"tickers": ["TSE:131A", "TSE:1557"]}, "range": [0, tvall.ROWS], "columns": ["type"]})
+
+
+def test_一覧に出てこない銘柄は日本を選んだときだけ足す(net, monkeypatch):
+    monkeypatch.setattr(tvall, "_more_japan", lambda job, genre, have: ["TSE:25935"])
+    got = {s: list(_run(_custom(s, stock=["close"]))[1]["TradingView_株価"]["シンボル"]) for s in ("japan", "us")}
+    assert got == {"japan": ["TSE:7203", "TSE:130A", "TSE:25935"], "us": ["NASDAQ:AAPL"]}
 
 
 def test_今は無い項目だけ空にして残りは取る(net):
