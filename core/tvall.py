@@ -32,7 +32,7 @@ from functools import lru_cache
 
 import pandas as pd
 
-from . import manifest, store, tvfx, tvscan
+from . import manifest, store, tvfind, tvfx, tvscan
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "tv_fields.json")
 JST = timezone(timedelta(hours=9))
@@ -105,6 +105,7 @@ def clean(sel):
            "slot": str(sel.get("slot")) if str(sel.get("slot")) in SLOTS else "1",
            "scope": sel.get("scope") if sel.get("scope") in SCOPES else "japan",
            "options": ",".join(option_symbols(sel.get("options"))),
+           "symbols": "、".join(tvfind.split(sel.get("symbols"))),     # 空＝全部の銘柄
            "custom": {}}
     for slot in SLOTS:
         picked = custom.get(slot) if isinstance(custom.get(slot), dict) else {}
@@ -256,6 +257,39 @@ def _symbols(job, genre, sel):
     return out
 
 
+def _find(job, genre, sel, words):
+    """書かれた言葉に当てはまる銘柄だけ → ([(入口, [記号, …]), …], 見つかった言葉)。形は _symbols と同じ。"""
+    if genre == "option":                                 # 記号で絞る方法が TradingView に無い
+        return [], set()
+    cols = ["name", "description", "local_description", "base_currency_id"]
+    markets = _SCOPE_MARKETS[sel["scope"]] if genre in _TYPES else (_ENDPOINT[genre],)
+    rows, at = [], {}
+    for m in markets:
+        q = _list_query(genre, "")
+        data = _post(job, m, {**q, "columns": tvfx.REQUEST if genre == "forex" else cols})["data"]
+        if genre == "forex":                              # 配信元まで書いたものはそのまま、ペアだけなら1つに選ぶ
+            exact = {tvfind.key(w) for w in words}
+            best = {f"{r['provider']}:{r['name']}" for r in map(tvfx.choose, tvfx._records(data).values()) if r}
+            data = [{"s": x["s"], "d": [x["d"][0], x["d"][1], None, None]} for x in data
+                    if x["s"] in best or tvfind.key(x["s"]) in exact]
+        for x in data:
+            if x["s"] not in at:
+                at[x["s"]] = m
+                rows.append((x["s"], x["d"][0], x["d"][1:3], x["d"][3]))
+    if genre in _TYPES and sel["scope"] != "us":
+        names = store.stock_names()
+        rows = [(s, c, [*n, names.get(c) if s.startswith("TSE:") else None], b) for s, c, n, b in rows]
+        for s in _more_japan(job, genre, list(at)):
+            code = tvscan._bare_code(s)[1]
+            at[s] = "japan"
+            rows.append((s, code, [names.get(code)], None))
+    syms, hit = tvfind.match(genre, words, rows)
+    out = {}
+    for s in syms:
+        out.setdefault(at[s], []).append(s)
+    return list(out.items()), hit
+
+
 def _calls(places, keys):
     return sum(-(-len(syms) // ROWS) for _, syms in places) * max(1, -(-(len(keys) + 2) // FIELDS))
 
@@ -369,11 +403,21 @@ def fetch_tvall(job):
                         url=tvscan.SCAN_URL % _ENDPOINT.get(g, _SCOPE_MARKETS[sel["scope"]][0]))
 
     # 1) 記号の一覧。ここで全部の大きさが分かる
-    places = {}
+    places, words, hits = {}, tvfind.split(sel["symbols"]), set()
+    if words:
+        job.log("info", f"取る銘柄：{sel['symbols']}（書いた銘柄だけを取ります）")
     for g in plan:
         job.current = f"{labels[g]} の一覧"
         try:
-            places[g] = _symbols(job, g, sel)
+            if words:
+                places[g], hit = _find(job, g, sel, words)
+                hits |= hit
+                if not places[g]:
+                    state[g].update({"結果": "書いた銘柄は無い", "備考": "オプションは、銘柄を書いて絞ることができません" if g == "option" else ""})
+                    del places[g]
+                    continue
+            else:
+                places[g] = _symbols(job, g, sel)
             if not any(s for _, s in places[g]):
                 fail(g, "1件も見つからない")
                 del places[g]
@@ -383,6 +427,12 @@ def fetch_tvall(job):
             break
         except Exception as e:
             fail(g, str(e)[:120])
+    lost = [w for w in words if w not in hits]
+    if lost and not stopped:
+        job.log("warn", f"見つからない銘柄：{'、'.join(lost)}（選んだジャンル（{'・'.join(labels.values())}）の中にありません）")
+    if words and not places and not stopped:
+        return {"TradingView": pd.DataFrame([{"エラー": f"書いた銘柄（{sel['symbols']}）が、選んだジャンル（{'・'.join(labels.values())}）に見つかりません。"
+                                                       "ジャンルか書き方を変えてください"}])}
     rows_of = {g: sum(len(s) for _, s in p) for g, p in places.items()}
     cells = sum(n * (len(LEAD) + len(plan[g])) for g, n in rows_of.items())
     job.total = max(1, sum(_calls(p, plan[g]) for g, p in places.items()))
@@ -419,7 +469,9 @@ def fetch_tvall(job):
             yield f"TradingView_{labels[g]}", LEAD + [names[k][1] for k in plan[g]], stream(g)
 
     def notes():
-        return {"まとめ": pd.DataFrame(state.values()), "項目の説明": _explain(plan)}
+        rows = [*state.values(), *({"ジャンル": f"銘柄「{w}」", "行数": 0, "項目の数": 0, "結果": "見つからない",
+                                    "備考": "選んだジャンルの中にありません"} for w in lost)]
+        return {"まとめ": pd.DataFrame(rows), "項目の説明": _explain(plan)}
 
     big = cells > XLSX_CELLS
     if big:
@@ -451,4 +503,5 @@ def for_ui():
     return {**d, "presets": [{"id": k, "label": v["label"], "note": v["note"],
                               "fields": resolve({"view": "preset", "preset": k})} for k, v in PRESETS.items()],
             "scopes": SCOPES, "slots": SLOTS, "xlsx_cells": XLSX_CELLS, "rows_per_call": ROWS, "fields_per_call": FIELDS,
-            "seconds_per_call": SECONDS_PER_CALL, "option_default": OPTION_DEFAULT}
+            "seconds_per_call": SECONDS_PER_CALL, "option_default": OPTION_DEFAULT,
+            "aliases": tvfind.homes()}

@@ -13,7 +13,7 @@ const num = n => Math.round(n).toLocaleString();
 const D = JSON.parse($("tv-data").textContent);
 const GENRES = D.genres, G = Object.fromEntries(GENRES.map(g => [g.id, g]));
 const label = k => D.names[k][1], cat = k => D.cats[D.names[k][0]];
-let S = D.selected;                 // core/tvall.py の clean が返す形
+let S = {symbols: "", ...D.selected};                 // core/tvall.py の clean が返す形
 let tab = GENRES[0].id, word = "";
 let jobId = null, timer = null, logs = 0;
 
@@ -51,9 +51,18 @@ function estimate(p, scope) {
   }
   return {rows, cells, sec: calls * D.seconds_per_call, zip: cells > D.xlsx_cells};
 }
-function describe(p, scope) {
+// 書いた銘柄。区切りと比べ方は core/tvfind.py の split・key と同じ
+const words = () => [...new Set(S.symbols.split(/[,、，;；\n\t]+/).map(w => w.trim()).filter(Boolean))];
+const key = w => w.normalize("NFKC").replace(/[\s/・]+/g, "").toUpperCase();
+function describeWords(p, list) {
+  const away = list.map(w => [w, D.aliases[key(w)]]).filter(([, home]) => home && !home.some(g => p[g]))
+    .map(([w, home]) => `「${w}」は${home.map(g => G[g].label).join("か")}にあります。上でそのジャンルをオンにしてください。`);
+  return `${Object.keys(p).map(g => G[g].label).join("・")}の中から、書いた${num(list.length)}銘柄（${list.join("、")}）だけを取ります。` + away.join("");
+}
+function describe(p, scope, list = []) {
   const e = estimate(p, scope), items = Object.values(p).reduce((n, k) => n + k.length, 0);
   if (!items) return "まだ何も選んでいません。";
+  if (list.length) return describeWords(p, list);
   const time = e.sec < 60 ? "1分以内" : `約${num(e.sec / 60)}分`;
   return `${Object.keys(p).length}ジャンル・${num(items)}項目、約${num(e.rows)}行。${time}で、`
        + (e.zip ? `ジャンルごとのCSVをまとめたzipになります${e.cells > 2e7 ? "（とても大きく、Excelでは開けないものがあります）" : ""}。`
@@ -87,7 +96,7 @@ function paint() {
 }
 function paintSum() {
   const p = plan();
-  $("tv-sum").textContent = describe(p, S.scope);
+  $("tv-sum").textContent = describe(p, S.scope, words());
   $("tv-start").disabled = !!jobId || !Object.keys(p).length;
   $("tv-start-all").disabled = !!jobId;
   $("tv-option-box").hidden = !p.option;
@@ -202,6 +211,8 @@ $("tv-all-off").onclick = () => all(false);
 $("tv-scope").innerHTML = Object.entries(D.scopes).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
 $("tv-scope").value = S.scope;
 $("tv-scope").onchange = e => { S.scope = e.target.value; changed(); };
+$("tv-symbols").value = S.symbols;
+$("tv-symbols").oninput = e => { S.symbols = e.target.value; paintSum(); save(); };
 $("tv-options").value = S.options;
 $("tv-options").onchange = e => { S.options = e.target.value; save(); };
 
@@ -222,12 +233,13 @@ $("tv-start-all").onclick = () => {
   const box = $("tv-confirm"), p = everything();
   box.innerHTML = [["japan", "株とファンドは日本だけ"], ["world", "全ての国"]].map(([k, t]) =>
     `<p><button type="button" data-go="${k}">${t}で始める</button><br>${esc(describe(p, k))}</p>`).join("")
+    + (words().length ? `<p>書いた銘柄だけに絞らず、全部の銘柄を取ります。</p>` : "")
     + `<p><button type="button" data-go="">やめる</button></p>`;
   box.hidden = false;
 };
 $("tv-confirm").addEventListener("click", e => {
   const go = e.target.dataset.go;
-  if (go) start({...S, view: "all", scope: go});
+  if (go) start({...S, view: "all", scope: go, symbols: ""});
   else if (go === "") $("tv-confirm").hidden = true;
 });
 $("tv-stop").onclick = () => { if (jobId) fetch(`/api/stop/${jobId}`, {method: "POST"}); $("tv-stop").disabled = true; };

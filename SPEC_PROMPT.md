@@ -247,7 +247,8 @@ quant_sniper/
 │   ├── tvscan.py          TradingViewスクリーナー（tvscan）。scanner.tradingview.com/<市場>/scan にJSON POSTし全銘柄×任意指標を取得。TSE:コードを分解し列を日本語化。SSRF検証・1.5秒ゲート・429/403停止。キー不要
 │   ├── tvfx.py            TradingView の為替（tvfx）。scanner の forex を1回で読み、選んだ通貨ペアを1ペア1行で。配信元は項目がいちばんそろうもの（同じなら OANDA）。tv_screener・統合マスターには入れない
 │   ├── tvall.py           TradingView の10ジャンルから選んだ項目を取る（tvall）。選び方（おすすめ・ジャンル・カスタム・全部）の解釈もここ。300万マスを超えたら CSV の zip を自分で書く
-│   ├── data/tv_fields.json TradingView の項目の一覧（10ジャンル・1,270種類の日本語名と分類）
+│   ├── tvfind.py          書かれた言葉（ドル円・ビットコイン・7203）から TradingView の銘柄を選ぶ（tvall の「取る銘柄」）。通信しない
+│   ├── data/tv_fields.json TradingView の項目の一覧（10ジャンル・1,298種類の日本語名と分類）
 │   ├── twolevel.py        2段見出しの配布Excelを、1行の列名にほどく。
 │   ├── unified.py         統合マスター。全ソースを正準スキーマ(約74列・同義語統合)1枚に突き合わせ。固定信用度優先表で機械裁定しJPX由来は上書き保護・JPX印セル着色。Excel年別シート出力。DB読取のみ・既存DB不変
 │   ├── utils.py           コード整形・数値変換・日付・営業日・待ち時間・シート名
@@ -542,7 +543,7 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **237個**（`app.py`・`cli.py` ほか直下2個、`core/` の106個、`tools/` の27個、`tests/` の102個）。
+Pythonファイルは合計 **238個**（`app.py`・`cli.py` ほか直下2個、`core/` の107個、`tools/` の27個、`tests/` の102個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
