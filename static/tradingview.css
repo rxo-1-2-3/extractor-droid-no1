@@ -28,3 +28,5 @@
 .tv-log { max-height: 14rem; overflow: auto; white-space: pre-wrap; font-size: .85rem; margin: 0; }
 #tv-msg:empty { display: none; }
 #tv-msg { color: #ff8b8b; }
+.tv-card b { font-size: 1.15rem; color: var(--accent); }
+.tv-count { margin: .75rem 0; color: var(--muted); }

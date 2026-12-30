@@ -2,7 +2,7 @@
 """TradingView 全ジャンル（tvall モード）。専用の画面（/tradingview）で選んだ項目を取る。
 
 取得先：scanner.tradingview.com/<入口>/scan（tvscan・tvfx と同じ公開API・キー不要）。
-項目の一覧：core/data/tv_fields.json（10ジャンル・1,270種類。2026-12-27 に本物で値があると確かめたもの）。
+項目の一覧：core/data/tv_fields.json（10ジャンル・1,298種類。2026-12-30 に本物で値があると確かめたもの）。
 
 選び方（設定 tvall_select）は4つ：
   preset … おすすめ5つ（PRESETS）   genre … ジャンルごとにまとめてオン・オフ（項目は全部）
@@ -32,7 +32,7 @@ from functools import lru_cache
 
 import pandas as pd
 
-from . import manifest, tvfx, tvscan
+from . import manifest, store, tvfx, tvscan
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "tv_fields.json")
 JST = timezone(timedelta(hours=9))
@@ -66,6 +66,7 @@ PRESETS = {
 _ENDPOINT = {"forex": "forex", "futures": "futures", "crypto": "crypto", "coin": "coin", "index": "global",
              "bond": "bonds", "econ": "economics2", "option": "options"}
 _SCOPE_MARKETS = {"japan": ("japan",), "us": ("america",), "japan_us": ("japan", "america"), "world": ("global",)}
+JAPAN_EXCHANGES = ("TSE", "NAG", "FSE", "SAPSE")          # 東京・名古屋・福岡・札幌
 _TYPES = {"stock": ["stock", "dr"], "fund": ["fund", "structured"]}
 
 _DATE_NAME = re.compile(r"date|_day$|time|expiration|period_end|reference-last|(^|_)exp$", re.I)
@@ -207,6 +208,36 @@ def _list_query(genre, opts):
     return q
 
 
+def _more_japan(job, genre, have):
+    """日本の一覧に出てこない銘柄の記号。have は、もう一覧にある記号。
+
+    TradingView の一覧には、①主な上場先が海外・同じ会社の優先株など、②その日に取引が無かった銘柄
+    （PRO Market の大半）が出てこない。①は条件を外して、②は手元の銘柄一覧の記号で名指しして取る（2026-12-30 に確認）。
+    """
+    seen = {code for mkt, code in map(tvscan._bare_code, have) if mkt in JAPAN_EXCHANGES}
+    q = {**_list_query(genre, ""), "columns": ["type"]}
+    q["filter"] = [q["filter"][0], {"left": "is_primary", "operation": "equal", "right": False}]
+    out = []
+
+    def take(query):
+        for x in _post(job, "japan", query)["data"]:
+            code = tvscan._bare_code(x["s"])[1]
+            if code not in seen and x["d"][0] in _TYPES[genre]:
+                seen.add(code)
+                out.append(x["s"])
+
+    try:
+        take(q)
+        left = [f"TSE:{c}" for c in store.all_stock_codes() if c not in seen]
+        for i in range(0, len(left), ROWS):
+            take({"symbols": {"tickers": left[i:i + ROWS]}, "range": [0, ROWS], "columns": ["type"]})
+    except _Stop:
+        raise
+    except Exception as e:
+        job.log("warn", f"TradingView：一覧に出てこない日本の銘柄を調べきれませんでした（{str(e)[:80]}）")
+    return out
+
+
 def _symbols(job, genre, sel):
     """[(入口, [記号, …]), …]"""
     if genre == "forex":                                  # 1ペアに約30の配信元がある。いちばんそろうものを1つ
@@ -218,6 +249,10 @@ def _symbols(job, genre, sel):
     for m in markets:
         data = _post(job, m, {**_list_query(genre, sel["options"]), "columns": ["name"]})["data"]
         out.append((m, list(dict.fromkeys(x["s"] for x in data))))
+    if genre in _TYPES and sel["scope"] != "us":
+        more = _more_japan(job, genre, [s for _, syms in out for s in syms])
+        if more:
+            out.append(("japan", more))
     return out
 
 

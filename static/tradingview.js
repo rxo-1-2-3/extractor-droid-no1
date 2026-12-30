@@ -32,10 +32,20 @@ function plan() {
   if (S.view === "genre") return Object.fromEntries(S.genres.map(g => [g, G[g].fields]));
   return Object.fromEntries(GENRES.filter(g => picked(g.id).length).map(g => [g.id, picked(g.id)]));
 }
+// 銘柄の数。株とファンドは、選んだ国で変わる
+const rowsOf = (g, scope) => typeof G[g].rows === "number" ? G[g].rows : G[g].rows[scope];
+const byCountry = g => typeof G[g].rows !== "number";
+const count = g => num(rowsOf(g, S.scope)) + G[g].unit;
+const place = g => byCountry(g) ? D.scopes[S.scope] : g === "option" ? "S&P500とナスダック100のとき" : "";
+const total = () => GENRES.reduce((n, g) => n + rowsOf(g.id, S.scope), 0);
+const counted = () => { const [y, m, d] = D.counted.split("-").map(Number); return `${y}年${m}月${d}日に数えた数`; };
+const countNote = () => S.view === "custom"
+  ? `${G[tab].label}：${count(tab)}${place(tab) ? `（${place(tab)}）` : ""}・全${num(G[tab].fields.length)}項目。${counted()}です。`
+  : `10ジャンルの合計は ${num(total())}件です（株とファンドは${D.scopes[S.scope]}）。${counted()}で、上場や廃止で少しずつ変わります。`;
 function estimate(p, scope) {
   let rows = 0, cells = 0, calls = 0;
   for (const [g, keys] of Object.entries(p)) {
-    const n = typeof G[g].rows === "number" ? G[g].rows : G[g].rows[scope];
+    const n = rowsOf(g, scope);
     rows += n; cells += n * (keys.length + 5);
     calls += 1 + Math.ceil(n / D.rows_per_call) * Math.ceil((keys.length + 2) / D.fields_per_call);
   }
@@ -89,8 +99,9 @@ const paintPreset = () => `<div class="tv-cards">` + D.presets.map(p =>
 const paintGenre = () => `<div class="tv-cards">` + GENRES.map(g => {
   const on = S.genres.includes(g.id);
   return `<button type="button" class="tv-card" data-genre="${g.id}" aria-pressed="${on}">
-     <strong>${esc(g.label)}</strong><span>${on ? "オン" : "オフ"}</span><small>${num(g.fields.length)}項目</small></button>`;
-}).join("") + `</div>`;
+     <strong>${esc(g.label)}</strong><span>${on ? "オン" : "オフ"}</span>
+     <b>${count(g.id)}</b><small>${place(g.id) ? esc(place(g.id)) + "・" : ""}${num(g.fields.length)}項目</small></button>`;
+}).join("") + `</div><p class="tv-count">${esc(countNote())}</p>`;
 
 function paintCustom() {
   const have = new Set(picked(tab));
@@ -103,6 +114,7 @@ function paintCustom() {
     + D.presets.map(p => `<option value="${p.id}">${esc(p.label)}</option>`).join("") + `</select></div>`
     + `<div class="tv-tabs" role="group" aria-label="ジャンル">` + GENRES.map(g =>
       `<button type="button" data-tab="${g.id}" aria-pressed="${g.id === tab}">${esc(g.label)} ${num(picked(g.id).length)}</button>`).join("") + `</div>`
+    + `<p class="tv-count">${esc(countNote())}</p>`
     + `<div class="tv-tools"><input type="search" id="tv-word" placeholder="項目を探す（例 目標株価、RSI）" value="${esc(word)}">`
     + `<button type="button" data-some="on">${esc(G[tab].label)}を全部オン</button><button type="button" data-some="off">全部オフ</button></div>`
     + ([...groups].map(([name, keys]) => {
@@ -189,7 +201,7 @@ $("tv-all-on").onclick = () => all(true);
 $("tv-all-off").onclick = () => all(false);
 $("tv-scope").innerHTML = Object.entries(D.scopes).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
 $("tv-scope").value = S.scope;
-$("tv-scope").onchange = e => { S.scope = e.target.value; paintSum(); save(); };
+$("tv-scope").onchange = e => { S.scope = e.target.value; changed(); };
 $("tv-options").value = S.options;
 $("tv-options").onchange = e => { S.options = e.target.value; save(); };
 
