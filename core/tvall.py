@@ -69,7 +69,7 @@ _SCOPE_MARKETS = {"japan": ("japan",), "us": ("america",), "japan_us": ("japan",
 _TYPES = {"stock": ["stock", "dr"], "fund": ["fund", "structured"]}
 
 _DATE_NAME = re.compile(r"date|_day$|time|expiration|period_end|reference-last|(^|_)exp$", re.I)
-_NOT_DATE = {"all_time_high", "all_time_low", "all_time_open", "sentiment", "update_mode", "rates_time_series"}
+_NOT_DATE = {"all_time_high", "all_time_low", "all_time_open", "sentiment", "update_mode", "rates_time_series", "timezone"}
 
 
 # ── 項目の一覧と、選んだ内容 ─────────────────────────────────────────────

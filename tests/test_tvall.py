@@ -67,6 +67,15 @@ def test_一覧は10ジャンルで重なりが無く名前がそろっている
         assert g["rows"]
 
 
+def test_どのジャンルでも銘柄名と前日の四本値が選べる():
+    """為替は銘柄名（description）が一覧に無く、表の「名前」がいつも空だった（2026-12-30 の確認で見つけた）。"""
+    prev = {"open[1]", "high[1]", "low[1]", "close[1]"}
+    for i, g in GENRES.items():
+        assert {"name", "description"} <= set(g["fields"]), i
+        assert i == "option" or prev <= set(g["fields"]), i     # オプションの前日の値は返ってこない
+    assert not tvall.is_date("timezone")
+
+
 def test_おすすめは5つで5つともちがう():
     plans = [tvall.resolve({"view": "preset", "preset": p}) for p in tvall.PRESETS]
     assert len(plans) == 5 and all(plans) and all(a != b for i, a in enumerate(plans) for b in plans[:i])

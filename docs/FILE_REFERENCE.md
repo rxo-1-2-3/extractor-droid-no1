@@ -71,7 +71,7 @@
 | `core/clean.py` | HTML統計表の整形（空疎行・セル結合・指数表記の正規化） | `best_html_table`、`clean_table` | 使われる: `core/bulk.py`、`core/merge.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/consolelog.py` | start_all.bat で起動した本体の画面出力を logs/server_日付.log にも残す（時刻付き・秘密の値は***・14日分） | `secret_patterns`、`prune`、`DailyFile`、`Tee`、`install`、`close` | 使う: `core/preferences.py`、`core/settings.py`<br>使われる: `app.py`、`tests/test_launcher.py`、`tools/launcher.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/data/jpx_catalog.csv` | JPX配布ファイルの目録（日付指定DLの索引。公式URL・更新日時・内容説明） | — | — | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
-| `core/data/tv_fields.json` | TradingView の項目の一覧（10ジャンル・1,270種類。日本語名・分類・行数の目安。2026-12-27 に調べたもの） | — | 使われる: `core/tvall.py` | 項目の日本語名は列名になる。変えると列名が変わる | 使用中 |
+| `core/data/tv_fields.json` | TradingView の項目の一覧（10ジャンル・1,298種類。日本語名・分類・行数の目安。2026-12-30 に調べ直したもの） | — | 使われる: `core/tvall.py` | 項目の日本語名は列名になる。変えると列名が変わる | 使用中 |
 | `core/dow.py` | ダウ平均ほかS&P Global指数API(get-performance-data...dot)。ホルダー別にシート化＋657項目スキャン。既存テーブルに書かず出力のみ。保存JSON取込(dow_json_path)推奨/Cookie(dow_cookie)でライブ可/指数切替(dow_index) | `fetch_live`、`scan_fields`、`unwrap_response`、`build_sheets`、`fetch_dow` | 使う: `core/bulk.py`、`core/manifest.py`<br>使われる: `core/bulk.py`、`tests/test_market_regressions.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/edinet.py` | 金融庁 EDINET の書類一覧API v2 から、日付ごとの全書類と、大量保有・公開買付・自己株買付のシートを作る（edinet モード）。 | `fetch_edinet`、`parse_codelist`、`to_rows`、`target_days` | 使う: `core/bulk.py`、`core/manifest.py`<br>使われる: `core/bulk.py`、`tests/test_edinet.py` | 取得先や表の形を変えたら SPEC 第5章と FEATURES | 使用中 |
 | `core/elliott.py` | エリオット波動の日足候補。終値の反転率でピボットを確定する。 | `pivots`、`analyze` | 使われる: `app.py`、`tests/test_ewave.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
