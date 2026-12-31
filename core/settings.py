@@ -138,7 +138,7 @@ MODES = {
     # どちらも前の日の分しか無いので、Japannext は予想直前だけで取り、出るまで待つ（jpts_wait_until）。
     "batch_stop": {
         "label": "ストップ予想 大引け後",
-        "desc": "ストップ高安予想の材料を大引け後にまとめて取得。銘柄一覧→JPX配布12項目→指数→JAX（マスター・空売り規制）→TDnet（当日）→JPX株価情報（内国株全銘柄）。株価情報だけで約100〜130分かかる",
+        "desc": "ストップ高安予想の材料を大引け後にまとめて取得。銘柄一覧→JPX配布12項目→指数→JAX（マスター・空売り規制）→TDnet（当日）→当日の株価（内国株全銘柄。TradingView で先に取り、無い銘柄だけ JPX）。週の最後の営業日だけは、日足・信用残・投資指標のため全銘柄を JPX で取り約100〜150分かかる",
         "tickers": False, "engine": "batch", "period": False, "sec_per_item": 0,
         # 軽いものから順に。最後のjpxquoteが最も長い（1銘柄1リクエスト）。
         # jlistを先頭に置くのは、jpxquoteの対象銘柄をstocksテーブルから作るため。
@@ -167,6 +167,8 @@ MODES = {
                 "JAX_PTS信用取引禁止銘柄",
             ],
         },
+        # 当日の4本値は先に TradingView でまとめて取り、無い銘柄だけ JPX で取る（core/tvquote.py）
+        "batch_opts": {"jpxquote": {"jpxquote_tv_batch": True}},
         # 証券コードが要る子モード（jpxquote）に渡す対象。domestic=内国株式のみ。
         "batch_tickers": "domestic",
         # 予想が読むのは各モードの出力ファイル。DB全件の書き出しは時間がかかるだけなので省く
@@ -648,6 +650,9 @@ DEFAULT_SETTINGS = {
     # 絞り込みは取得後に行う。1銘柄1リクエストで日足が全部返るため、
     # 日付を狭めてもJPXへのリクエスト数は変わらず、原本JSONも全期間ぶん残る。
     "jpxquote_range": "all",
+    # 一括「ストップ予想 大引け後」で、当日の4本値を TradingView で先に取るか（core/tvquote.py）。
+    # オフにすると、毎日全銘柄を JPX で取る（約100〜150分）。
+    "jpxquote_tv_first": True,
     # ほしい日付の開始・終了（YYYY-MM-DD）。片方だけでも効く。同じ日を入れれば単日。
     # 空のままなら、画面の「取得期間」の開始日・終了日を使う。
     "jpxquote_from": "",
