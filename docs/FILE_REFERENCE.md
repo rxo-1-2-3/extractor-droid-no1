@@ -4,7 +4,7 @@
 > 2026-12-20：main `b029dda` までの変更（PR #152〜#159）と、この同期で足したテストに合わせて数を直した。
 
 
-配布される（Git で管理している）ファイルは **400個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
+配布される（Git で管理している）ファイルは **402個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
 
 
 - 役割は SPEC_PROMPT.md 4-1 の説明を写したもの。主な処理は、そのファイルのトップレベルの関数・クラス名（`_` で始まる内部用は除く）。関係は import・テンプレート・`url_for` から数えたもの（動的な import は数えていない）。
@@ -147,6 +147,7 @@
 | `core/tvfx.py` | TradingView の為替（tvfx）。選んだ通貨ペアの今の値を1ペア1行で。配信元は項目がいちばんそろうものを選ぶ。DBには書かない | `fetch_tvfx`、`parse_pairs`、`choose` | 使う: `core/bulk.py`、`core/manifest.py`、`core/tvscan.py`<br>使われる: `core/bulk.py`、`tests/test_tradingview.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/tvall.py` | TradingView の10ジャンルから、選んだ項目を取る（tvall）。DBには書かない | `fetch_tvall`、`resolve`、`clean`、`for_ui` | 使う: `core/data/tv_fields.json`、`core/exporter.py`、`core/manifest.py`、`core/tvfx.py`、`core/tvscan.py`<br>使われる: `app.py`、`core/bulk.py`、`core/preferences.py`、`tests/test_tvall.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES を直す | 使用中 |
 | `core/tvfind.py` | 書かれた言葉（ドル円・ビットコイン・7203）から TradingView の銘柄を選ぶ。通信はしない | `match`、`split`、`homes` | 使う: `core/tvfx.py`<br>使われる: `core/tvall.py`、`tests/test_tvall.py` |
+| `core/tvquote.py` | 一括「ストップ予想 大引け後」の当日の4本値を TradingView でまとめて取る。JPX と突き合わせ、使えない日は使わない。週1回の全銘柄の日も決める | `fetch`、`rows`、`full_due`、`note_full` | 使われる：`core/jpxquote.py` |
 | `core/twolevel.py` | 2段見出しの配布Excelを、1行の列名にほどく。 | `clean_label`、`find_header_rows`、`build_names`、`unfold`、`is_code_column`、`tidy_name`、`to_number`、`numeric_columns` ほか5 | 使う: `core/utils.py`<br>使われる: `core/bulk.py`、`core/jpxpairrows.py`、`core/merge.py`、`core/runner.py`、`tests/test_jpx_pair_rows.py`、`tests/test_kabutan_layout.py`、`tests/test_log_fixes_20261212.py`、`tests/test_nakayoshi_contract.py` ほか2 | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/unified.py` | 統合マスター。全ソースを正準スキーマ(約74列・同義語統合)1枚に突き合わせ。固定信用度優先表で機械裁定しJPX由来は上書き保護・JPX印セル着色。Excel年別シート出力。DB読取のみ・既存DB不変 | `build_rows`、`run` | 使う: `core/settings.py`、`core/store.py`<br>使われる: `core/runner.py` | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
 | `core/utils.py` | コード整形・数値変換・日付・営業日・待ち時間・シート名 | `excel_kind`、`read_excel_frames`、`read_excel_bytes`、`normalize_ticker`、`normalize_list`、`bare_code`、`to_num`、`parse_jp_date` ほか17 | 使う: `core/settings.py`<br>使われる: `app.py`、`cli.py`、`core/acquisition_presets.py`、`core/browser.py`、`core/bulk.py`、`core/bysite.py`、`core/cache.py`、`core/catalog.py` ほか36 | 取得先や表の形を変えたら SPEC 第9章と FEATURES | 使用中 |
@@ -320,7 +321,7 @@
 | `docs/抽出先台帳_追加確認_2026-12-16.csv` | 2026-12-16 に列名を直したあとのコードで、こちら（開発の環境）から取れる24グループを取り直した記録（729シート）。株探・JPX銘柄詳細・TradingView は入っていない（取得一覧では 2026-12-15・2026-12-11 の台帳を使う） | — | `docs/取得一覧.md` を作るときに読む | 作り直したら取得一覧も作り直す | 使用中 |
 | `docs/抽出先台帳_追加確認_2026-12-16.md` | 上の読み物版（直すもの・整形版で解決・取得先のデータの形・異常ではない の内訳） | — | — |  | 使用中 |
 
-## tests/（102個）
+## tests/（103個）
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
 | `tests/conftest.py` | テスト全体の下敷き。 | — | 使う: `core/cache.py`、`core/chunk.py`、`core/fields.py`、`core/lendstore.py`、`core/settings.py`、`core/shortpos.py`、`core/tne.py` | テストを変えたら TEST_REPORT | テスト |
@@ -403,6 +404,7 @@
 | `tests/test_result_json.py` | 結果の1行（--result-json）と、取得記録の版・sha256（通信しない）。 | — | 使う: `cli.py`、`core/manifest.py`、`core/runner.py`、`core/version.py` | — | 使用中 |
 | `tests/test_yminute.py` | Yahoo 1分足と cli.py minute（通信しない）。 | — | 使う: `cli.py`、`core/yminute.py`、`core/ychart.py` | — | 使用中 |
 | `tests/test_tradingview.py` | TradingView の株（列の並び・相場日・貯める日付）と為替（ペアの読み方・配信元の選び方・失敗の記録）。通信しない。 | — | 使う: `core/tvscan.py`、`core/tvfx.py`、`core/bulk.py`、`core/jobs.py`、`core/manifest.py`、`core/store.py` | — | 使用中 |
+| `tests/test_tvquote.py` | 当日の4本値を TradingView で先に取る（足りない銘柄だけ JPX・列の順番・使わない条件・週1回の全銘柄） |
 | `tests/test_tvall.py` | TradingView 全ジャンル（選び方・取り方・zip・画面の保存）。通信しない。 | — | 使う: `core/tvall.py`、`core/tvscan.py`、`core/exporter.py`、`core/manifest.py`、`app.py` | — | 使用中 |
 | `tests/test_runticket.py` | 統合運転の札がある間、予約の取得を見送る（通信しない）。 | — | 使う: `app.py`、`cli.py`、`core/runticket.py`、`core/triggerlog.py` | — | 使用中 |
 | `tests/test_stop_plan_button.py` | 「仲良し君用の自動取得を入れる」と、朝の予定を 8:15 まで追いかける動き（通信しない）。 | — | 使う: `app.py`、`core/scheduler.py`、`core/settings.py`、`core/triggerlog.py` | — | 使用中 |

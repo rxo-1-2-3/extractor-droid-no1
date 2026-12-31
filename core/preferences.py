@@ -163,6 +163,7 @@ LABELS = {
     "dow_enabled": "ダウ平均の取得を使う",
     "dow_index": "ダウ平均 取得する指数",
     "ychart_range": "yChart 取得する期間",
+    "jpxquote_tv_first": "ストップ予想の株価を TradingView で先に取る",
     "jpxquote_range": "JPX株価情報 日足の日付",
     "jpxquote_from": "JPX株価情報 ほしい日付（開始）",
     "jpxquote_to": "JPX株価情報 ほしい日付（終了）",
@@ -370,6 +371,10 @@ HELP = {
                       "スコアは形の整い方の目安で、値動きの予想ではありません。",
     "dow_index": "ダウ平均で取る指数。DJI は価格指数、DJITR は配当込み、DJINR は税引後配当込みです。",
     "ychart_range": "yChartで取る期間の長さ。max は取れるだけ全部です。",
+    "jpxquote_tv_first": "一括「ストップ予想 大引け後」で、当日の4本値を TradingView から1回で取り、"
+                         "TradingView に無い銘柄だけを JPX で取ります。10銘柄を JPX と突き合わせ、合わない日は全銘柄を JPX で取ります。"
+                         "日足・信用残・投資指標は、週の最後の営業日に JPX で全銘柄ぶん取ります（その日は約100〜150分）。"
+                         "オフにすると、毎日全銘柄を JPX で取ります。",
     "jpxquote_range": "JPX株価情報の「JPX株価_日足」に出す日付です。"
                       "絞り込みは取得したあとで行います。1銘柄1リクエストで日足が全部返る作りなので、"
                       "日付を狭めてもJPXへのリクエスト数は変わりません。"
