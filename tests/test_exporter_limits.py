@@ -176,6 +176,42 @@ class TestManySheets(unittest.TestCase):
             wb.close()
         self.assertEqual(names, list(frames))
 
+    def _open_sheets(self, frames, **patches):
+        """書き出し中に、次の表を作る時点で閉じていない表の数を数える（1つにつき一時ファイルを1つ開いている）。"""
+        from openpyxl import Workbook
+        real, seen = Workbook.create_sheet, []
+
+        def create(wb, *a, **k):
+            seen.append(sum(not ws.closed for ws in wb.worksheets))
+            return real(wb, *a, **k)
+
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(exporter, "OUT_DIR", d), \
+             mock.patch.object(exporter, "MANY_SHEETS", 0), mock.patch.object(Workbook, "create_sheet", create):
+            got = pd.read_excel(exporter.export("test", frames, "xlsx"), sheet_name=None)
+        return seen, got
+
+    def test_表を書くたびに一時ファイルを閉じる(self):
+        """保存まで開いたままだと、Windows では開けるファイルの上限を超えて1枚も残らない（KI-50）。"""
+        seen, got = self._open_sheets({f"s{i}": pd.DataFrame({"a": [i]}) for i in range(5)})
+        self.assertEqual(seen, [0] * 5)
+        self.assertEqual([int(df["a"][0]) for df in got.values()], list(range(5)))
+
+    def test_途中で書けない表があっても閉じて残りを書く(self):
+        real = exporter._cell
+
+        def cell(v):
+            if v == "だめ":
+                raise ValueError("書けない")
+            return real(v)
+
+        frames = {f"s{i}": pd.DataFrame({"a": range(2001), "b": ["だめ" if (i == 1 and n == 2000) else "x"
+                                                               for n in range(2001)]}) for i in range(3)}
+        with mock.patch.object(exporter, "_cell", cell):
+            seen, got = self._open_sheets(frames)
+        self.assertEqual(seen, [0] * 4)
+        self.assertEqual(list(got), ["s0", "s1", "s1_err", "s2"])
+        self.assertEqual((len(got["s0"]), len(got["s1"]), len(got["s2"])), (2001, 2000, 2001))
+
 
 if __name__ == "__main__":
     unittest.main()
