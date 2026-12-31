@@ -12,7 +12,7 @@
 |---|---|---|---|
 | 1 | 直す前に本物へ書くか | pytest（全テスト） | 書いた：`jobs` 39行・`job_logs` 18行・`bulk_files` 8行、`by_source/`・`data/raw/jscc` の2つ・`output/manifest`・`output/lineage` など |
 | 2 | 直す前に本物へ書くか | `python -m unittest discover -s tests` | 書いた：DB・`field_catalog.json`・`data/raw/jscc` の2つ・バックアップ |
-| 3 | 直した後 | pytest（全テストを1つのプロセスで） | PASS：変わったファイル 0。2,248 passed・9 skipped |
+| 3 | 直した後 | pytest（全テストを1つのプロセスで） | PASS：変わったファイル 0。2,263 passed・9 skipped。`test_launcher_e2e.py` の1件は、流すたびに落ちたり通ったりする（KI-31。直す前の main でも落ちた） |
 | 4 | 直した後 | unittest（418件） | PASS：変わったファイル 0。`test_exdaily` だけは reportlab が無い試験機のため読み込めない（前から） |
 | 5 | テストのあとの一時フォルダとデスクトップ | 残ったものを数えた | PASS：0 |
 | 6 | ふだんの起動では本物の場所を使う | `tests/test_isolation.py` | PASS |
