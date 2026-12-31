@@ -179,9 +179,14 @@ def _write_many_sheets(path, frames):
             c = WriteOnlyCell(ws, value=_cell(col))
             c.font = bold
             head.append(c)
-        ws.append(head)
-        for row in df.itertuples(index=False, name=None):
-            ws.append([styled(ws, v) if isinstance(v, date) else v for v in map(_cell, row)])
+        try:
+            ws.append(head)
+            for row in df.itertuples(index=False, name=None):
+                ws.append([styled(ws, v) if isinstance(v, date) else v for v in map(_cell, row)])
+        finally:
+            # 1枚ごとに一時ファイルを閉じる。保存まで開いたままだと、枚数ぶんのファイルが開き、
+            # Windows では上限を超えて「Too many open files」で1枚も残らない（KI-50）
+            ws.close()
 
     for name, df in frames.items():
         try:
