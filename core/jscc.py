@@ -23,6 +23,7 @@ from typing import Any
 
 import pandas as pd
 
+from .settings import DATA_DIR
 from .utils import safe_sheet_name
 
 # bulk.py 内部ユーティリティの遅延 import（循環回避）
@@ -123,7 +124,7 @@ def _sort_links_newest(links: list[str]) -> list[str]:
 # ── ファイル保存 ─────────────────────────────────────────────────────────
 def _save_dir() -> Path:
     """保存先ディレクトリを返す（data/raw/jscc/）。"""
-    d = Path("data/raw/jscc")
+    d = Path(DATA_DIR) / "raw" / "jscc"
     d.mkdir(parents=True, exist_ok=True)
     return d
 

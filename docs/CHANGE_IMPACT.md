@@ -4,6 +4,15 @@
 
 変更のたびに1件書く。書き方は [PROJECT_RULES](PROJECT_RULES.md)。
 
+## 2027-01-01 テストを本物のデータから切り離す（KI-52）
+| 項目 | 内容 |
+|---|---|
+| 変えたもの | 新規：`tests/test_isolation.py`。変更：`core/settings.py`（`_test_home`・`HOME_DIR`）・`core/jscc.py`・`core/fetchlock.py`・`core/tne.py`・`tests/conftest.py`・資料 |
+| ふだんの起動 | 変わらない（`HOME_DIR` はこのツールのフォルダと同じ。`tests/` から読み込まれたときだけ一時フォルダになる） |
+| JSCC の原本 | 別のフォルダから起動したときも、このツールの `data/raw/jscc` に入る |
+| 設定・API・DB・出力・画面・仲良し君・erume | 変えていない |
+| 戻し方 | この PR を戻す |
+
 ## 2026-12-31 当日の4本値を TradingView で先に取る
 
 | 項目 | 内容 |

@@ -19,10 +19,12 @@ import time
 from datetime import datetime
 
 from . import runfile
+from .settings import BASE_DIR, HOME_DIR
 
 LOCK_NAME = "fetch.lock"
 INFO_NAME = "fetch.json"
-ROOT = None                      # 鍵を置く実行フォルダ（None＝このツールのフォルダ。テストで差し替える）
+# 鍵を置く実行フォルダ（None＝このツールのフォルダ。テストの中では作業用フォルダ）
+ROOT = None if HOME_DIR == BASE_DIR else HOME_DIR
 BUSY_EXIT = 3                    # cli.py が「ほかの取得が動いているので始めなかった」ときの終了コード
 MESSAGE = "ほかの取得が動いています"
 _LOCAL = threading.Lock()

@@ -434,6 +434,7 @@ quant_sniper/
 │   ├── test_git_scripts.py ダブルクリック用のGitスクリプトが壊れていないか。
 │   ├── test_headers.py    崩れた見出しの組み直し。
 │   ├── test_hyperliquid.py Hyperliquid の公開API（全銘柄・見る銘柄・足・429で止める）。実際の応答の一部を fixtures に置く。
+│   ├── test_isolation.py  テストが本物の data/・output/・settings.json に書かないこと。
 │   ├── test_jax_api.py    JAXのサイトの裏で使われているAPI（銘柄一覧 デイ・ナイト／相場表一覧）。
 │   ├── test_jax_recent_file.py JAXの日付入り配布ファイルのさかのぼり（bulk._jax_recent_file）。
 │   ├── test_jaxquote.py   JAXの株式相場表（銘柄別の四本値）。
@@ -545,7 +546,7 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **240個**（`app.py`・`cli.py` ほか直下2個、`core/` の108個、`tools/` の27個、`tests/` の103個）。
+Pythonファイルは合計 **241個**（`app.py`・`cli.py` ほか直下2個、`core/` の108個、`tools/` の27個、`tests/` の104個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```

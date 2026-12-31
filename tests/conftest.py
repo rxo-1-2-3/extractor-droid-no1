@@ -6,12 +6,42 @@
 実機で一度抽出したあとにテストを走らせると、キャッシュが当たって
 リクエスト数の検査が落ちる。テスト中は置き場を作業用フォルダへ向ける。
 settings.json も同じ理由で逃がす（保存系のテストが利用者の設定を書き換えてしまう）。
+
+data/・output/・settings.json の置き場ごと分けるのは core/settings.py の _test_home（unittest でも効く）。
+ここでは、1件ごとにまっさらにすることと、それでも本物に書こうとしたら落とすことをする。
 """
+
+import os
+import sys
 
 import pytest
 
-from core import cache, chunk, fields
+from core import cache, chunk, fields, jobs, store
 from core import settings as settings_mod
+
+_REAL = tuple(os.path.normcase(os.path.join(settings_mod.BASE_DIR, d)) + os.sep for d in ("data", "output"))
+_REAL_CFG = os.path.normcase(os.path.join(settings_mod.BASE_DIR, "settings.json"))
+
+
+def _guard(event, args):
+    """本物の data/・output/・settings.json に書こうとしたら、書く前に落とす（KI-52）。"""
+    if event == "open":
+        path, _mode, flags = args
+        if not isinstance(flags, int) or not flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT):
+            return
+    elif event == "sqlite3.connect":
+        path = args[0]
+    else:
+        return
+    if not isinstance(path, (str, bytes, os.PathLike)):
+        return
+    p = os.path.normcase(os.path.abspath(os.fsdecode(path)))
+    if p.startswith(_REAL) or p == _REAL_CFG:
+        raise PermissionError(f"テストが本物のデータに書こうとしました: {p}")
+
+
+sys.addaudithook(_guard)
+store.init_db()                                  # 作業用の DB はまっさらなので、表を作っておく
 
 
 @pytest.fixture(autouse=True)
@@ -40,3 +70,6 @@ def _isolate_output(tmp_path, monkeypatch):
     from core import fetchlock
     monkeypatch.setattr(fetchlock, "ROOT", str(tmp_path), raising=False)
     yield
+    # 前のテストの「待ち」のジョブが残ると、あとのテストが「取得中」と断られる（KI-43）
+    with jobs.JOBS_LOCK:
+        jobs.JOBS.clear()

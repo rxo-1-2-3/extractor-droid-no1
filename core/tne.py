@@ -28,6 +28,8 @@ import json
 import os
 import shutil
 
+from .settings import BASE_DIR, HOME_DIR
+
 TOOL = "抽出ロイド君"
 ROOT_NAME = "T_N_E"
 IN_DIR = f"{TOOL}in"
@@ -38,6 +40,8 @@ PROCESSED = "加工"
 
 # デスクトップの候補（Windows の OneDrive に移されたデスクトップ・日本語名も見る）
 _DESKTOPS = ("~/Desktop", "~/OneDrive/Desktop", "~/OneDrive/デスクトップ", "~/デスクトップ")
+if HOME_DIR != BASE_DIR:             # テストの中では、本物のデスクトップに置かない
+    _DESKTOPS = (os.path.join(HOME_DIR, "desktop"),)
 
 
 def _settings() -> dict:

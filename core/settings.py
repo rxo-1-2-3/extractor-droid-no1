@@ -20,18 +20,55 @@ Quant Sniper Engine PRO  /  設定・モード定義
 
 import json
 import os
+import sys
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT_DIR = os.path.join(BASE_DIR, "output")
+
+
+def _test_home():
+    """テストの中なら、本物の代わりに使う作業用フォルダ。ふだんの起動では None。
+
+    テストが本物の data/・output/・settings.json に書いたことがある（KI-52）。conftest.py は
+    pytest でしか効かないので、流し方によらず効くように、ここで置き場ごと分ける。
+    テストかどうかは「tests/ のファイルから読み込まれたか」で見る。テストが起動した別の
+    プロセス（cli.py など）には、環境変数で同じフォルダを使わせる。
+    """
+    tests = os.path.normcase(os.path.realpath(os.path.join(BASE_DIR, "tests"))) + os.sep
+    f = sys._getframe()
+    while f and not os.path.normcase(os.path.realpath(f.f_code.co_filename)).startswith(tests):
+        f = f.f_back
+    if f is None:                                      # 別の場所の写しには効かせない
+        return os.environ.get("EDN1_TEST_HOME") if os.environ.get("EDN1_TEST_FOR") == BASE_DIR else None
+
+    import atexit
+    import shutil
+    import tempfile
+    home = tempfile.mkdtemp(prefix="edn1_test_")
+    os.makedirs(os.path.join(home, "data"))
+    seed = os.path.join(BASE_DIR, "data", "stocks_seed.xlsx")
+    if os.path.exists(seed):
+        shutil.copy(seed, os.path.join(home, "data"))
+    os.environ.update(EDN1_TEST_HOME=home, EDN1_TEST_FOR=BASE_DIR)
+
+    def clean():
+        import gc
+        gc.collect()                                   # DB の接続を閉じる（Windows は開いていると消せない。KI-51）
+        shutil.rmtree(home, ignore_errors=True)
+    atexit.register(clean)
+    return home
+
+
+HOME_DIR = _test_home() or BASE_DIR                    # 書き込む場所の親。ふだんは BASE_DIR と同じ
+OUT_DIR = os.path.join(HOME_DIR, "output")
 RAW_DIR = os.path.join(OUT_DIR, "raw")
-DATA_DIR = os.path.join(BASE_DIR, "data")
+DATA_DIR = os.path.join(HOME_DIR, "data")
 # 出力ファイル名の接頭辞（例 抽出roid君1号_merge_YYYYMMDD_HHMMSS.xlsx）。
 # アプリ名は「抽出ロイド君1号」だがファイル名は半角の「抽出roid君1号」で出してきた。
 # 既存の出力やスクリプトが前者の名前で並んでいるため既定は変えない。
 # 設定「出力ファイル名の接頭辞」で変更できる（空にすると既定値に戻る）。
 OUTPUT_PREFIX = "抽出roid君1号"
 DB_PATH = os.path.join(DATA_DIR, "quantsniper.db")
-CFG_PATH = os.path.join(BASE_DIR, "settings.json")
+CFG_PATH = os.path.join(HOME_DIR, "settings.json")
 
 for _d in (OUT_DIR, RAW_DIR, DATA_DIR):
     os.makedirs(_d, exist_ok=True)

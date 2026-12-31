@@ -9,7 +9,7 @@
 
 - 初期値は `core/settings.py` の `DEFAULT_SETTINGS`。日本語名は `core/preferences.py`。説明は `core/preferences.py` の HELP、無いものは SPEC 第12章。
 
-- 環境変数：`EDN1_PORT`（待ち受けポート。既定5000・試験用）、`EDN1_LOG_DIR`・`EDN1_LAUNCHED_BY`（start_all.bat が本体に渡す）。
+- 環境変数：`EDN1_PORT`（待ち受けポート。既定5000・試験用）、`EDN1_LOG_DIR`・`EDN1_LAUNCHED_BY`（start_all.bat が本体に渡す）、`EDN1_TEST_HOME`・`EDN1_TEST_FOR`（テストが自分で入れる。手で入れない）。
 
 - 1.5秒の下限（`SLEEP_FLOOR`）は設定で下げられない（理念1）。
 

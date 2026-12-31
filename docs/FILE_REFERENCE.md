@@ -4,7 +4,7 @@
 > 2026-12-20：main `b029dda` までの変更（PR #152〜#159）と、この同期で足したテストに合わせて数を直した。
 
 
-配布される（Git で管理している）ファイルは **402個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
+配布される（Git で管理している）ファイルは **403個**。使っているうちにできるもの（DB・設定・取得した原本・記録）は最後の章。
 
 
 - 役割は SPEC_PROMPT.md 4-1 の説明を写したもの。主な処理は、そのファイルのトップレベルの関数・クラス名（`_` で始まる内部用は除く）。関係は import・テンプレート・`url_for` から数えたもの（動的な import は数えていない）。
@@ -321,10 +321,10 @@
 | `docs/抽出先台帳_追加確認_2026-12-16.csv` | 2026-12-16 に列名を直したあとのコードで、こちら（開発の環境）から取れる24グループを取り直した記録（729シート）。株探・JPX銘柄詳細・TradingView は入っていない（取得一覧では 2026-12-15・2026-12-11 の台帳を使う） | — | `docs/取得一覧.md` を作るときに読む | 作り直したら取得一覧も作り直す | 使用中 |
 | `docs/抽出先台帳_追加確認_2026-12-16.md` | 上の読み物版（直すもの・整形版で解決・取得先のデータの形・異常ではない の内訳） | — | — |  | 使用中 |
 
-## tests/（103個）
+## tests/（104個）
 | パス | 役割 | 主な処理（関数・クラス） | 関係（依存） | 変更時の注意 | 状態 |
 |---|---|---|---|---|---|
-| `tests/conftest.py` | テスト全体の下敷き。 | — | 使う: `core/cache.py`、`core/chunk.py`、`core/fields.py`、`core/lendstore.py`、`core/settings.py`、`core/shortpos.py`、`core/tne.py` | テストを変えたら TEST_REPORT | テスト |
+| `tests/conftest.py` | テスト全体の下敷き。本物の data/・output/ に書こうとしたら落とす。 | — | 使う: `core/cache.py`、`core/chunk.py`、`core/fields.py`、`core/jobs.py`、`core/store.py`、`core/lendstore.py`、`core/settings.py`、`core/shortpos.py`、`core/tne.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_audit_fixes.py` | 監査で挙がった事故を、実際の処理に通して起きないようにする。 | `FakeJob`、`TestMergeSuffix`、`TestPriceLimitAudit`、`TestTidyMaster`、`TestJptsSession`、`TestRenamedSheets`、`TestSameContent`、`TestInternalDate` ほか1 | 使う: `core/bulk.py`、`core/cache.py`、`core/merge.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_audit_kinds.py` | 抽出先台帳の「気になる点」の分け方（直すもの・整形版で解決・取得先のデータの形・異常ではない）。 | `test_取れなかったものは直すもの` ほか6 | 使う: `tools/audit_sources.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_audit_sources.py` | 全抽出先の棚卸しツール。 | `TestCheckNotation`、`TestCodeColumn`、`TestRefine`、`TestMeta`、`TestGroups`、`TestFillBlanks`、`TestRecorder`、`TestSiteAndFormat` ほか3 | 使う: `core/bulk.py`、`core/settings.py`、`tools/audit_sources.py` | テストを変えたら TEST_REPORT | テスト |
@@ -362,6 +362,7 @@
 | `tests/test_git_scripts.py` | ダブルクリック用のGitスクリプトが壊れていないか。 | `TestFilesExist`、`TestSafety`、`TestExclusions`、`TestDocumented`、`TestUpdate`、`TestBootstrap`、`TestZipUpdate` | — | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_headers.py` | 崩れた見出しの組み直し（英訳の行・題の行・注記、4段の見出し、年が横に並ぶ表、1銘柄2行、切れ端の名前の数え方、整形版で前より悪くしないこと）。 | `test_英訳の行と題の行と注記を除いて2段の見出しをつなぐ` ほか18 | 使う: `core/headers.py`、`core/twolevel.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_hyperliquid.py` | Hyperliquid の公開API（全銘柄・見る銘柄・足・止めどころ）。 | `test_全銘柄と見る銘柄と足`、`test_アクセス制限で止める` ほか3 | 使う: `core/bulk.py`、`core/chunk.py`、`core/hyperliquid.py`、`core/jobs.py`、`core/manifest.py` | テストを変えたら TEST_REPORT | テスト |
+| `tests/test_isolation.py` | テストが本物の data/・output/・settings.json に書かないこと（KI-52）。pytest・unittest・直接の実行のどれでも。 | `TestIsolation` | 使う: `core/settings.py`、`core/store.py`、`core/jobs.py`、`core/jscc.py`、`core/fetchlock.py`、`core/tne.py` ほか | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_jax_api.py` | JAXのサイトの裏で使われているAPI（銘柄一覧 デイ・ナイト／相場表一覧）。 | `TestListFrame`、`TestFetchLists`、`TestReportList` | 使う: `core/bulk.py`、`core/cache.py`、`core/jaxquote.py`、`core/jobs.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_jax_recent_file.py` | JAXの日付入り配布ファイルのさかのぼり（bulk._jax_recent_file）。 | `test_無い日付は前の日へ進み_getを通す`、`test_403ならそこで止める`、`test_見つからなければNone` | 使う: `core/bulk.py` | テストを変えたら TEST_REPORT | テスト |
 | `tests/test_jaxquote.py` | JAXの株式相場表（銘柄別の四本値）。 | `TestUrl`、`TestParseLine`、`TestUndouble`、`TestFrame`、`TestWiring`、`TestRealPdf` | 使う: `core/bulk.py`、`core/formats.py`、`core/jaxquote.py`、`core/settings.py`、`core/utils.py` | テストを変えたら TEST_REPORT | テスト |
