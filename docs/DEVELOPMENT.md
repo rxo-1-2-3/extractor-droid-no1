@@ -20,11 +20,11 @@ python app.py                                    # http://127.0.0.1:5000
 
 ## テスト
 ```
-python -m pytest -q          # 約1,790件。設定・DB・デスクトップは一時フォルダに切り替わる（tests/conftest.py）
+python -m pytest -q          # 約2,250件。python -m unittest discover -s tests でも一部（約420件）を流せる
 python tools/selfcheck.py
 python tools/factcheck.py    # 仕様書とコード（KI-01 に注意）
-git checkout -- data/raw/    # テストが書き換える追跡ファイルを戻す
 ```
+- テストの中では、`data/`・`output/`・`settings.json`・取得の鍵・デスクトップが一時フォルダに切り替わる（`core/settings.py` の `_test_home`。どの流し方でも効く）。pytest では、本物に書こうとしたテストは落ちる（`tests/conftest.py`）。新しく書く場所を作るときは `settings.DATA_DIR`・`OUT_DIR` から作り、`"data/…"` のような相対の場所を書かない（KI-52）。
 - `tests/test_launcher_e2e.py` は本物の本体を起こすので、ほかの `app.py` を止めてから。
 - 試験用のポートは `EDN1_PORT`。
 

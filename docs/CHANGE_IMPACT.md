@@ -4,18 +4,14 @@
 
 変更のたびに1件書く。書き方は [PROJECT_RULES](PROJECT_RULES.md)。
 
-## 2026-12-31 当日の4本値を TradingView で先に取る
-
+## 2027-01-01 テストを本物のデータから切り離す（KI-52）
 | 項目 | 内容 |
 |---|---|
-| 変えたもの | `core/tvquote.py`（新規）・`core/jpxquote.py`・`core/settings.py`・`core/preferences.py`。設定 `jpxquote_tv_first` |
-| 効く所 | 一括「ストップ予想 大引け後」（`batch_stop`）の JPX株価情報だけ。単体・ほかの一括は変わらない |
-| 出力のファイル名・シート名・列 | いまある名前と順番は変わらない。足したもの：原本 `tvquote_日本株_<相場日>.json`・`.csv`、`JPX株価_現在値` の右端の `取得元` |
-| 減るもの | 週の最後の営業日のほかは、`JPX株価_<コード>.json`・`JPX株価_日足`・`JPX株価_投資指標` が数十銘柄ぶんだけになる |
-| 仲良し君 | 新しい `tvquote_日本株_*.csv` を読む版が要る（同じ日の PR）。**仲良し君を先に新しくする**。古い仲良し君は数十銘柄の JSON だけを見て、当日の4本値が足りないと判断し、代わりのデータを使う |
-| erume | 影響なし |
-| 貯めて溜めて肥し | 取得記録に原本が2本増える。取り込めるかは未確認 |
-| 戻し方 | 設定「ストップ予想の株価を TradingView で先に取る」をオフ |
+| 変えたもの | 新規：`tests/test_isolation.py`。変更：`core/settings.py`（`_test_home`・`HOME_DIR`）・`core/jscc.py`・`core/fetchlock.py`・`core/tne.py`・`tests/conftest.py`・資料 |
+| ふだんの起動 | 変わらない（`HOME_DIR` はこのツールのフォルダと同じ。`tests/` から読み込まれたときだけ一時フォルダになる） |
+| JSCC の原本 | 別のフォルダから起動したときも、このツールの `data/raw/jscc` に入る |
+| 設定・API・DB・出力・画面・仲良し君・erume | 変えていない |
+| 戻し方 | この PR を戻す |
 
 ## 2026-12-31 シートの多い Excel で一時ファイルをすぐ閉じる（KI-50）
 | 項目 | 内容 |

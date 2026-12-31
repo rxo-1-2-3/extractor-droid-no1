@@ -4,19 +4,20 @@
 
 **結果の書き方**：PASS（実行して合格）／FAIL（実行して不合格）／NOT TESTED（実行していない）／BLOCKED（この環境では実行できない）。コードを読んだだけで PASS にしない。
 
-## 2026-12-31（当日の4本値を TradingView で先に取る・batch_stop）・Linux
+## 2027-01-01（テストを本物のデータから切り離す・KI-52）・Linux
+
+まっさらな写しに DB を作り、全テストの前後で全ファイルの大きさと更新時刻を比べた。
 
 | # | 試したこと | 方法 | 結果 |
 |---|---|---|---|
-| 1 | TradingView の値が公式と同じか | 東証の日報（stq_20261229.pdf）と、TradingView の同じ日の足（1日前の足）を1銘柄ずつ比べた | PASS：始値・高値・安値・終値 3,741銘柄、前日比 3,708銘柄が全部一致 |
-| 2 | 売買代金の見積もり | 日報の VWAP×売買高 と比べた | 差は中央値 0.12%・95%の銘柄で 0.8%以内・99%で 1.6%以内 |
-| 3 | 本物の TradingView から取る（2026-12-30 の分） | `tvquote.fetch`。突き合わせの相手は Yahoo の日足で代えた | PASS：3,703銘柄のうち 3,666銘柄を約21秒（突き合わせ10銘柄の待ち時間を含む）。残り 37銘柄 |
-| 4 | 足りない銘柄だけ JPX・列の順番・使わない9つの場合・JPX に断られた日・0時をまたいだ取得・週1回の全銘柄 | `tests/test_tvquote.py` | PASS |
-| 5 | 全テスト | 3つに分けて同時に実行（起動・操作の3ファイルは別に単独で実行） | 2,258 passed・9 skipped（KI-50 の修正と合わせたあと） |
-| 6 | 仕様書とコードの照合 | `tools/factcheck.py` | PASS（238/238） |
-| 7 | 本物の JPX株価情報との突き合わせ | この環境から quote.jpx.co.jp につながらない | BLOCKED |
-| 8 | 株式分割の翌日の前日終値が、JPX と TradingView で同じか | — | NOT TESTED（違えば突き合わせの銘柄に入ったときだけ気付く） |
-| 9 | Windows の実機での `batch_stop` | — | NOT TESTED |
+| 1 | 直す前に本物へ書くか | pytest（全テスト） | 書いた：`jobs` 39行・`job_logs` 18行・`bulk_files` 8行、`by_source/`・`data/raw/jscc` の2つ・`output/manifest`・`output/lineage` など |
+| 2 | 直す前に本物へ書くか | `python -m unittest discover -s tests` | 書いた：DB・`field_catalog.json`・`data/raw/jscc` の2つ・バックアップ |
+| 3 | 直した後 | pytest（全テストを1つのプロセスで） | PASS：変わったファイル 0。2,248 passed・9 skipped |
+| 4 | 直した後 | unittest（418件） | PASS：変わったファイル 0。`test_exdaily` だけは reportlab が無い試験機のため読み込めない（前から） |
+| 5 | テストのあとの一時フォルダとデスクトップ | 残ったものを数えた | PASS：0 |
+| 6 | ふだんの起動では本物の場所を使う | `tests/test_isolation.py` | PASS |
+| 7 | 仕様書とコードの照合 | `tools/factcheck.py` | PASS |
+| 8 | Windows の実機 | — | NOT TESTED |
 
 ## 2026-12-31（シートの多い Excel の書き出し・KI-50）・Linux
 

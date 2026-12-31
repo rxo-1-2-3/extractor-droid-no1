@@ -246,7 +246,6 @@ quant_sniper/
 │   ├── tne.py             受け渡しフォルダ T_N_E（3つのツール共通）への保存。原本を T_N_E/抽出ロイド君out/Raw/<日付>原本、表を <日付>加工 に写す（output/ は残す。同じドライブならハードリンク）。セット（フォルダ作成）
 │   ├── tvscan.py          TradingViewスクリーナー（tvscan）。scanner.tradingview.com/<市場>/scan にJSON POSTし全銘柄×任意指標を取得。TSE:コードを分解し列を日本語化。SSRF検証・1.5秒ゲート・429/403停止。キー不要
 │   ├── tvfx.py            TradingView の為替（tvfx）。scanner の forex を1回で読み、選んだ通貨ペアを1ペア1行で。配信元は項目がいちばんそろうもの（同じなら OANDA）。tv_screener・統合マスターには入れない
-│   ├── tvquote.py         ストップ予想の当日の4本値。TradingView を1回読み、無い銘柄だけ JPX に回す（jpxquote から呼ばれる）
 │   ├── tvall.py           TradingView の10ジャンルから選んだ項目を取る（tvall）。選び方（おすすめ・ジャンル・カスタム・全部）の解釈もここ。300万マスを超えたら CSV の zip を自分で書く
 │   ├── tvfind.py          書かれた言葉（ドル円・ビットコイン・7203）から TradingView の銘柄を選ぶ（tvall の「取る銘柄」）。通信しない
 │   ├── data/tv_fields.json TradingView の項目の一覧（10ジャンル・1,298種類の日本語名と分類）
@@ -434,6 +433,7 @@ quant_sniper/
 │   ├── test_git_scripts.py ダブルクリック用のGitスクリプトが壊れていないか。
 │   ├── test_headers.py    崩れた見出しの組み直し。
 │   ├── test_hyperliquid.py Hyperliquid の公開API（全銘柄・見る銘柄・足・429で止める）。実際の応答の一部を fixtures に置く。
+│   ├── test_isolation.py  テストが本物の data/・output/・settings.json に書かないこと。
 │   ├── test_jax_api.py    JAXのサイトの裏で使われているAPI（銘柄一覧 デイ・ナイト／相場表一覧）。
 │   ├── test_jax_recent_file.py JAXの日付入り配布ファイルのさかのぼり（bulk._jax_recent_file）。
 │   ├── test_jaxquote.py   JAXの株式相場表（銘柄別の四本値）。
@@ -476,7 +476,6 @@ quant_sniper/
 │   ├── test_result_json.py 結果の1行・取得記録の版と sha256。
 │   ├── test_yminute.py    Yahoo 1分足と cli.py minute（通信しない）。
 │   ├── test_tradingview.py TradingView の株（列の並び・相場日・貯める日付）と為替（ペアの読み方・配信元の選び方・失敗の記録）。通信しない。
-│   ├── test_tvquote.py    当日の株価を TradingView で先に取る（抜き取りの照合・JPX に任せる条件・出力の列）。通信しない。
 │   ├── test_tvall.py      TradingView 全ジャンル（選び方・取り方・zip・画面の保存）。通信しない。
 │   ├── test_runticket.py  統合運転の札（core/runticket.py）。
 │   ├── test_stop_plan_button.py 仲良し君用の自動取得のボタンと、朝の追いかけ。
@@ -545,7 +544,7 @@ quant_sniper/
     ├── simulate_watch.py  RSS見張りを、作ったフィードを食わせて試す。
     └── site_crawl.py      サイトを巡回して、ページ・配布ファイル・API の一覧をCSVに出す（手元のPCで動かす道具）。
 ```
-Pythonファイルは合計 **240個**（`app.py`・`cli.py` ほか直下2個、`core/` の108個、`tools/` の27個、`tests/` の103個）。
+Pythonファイルは合計 **239個**（`app.py`・`cli.py` ほか直下2個、`core/` の107個、`tools/` の27個、`tests/` の103個）。
 
 ### 4-2 使っているうちに自動でできるもの
 ```
@@ -643,7 +642,7 @@ quant_sniper/
 | `hyperliquid` | Hyperliquid（夜間・土日の先物の値） | bulk | 不要 | なし | Hyperliquid の公開 info API（`api.hyperliquid.xyz/info` に JSON POST・キー不要・読むだけ）。`perpDexs` で市場の作り手（本体と HIP-3 の xyz・km など）を並べ、`metaAndAssetCtxs` で全銘柄の現在値・オラクル価格・前日の値・24時間の売買代金・建玉・資金調達率を `Hyperliquid_全銘柄` に。`hyperliquid_watch`（既定 xyz:JP225・km:JPN225・xyz:KIOXIA・xyz:SOFTBANK など）を `Hyperliquid_見る銘柄` に抜き出し、`candleSnapshot` でその足（`hyperliquid_interval` 既定1h・`hyperliquid_days` 既定7日）を `Hyperliquid_足_<間隔>` に。値はドル建て（USDC）の無期限先物で、株そのものではない。注文のAPIは使わない。1.5秒ゲート・429/403停止。既定オフ。設定 `hyperliquid_enabled`・`hyperliquid_watch`・`hyperliquid_interval`・`hyperliquid_days` |
 | `massive` | Massive API | bulk | 不要 | なし | `api.massive.com` のREST（158+エンドポイント・全共通JSON `{status,results,count,next_url,request_id}`）。`massive_requests`（1行1件 `ラベル=path=/vN/...?a=1`、URL直書き可、#コメント）。認証は header(既定・Bearer)/query(`?apiKey=`) を `massive_auth_mode` で切替。`next_url` を `massive_pages_max`（既定1＝追わない）まで辿り縦結合。`results` を表化、メタは `_meta` シートに分離。`status!=OK` でページ送り停止。要APIキー `massive_api_key`。既定オフ。設定 `massive_enabled`・`massive_api_key`・`massive_requests`・`massive_auth_mode`・`massive_pages_max` |
 | `catalog` | 日付指定DL | catalog | 不要 | なし | JPX配布ファイル目録(`core/data/jpx_catalog.csv`)を索引に、ほしい日付・期間・種類を選んで実在ファイルを直DL（公式のみ・1.5秒厳守・取得済みスキップ）。専用ページ `/catalog` で操作 |
-| `batch_stop` | ストップ予想 大引け後 | batch | 不要 | なし | ストップ高安予想の材料を大引け後にまとめて取得（jlist→jpx→jindex→jax→tdnet→jpxquote）。jpxquote は当日の4本値を先に TradingView で取り、無い銘柄だけ JPX で取る（週の最後の営業日は全銘柄を JPX。`core/tvquote.py`）。jpx・jax は`batch_items` で項目を絞る。jpxquote には内国株式（`batch_tickers: domestic`）を渡す。DB書き出しはしない |
+| `batch_stop` | ストップ予想 大引け後 | batch | 不要 | なし | ストップ高安予想の材料を大引け後にまとめて取得（jlist→jpx→jindex→jax→tdnet→jpxquote）。jpx・jax は`batch_items` で項目を絞る。jpxquote には内国株式（`batch_tickers: domestic`）を渡す。DB書き出しはしない |
 | `batch_stop_pre` | ストップ予想 予想直前 | batch | 不要 | なし | 翌朝、予想の直前に夜の間に出た値だけを取り直す（jpx→jax→tdnet→jpts）。TDnetは前営業日〜今日、Japannext詳細は前営業日のFSA四本値（夜・昼）が出るまで待つ。DB書き出しはしない |
 | `batch_list` | 一覧 一括 | batch | 証券コード欄（空なら2つだけ飛ばす） | なし | 一覧の全部を、押した時点の内容でまとめて取得。最後にPTSまとめ・横結合マスターを作る。順番は `pts→kabutan_night→tvscan→tdnet→taisyaku→karauri→jpxnews→odx→jax→jpts→jpxquote→jpxdetail→merge_pts→merge`。定義は `core/listbatch.py` |
 | `batch_list_evening` | 一覧 夕方 | batch | 証券コード欄（空なら2つだけ飛ばす） | なし | 18:30以降の目安。日証金・空売り機関・ODX・JAX・Japannextの昼の確定分・信用残・JPXニュース・TDnet→まとめ。順番は `pts→kabutan_night→tdnet→taisyaku→karauri→jpxnews→odx→jax→jpts→jpxquote→merge_pts→merge`。定義は `core/listbatch.py` |
@@ -1576,7 +1575,6 @@ python cli.py schedule --at 15:20,16:50 --modes taisyaku,jpx
 | karauri_enabled | false | 「空売り機関(karauri.net)」モードを使う（オンで画面に出て、実行できる） |
 | jasdec_fol_enabled | false | 「外国人保有制限銘柄(JASDEC)」モードを使う（オンで画面に出て、実行できる） |
 | jpxquote_range | all | JPX株価情報の日足の範囲（all＝取れる日付すべて／range＝下の期間） |
-| jpxquote_tv_first | true | 一括「ストップ予想 大引け後」で、当日の4本値を TradingView で先に取り、無い銘柄だけ JPX で取る（オフ＝毎日全銘柄を JPX で取る） |
 | jpxquote_from |  | JPX株価情報の期間の始め（YYYY-MM-DD） |
 | jpxquote_to |  | JPX株価情報の期間の終わり（YYYY-MM-DD） |
 | tdnet_enabled | false | 「TDnet適時開示」モードを使う（オンで画面に出て、実行できる） |

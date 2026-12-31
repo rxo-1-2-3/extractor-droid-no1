@@ -454,21 +454,6 @@ def fetch_jpxquote(job):
     if str(opts.get("jpxquote_range") or "").strip().lower() == "range" and rmode == "all":
         job.log("warn", "JPX株価情報：ほしい日付が空欄なので、取得できる日付のすべてにしました")
 
-    # 一括「ストップ予想 大引け後」では、当日の4本値を先に TradingView でまとめて取り、
-    # ここで取るのは TradingView に無い銘柄だけにする（core/tvquote.py。使えない日は全銘柄のまま）
-    from . import tvquote
-    all_n = len(tickers)
-
-    def _one(code4):
-        rec, raw = _fetch_one(code4, opts=opts)
-        if rec is not None:                           # 原本に残すので、下の本番では読み直すだけになる
-            b._save_raw("JPX株価", safe_sheet_name(code4), ".json", raw, 1, source_url=QUOTE_JSON_URL % code4)
-        return rec
-
-    tv, tickers = tvquote.fetch(job, opts, tickers, _one, sleep)
-    if tv:
-        opts = {**opts, "resume_enabled": False}      # 残りは少ない。続きから始めると TradingView の行が抜ける
-
     # 続きから（前回が途中で終わっていれば、済みの銘柄を飛ばす）
     # ストップ予想の一括では「何日の分か」も条件に入れる。前の日に途中で終わった続きにすると、
     # 済みの銘柄だけ前の日の株価のまま「全銘柄取れた」になってしまうため。
@@ -477,6 +462,7 @@ def fetch_jpxquote(job):
                         extra={"range": rmode, "from": dfrom, "to": dto,
                                "fields": (opts.get("fields") or {}).get("jpxquote"), **day},
                         label="JPX株価情報")
+    all_n = len(tickers)
     tickers = sp.start(tickers)
     if not tickers:
         job.log("success", "JPX株価情報：前回でぜんぶ取り終わっています（取る銘柄がありません）")
@@ -500,9 +486,7 @@ def fetch_jpxquote(job):
     _check_notice(job, tickers[0])                    # 配信停止・遅延のお知らせを1回だけ確認
     time.sleep(sleep)
 
-    # 列の名前と順番は JPX だけのときと同じ。TradingView に無い項目は空、取得元だけ右端に足す
-    names = ["証券コード"] + [n for n, _k in _QUOTE_FIELDS] + [tvquote.SOURCE_COL]
-    quotes: list[dict[str, str]] = [{n: r.get(n, "") for n in names} for r in tv.values()]
+    quotes: list[dict[str, str]] = []
     hist: list[dict[str, str]] = []
     index_rows: list[dict[str, str]] = []
     seen_keys: dict = {}              # 応答に入っていた項目（次に選べるようにするため）
@@ -528,8 +512,6 @@ def fetch_jpxquote(job):
         for name, key in _QUOTE_FIELDS:
             row[name] = str(rec.get(key, "") or "")
         _fill_market(row, rec)
-        if tv:
-            row[tvquote.SOURCE_COL] = "JPX"
         quotes.append(row)
         if len(seen_keys) < 400:        # 応答のキーを拾う（上限つき）
             fields.collect_keys(seen_keys, rec,
@@ -683,12 +665,9 @@ def fetch_jpxquote(job):
                         f"（{'・'.join(list(failed)[:10])}{' ほか' if len(failed) > 10 else ''}）。"
                         "「失敗した銘柄だけ再実行」で取り直せます")
 
-    _record_coverage(job, opts, all_n, len(tv) + sp.skipped + taken, miss, len(failed))
+    _record_coverage(job, opts, all_n, sp.skipped + taken, miss, len(failed))
 
     stopped = job.stop_flag.is_set() or job.done < len(tickers)
-    if opts.get("jpxquote_tv_batch") and opts.get("want_day") and not tv and not stopped and not failed \
-            and all_n >= tvquote.MIN_TARGET:
-        tvquote.note_full(opts["want_day"])
     sp.finish(complete=not stopped)
 
     sheets: dict[str, pd.DataFrame] = {}

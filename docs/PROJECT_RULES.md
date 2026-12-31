@@ -84,7 +84,7 @@
 | 同じ処理を重複実装しない | 書く前に同じことをする関数を探す（例：取得は `bulk.fetch_public_url`〔1ホスト1.5秒・SSRF 対策・403/429 で止める〕、失敗の記録と一時的なエラーの判定は `core/chunk.py` の `record_failure`・`is_transient`、取得記録は `core/manifest.py`、書き出しは `core/exporter.py`、.xls は `utils.read_excel_frames`、休場日は `core/jpcal.py`、T_N_E は `core/tne.py`） |
 | エラー処理を実装する | 失敗は `job.fail` と取得記録に残し、画面の「失敗 N 件」に出す。403/429 は回り込まずに止める。一時的なエラー（500・502・503・504・接続の切断など）は最後に1回だけ取り直す（KI-24） |
 | ログを適切に残す | `logs/` とジョブのログに残す。キー・ID（`edinet_api_key`・`estat_app_id` など）は `job.redact` で隠し、ログ・取得記録・原本の来歴に残さない（[SECURITY](SECURITY.md)） |
-| 必要なテストを追加する | `tests/` に足す。本物の `settings.json`・DB・デスクトップに書かない（`tests/conftest.py` が一時フォルダに切り替える）。取得先の解析を変えたら、実物の原本を `tests/fixtures/` に入れてテストする |
+| 必要なテストを追加する | `tests/` に足す。本物の `settings.json`・DB・デスクトップに書かない（`core/settings.py` の `_test_home` と `tests/conftest.py` が一時フォルダに切り替える）。取得先の解析を変えたら、実物の原本を `tests/fixtures/` に入れてテストする |
 | 将来の拡張性を考慮する | 取得先は表に1行足せば増える形にする（`core/jpxsources.py`・`MODES`・`DEFAULT_SETTINGS`）。数字はコードに書かず設定へ。速くするための変更（並列・待ち時間を下げる・回り込み）はしない（SPEC 第19章） |
 
 ### 6.3 実装後
